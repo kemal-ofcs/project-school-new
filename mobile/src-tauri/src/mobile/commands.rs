@@ -4701,6 +4701,7 @@ pub fn desktop_billing_cancel(
     alasan: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "billing.cancel")?;
+    billing::tolak_batal_sendiri(&state, &operator, billing::PENCATAT_TAGIHAN_SQL, &id_tagihan)?;
     billing::cancel(&state, &operator.username, &id_tagihan, &alasan)
 }
 
@@ -4753,6 +4754,7 @@ pub fn desktop_billing_cancel_payment(
     alasan: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "billing.cancel")?;
+    billing::tolak_batal_sendiri(&state, &operator, billing::PENCATAT_PEMBAYARAN_SQL, &id_pembayaran)?;
     billing::cancel_payment(&state, &operator.username, &id_pembayaran, &alasan)
 }
 
@@ -4764,6 +4766,7 @@ pub fn desktop_billing_move_to_deposit(
     alasan: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "billing.cancel")?;
+    billing::tolak_batal_sendiri(&state, &operator, billing::PENCATAT_PEMBAYARAN_SQL, &id_pembayaran)?;
     billing::move_to_deposit(&state, &operator.username, &id_pembayaran, &alasan)
 }
 
@@ -5059,6 +5062,7 @@ pub fn desktop_installment_payment_cancel(
     alasan: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "installment.cancel")?;
+    billing::tolak_batal_sendiri(&state, &operator, billing::PENCATAT_BAYAR_CICILAN_SQL, &id_bayar)?;
     cicilan::cancel_payment(&state, &operator.username, &id_bayar, &alasan)
 }
 
@@ -5184,6 +5188,7 @@ pub fn desktop_inventory_cancel_mutation(
     alasan: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "inventory.adjust")?;
+    billing::tolak_batal_sendiri(&state, &operator, billing::PENCATAT_MUTASI_INVENTARIS_SQL, &id_mutasi)?;
     inventory::cancel_mutation(&state, &operator.username, &id_mutasi, &alasan)
 }
 

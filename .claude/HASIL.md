@@ -1,10 +1,10 @@
 # HASIL.md — hasil `bun run check`
 
-- Waktu: 2026-11-29 13:55 WIB
-- Commit: a8ae55d (+ 163 berkas berubah, belum commit)
+- Waktu: 2026-11-29 14:55 WIB
+- Commit: 1c6b0e9 (+ 1 berkas berubah, belum commit)
 - Perintah: `bun run check` (root)
-- Exit code: 1
-- Status: **GAGAL**
+- Exit code: 0
+- Status: **LULUS**
 - Log penuh: `.claude/check.log`
 
 ## Gate yang gagal
@@ -24,14 +24,14 @@
 | `audit:list-bound` (`scripts/audit-list-bound.ts`) | Lulus |
 | `audit:command-guard` (`scripts/audit-command-guard.ts`) | Lulus |
 | `audit:route-auth` (`scripts/audit-route-auth.ts`) | Lulus |
-| `web-desktop` (`lint`: `biome check .`) | GAGAL |
-| `web-desktop` (`typecheck` + `test` + `test:rust`) | Tidak sempat jalan |
-| `mobile` (`check`) | Tidak sempat jalan |
-| `web-public` (`check`) | Tidak sempat jalan |
+| `web-desktop` (`lint` + `typecheck` + `test` + `test:rust`) | Lulus |
+| `mobile` (`lint` + `typecheck` + `test` + `test:rust`) | Lulus |
+| `web-public` (`lint` + `typecheck` + `test`) | Lulus |
 
 ## Galat (maks 10, urutan kemunculan)
-1. `web-desktop/scripts/capture-promosi.ts:1` — `web-desktop:lint`: urutan import belum diurutkan Biome (`assist/source/organizeImports`)
+Tidak ada.
 
 ## Catatan
-- Seluruh 14 audit root lulus (termasuk `audit:command-guard` 944 command, 0 pelanggaran dan `audit:route-auth` 415 handler, 0 pelanggaran).
-- `web-desktop` (`biome check .`) mencatat 1 error pada `web-desktop/scripts/capture-promosi.ts:1` (urutan import) dan 12 warning `noExplicitAny` pada `web-desktop/scripts/seed-demo-promosi.ts`.
+- `web-desktop`: Biome `1123` berkas, `cargo test` `626 passed; 0 failed`.
+- `mobile`: Biome `661` berkas, `cargo test` `627 passed; 0 failed`.
+- `web-public`: Biome `151` berkas, seluruh unit test lulus.

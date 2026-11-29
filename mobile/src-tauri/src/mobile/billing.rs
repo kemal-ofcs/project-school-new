@@ -2453,6 +2453,51 @@ fn assert_titipan_utuh(transaction: &Transaction<'_>, id: &str) -> Result<(), Co
     Ok(())
 }
 
+// ── Pemisahan tugas pembatalan (audit keamanan Fase 5, T-39) ──────────────────
+
+pub const PESAN_BATAL_SENDIRI: &str = "Catatan yang Anda buat sendiri harus dibatalkan orang lain yang berwenang.";
+/// Pencatat tiap jenis catatan yang bisa dibatalkan. Kembar `PENCATAT_*_SQL`
+/// di `validations/pemisahan-tugas.ts`.
+pub const PENCATAT_PEMBAYARAN_SQL: &str = "SELECT dibuat_oleh AS pencatat FROM keu_pembayaran WHERE id_pembayaran = ? LIMIT 1;";
+pub const PENCATAT_TAGIHAN_SQL: &str = "SELECT dibuat_oleh AS pencatat FROM keu_tagihan WHERE id_tagihan = ? LIMIT 1;";
+pub const PENCATAT_BAYAR_CICILAN_SQL: &str = "SELECT dicatat_oleh AS pencatat FROM keu_cicilan_bayar WHERE id_bayar = ? LIMIT 1;";
+pub const PENCATAT_MUTASI_INVENTARIS_SQL: &str = "SELECT dicatat_oleh AS pencatat FROM inventory_mutasi WHERE id_mutasi = ? LIMIT 1;";
+
+/// Pembatalan oleh orang yang sama dengan pencatatnya ditolak, kecuali
+/// Superadmin. Modus yang ditutup: terima tunai, catat kuitansi, batalkan
+/// sendiri. Cermin `pembatalDitolak` di `validations/pemisahan-tugas.ts`.
+pub fn pembatal_ditolak(pembatal: &str, pencatat: &str, superadmin: bool) -> Option<&'static str> {
+    if superadmin {
+        return None;
+    }
+    let pencatat = pencatat.trim().to_lowercase();
+    if pencatat.is_empty() {
+        return None;
+    }
+    (pembatal.trim().to_lowercase() == pencatat).then_some(PESAN_BATAL_SENDIRI)
+}
+
+/// Terapkan `pembatal_ditolak` pada catatan `id`. Catatan yang tidak ada
+/// dibiarkan lolos: fungsi pembatalannya sendiri yang melaporkannya.
+pub fn tolak_batal_sendiri(
+    state: &MobileState,
+    operator: &super::models::OperatorUser,
+    sql_pencatat: &str,
+    id: &str,
+) -> Result<(), CommandError> {
+    let pencatat: Option<String> = storage::database(&state.data_dir)?
+        .query_row(sql_pencatat, params![id], |row| row.get(0))
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    match pencatat
+        .as_deref()
+        .and_then(|pencatat| pembatal_ditolak(&operator.username, pencatat, operator.is_superadmin))
+    {
+        Some(pesan) => Err(CommandError::new("VALIDATION_ERROR", pesan)),
+        None => Ok(()),
+    }
+}
+
 pub fn cancel_payment(
     state: &MobileState,
     operator: &str,
@@ -3070,6 +3115,27 @@ mod tests {
     use super::*;
 
     // Vektor kembar `src/lib/validations/billing.test.ts`.
+
+    /// Vektor kembar `pembatalDitolak` di `pemisahan-tugas.test.ts` (T-39).
+    #[test]
+    fn pembatal_ditolak_kembar() {
+        let kasus = [
+            ("bendahara", "kepala-tu", false, false),
+            ("bendahara", "bendahara", false, true),
+            (" Bendahara ", "bendahara", false, true),
+            ("bendahara", "BENDAHARA ", false, true),
+            ("bendahara", "bendahara", true, false),
+            ("bendahara", "", false, false),
+            ("bendahara", "  ", false, false),
+        ];
+        for (pembatal, pencatat, superadmin, ditolak) in kasus {
+            assert_eq!(
+                pembatal_ditolak(pembatal, pencatat, superadmin).is_some(),
+                ditolak,
+                "{pembatal}/{pencatat}/{superadmin}"
+            );
+        }
+    }
 
     #[test]
     fn periode_dan_id() {

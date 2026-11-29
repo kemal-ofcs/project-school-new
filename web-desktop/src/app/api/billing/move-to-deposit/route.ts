@@ -12,6 +12,8 @@ import {
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import { moveToDeposit } from "@/lib/services/billing";
+import { tolakBatalSendiri } from "@/lib/services/pemisahan-tugas";
+import { PENCATAT_PEMBAYARAN_SQL } from "@/lib/validations/pemisahan-tugas";
 
 export const runtime = "nodejs";
 
@@ -34,6 +36,13 @@ export async function POST(request: NextRequest) {
         400,
       );
     }
+    // T-39: catatan tidak dibatalkan pencatatnya sendiri.
+    await tolakBatalSendiri(
+      getServerDatabase(),
+      actor,
+      PENCATAT_PEMBAYARAN_SQL,
+      parsed.data.idPembayaran,
+    );
     return noStoreJson(
       await moveToDeposit(
         getServerDatabase(),
