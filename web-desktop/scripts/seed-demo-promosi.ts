@@ -150,7 +150,17 @@ async function main() {
         sql: `INSERT OR REPLACE INTO inventory_barang 
               (id_barang, kode_barang, nama_barang, kategori, tipe, satuan, bisa_expired, stok_minimum, tempat_utama, catatan, status_aktif, created_at, updated_at)
               VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, '2026-10-15 08:00:00', '2026-11-20 09:30:00')`,
-        args: [it.id, it.kode, it.nama, it.kategori, it.tipe, it.satuan, it.min, it.tempat, it.catatan],
+        args: [
+          it.id,
+          it.kode,
+          it.nama,
+          it.kategori,
+          it.tipe,
+          it.satuan,
+          it.min,
+          it.tempat,
+          it.catatan,
+        ],
       });
 
       // Insert mutasi saldo awal / pengadaan
@@ -223,7 +233,7 @@ async function main() {
 
   // Ambil 25 siswa aktif
   const studentsRes = await client.execute(
-    "SELECT id_siswa, nama_lengkap, nis FROM siswa_data LIMIT 25"
+    "SELECT id_siswa, nama_lengkap, nis FROM siswa_data LIMIT 25",
   );
   const students = studentsRes.rows;
 
@@ -272,7 +282,16 @@ async function main() {
           sql: `INSERT OR REPLACE INTO keu_pembayaran
                 (id_pembayaran, id_siswa, nama_siswa, tanggal, seri, nomor_urut, nomor, metode, id_akun_kas, total, keterangan, dibuat_oleh, created_at)
                 VALUES (?, ?, ?, ?, 'KWI', ?, ?, ?, ?, 250000, 'Pembayaran SPP Bulan November 2026', 'superadmin', '2026-11-05 10:00:00')`,
-          args: [idPembayaran, idSiswa, namaSiswa, tanggalPby, nomorUrut, nomorKwi, metode, idAkun],
+          args: [
+            idPembayaran,
+            idSiswa,
+            namaSiswa,
+            tanggalPby,
+            nomorUrut,
+            nomorKwi,
+            metode,
+            idAkun,
+          ],
         });
 
         await client.execute({
@@ -352,7 +371,8 @@ async function main() {
       seri: "JU",
       urut: 6,
       nomor: "JU-202611-0006",
-      keterangan: "Penerimaan Pembayaran SPP Siswa Gelombang II (Transfer Bank)",
+      keterangan:
+        "Penerimaan Pembayaran SPP Siswa Gelombang II (Transfer Bank)",
       debitAkun: "akun-bank",
       kreditAkun: "akun-pendapatan-spp",
       nominal: 2500000,
@@ -394,7 +414,7 @@ async function main() {
   // ==========================================
   console.log("\n[3/5] Menyiapkan data Payroll Runs & Gaji...");
   const teachersRes = await client.execute(
-    "SELECT id_unik, nama, divisi FROM master_data WHERE divisi = 'Tenaga Pengajar' LIMIT 16"
+    "SELECT id_unik, nama, divisi FROM master_data WHERE divisi = 'Tenaga Pengajar' LIMIT 16",
   );
   const teachers = teachersRes.rows;
 
@@ -446,8 +466,12 @@ async function main() {
       basicSalary,
       teachingSalary,
       teachingJp,
-      allowances: [{ name: "Tunjangan Jabatan / Wali Kelas", amount: allowances }],
-      deductions: [{ name: "BPJS Ketenagakerjaan & Kesehatan", amount: bpjsEmp }],
+      allowances: [
+        { name: "Tunjangan Jabatan / Wali Kelas", amount: allowances },
+      ],
+      deductions: [
+        { name: "BPJS Ketenagakerjaan & Kesehatan", amount: bpjsEmp },
+      ],
       pph21,
       net,
     });
@@ -488,7 +512,7 @@ async function main() {
   console.log("\n[4/5] Memperbarui dan mengisi Notifikasi WhatsApp...");
   // Update sebagian notifikasi lama menjadi Terkirim
   await client.execute(
-    "UPDATE notifikasi_wa SET status = 'Terkirim', sent_at = '2026-10-08 07:05:00', attempt_count = 1 WHERE id_notifikasi IN (SELECT id_notifikasi FROM notifikasi_wa WHERE status = 'Menunggu' LIMIT 35)"
+    "UPDATE notifikasi_wa SET status = 'Terkirim', sent_at = '2026-10-08 07:05:00', attempt_count = 1 WHERE id_notifikasi IN (SELECT id_notifikasi FROM notifikasi_wa WHERE status = 'Menunggu' LIMIT 35)",
   );
 
   // Tambahkan notifikasi baru bertanggal 2026-11-24 hari ini
@@ -499,7 +523,8 @@ async function main() {
       jenis: "scan_masuk",
       siswa: "sis_536138e64eff4e09940e444f6219adb8",
       nomor: "+6281234567890",
-      pesan: "Yth. Orang Tua dari Bunga Nazwa Aryadi (Kelas X TJKT 1). Ananda telah hadir dan melakukan presensi masuk gerbang sekolah pukul 06:45:12 WIB. Kehadiran: Tepat Waktu.",
+      pesan:
+        "Yth. Orang Tua dari Bunga Nazwa Aryadi (Kelas X TJKT 1). Ananda telah hadir dan melakukan presensi masuk gerbang sekolah pukul 06:45:12 WIB. Kehadiran: Tepat Waktu.",
       status: "Terkirim",
       sent_at: "2026-11-24 06:45:15",
     },
@@ -509,7 +534,8 @@ async function main() {
       jenis: "scan_masuk",
       siswa: "sis_f592ecb6738947d5896213bf68b44e56",
       nomor: "+6281987654321",
-      pesan: "Yth. Orang Tua dari Devina Assifa (Kelas X TJKT 1). Ananda telah hadir dan melakukan presensi masuk gerbang sekolah pukul 06:52:40 WIB. Kehadiran: Tepat Waktu.",
+      pesan:
+        "Yth. Orang Tua dari Devina Assifa (Kelas X TJKT 1). Ananda telah hadir dan melakukan presensi masuk gerbang sekolah pukul 06:52:40 WIB. Kehadiran: Tepat Waktu.",
       status: "Terkirim",
       sent_at: "2026-11-24 06:52:43",
     },
@@ -519,7 +545,8 @@ async function main() {
       jenis: "tagihan",
       siswa: "sis_ec1e8a78ad36417298e9d6e49ed62507",
       nomor: "+6285211223344",
-      pesan: "Yth. Orang Tua dari Nadia Putri Kamal. Pengingat administrasi SPP Bulan November 2026 sebesar Rp 250.000. Pembayaran dapat dilakukan via transfer Bank Mandiri 132-00-123456-7 a.n SMKS Mekarsari.",
+      pesan:
+        "Yth. Orang Tua dari Nadia Putri Kamal. Pengingat administrasi SPP Bulan November 2026 sebesar Rp 250.000. Pembayaran dapat dilakukan via transfer Bank Mandiri 132-00-123456-7 a.n SMKS Mekarsari.",
       status: "Terkirim",
       sent_at: "2026-11-24 08:00:10",
     },
@@ -529,7 +556,8 @@ async function main() {
       jenis: "koreksi_admin",
       siswa: "sis_8ccb93bf7d9c44faac22f816e46d5538",
       nomor: "+6287711223344",
-      pesan: "Yth. Bapak/Ibu Wali Murid SMK Mekarsari. Undangan Pengambilan Rapor Penilaian Tengah Semester (PTS) akan diselenggarakan pada hari Sabtu, 28 November 2026. Terima kasih.",
+      pesan:
+        "Yth. Bapak/Ibu Wali Murid SMK Mekarsari. Undangan Pengambilan Rapor Penilaian Tengah Semester (PTS) akan diselenggarakan pada hari Sabtu, 28 November 2026. Terima kasih.",
       status: "Terkirim",
       sent_at: "2026-11-24 09:15:00",
     },
@@ -539,7 +567,8 @@ async function main() {
       jenis: "scan_pulang",
       siswa: "sis_cc439d0592f344d4bf754ecb3b3ae96d",
       nomor: "+6281355667788",
-      pesan: "Yth. Orang Tua dari Nurhayati (Kelas X TJKT 1). Ananda telah melakukan presensi pulang sekolah pukul 15:30:22 WIB. Selamat beristirahat di rumah.",
+      pesan:
+        "Yth. Orang Tua dari Nurhayati (Kelas X TJKT 1). Ananda telah melakukan presensi pulang sekolah pukul 15:30:22 WIB. Selamat beristirahat di rumah.",
       status: "Terkirim",
       sent_at: "2026-11-24 15:30:25",
     },
@@ -551,7 +580,16 @@ async function main() {
         sql: `INSERT OR REPLACE INTO notifikasi_wa
               (id_notifikasi, dedupe_key, jenis, id_siswa, tujuan_nomor, isi_pesan, status, attempt_count, sent_at, created_at, updated_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, '2026-11-24 06:40:00', '2026-11-24 15:30:25')`,
-        args: [w.id, w.dedupe, w.jenis, w.siswa, w.nomor, w.pesan, w.status, w.sent_at],
+        args: [
+          w.id,
+          w.dedupe,
+          w.jenis,
+          w.siswa,
+          w.nomor,
+          w.pesan,
+          w.status,
+          w.sent_at,
+        ],
       });
     } catch (err: any) {
       console.log("Error insert WA:", err.message);

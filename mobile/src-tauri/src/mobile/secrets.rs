@@ -278,6 +278,56 @@ pub fn load_offline(
     Ok(credential)
 }
 
+/// `operator_id` milik snapshot login offline untuk `identifier` di perangkat
+/// ini, atau `None` bila perangkat belum pernah menyimpannya.
+pub fn offline_operator_id(state: &MobileState, identifier: &str) -> Option<i64> {
+    let key = storage::find_identity_key(&state.data_dir, &state.server_origin(), identifier)
+        .ok()
+        .flatten()?;
+    storage::database(&state.data_dir)
+        .ok()?
+        .query_row(
+            "SELECT operator_id FROM desktop_credential_index WHERE identity_key = ? LIMIT 1;",
+            [&key],
+            |row| row.get(0),
+        )
+        .ok()
+}
+
+/// Hapus snapshot login offline satu operator di perangkat ini (temuan T-27).
+/// Dipanggil HANYA ketika cloud menyatakan pasti akunnya nonaktif atau tidak
+/// ada; password salah tidak pernah menghapusnya, supaya orang lain tidak bisa
+/// menghapus akses offline seseorang dengan mengetik password asal.
+pub fn lupakan_offline_operator(state: &MobileState, operator_id: i64) -> Result<(), CommandError> {
+    let connection = storage::database(&state.data_dir)?;
+    let keys = {
+        let mut statement = connection
+            .prepare("SELECT identity_key FROM desktop_credential_index WHERE operator_id = ?;")
+            .map_err(|_| CommandError::internal())?;
+        let rows = statement
+            .query_map([operator_id], |row| row.get::<_, String>(0))
+            .map_err(|_| CommandError::internal())?;
+        rows.filter_map(Result::ok).collect::<Vec<_>>()
+    };
+    let _guard = state
+        .vault_lock
+        .lock()
+        .map_err(|_| CommandError::internal())?;
+    for key in &keys {
+        let (snapshot_path, salt_path) = credential_paths(state, key)?;
+        let _ = fs::remove_file(snapshot_path);
+        let _ = fs::remove_file(salt_path);
+    }
+    // Alias ikut terhapus lewat ON DELETE CASCADE.
+    connection
+        .execute(
+            "DELETE FROM desktop_credential_index WHERE operator_id = ?;",
+            [operator_id],
+        )
+        .map_err(|_| CommandError::internal())?;
+    Ok(())
+}
+
 pub fn save_turso_config(state: &MobileState, config: &TursoConfig) -> Result<(), CommandError> {
     let directory = state.data_dir.join("credentials");
     fs::create_dir_all(&directory).map_err(|_| CommandError::internal())?;

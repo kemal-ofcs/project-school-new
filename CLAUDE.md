@@ -23,7 +23,8 @@ Run from the repo root unless noted. The root has no build of its own — it onl
 bun run check:quick      # audit:schema + audit:contract + audit:sql + lint + typecheck + tests, both workspaces
 bun run check            # same + cargo tests in both workspaces
 bun run audit:schema     # DB schema == storage.rs / turso.rs / db-schema.ts (also: audit:contract, audit:sql,
-                         #   audit:ui-guard, audit:a11y, audit:page-guard, audit:list-bound; rationale: references/13)
+                         #   audit:ui-guard, audit:a11y, audit:page-guard, audit:list-bound, audit:command-guard,
+                         #   audit:route-auth; rationale: references/13)
 bun run image:build --versi 1.0.0   # Web self-host: both Docker images -> rilis/manajemen-sekolah-<versi>/ (needs Docker)
 bun run paket:build --versi 1.0.0   # Web self-host: Windows package without Docker -> rilis/...-windows.zip (Windows x64 only)
 bun run reset:superadmin # reset superadmin password / clear rate limits (web-desktop)

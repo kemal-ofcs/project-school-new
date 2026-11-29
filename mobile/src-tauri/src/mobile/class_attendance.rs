@@ -1137,6 +1137,104 @@ pub fn get_roster_for_attendance(
     Ok(json!(roster))
 }
 
+// Cakupan guru (audit keamanan Fase 3b, T-32).
+
+/// Izin mencatat presensi atas nama guru mana pun. Kembar
+/// `IZIN_PRESENSI_SEMUA_GURU` di `validations/cakupan-guru.ts`.
+pub const IZIN_PRESENSI_SEMUA_GURU: &str = "class_attendance.manage_all";
+pub const PESAN_GURU_BELUM_TERTAUT: &str = "Akun ini belum tertaut ke data guru. Mintalah admin menautkannya, atau memberi izin mengisi untuk semua guru.";
+pub const PESAN_ATAS_NAMA_SENDIRI: &str = "Presensi dan nilai hanya bisa dicatat atas nama Anda sendiri.";
+
+/// `id_guru` yang dipakai menyimpan. Pemegang izin semua guru memakai isian
+/// apa adanya; selain itu isian harus kosong atau sama dengan akun sendiri.
+/// Honor JP dihitung dari presensi berjurnal paraf, dan paraf dibubuhkan
+/// penyimpannya, jadi tanpa ini guru bisa membuat sesi fiktif atas namanya.
+/// Cermin `idGuruEfektif` di `validations/cakupan-guru.ts`, vektor sama.
+pub fn id_guru_efektif(
+    id_guru_isian: &str,
+    semua_guru: bool,
+    id_karyawan_sesi: Option<&str>,
+) -> Result<String, &'static str> {
+    let isian = id_guru_isian.trim();
+    if semua_guru {
+        return Ok(isian.to_owned());
+    }
+    let sesi = id_karyawan_sesi.unwrap_or("").trim();
+    if sesi.is_empty() {
+        return Err(PESAN_GURU_BELUM_TERTAUT);
+    }
+    if !isian.is_empty() && isian != sesi {
+        return Err(PESAN_ATAS_NAMA_SENDIRI);
+    }
+    Ok(sesi.to_owned())
+}
+
+/// Hari ini dan batas paling lama (7 hari lalu), WIB. Kembar
+/// `BATAS_TANGGAL_PRESENSI_SQL` di `validations/cakupan-guru.ts`.
+const BATAS_TANGGAL_PRESENSI_SQL: &str = "SELECT date('now', '+7 hours') AS hari_ini, date('now', '+7 hours', '-7 days') AS batas_awal;";
+pub const PESAN_TANGGAL_MASA_DEPAN: &str = "Presensi tidak bisa dicatat untuk tanggal yang belum tiba.";
+pub const PESAN_TANGGAL_TERLALU_LAMA: &str = "Presensi lebih dari 7 hari lalu hanya bisa dicatat pemegang izin untuk semua guru.";
+
+/// Tanpa izin semua guru, tanggal presensi tidak boleh di masa depan dan tidak
+/// lebih lama dari 7 hari (T-36): sesi fiktif tanggal lampau tetap memberi
+/// honor JP. Cermin `tanggalPresensiDitolak`, vektor sama.
+pub fn tanggal_presensi_ditolak(
+    tanggal: &str,
+    semua_guru: bool,
+    hari_ini: &str,
+    batas_awal: &str,
+) -> Option<&'static str> {
+    if semua_guru {
+        return None;
+    }
+    let tanggal = tanggal.trim();
+    if tanggal > hari_ini {
+        return Some(PESAN_TANGGAL_MASA_DEPAN);
+    }
+    if tanggal < batas_awal {
+        return Some(PESAN_TANGGAL_TERLALU_LAMA);
+    }
+    None
+}
+
+/// Terapkan `tanggal_presensi_ditolak` dengan jam database lokal. Di
+/// Desktop/Mobile itu jam perangkat, yang dijaga jam acuan scanner (T-02).
+pub fn periksa_tanggal_presensi(
+    state: &MobileState,
+    draft: &Value,
+    operator: &super::models::OperatorUser,
+) -> Result<(), CommandError> {
+    let semua = operator.is_superadmin
+        || operator.permissions.iter().any(|p| p == IZIN_PRESENSI_SEMUA_GURU);
+    if semua {
+        return Ok(());
+    }
+    let (hari_ini, batas_awal): (String, String) = storage::database(&state.data_dir)?
+        .query_row(BATAS_TANGGAL_PRESENSI_SQL, [], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|_| CommandError::internal())?;
+    let tanggal = draft.get("tanggal").and_then(Value::as_str).unwrap_or("");
+    match tanggal_presensi_ditolak(tanggal, false, &hari_ini, &batas_awal) {
+        Some(pesan) => Err(CommandError::new("VALIDATION_ERROR", pesan)),
+        None => Ok(()),
+    }
+}
+
+/// Tulis `id_guru` efektif ke draft presensi (objek JSON) sebelum disimpan.
+pub fn cakupkan_draft(
+    draft: &mut Value,
+    operator: &super::models::OperatorUser,
+    izin_semua: &str,
+) -> Result<(), CommandError> {
+    let semua = operator.is_superadmin || operator.permissions.iter().any(|p| p == izin_semua);
+    let isian = draft.get("id_guru").and_then(Value::as_str).unwrap_or("").to_owned();
+    let id_guru = id_guru_efektif(&isian, semua, operator.id_karyawan.as_deref())
+        .map_err(|pesan| CommandError::new("VALIDATION_ERROR", pesan))?;
+    if let Some(objek) = draft.as_object_mut() {
+        objek.insert("id_guru".to_owned(), json!(id_guru));
+    }
+    Ok(())
+}
+
 // ── 4. Simpan Sesi Presensi & Detail Roster (Atomic Transaksi + Outbox) ──────
 
 pub fn save_class_attendance(state: &MobileState, draft: &Value) -> Result<Value, CommandError> {
@@ -2016,6 +2114,47 @@ mod tests_reconciliation_message {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Vektor kembar `tanggalPresensiDitolak` di `cakupan-guru.test.ts` (T-36).
+    #[test]
+    fn tanggal_presensi_ditolak_kembar() {
+        let (h, b) = ("2026-11-29", "2026-11-22");
+        let kasus = [
+            (h, false, None),
+            (b, false, None),
+            (" 2026-11-25 ", false, None),
+            ("2026-11-30", false, Some(PESAN_TANGGAL_MASA_DEPAN)),
+            ("2026-11-21", false, Some(PESAN_TANGGAL_TERLALU_LAMA)),
+            ("2026-01-01", true, None),
+            ("2027-01-01", true, None),
+        ];
+        for (tanggal, semua, hasil) in kasus {
+            assert_eq!(tanggal_presensi_ditolak(tanggal, semua, h, b), hasil, "{tanggal}/{semua}");
+        }
+    }
+
+    /// Vektor kembar `idGuruEfektif` di `validations/cakupan-guru.test.ts` (T-32).
+    #[test]
+    fn id_guru_efektif_kembar() {
+        // (isian, semua_guru, sesi, hasil; None = ditolak)
+        let kasus: [(&str, bool, Option<&str>, Option<&str>); 8] = [
+            ("G2", true, Some("G1"), Some("G2")),
+            ("", true, None, Some("")),
+            ("", false, Some("G1"), Some("G1")),
+            ("G1", false, Some("G1"), Some("G1")),
+            (" G1 ", false, Some(" G1"), Some("G1")),
+            ("G2", false, Some("G1"), None),
+            ("G1", false, None, None),
+            ("", false, Some("  "), None),
+        ];
+        for (isian, semua, sesi, hasil) in kasus {
+            assert_eq!(
+                id_guru_efektif(isian, semua, sesi).ok().as_deref(),
+                hasil,
+                "{isian:?}/{semua}/{sesi:?}"
+            );
+        }
+    }
 
     #[test]
     fn test_class_status_validation() {

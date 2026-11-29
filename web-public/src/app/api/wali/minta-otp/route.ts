@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { bacaJsonBerbatas } from "@/lib/server/http/json-body";
 import {
+  aksesPublik,
   assertSameOriginMutation,
   getClientAddress,
   OriginTidakDiizinkanError,
@@ -39,6 +40,7 @@ export const runtime = "nodejs";
  * wali yang salah ketik akan tahu setelah kodenya tidak pernah datang.
  */
 export async function POST(request: Request) {
+  aksesPublik("OTP login wali, dijaga rate limit");
   try {
     assertSameOriginMutation(request);
 

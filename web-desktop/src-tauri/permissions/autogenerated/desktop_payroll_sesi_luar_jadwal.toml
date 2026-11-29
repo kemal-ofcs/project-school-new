@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-payroll-sesi-luar-jadwal"
+description = "Enables the desktop_payroll_sesi_luar_jadwal command without any pre-configured scope."
+commands.allow = ["desktop_payroll_sesi_luar_jadwal"]
+
+[[permission]]
+identifier = "deny-desktop-payroll-sesi-luar-jadwal"
+description = "Denies the desktop_payroll_sesi_luar_jadwal command without any pre-configured scope."
+commands.deny = ["desktop_payroll_sesi_luar_jadwal"]

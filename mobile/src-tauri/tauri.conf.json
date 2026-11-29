@@ -22,7 +22,7 @@
     "security": {
       "csp": {
         "default-src": "'self' customprotocol: asset:",
-        "connect-src": "'self' ipc: http://ipc.localhost http://tauri.localhost http://10.0.2.2:* http://localhost:* http://127.0.0.1:* https:* http:*",
+        "connect-src": "'self' ipc: http://ipc.localhost http://tauri.localhost http://10.0.2.2:* http://localhost:* http://127.0.0.1:*",
         "font-src": "'self' data:",
         "img-src": "'self' asset: http://asset.localhost blob: data:",
         "style-src": "'self' 'unsafe-inline'",

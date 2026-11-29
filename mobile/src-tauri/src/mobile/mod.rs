@@ -50,6 +50,7 @@ pub mod inventory_pengajuan;
 pub mod konten_gambar;
 // Lisensi offline Ed25519: SALINAN `desktop/license.rs` oleh sync-rust-modules.ts.
 pub mod license;
+pub mod perangkat;
 // Kasbon karyawan (K2): SALINAN `desktop/loan.rs` oleh sync-rust-modules.ts.
 pub mod loan;
 pub mod nilai_akhir;

@@ -141,6 +141,34 @@ export function validatePinjaman(
 export const PESAN_BATAL_DIPOTONG_GAJI =
   "Kasbon ini sedang dipotong di proses gaji yang belum dibayar. Tolak proses gaji itu dulu.";
 
+export const PESAN_KASBON_SENDIRI =
+  "Kasbon milik atau catatan Anda sendiri harus disetujui orang lain.";
+
+const samaOrang = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Persetujuan kasbon ditolak bila pemutusnya peminjam atau pencatat kasbon
+ * itu, kecuali Superadmin (temuan T-33). Menolak atau membatalkan kasbon
+ * sendiri tidak merugikan siapa pun, jadi hanya `setujui` yang diperiksa.
+ * Cermin `pemutus_kasbon_ditolak` di `loan.rs`, vektor sama.
+ */
+export function pemutusKasbonDitolak(input: {
+  aksi: string;
+  pemutus: string;
+  pemutusIdKaryawan: string | null;
+  superadmin: boolean;
+  diajukanOleh: string;
+  idKaryawanPinjaman: string;
+}): string | null {
+  if (input.aksi !== "setujui" || input.superadmin) return null;
+  const peminjam =
+    !!input.pemutusIdKaryawan?.trim() &&
+    samaOrang(input.pemutusIdKaryawan, input.idKaryawanPinjaman);
+  const pencatat = samaOrang(input.pemutus, input.diajukanOleh);
+  return peminjam || pencatat ? PESAN_KASBON_SENDIRI : null;
+}
+
 /** Cermin `aturan_keputusan`: status baru, atau alasan penolakan. */
 export function aturanKeputusan(
   status: string,

@@ -10,6 +10,7 @@ import {
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import {
+  gantiTokenKartu,
   generateTokenMassal,
   importKaryawanMassal,
   type KaryawanInput,
@@ -138,6 +139,11 @@ export async function PUT(request: NextRequest) {
     if (body.action === "generate-tokens") {
       const result = await generateTokenMassal();
       return noStoreJson(result);
+    }
+    if (body.action === "rotate-token") {
+      const idUnik = typeof body.idUnik === "string" ? body.idUnik.trim() : "";
+      if (!idUnik) throw new ApiRequestError("ID karyawan tidak valid.", 400);
+      return noStoreJson(await gantiTokenKartu(idUnik));
     }
     if (body.action === "import") {
       if (!Array.isArray(body.drafts) || body.drafts.length > 500) {

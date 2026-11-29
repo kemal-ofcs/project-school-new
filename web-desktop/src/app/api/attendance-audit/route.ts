@@ -13,7 +13,10 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "attendance_audit.view");
+    // Menjalankan audit berarti MENULIS alfa (`generateAlfaHarian`), jadi
+    // izinnya sama dengan `desktop_trigger_generate_alfa`, bukan izin lihat
+    // (temuan T-30).
+    await requireWebPermission(request, "alfa.trigger");
     await ensureServerDatabaseInitialized();
     const result = await jalankanAuditKualitasAbsensi();
     return noStoreJson(result);

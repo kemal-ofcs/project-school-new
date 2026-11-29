@@ -18,7 +18,7 @@ use super::{
         OperatorUser, SessionMode,
     },
     hr_beban, hr_keluar, hr_kinerja, hr_pelatihan, hr_pengajuan, hr_pengingat, hr_reimburse, hr_rekrutmen, hris, hris_cloud, lapor_pajak,
-    operational, portability, rapel,
+    operational, perangkat, portability, rapel,
     scanner, secrets, storage, sync, teaching_journal, transfer, turso, uks, wa_notification,
 };
 
@@ -28,7 +28,7 @@ use super::{
 /// mendaftarkan atau mematikan verifikasi dua langkahnya sendiri. Memaksakan
 /// sebuah izin di sini akan salah: setiap operator berhak mengamankan akunnya,
 /// termasuk role paling terbatas sekalipun.
-fn require_session(state: &MobileState) -> Result<OperatorUser, CommandError> {
+pub(crate) fn require_session(state: &MobileState) -> Result<OperatorUser, CommandError> {
     let session = state.session.lock().map_err(|_| CommandError::internal())?;
     let session = session.as_ref().ok_or_else(|| {
         CommandError::new(
@@ -38,6 +38,15 @@ fn require_session(state: &MobileState) -> Result<OperatorUser, CommandError> {
     })?;
     Ok(session.operator.clone())
 }
+
+/// Penanda command yang sengaja bisa dipanggil tanpa sesi (layar login,
+/// provisioning, lupa password, aktivasi lisensi).
+///
+/// Tidak memeriksa apa pun. Gunanya membuat keputusan "tanpa sesi" tertulis
+/// di badan command beserta alasannya, sehingga `audit:command-guard` bisa
+/// membedakannya dari command yang lupa dijaga, dan reviewer melihatnya.
+#[inline(always)]
+pub(crate) fn akses_publik(_alasan: &'static str) {}
 
 // `pub(crate)`, bukan privat: build Mobile punya perintah yang tidak ada
 // padanannya di Desktop (`share.rs`), dan perintah itu wajib melewati gerbang
@@ -124,6 +133,7 @@ fn reject_login(state: &MobileState, identifier: &str) -> Result<(), CommandErro
 pub fn desktop_get_session(
     state: State<'_, MobileState>,
 ) -> Result<Option<OperatorUser>, CommandError> {
+    akses_publik("layar login menanyakan apakah sudah ada sesi");
     let session = state.session.lock().map_err(|_| CommandError::internal())?;
     Ok(session.as_ref().map(|session| session.operator.clone()))
 }
@@ -132,6 +142,7 @@ pub fn desktop_get_session(
 pub fn desktop_get_runtime_status(
     state: State<'_, MobileState>,
 ) -> Result<MobileRuntimeStatus, CommandError> {
+    akses_publik("status runtime dibaca sebelum login");
     let session = state.session.lock().map_err(|_| CommandError::internal())?;
     Ok(MobileRuntimeStatus {
         configured: true,
@@ -149,6 +160,7 @@ pub fn desktop_get_runtime_status(
 pub async fn desktop_get_license_status(
     state: State<'_, MobileState>,
 ) -> Result<license::LicenseStatus, CommandError> {
+    akses_publik("layar aktivasi lisensi tampil sebelum login");
     license::status(&state).await
 }
 
@@ -160,6 +172,7 @@ pub async fn desktop_install_license(
     state: State<'_, MobileState>,
     license: String,
 ) -> Result<license::LicenseStatus, CommandError> {
+    akses_publik("aktivasi sebelum ada yang bisa login; mengganti lisensi aktif dicek di license::install");
     license::install(&state, &license).await
 }
 
@@ -167,6 +180,7 @@ pub async fn desktop_install_license(
 pub async fn desktop_get_bootstrap_status(
     state: State<'_, MobileState>,
 ) -> Result<turso::BootstrapStatus, CommandError> {
+    akses_publik("layar provisioning Superadmin pertama");
     // Perintah ini menentukan apakah layar provisioning muncul, jadi ia tidak
     // boleh gagal keras. Sebelumnya, database cloud yang mati/terhapus membuat
     // perintah ini mengembalikan Err, frontend menelannya menjadi `null`, dan
@@ -201,6 +215,7 @@ pub async fn desktop_bootstrap_superadmin(
     allow_insecure_transport: Option<bool>,
     license: Option<String>,
 ) -> Result<Value, CommandError> {
+    akses_publik("provisioning Superadmin pertama, dijaga jendela bootstrap");
     if state
         .session
         .lock()
@@ -365,6 +380,7 @@ pub async fn desktop_check_bootstrap_database(
     provider: Option<turso::DatabaseProvider>,
     allow_insecure_transport: Option<bool>,
 ) -> Result<turso::DatabaseCheckResult, CommandError> {
+    akses_publik("provisioning, dijaga ensure_bootstrap_window_open");
     ensure_bootstrap_window_open(&state)?;
     let config = resolve_bootstrap_turso_config(
         &state,
@@ -396,6 +412,7 @@ pub async fn desktop_link_bootstrap_database(
     provider: Option<turso::DatabaseProvider>,
     allow_insecure_transport: Option<bool>,
 ) -> Result<turso::DatabaseCheckResult, CommandError> {
+    akses_publik("provisioning, dijaga ensure_bootstrap_window_open");
     ensure_bootstrap_window_open(&state)?;
     let config = resolve_bootstrap_turso_config(
         &state,
@@ -455,6 +472,7 @@ pub async fn desktop_login(
     password: String,
     totp_code: Option<String>,
 ) -> Result<MobileLoginResult, CommandError> {
+    akses_publik("login");
     let identifier = identifier.trim().to_owned();
     if identifier.len() < 3 || identifier.len() > 64 || password.len() > 256 {
         return Err(CommandError::new(
@@ -553,6 +571,14 @@ pub async fn desktop_login(
                     Some(&err.code),
                 );
                 reject_login(&state, &identifier)?;
+                // T-27: bila cloud memastikan akunnya nonaktif atau sudah
+                // tidak ada, login offline-nya di perangkat ini ikut dihapus.
+                // Password salah saja tidak menghapusnya.
+                if let Some(operator_id) = secrets::offline_operator_id(&state, &identifier) {
+                    if let Ok(None) = turso.reload_operator(operator_id).await {
+                        let _ = secrets::lupakan_offline_operator(&state, operator_id);
+                    }
+                }
                 return Err(err);
             }
             // Kegagalan 2FA BUKAN "cloud tidak terjangkau". Tanpa lengan ini
@@ -686,6 +712,7 @@ pub async fn desktop_login(
 
 #[tauri::command]
 pub async fn desktop_logout(state: State<'_, MobileState>) -> Result<(), CommandError> {
+    akses_publik("logout tanpa sesi tetap sah dan tidak berbuat apa pun");
     let previous = state
         .session
         .lock()
@@ -745,6 +772,7 @@ pub async fn desktop_password_recovery_with_code(
     code: String,
     new_password: String,
 ) -> Result<Value, CommandError> {
+    akses_publik("lupa password dengan kode pemulihan, dijaga rate limit login");
     ensure_login_not_locked(&state, identifier.trim())?;
     let hasil = state
         .get_turso_client()?
@@ -771,6 +799,7 @@ pub async fn desktop_password_recovery_with_code(
 pub async fn desktop_password_reset_route(
     state: State<'_, MobileState>,
 ) -> Result<Value, CommandError> {
+    akses_publik("lupa password: jalur penyerahan token");
     let route = state.get_turso_client()?.password_reset_route().await?;
     Ok(json!({ "route": route }))
 }
@@ -857,6 +886,7 @@ pub async fn desktop_password_reset_lookup(
     state: State<'_, MobileState>,
     identifier: String,
 ) -> Result<Value, CommandError> {
+    akses_publik("lupa password: cari akun, dijaga rate limit");
     state
         .get_turso_client()?
         .password_reset_lookup(&identifier)
@@ -869,6 +899,7 @@ pub async fn desktop_password_reset_confirm(
     identifier: String,
     confirmation: String,
 ) -> Result<Value, CommandError> {
+    akses_publik("lupa password: konfirmasi identitas");
     state
         .get_turso_client()?
         .password_reset_confirm(&identifier, &confirmation)
@@ -882,6 +913,7 @@ pub async fn desktop_password_reset_swap_challenge(
     challenge_token: String,
     step_index: i64,
 ) -> Result<Value, CommandError> {
+    akses_publik("lupa password: tantangan acak");
     state
         .get_turso_client()?
         .password_reset_swap_challenge(&request_id, &challenge_token, step_index)
@@ -897,6 +929,7 @@ pub async fn desktop_password_reset_verify(
     photo_base64: String,
     photo_mime: String,
 ) -> Result<Value, CommandError> {
+    akses_publik("lupa password: verifikasi foto");
     state
         .get_turso_client()?
         .password_reset_verify(
@@ -914,6 +947,7 @@ pub async fn desktop_password_reset_inspect(
     state: State<'_, MobileState>,
     token: String,
 ) -> Result<Value, CommandError> {
+    akses_publik("lupa password: periksa token sekali pakai");
     state
         .get_turso_client()?
         .password_reset_inspect(&token)
@@ -926,6 +960,7 @@ pub async fn desktop_password_reset_complete(
     token: String,
     password: String,
 ) -> Result<Value, CommandError> {
+    akses_publik("lupa password: token sekali pakai 30 menit");
     let password = Zeroizing::new(password);
     state
         .get_turso_client()?
@@ -1156,7 +1191,7 @@ pub async fn desktop_admin_disable_two_factor(
 pub async fn desktop_get_master_operators(
     state: State<'_, MobileState>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "operators.view")?;
+    wajib_superadmin(&require_permission(&state, "operators.view")?)?;
     state.get_turso_client()?.get_master_operators().await
 }
 
@@ -1165,7 +1200,7 @@ pub async fn desktop_create_operator(
     state: State<'_, MobileState>,
     draft: Value,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "operators.manage")?;
+    wajib_superadmin(&require_permission(&state, "operators.manage")?)?;
     state.get_turso_client()?.create_operator(&draft).await
 }
 
@@ -1175,7 +1210,7 @@ pub async fn desktop_update_operator(
     operator_id: i64,
     draft: Value,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "operators.manage")?;
+    wajib_superadmin(&require_permission(&state, "operators.manage")?)?;
     state
         .get_turso_client()?
         .update_operator(operator_id, &draft)
@@ -1188,6 +1223,7 @@ pub async fn desktop_delete_operator(
     operator_id: i64,
 ) -> Result<Value, CommandError> {
     let actor = require_permission(&state, "operators.manage")?;
+    wajib_superadmin(&actor)?;
     state
         .get_turso_client()?
         .delete_operator(actor.id, operator_id)
@@ -1206,7 +1242,7 @@ pub async fn desktop_create_role(
     draft: Value,
     permission_keys: Vec<String>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "roles.manage")?;
+    wajib_superadmin(&require_permission(&state, "roles.manage")?)?;
     let mut full_draft = draft;
     full_draft["permissions"] = json!(permission_keys);
     state.get_turso_client()?.create_role(&full_draft).await
@@ -1218,7 +1254,7 @@ pub async fn desktop_update_role(
     role_id: i64,
     draft: Value,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "roles.manage")?;
+    wajib_superadmin(&require_permission(&state, "roles.manage")?)?;
     state.get_turso_client()?.update_role(role_id, &draft).await
 }
 
@@ -1228,7 +1264,7 @@ pub async fn desktop_set_role_permissions(
     role_id: i64,
     permission_keys: Vec<String>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "roles.manage")?;
+    wajib_superadmin(&require_permission(&state, "roles.manage")?)?;
     state
         .get_turso_client()?
         .set_role_permissions(role_id, &permission_keys)
@@ -1240,7 +1276,7 @@ pub async fn desktop_delete_role(
     state: State<'_, MobileState>,
     role_id: i64,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "roles.manage")?;
+    wajib_superadmin(&require_permission(&state, "roles.manage")?)?;
     state.get_turso_client()?.delete_role(role_id).await
 }
 
@@ -1297,6 +1333,16 @@ pub fn desktop_generate_employee_tokens(
 ) -> Result<Value, CommandError> {
     require_permission(&state, "employees.manage")?;
     operational::generate_employee_tokens(&state)
+}
+
+/// Ganti token kartu satu personil (kartu hilang atau terfoto).
+#[tauri::command]
+pub fn desktop_rotate_employee_token(
+    state: State<'_, MobileState>,
+    id_unik: String,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "employees.manage")?;
+    operational::rotate_employee_token(&state, &id_unik)
 }
 
 #[tauri::command]
@@ -1765,6 +1811,7 @@ pub async fn desktop_update_scanner_settings(
 pub fn desktop_get_app_display_name(
     state: State<'_, MobileState>,
 ) -> Result<String, CommandError> {
+    akses_publik("nama aplikasi tampil di layar login");
     operational::get_app_display_name(&state)
 }
 
@@ -1953,7 +2000,12 @@ pub fn desktop_get_data_folder(state: State<'_, MobileState>) -> Result<Value, C
 }
 
 #[tauri::command]
-pub fn desktop_save_file(filename: String, base64_data: String) -> Result<Value, CommandError> {
+pub fn desktop_save_file(
+    state: State<'_, MobileState>,
+    filename: String,
+    base64_data: String,
+) -> Result<Value, CommandError> {
+    require_session(&state)?;
     operational::save_desktop_file(&filename, &base64_data)
 }
 
@@ -2044,6 +2096,7 @@ pub fn desktop_delete_holiday_whitelist(
 
 #[tauri::command]
 pub fn desktop_get_alfa_settings(state: State<'_, MobileState>) -> Result<Value, CommandError> {
+    require_session(&state)?;
     operational::get_alfa_settings(&state)
 }
 
@@ -2122,6 +2175,7 @@ pub fn desktop_get_attendance_audit(
 /// Tanpa `require_permission`: layar login belum punya sesi.
 #[tauri::command]
 pub fn desktop_get_public_branding(state: State<'_, MobileState>) -> Result<Value, CommandError> {
+    akses_publik("branding tampil di layar login");
     operational::get_public_branding(&state)
 }
 
@@ -2145,6 +2199,7 @@ pub fn desktop_get_id_card_template(
     state: State<'_, MobileState>,
     id: Option<String>,
 ) -> Result<Value, CommandError> {
+    require_session(&state)?;
     operational::get_id_card_template(&state, id.as_deref().unwrap_or("default_template"))
 }
 
@@ -2171,25 +2226,6 @@ pub async fn desktop_force_resync_settings(
     Ok(json!({
         "enqueue": enqueue_result,
         "status": status,
-    }))
-}
-
-#[tauri::command]
-pub async fn desktop_debug_template_sync(
-    state: State<'_, MobileState>,
-) -> Result<Value, CommandError> {
-    let local_tpl = operational::get_id_card_template(&state, "default_template")?;
-    let cloud_tpl: Option<Value> = if let Ok(turso) = state.get_turso_client() {
-        turso.query_one(
-            "SELECT id, name, orientation, front_bg_url, back_bg_url, elements_json, is_active, updated_at FROM id_card_template WHERE id = 'default_template';",
-            vec![],
-        ).await.ok().and_then(|res| res.to_objects().into_iter().next().map(|map| json!(map)))
-    } else {
-        None
-    };
-    Ok(json!({
-        "local": local_tpl,
-        "cloud": cloud_tpl,
     }))
 }
 
@@ -2363,16 +2399,63 @@ pub fn desktop_clear_turso_config(state: State<'_, MobileState>) -> Result<(), C
             "Hanya Superadmin yang berhak mereset konfigurasi database cloud.",
         ));
     }
-    secrets::clear_turso_config(&state)?;
-    storage::set_system_setting(&state.data_dir, "turso_database_url", "")?;
-    storage::set_system_setting(&state.data_dir, "turso_auth_token", "")?;
-    storage::set_system_setting(&state.data_dir, "turso_database_provider", "")?;
-    storage::set_system_setting(&state.data_dir, "turso_allow_insecure_transport", "")?;
-    *state
-        .turso_config
-        .write()
-        .map_err(|_| CommandError::internal())? = None;
-    Ok(())
+    perangkat::lupakan_database(&state)
+}
+
+/// Daftar perangkat yang pernah memakai database ini (temuan T-18). Superadmin.
+#[tauri::command]
+pub async fn desktop_list_devices(state: State<'_, MobileState>) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "settings.manage")?;
+    tolak_bukan_superadmin(&operator)?;
+    perangkat::daftar(&state).await
+}
+
+/// Cabut perangkat: pada siklus sync berikutnya perangkat itu membuang sesi
+/// dan token databasenya sendiri.
+#[tauri::command]
+pub async fn desktop_revoke_device(
+    state: State<'_, MobileState>,
+    kode_perangkat: String,
+    alasan: String,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "settings.manage")?;
+    tolak_bukan_superadmin(&operator)?;
+    perangkat::cabut(&state, &operator.username, &kode_perangkat, &alasan).await
+}
+
+/// Batalkan pencabutan. Perangkatnya tetap harus diisi ulang token database.
+#[tauri::command]
+pub async fn desktop_restore_device(
+    state: State<'_, MobileState>,
+    kode_perangkat: String,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "settings.manage")?;
+    tolak_bukan_superadmin(&operator)?;
+    perangkat::pulihkan(&state, &kode_perangkat).await
+}
+
+/// Kelola operator dan role hanya untuk Superadmin, sama dengan route Web
+/// (`requireWebPermission(…, true)`). Izinnya sendiri juga khusus Superadmin
+/// (`SUPERADMIN_ONLY_PERMISSIONS`), tetapi role lama bisa saja sudah memegangnya
+/// lewat Desktop sebelum aturan itu dieja di Rust (temuan T-31).
+fn wajib_superadmin(operator: &OperatorUser) -> Result<(), CommandError> {
+    if operator.is_superadmin {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "DESKTOP_ACCESS_DENIED",
+        "Hanya Superadmin yang dapat mengelola operator dan role.",
+    ))
+}
+
+fn tolak_bukan_superadmin(operator: &OperatorUser) -> Result<(), CommandError> {
+    if operator.is_superadmin {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "DESKTOP_ACCESS_DENIED",
+        "Daftar perangkat hanya dapat dikelola Superadmin.",
+    ))
 }
 
 // ── Perintah Struktur Akademik & Master Data Sekolah (Fase 1) ──────────────
@@ -2711,9 +2794,15 @@ pub fn desktop_get_roster_for_attendance(
 #[tauri::command]
 pub fn desktop_save_class_attendance(
     state: State<'_, MobileState>,
-    draft: Value,
+    mut draft: Value,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "class_attendance.manage")?;
+    let operator = require_permission(&state, "class_attendance.manage")?;
+    class_attendance::cakupkan_draft(
+        &mut draft,
+        &operator,
+        class_attendance::IZIN_PRESENSI_SEMUA_GURU,
+    )?;
+    class_attendance::periksa_tanggal_presensi(&state, &draft, &operator)?;
     class_attendance::save_class_attendance(&state, &draft)
 }
 
@@ -2721,9 +2810,17 @@ pub fn desktop_save_class_attendance(
 #[tauri::command]
 pub fn desktop_save_class_attendance_gabungan(
     state: State<'_, MobileState>,
-    drafts: Vec<Value>,
+    mut drafts: Vec<Value>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "class_attendance.manage")?;
+    let operator = require_permission(&state, "class_attendance.manage")?;
+    for draft in &mut drafts {
+        class_attendance::cakupkan_draft(
+            draft,
+            &operator,
+            class_attendance::IZIN_PRESENSI_SEMUA_GURU,
+        )?;
+        class_attendance::periksa_tanggal_presensi(&state, draft, &operator)?;
+    }
     class_attendance::save_class_attendance_gabungan(&state, &drafts)
 }
 
@@ -3086,6 +3183,18 @@ pub fn desktop_loan_decide(
     id_akun_kas: Option<String>,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "loan.approve")?;
+    if let Some((diajukan_oleh, id_karyawan)) = loan::pencatat_dan_peminjam(&state, &id_pinjaman)? {
+        if let Some(alasan) = loan::pemutus_kasbon_ditolak(
+            &aksi,
+            &operator.username,
+            operator.id_karyawan.as_deref(),
+            operator.is_superadmin,
+            &diajukan_oleh,
+            &id_karyawan,
+        ) {
+            return Err(CommandError::new("VALIDATION_ERROR", alasan));
+        }
+    }
     loan::decide_loan(
         &state,
         &operator.username,
@@ -6380,9 +6489,10 @@ pub fn desktop_get_assessment(
 #[tauri::command]
 pub fn desktop_save_assessment(
     state: State<'_, MobileState>,
-    draft: Value,
+    mut draft: Value,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "grades.manage")?;
+    let operator = require_permission(&state, "grades.manage")?;
+    super::grades::cakupkan_penilaian(&state, &mut draft, &operator)?;
     super::grades::save_assessment(&state, &draft)
 }
 
@@ -6392,7 +6502,8 @@ pub fn desktop_save_scores(
     state: State<'_, MobileState>,
     draft: Value,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "grades.manage")?;
+    let operator = require_permission(&state, "grades.manage")?;
+    super::grades::cakupkan_nilai(&state, &draft, &operator)?;
     super::grades::save_scores(&state, &draft)
 }
 
@@ -6577,8 +6688,10 @@ pub async fn desktop_get_content_images(
 #[tauri::command]
 pub fn desktop_open_external_url(
     #[allow(unused_variables)] app: tauri::AppHandle,
+    state: State<'_, MobileState>,
     url: String,
 ) -> Result<(), CommandError> {
+    require_session(&state)?;
     let trimmed = url.trim();
     // `tel:` ikut diizinkan supaya tombol telepon bisa menyerahkan nomornya ke
     // aplikasi panggilan bawaan sistem, bukan ditolak di gerbang ini.

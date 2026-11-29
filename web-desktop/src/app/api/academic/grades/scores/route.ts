@@ -10,6 +10,7 @@ import {
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import { periksaCakupanNilai } from "@/lib/services/cakupan-guru";
 import { saveScores } from "@/lib/services/grades";
 import type { SimpanNilaiDraft } from "@/types/grades";
 
@@ -18,11 +19,14 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "grades.manage");
+    const actor = await requireWebPermission(request, "grades.manage");
     await ensureServerDatabaseInitialized();
 
     const draft = await readJsonBody<SimpanNilaiDraft>(request);
-    const hasil = await saveScores(getServerDatabase(), draft);
+    const client = getServerDatabase();
+    // T-34: tanpa izin semua guru, hanya penilaian dari tugas sendiri.
+    await periksaCakupanNilai(client, actor, String(draft.id_penilaian ?? ""));
+    const hasil = await saveScores(client, draft);
     return noStoreJson({ sukses: true, ...hasil });
   } catch (error) {
     return toApiErrorResponse(error);

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getReadyPublicDatabase } from "@/lib/server/db";
+import { aksesPublik } from "@/lib/server/http/request-security";
 import { readContentImage } from "@/lib/services/gambar-konten";
-
 export const runtime = "nodejs";
 
 /**
@@ -16,6 +16,7 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  aksesPublik("gambar konten situs publik");
   const { id } = await params;
   try {
     const gambar = await readContentImage(await getReadyPublicDatabase(), id);

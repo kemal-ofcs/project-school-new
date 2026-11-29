@@ -73,23 +73,29 @@ export async function hashPassword(password: string) {
   return hashPasswordValue(password);
 }
 
-// Hanya untuk password legacy yang sudah berhasil diverifikasi. Kebijakan
-// kekuatan tetap berlaku pada pembuatan atau perubahan password baru.
+// Hanya untuk hash PBKDF2 beriterasi lama yang sudah berhasil diverifikasi.
+// Kebijakan kekuatan tetap berlaku pada pembuatan atau perubahan password baru.
 export function hashVerifiedPasswordForUpgrade(password: string) {
   return hashPasswordValue(password);
 }
 
+/** Iterasi minimum yang masih diterima. Sama dengan `MIN_PBKDF2_ITERATIONS` di `turso.rs`. */
+export const MIN_PASSWORD_ITERATIONS = 100_000;
+
 export async function verifyPassword(password: string, storedValue: string) {
   const [scheme, iterationsRaw, saltRaw, hashRaw] = storedValue.split("$");
+  // Nilai tersimpan yang bukan hash PBKDF2 selalu ditolak (temuan T-23).
+  // Dulu nilai itu dibandingkan sebagai teks polos; akun lama seperti itu
+  // dipulihkan lewat Lupa Password.
   if (scheme !== PASSWORD_SCHEME || !iterationsRaw || !saltRaw || !hashRaw) {
-    return {
-      valid: storedValue === password,
-      needsUpgrade: storedValue === password,
-    };
+    return { valid: false, needsUpgrade: false };
   }
 
   const iterations = Number(iterationsRaw);
-  if (!Number.isSafeInteger(iterations) || iterations < 100_000) {
+  if (
+    !Number.isSafeInteger(iterations) ||
+    iterations < MIN_PASSWORD_ITERATIONS
+  ) {
     return { valid: false, needsUpgrade: false };
   }
 

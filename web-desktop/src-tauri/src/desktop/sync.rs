@@ -20,7 +20,7 @@ use super::{
 /// `CURRENT_SCHEMA_VERSION` di `web-desktop/src/lib/db-schema.ts` setiap kali
 /// migrasi baru ditambahkan, karena keduanya membaca tabel `schema_migration`
 /// yang sama di Turso.
-pub const CLIENT_SCHEMA_VERSION: i64 = 75;
+pub const CLIENT_SCHEMA_VERSION: i64 = 77;
 
 /// Hanya `cloud > client` yang berbahaya; `cloud <= client` adalah kondisi normal.
 fn is_client_schema_outdated(cloud_version: i64) -> bool {
@@ -2104,6 +2104,11 @@ pub fn snapshot_table_by_name(table: &str) -> Option<&'static SnapshotTable> {
 impl SnapshotTable {
     pub fn entity_column(&self) -> &'static str {
         self.entity_column
+    }
+
+    /// Kolom yang disinkronkan; dipakai trigger penjaga dan jejak di cloud.
+    pub fn columns(&self) -> &'static [&'static str] {
+        self.columns
     }
 
     #[cfg(test)]
@@ -4192,6 +4197,17 @@ pub async fn synchronize(state: &DesktopState) -> Result<DesktopSyncStatus, Comm
     // di perangkatnya. Sisi web sudah memeriksa `rbac_revision` pada setiap
     // request; perangkat memeriksanya sekali per siklus sinkronisasi.
     enforce_rbac_revision(state).await;
+    // Perangkat yang dicabut Superadmin membuang sesi dan token-nya (T-18).
+    super::perangkat::tegakkan(state).await;
+    // Jam acuan scanner dari jam database (T-02). Hanya bila tarikan berhasil:
+    // itulah bukti database terjangkau saat ini.
+    if pulled.is_ok() {
+        if let Ok(turso) = state.get_turso_client() {
+            if let Ok(jam) = turso.database_unix_seconds().await {
+                super::scanner::catat_jam_acuan(jam);
+            }
+        }
+    }
 
     // Pemangkasan antrean notifikasi yang sudah selesai. Dijalankan SETELAH
     // push supaya baris yang baru saja diantre sempat terkirim lebih dulu, dan
@@ -4282,6 +4298,9 @@ async fn enforce_rbac_revision(state: &DesktopState) {
                     *guard = None;
                 }
             }
+            // Akun nonaktif juga kehilangan login offline-nya di perangkat
+            // ini (T-27); tanpa ini ia cukup memutus jaringan untuk masuk lagi.
+            let _ = super::secrets::lupakan_offline_operator(state, operator_id);
             storage::audit(
                 &state.data_dir,
                 Some(operator_id),

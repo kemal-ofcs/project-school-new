@@ -1582,6 +1582,52 @@ pub async fn desktop_save_bpjs_rules(
     Ok(true)
 }
 
+/// Sesi berhonor (jurnal berparaf) yang perlu ditinjau penyetuju gaji: tidak
+/// cocok dengan `jadwal_mengajar` dan bukan tugas pengganti (`hr_jp_penanganan`,
+/// T-32), jatuh pada hari libur, atau gurunya tidak punya scan masuk hari itu
+/// (T-36). Tidak ditolak otomatis: pengganti dadakan dan kelas gabungan sah.
+/// Kembar `SESI_LUAR_JADWAL_SQL` di `validations/cakupan-guru.ts`.
+const SESI_LUAR_JADWAL_SQL: &str = "SELECT pm.id_presensi_mapel, pm.id_guru, COALESCE(m.nama, pm.id_guru) AS nama_guru, pm.tanggal, pm.jam_ke, COALESCE(r.nama_rombel, pm.id_rombel) AS nama_rombel, COALESCE(mp.nama_mapel, pm.id_mapel) AS nama_mapel, CASE WHEN NOT EXISTS (SELECT 1 FROM jadwal_mengajar jd WHERE jd.id_guru = pm.id_guru AND jd.id_rombel = pm.id_rombel AND jd.id_mapel = pm.id_mapel AND jd.jam_ke = pm.jam_ke AND jd.id_tahun_ajaran = pm.id_tahun_ajaran AND jd.hari = (CASE WHEN strftime('%w', pm.tanggal) = '0' THEN 7 ELSE CAST(strftime('%w', pm.tanggal) AS INTEGER) END)) AND NOT EXISTS (SELECT 1 FROM hr_jp_penanganan h WHERE h.tanggal = pm.tanggal AND h.id_guru_pengganti = pm.id_guru AND h.jam_ke = pm.jam_ke AND COALESCE(h.id_rombel, pm.id_rombel) = pm.id_rombel) THEN 1 ELSE 0 END AS luar_jadwal, CASE WHEN EXISTS (SELECT 1 FROM tbl_hari_libur hl WHERE hl.tanggal = pm.tanggal AND COALESCE(hl.status_aktif, 1) = 1) THEN 1 ELSE 0 END AS hari_libur, CASE WHEN NOT EXISTS (SELECT 1 FROM absensi_harian ah WHERE ah.id_karyawan = pm.id_guru AND ah.tanggal = pm.tanggal AND COALESCE(TRIM(ah.jam_masuk), '') <> '') THEN 1 ELSE 0 END AS tanpa_scan_masuk FROM presensi_mapel pm LEFT JOIN master_data m ON m.id_unik = pm.id_guru LEFT JOIN akademik_rombel r ON r.id_rombel = pm.id_rombel LEFT JOIN akademik_mapel mp ON mp.id_mapel = pm.id_mapel WHERE pm.tanggal >= ? AND pm.tanggal <= ? AND EXISTS (SELECT 1 FROM jurnal_mengajar j WHERE j.id_presensi_mapel = pm.id_presensi_mapel AND j.paraf_at IS NOT NULL AND TRIM(j.paraf_at) <> '') AND ((NOT EXISTS (SELECT 1 FROM jadwal_mengajar jd WHERE jd.id_guru = pm.id_guru AND jd.id_rombel = pm.id_rombel AND jd.id_mapel = pm.id_mapel AND jd.jam_ke = pm.jam_ke AND jd.id_tahun_ajaran = pm.id_tahun_ajaran AND jd.hari = (CASE WHEN strftime('%w', pm.tanggal) = '0' THEN 7 ELSE CAST(strftime('%w', pm.tanggal) AS INTEGER) END)) AND NOT EXISTS (SELECT 1 FROM hr_jp_penanganan h WHERE h.tanggal = pm.tanggal AND h.id_guru_pengganti = pm.id_guru AND h.jam_ke = pm.jam_ke AND COALESCE(h.id_rombel, pm.id_rombel) = pm.id_rombel)) OR EXISTS (SELECT 1 FROM tbl_hari_libur hl WHERE hl.tanggal = pm.tanggal AND COALESCE(hl.status_aktif, 1) = 1) OR NOT EXISTS (SELECT 1 FROM absensi_harian ah WHERE ah.id_karyawan = pm.id_guru AND ah.tanggal = pm.tanggal AND COALESCE(TRIM(ah.jam_masuk), '') <> '')) ORDER BY pm.tanggal, nama_guru, CAST(pm.jam_ke AS INTEGER) ASC, pm.jam_ke ASC LIMIT 1000;";
+
+/// Laporan sesi mengajar di luar jadwal untuk satu periode payroll.
+#[tauri::command]
+pub async fn desktop_payroll_sesi_luar_jadwal(
+    state: State<'_, MobileState>,
+    period_start: String,
+    period_end: String,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "payroll.view")?;
+    let conn = storage::database(&state.data_dir)?;
+    sesi_luar_jadwal(&conn, &period_start, &period_end)
+}
+
+pub(crate) fn sesi_luar_jadwal(
+    conn: &Connection,
+    period_start: &str,
+    period_end: &str,
+) -> Result<Value, CommandError> {
+    let mut stmt = conn
+        .prepare(SESI_LUAR_JADWAL_SQL)
+        .map_err(|_| CommandError::internal())?;
+    let rows = stmt
+        .query_map(params![period_start, period_end], |row| {
+            Ok(json!({
+                "id_presensi_mapel": row.get::<_, String>(0)?,
+                "id_guru": row.get::<_, String>(1)?,
+                "nama_guru": row.get::<_, String>(2)?,
+                "tanggal": row.get::<_, String>(3)?,
+                "jam_ke": row.get::<_, String>(4)?,
+                "nama_rombel": row.get::<_, String>(5)?,
+                "nama_mapel": row.get::<_, String>(6)?,
+                "luar_jadwal": row.get::<_, i64>(7)? == 1,
+                "hari_libur": row.get::<_, i64>(8)? == 1,
+                "tanpa_scan_masuk": row.get::<_, i64>(9)? == 1,
+            }))
+        })
+        .map_err(|_| CommandError::internal())?;
+    Ok(json!(rows.filter_map(Result::ok).collect::<Vec<_>>()))
+}
+
 #[tauri::command]
 pub async fn desktop_get_payroll_recap(
     state: State<'_, MobileState>,

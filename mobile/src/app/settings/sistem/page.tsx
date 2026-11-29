@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { DatabaseBackupCard } from "@/components/DatabaseBackupCard";
 import { MailSettingsCard } from "@/components/MailSettingsCard";
 import { MobileAppShell } from "@/components/MobileAppShell";
+import { PerangkatTerdaftarCard } from "@/components/PerangkatTerdaftarCard";
 import { CompanyProfileCard } from "@/components/settings/CompanyProfileCard";
 import { BackHeader } from "@/components/ui/HubRow";
 import { Icon } from "@/components/ui/Icon";
@@ -674,6 +675,10 @@ export default function SistemInfrastrukturPage() {
 
         {user?.isSuperadmin ? (
           <DatabaseBackupCard provider={tursoProvider} />
+        ) : null}
+
+        {user?.isSuperadmin && tursoProvider !== "local_file" ? (
+          <PerangkatTerdaftarCard />
         ) : null}
 
         {/* Pusat Sinkronisasi Shortcut (area sync) */}

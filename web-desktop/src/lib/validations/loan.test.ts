@@ -6,7 +6,9 @@ import {
   isValidPeriode,
   komponenKasbon,
   PESAN_BATAL_DIPOTONG_GAJI,
+  PESAN_KASBON_SENDIRI,
   type PinjamanDraft,
+  pemutusKasbonDitolak,
   pinjamanDraftSchema,
   potongKasbon,
   susunJurnalPayroll,
@@ -78,6 +80,45 @@ describe("validatePinjaman", () => {
       "Keterangan maksimal 100 karakter.",
     );
   });
+});
+
+// Vektor kembar `pemutus_kasbon_ditolak_kembar` di `loan.rs` (temuan T-33).
+describe("pemutusKasbonDitolak", () => {
+  const kasus: Array<
+    [string, string, string | null, boolean, string, string, boolean]
+  > = [
+    // aksi, pemutus, idKaryawanPemutus, superadmin, diajukanOleh, peminjam, ditolak
+    ["setujui", "bendahara", "K1", false, "admin", "K2", false],
+    ["setujui", "bendahara", "K1", false, "bendahara", "K2", true],
+    ["setujui", "bendahara", "K1", false, "admin", "K1", true],
+    ["setujui", "bendahara", null, false, "admin", "K1", false],
+    ["setujui", "BENDAHARA", "K1", false, " bendahara ", "K2", true],
+    ["setujui", "bendahara", "K1", true, "bendahara", "K1", false],
+    ["tolak", "bendahara", "K1", false, "bendahara", "K1", false],
+    ["setujui", "bendahara", "  ", false, "admin", "  ", false],
+  ];
+  for (const [
+    aksi,
+    pemutus,
+    idK,
+    superadmin,
+    oleh,
+    peminjam,
+    ditolak,
+  ] of kasus) {
+    test(`${aksi} oleh ${pemutus}/${idK}/${superadmin} atas ${oleh}/${peminjam}`, () => {
+      const hasil = pemutusKasbonDitolak({
+        aksi,
+        pemutus,
+        pemutusIdKaryawan: idK,
+        superadmin,
+        diajukanOleh: oleh,
+        idKaryawanPinjaman: peminjam,
+      });
+      expect(hasil === PESAN_KASBON_SENDIRI).toBe(ditolak);
+      expect(hasil === null).toBe(!ditolak);
+    });
+  }
 });
 
 describe("aturanKeputusan", () => {

@@ -169,6 +169,49 @@ pub fn validate_pinjaman(draft: &PinjamanDraft) -> Result<PinjamanValid, String>
 pub const PESAN_BATAL_DIPOTONG_GAJI: &str =
     "Kasbon ini sedang dipotong di proses gaji yang belum dibayar. Tolak proses gaji itu dulu.";
 
+pub const PESAN_KASBON_SENDIRI: &str =
+    "Kasbon milik atau catatan Anda sendiri harus disetujui orang lain.";
+
+fn sama_orang(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// Persetujuan kasbon ditolak bila pemutusnya peminjam atau pencatat kasbon
+/// itu, kecuali Superadmin (temuan T-33). Hanya `setujui` yang diperiksa.
+/// Cermin `pemutusKasbonDitolak` di `validations/loan.ts`, vektor sama.
+pub fn pemutus_kasbon_ditolak(
+    aksi: &str,
+    pemutus: &str,
+    pemutus_id_karyawan: Option<&str>,
+    superadmin: bool,
+    diajukan_oleh: &str,
+    id_karyawan_pinjaman: &str,
+) -> Option<&'static str> {
+    if aksi != "setujui" || superadmin {
+        return None;
+    }
+    let peminjam = pemutus_id_karyawan
+        .filter(|id| !id.trim().is_empty())
+        .is_some_and(|id| sama_orang(id, id_karyawan_pinjaman));
+    let pencatat = sama_orang(pemutus, diajukan_oleh);
+    (peminjam || pencatat).then_some(PESAN_KASBON_SENDIRI)
+}
+
+/// Pencatat dan peminjam sebuah kasbon, untuk `pemutus_kasbon_ditolak`.
+pub fn pencatat_dan_peminjam(
+    state: &MobileState,
+    id_pinjaman: &str,
+) -> Result<Option<(String, String)>, CommandError> {
+    storage::database(&state.data_dir)?
+        .query_row(
+            "SELECT diajukan_oleh, id_karyawan FROM keu_pinjaman WHERE id_pinjaman = ?;",
+            params![id_pinjaman],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(db_error)
+}
+
 /// Cermin `aturanKeputusan`: status baru, atau alasan penolakan.
 pub fn aturan_keputusan(
     status: &str,
@@ -1354,6 +1397,29 @@ mod tests {
             galat(json!({ "keterangan": "k".repeat(101) })).as_deref(),
             Some("Keterangan maksimal 100 karakter.")
         );
+    }
+
+    /// Vektor kembar `pemutusKasbonDitolak` di `validations/loan.test.ts` (T-33).
+    #[test]
+    fn pemutus_kasbon_ditolak_kembar() {
+        // (aksi, pemutus, id_karyawan_pemutus, superadmin, diajukan_oleh, peminjam, ditolak)
+        let kasus = [
+            ("setujui", "bendahara", Some("K1"), false, "admin", "K2", false),
+            ("setujui", "bendahara", Some("K1"), false, "bendahara", "K2", true),
+            ("setujui", "bendahara", Some("K1"), false, "admin", "K1", true),
+            ("setujui", "bendahara", None, false, "admin", "K1", false),
+            ("setujui", "BENDAHARA", Some("K1"), false, " bendahara ", "K2", true),
+            ("setujui", "bendahara", Some("K1"), true, "bendahara", "K1", false),
+            ("tolak", "bendahara", Some("K1"), false, "bendahara", "K1", false),
+            ("setujui", "bendahara", Some("  "), false, "admin", "  ", false),
+        ];
+        for (aksi, pemutus, id, superadmin, oleh, peminjam, ditolak) in kasus {
+            assert_eq!(
+                pemutus_kasbon_ditolak(aksi, pemutus, id, superadmin, oleh, peminjam).is_some(),
+                ditolak,
+                "{aksi} {pemutus}/{id:?}/{superadmin} atas {oleh}/{peminjam}"
+            );
+        }
     }
 
     #[test]

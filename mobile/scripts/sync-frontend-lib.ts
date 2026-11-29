@@ -37,6 +37,8 @@ const filesToCopy = [
   "components/AutoTelegramRunner.tsx",
   "components/AutoPemberitahuanRunner.tsx",
   "components/AutoSyncRunner.tsx",
+  // Audit keamanan Fase 1b: daftar perangkat dan sakelar cabut (T-18).
+  "components/PerangkatTerdaftarCard.tsx",
   // Bel sekolah per perangkat (v60): runner di shell dan panel pengaturannya.
   "components/BelSekolahRunner.tsx",
   "components/BelPerangkatPanel.tsx",

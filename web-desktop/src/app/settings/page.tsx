@@ -9,6 +9,7 @@ import { DatabaseBackupCard } from "@/components/DatabaseBackupCard";
 import { LicenseCard } from "@/components/license/LicenseCard";
 import { MailSettingsCard } from "@/components/MailSettingsCard";
 import { PasswordRecoveryCard } from "@/components/PasswordRecoveryCard";
+import { PerangkatTerdaftarCard } from "@/components/PerangkatTerdaftarCard";
 import { BankTransferCard } from "@/components/settings/BankTransferCard";
 import { DataPemotongCard } from "@/components/settings/DataPemotongCard";
 import { GeofencingCard } from "@/components/settings/GeofencingCard";
@@ -1447,6 +1448,12 @@ export default function SettingsPage() {
           peramban tetap sama. */}
             {isHydrated && isSuperadmin && isDesktopRuntime() ? (
               <DatabaseBackupCard provider={tursoProvider} />
+            ) : null}
+
+            {/* Mode Database Lokal tidak punya database bersama yang perlu
+          dijaga dari perangkat lain. */}
+            {isHydrated && isSuperadmin && tursoProvider !== "local_file" ? (
+              <PerangkatTerdaftarCard />
             ) : null}
 
             {showSyncCard ? (

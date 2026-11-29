@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getReadyPublicDatabase } from "@/lib/server/db";
+import { aksesPublik } from "@/lib/server/http/request-security";
 import { readArticleCoverBySlug } from "@/lib/services/content";
-
 export const runtime = "nodejs";
 
 /**
@@ -23,6 +23,7 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
+  aksesPublik("gambar sampul berita situs publik");
   const { slug } = await params;
 
   try {

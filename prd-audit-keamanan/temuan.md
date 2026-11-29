@@ -1,0 +1,63 @@
+# Register temuan audit keamanan
+
+Induk: `../prd-audit-keamanan.md`. Satu baris per temuan; status diperbarui di tempat, bukan
+ditambah baris baru. Inventaris titik masuk: `inventaris.md` (dihasilkan skrip).
+
+Status: `Terbuka` · `Diputuskan: <huruf>` · `Diperbaiki (<commit>)` · `Sebagian` · `Diterima (alasan)`.
+Kolom **Prs** = relevan untuk port ke `C:\dev\perusahaan` (Q-4).
+
+| # | Fase | Sev. | Masalah | Lokasi | Aktor | Status | Prs |
+|---|---|---|---|---|---|---|---|
+| T-01 | 1 | Tinggi | Token database penuh di setiap perangkat; RBAC hanya di klien | `commands.rs:40`, `secrets.rs` | Pemegang perangkat | Diputuskan: Q-1 (a) mitigasi berlapis | ya |
+| T-02 | 4 | Tinggi | Jam scan dari jam OS perangkat; cloud menyalin `timestamp_scan` apa adanya | `scanner.rs:795`, `turso.rs:12738` | Operator/pegawai | Diperbaiki (belum di-commit): jam acuan dari sync + `Instant`, tolak > 5 menit (juga offline selama aplikasi terbuka), tandai di `catatan_sistem` tanpa acuan | ya |
+| T-03 | 4 | Sedang | Geofence memakai koordinat dari JS, tanpa deteksi lokasi palsu | `mobile/.../scanner.rs:1357` | Pegawai | Diterima (2026-11-29): deteksi lokasi palsu butuh plugin Android native, proyek terpisah | ya |
+| T-04 | 1, 5 | Sedang | Append-only hanya dijaga kode; tanpa trigger di database | `sync.rs:2018` | Bendahara + pemegang perangkat | Diperbaiki (belum di-commit): trigger cloud ber-`WHEN` (upsert identik lolos); trigger lokal tidak dipasang, lihat catatan di bawah | ya |
+| T-05 | 0 | Sedang | Tidak ada gate penjaga sesi/izin untuk command Tauri dan handler route | `scripts/` | — | Diperbaiki (belum di-commit): `audit:command-guard`, `audit:route-auth` | ya |
+| T-06 | 0 | Rendah | `desktop_debug_template_sync` tanpa sesi di build rilis | `commands.rs` | Siapa pun di WebView | Diperbaiki (belum di-commit): command, izin `build.rs`, capability, dan berkas izin otomatisnya dihapus | ya |
+| T-07 | 0, 1 | Rendah | `desktop_save_file` tanpa sesi, tanpa batas ekstensi/ukuran | `commands.rs`, `operational.rs:1752` | Siapa pun di WebView | Diperbaiki (belum di-commit): sesi wajib, 14 ekstensi, maks 50 MB | ya |
+| T-08 | 4 | Keputusan | QR personil berisi token tetap; foto kartu cukup untuk titip absen | `scanner.rs:1144` | Rekan kerja | Diterima (2026-11-29) bersama T-16: foto, wajah, jam acuan, dan "Ganti token kartu" (belum di-commit) | ya |
+| T-09 | 0 | Rendah | `mobile_share_file`, `mobile_save_file_to_device` tanpa sesi | `mobile/.../share.rs` | Siapa pun di WebView | Diperbaiki (belum di-commit): `require_session` | — |
+| T-10 | 0, 3 | Rendah | `desktop_get_alfa_settings`, `desktop_get_id_card_template`, `desktop_open_external_url` tanpa sesi; Web menuntut `home.view` / `employees.manage` | `commands.rs` | Siapa pun di WebView | Sebagian: `require_session` (Fase 0); paritas izin di Fase 3 | ya |
+| T-11 | 3 | Info | 18 kandidat beda izin command ↔ route dan 1 beda publik (lihat `inventaris.md`) | `inventaris.md` | — | Terbuka | ya |
+| T-12 | 8 | Sedang | `libsqlite3-sys` 0.38.2 (lewat `rusqlite` 0.40.2) terkena RUSTSEC-2026-0459 (CVE SQLite C); relevan saat membuka berkas database dari luar (restore, migrasi) | `Cargo.lock` Desktop + Mobile | Pencuri/penyusup cadangan | Terbuka | ya |
+| T-13 | 8 | Rendah | `crypto-bigint` 0.5.5 (lewat `k256` ← stronghold) RUSTSEC-2026-0387 timing; terkait upgrade stronghold yang ditahan | `Cargo.lock` Desktop | — | Terbuka | — |
+| T-14 | 8 | Info | `zip` 8.6 (8 advisory, sampai 9.1) hanya build-dependency `libsodium-sys-stable`; tidak ada di runtime | `Cargo.lock` Desktop | Rantai pasok build | Terbuka | — |
+| T-16 | 1, 4 | Tinggi | SQLite lokal tidak terenkripsi menyimpan `token_absensi` + `qr_code` SEMUA personil; siapa pun yang bisa membaca berkas profil perangkat bisa membuat QR orang lain, tanpa kunci vault | `storage.rs:12`, `sync.rs:98` | Pemegang perangkat, akun lab bersama | Diterima (2026-11-29): hash di perangkat hanya melindungi salinan folder (token cloud tetap terbaca lewat vault, T-01) dan berisiko menimpa token cloud lewat `ensure_scan_token`; diganti fitur "Ganti token kartu" per personil (belum di-commit) | ya |
+| T-17 | 1, 2 | Sedang | Hash password wali (`wali_kredensial.password_hash`) ikut tertarik ke setiap perangkat; perangkat hanya butuh "ada/tidak" dan `changed_at` | `sync.rs:660`, `academic.rs:2420` | Pemegang perangkat | Diperbaiki (belum di-commit): snapshot mengirim `'' AS password_hash` | — |
+| T-18 | 1 | Sedang | Satu token `rw` tanpa `exp` dipakai bersama server dan semua perangkat; mencabut satu perangkat = rotasi semua. sqld dan Turso tidak bisa mencabut satu token | `deploy/buat-token-database.mjs:15` | Perangkat hilang, staf keluar | Diperbaiki (belum di-commit, v76): `perangkat_terdaftar` + sakelar cabut + langkah di `deploy/README.md`; tetap terbatas pada token yang belum tersalin | ya |
+| T-19 | 1, 8 | Sedang | Mode `local_file`: ekspor `.sppgbak` boleh tanpa passphrase, padahal isinya seluruh hub (hash password operator, `totp_secret`, data pribadi HRIS) | `portability.rs:238` | Pencuri cadangan | Diperbaiki (belum di-commit): frasa sandi wajib, minimal 8 karakter, Rust + kedua UI | ya |
+| T-20 | 1 | Sedang | CSP Mobile `connect-src … https:* http:*` melanggar `references/07`; jalur kirim data keluar bila ada XSS | `mobile/src-tauri/tauri.conf.json:25` | Penyerang XSS | Diperbaiki (belum di-commit): `https:* http:*` dihapus; belum diuji di emulator | — |
+| T-21 | 1 | Sedang | Tidak ada jejak "siapa mengubah apa" di cloud; hanya kolom per domain (`dibuat_oleh`) dan `desktop_security_audit` yang tinggal di perangkat | `storage.rs:2940`, `db-schema.ts` | Orang dalam | Diperbaiki (belum di-commit): `jejak_mutasi` + trigger untuk 30 tabel snapshot, `master_operator`, `app_role` | ya |
+| T-22 | 1 | Info | Vault Mobile/Linux memakai kunci v2 yang diturunkan dari `device_id` di folder yang sama; di Android hanya dilindungi sandbox aplikasi (root = token) | `secrets.rs:63` | Pemilik HP ter-root | Diterima (2026-11-29): sandbox Android; Android Keystore bisa menyusul | — |
+| T-23 | 2 | Sedang | Verifikasi password menerima teks polos bila hash tersimpan bukan PBKDF2/Argon2; batas iterasi minimum beda (TS 100.000, Rust 1.000) | `auth/password.ts:84`, `turso.rs:18054` | Pembaca database, akun lama | Diperbaiki (belum di-commit): fallback dihapus TS + Rust, minimum 100.000 | ya |
+| T-24 | 2, 3 | Sedang | Pemegang `password_reset.approve` bisa mengambil alih akun non-Superadmin berizin lebih tinggi: ajukan lupa password atas nama target dengan wajah sendiri, lalu setujui sendiri | `server/auth/password-reset.ts:454` + kembaran Rust | Admin peninjau | Diperbaiki (belum di-commit): `RESET_TARGET_IZIN_LEBIH_SQL` kembar + vektor | ya |
+| T-25 | 2 | Sedang | Rate limit login Web tanpa batas per akun lepas dari IP; login sukses menghapus penghitung per IP, sehingga satu akun sah bisa mereset kuota untuk menyemprot akun lain | `auth/login-rate-limit.ts:126` | Orang luar, orang dalam | Diperbaiki (belum di-commit): kunci akun lintas IP 20/15 menit, IP hanya dikurangi satu saat sukses | ya |
+| T-26 | 2 | Rendah | Kode TOTP bisa dipakai ulang selama jendelanya berlaku; langkah terakhir tidak dicatat | `security/totp.ts`, `turso.rs:7100` | Pengintip layar | Diperbaiki (belum di-commit, v77): `totp_last_step` + klaim atomik | ya |
+| T-27 | 2 | Rendah | Cache login offline tidak dihapus saat cloud menyatakan akun nonaktif; staf yang dinonaktifkan bisa memutus jaringan lalu masuk offline sampai cache kedaluwarsa | `commands.rs:560`, `sync.rs:4281` | Staf yang dinonaktifkan | Diperbaiki (belum di-commit): snapshot offline dihapus saat cloud memastikan akun nonaktif | ya |
+| T-28 | 2 | Info | Command provisioning hanya menuntut "belum ada sesi", jadi perangkat terkonfigurasi di layar login bisa ditimpa databasenya lewat skrip WebView; tidak menambah kemampuan di luar T-01 | `commands.rs:264` | Pemegang perangkat | Diterima (2026-11-29): menutupnya berisiko mengunci perangkat yang konfigurasinya rusak; tercakup T-01 | — |
+| T-29 | 2 | Rendah | Login password wali dibatasi per IP saja; password terbitan 10 karakter acak sehingga tebakan tidak realistis | `web-public/.../wali/masuk/route.ts:46`, `academic.rs:2381` | Orang luar | Diterima (2026-11-29): password terbitan 10 karakter acak | — |
+| T-32 | 3, 4 | Tinggi | Presensi kelas menerima `id_guru`, rombel, mapel, dan jam dari payload tanpa cakupan; jurnal diparaf otomatis oleh penyimpannya. Guru pemegang `class_attendance.manage` + `teaching_journal.manage` bisa membuat sesi fiktif atas namanya sendiri dan honor JP ikut terhitung | `class_attendance.rs:1259`, `teaching_journal.rs:215`, `payroll/commands.rs:606` | Guru | Diperbaiki (belum di-commit): izin `class_attendance.manage_all` + `id_guru` dari sesi + laporan sesi di luar jadwal di halaman Payroll | ya |
+| T-31 | 3 | Sedang | Desktop: kelola role/operator hanya menuntut izinnya (bukan Superadmin) dan `set_role_permissions` Rust tidak membuang izin khusus Superadmin; Web menolak keduanya | `commands.rs:1197`, `commands.rs:1260`, `turso.rs:9069` vs `role-admin.ts:257` | Admin | Diperbaiki (belum di-commit): `wajib_superadmin` di 8 command + penyaring Rust | ya |
+| T-33 | 3, 5 | Sedang | Kasbon: pemutus tidak diperiksa terhadap peminjam (`id_karyawan`) maupun pencatat (`diajukan_oleh`) | `loan.rs:731` + kembaran TS | Bendahara | Diperbaiki (belum di-commit): `pemutus_kasbon_ditolak` kembar di gerbang | ya |
+| T-34 | 3, 6 | Sedang | Nilai: `save_scores`/`save_assessment` tanpa cakupan mapel/rombel; pemegang `grades.manage` bisa mengubah nilai mapel guru lain | `commands.rs:6443`, `grades.rs` | Guru | Diperbaiki (belum di-commit): izin `grades.manage_all` + `NILAI_CAKUPAN_SQL` | — |
+| T-30 | 3 | Sedang | Web `/api/attendance-audit` menjalankan `generateAlfaHarian` (menulis data alfa) dengan izin baca `attendance_audit.view`; Desktop menuntut `alfa.trigger` | `api/attendance-audit/route.ts:16`, `services/alfa-audit.ts:534` | Pemegang izin lihat | Diperbaiki (belum di-commit): route menuntut `alfa.trigger` | ya |
+| T-35 | 3 | Info | "Slip saya" menuntut `payroll.view`, izin yang juga memperlihatkan gaji semua orang; `mobile_get_my_payroll_slips` menerima `idKaryawan` dari JS | `mobile/.../payroll.rs:31` | — | Diterima (2026-11-29): usulan fitur "slip saya" berizin sempit, di luar audit | — |
+| T-36 | 4, 3 | Tinggi | Tanggal presensi kelas hanya diperiksa tidak kosong: guru bisa mencatat sesi pada slot jadwalnya untuk tanggal lampau mana pun (libur, cuti, tidak masuk) dan honor JP terhitung; laporan sesi di luar jadwal tidak menangkapnya | `class_attendance.rs:1308` | Guru | Diperbaiki (belum di-commit): batas tanggal 7 hari tanpa `class_attendance.manage_all` + laporan payroll menandai hari libur dan tanpa scan masuk | ya |
+| T-37 | 4 | Info | Vonis wajah dihitung dari vektor yang dikirim JS terhadap template yang tersinkron ke SQLite lokal; dengan akses berkas + skrip WebView, template korban bisa diputar ulang | `scanner.rs:650`, `face_match.rs:74` | Pemegang perangkat | Diterima (2026-11-29) | — |
+| T-38 | 4 | Info | Allowlist IP scanner Desktop membaca IP lokal perangkat, yang bisa diatur penggunanya sendiri | `scanner.rs:484` | Operator | Diterima (2026-11-29) | — |
+| T-39 | 5 | Sedang | Pembatalan kuitansi dan tagihan boleh dilakukan pencatatnya sendiri: `dibatalkan_oleh` dicatat tetapi tidak dibandingkan dengan `dibuat_oleh`. Modus: terima tunai, catat kuitansi, batalkan sendiri | `billing.rs:2451` (`cancel_payment`), `billing::cancel` + kembaran TS | Bendahara | Terbuka (keputusan A) | ya |
+| T-15 | 8 | Info | `cookie` 0.18.2 (nonce saat fork) dan `url` 2.5.7 (`Url::origin` blob bersarang) lewat tauri; dampak kecil di aplikasi desktop | `Cargo.lock` | — | Terbuka | — |
+
+**Catatan T-04 (revisi Q-1.1, 2026-11-29).** Rekomendasi awal "trigger lokal juga" ternyata keliru:
+orang yang bisa membaca berkas SQLite lokal juga bisa `DROP TRIGGER` tanpa kredensial apa pun, dan
+tarikan memakai `ON CONFLICT DO UPDATE` untuk semua tabel (`sync.rs:2456`), sehingga trigger lokal
+bisa memacetkan sync bila nilai cloud berbeda. Yang dipasang: trigger cloud saja.
+
+## Baseline dependensi (2026-11-29)
+
+- `bun audit`: `web-desktop`, `mobile`, `web-public` — tidak ada kerentanan.
+- `cargo audit` Desktop (607 crate): 3 rentan di runtime (`cookie`, `libsqlite3-sys`, `url`),
+  `crypto-bigint`, dan 8 advisory `zip` (build saja), plus peringatan unmaintained (`bincode`, …).
+- `cargo audit` Mobile (551 crate): `cookie`, `libsqlite3-sys`, `url`; peringatan unmaintained
+  (`chrono`, `proc-macro-error`, `zbus_*`, `glib`, `rustix`, `async-executor`).
+- Upgrade dikerjakan di Fase 8 dengan memperhatikan memori `dependency-upgrade-blockers`.

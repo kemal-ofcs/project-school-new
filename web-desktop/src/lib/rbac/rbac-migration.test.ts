@@ -209,6 +209,10 @@ describe("dynamic RBAC migration", () => {
       74,
       // v75 — periode kinerja `Rentang Tanggal`, sumber jurnal `Reimburse`.
       75,
+      // v76 — daftar perangkat dan sakelar cabut (`perangkat_terdaftar`).
+      76,
+      // v77 — langkah TOTP terakhir (`master_operator.totp_last_step`).
+      77,
     ]);
 
     const sessionColumns = await client.execute(
@@ -268,6 +272,14 @@ describe("dynamic RBAC migration", () => {
         ...CONFIDENTIAL_PERMISSIONS,
       ].sort(),
     );
+    // T-31: daftar khusus Superadmin dieja sama, karena `set_role_permissions`
+    // Rust membuangnya seperti `replaceRolePermissions` TS.
+    const khusus = sumber.match(
+      /SUPERADMIN_ONLY_PERMISSIONS: &\[&str\] = &\[([\s\S]*?)\];/,
+    )?.[1];
+    expect(
+      [...(khusus ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort(),
+    ).toEqual([...SUPERADMIN_ONLY_PERMISSIONS].sort());
   });
 
   test("paket role HRIS di Rust sama dengan TS", async () => {
@@ -356,7 +368,7 @@ describe("dynamic RBAC migration", () => {
 });
 
 describe("password hashing", () => {
-  test("memverifikasi PBKDF2 dan mengenali password legacy", async () => {
+  test("memverifikasi PBKDF2 dan menolak teks polos tersimpan", async () => {
     const password = "PasswordAman2026";
     const stored = await hashPassword(password);
 
@@ -365,10 +377,17 @@ describe("password hashing", () => {
       needsUpgrade: false,
     });
     expect((await verifyPassword("PasswordSalah1", stored)).valid).toBe(false);
-    expect(await verifyPassword("legacy-password", "legacy-password")).toEqual({
-      valid: true,
-      needsUpgrade: true,
-    });
+    // Temuan T-23, vektor sama dengan `password_teks_polos_tersimpan_ditolak`.
+    for (const [masukan, tersimpan] of [
+      ["plaintext123", "plaintext123"],
+      ["plaintext123", "different"],
+      ["", ""],
+    ]) {
+      expect(await verifyPassword(masukan, tersimpan)).toEqual({
+        valid: false,
+        needsUpgrade: false,
+      });
+    }
     const upgraded = await hashVerifiedPasswordForUpgrade("legacy-password");
     expect(await verifyPassword("legacy-password", upgraded)).toEqual({
       valid: true,

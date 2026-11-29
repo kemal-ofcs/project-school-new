@@ -392,6 +392,98 @@ fn jenis_untuk_simpan(
 /// semester tidak boleh mengubah penilaian yang sudah berlangsung dan sudah
 /// dilihat orang tua — pola yang sama dengan `payroll_runs` yang menyimpan
 /// tarif yang dipakainya.
+// Cakupan guru (audit keamanan Fase 3b, T-34).
+
+/// Izin mengisi nilai mapel/rombel mana pun. Kembar `IZIN_NILAI_SEMUA_GURU`
+/// di `validations/cakupan-guru.ts`.
+pub const IZIN_NILAI_SEMUA_GURU: &str = "grades.manage_all";
+pub const PESAN_NILAI_DI_LUAR_TUGAS: &str = "Nilai hanya bisa diisi untuk mapel dan rombel yang ditugaskan kepada Anda.";
+/// `1` bila guru (`?` 1) ditugaskan mengajar mapel (`?` 2) di rombel (`?` 3).
+/// Kembar `NILAI_CAKUPAN_SQL` di `validations/cakupan-guru.ts`.
+const NILAI_CAKUPAN_SQL: &str = "SELECT EXISTS(SELECT 1 FROM akademik_guru_mapel WHERE id_guru = ? AND id_mapel = ? AND id_rombel = ?) AS boleh;";
+
+fn semua_guru(operator: &super::models::OperatorUser) -> bool {
+    operator.is_superadmin || operator.permissions.iter().any(|p| p == IZIN_NILAI_SEMUA_GURU)
+}
+
+fn ditugaskan(
+    state: &MobileState,
+    id_guru: &str,
+    id_mapel: &str,
+    id_rombel: &str,
+) -> Result<(), CommandError> {
+    let boleh: bool = storage::database(&state.data_dir)?
+        .query_row(NILAI_CAKUPAN_SQL, params![id_guru, id_mapel, id_rombel], |row| row.get(0))
+        .map_err(|_| CommandError::internal())?;
+    if boleh {
+        Ok(())
+    } else {
+        Err(CommandError::new("VALIDATION_ERROR", PESAN_NILAI_DI_LUAR_TUGAS))
+    }
+}
+
+/// Penilaian yang sudah tersimpan juga harus milik tugas pemanggil, supaya
+/// penilaian guru lain tidak bisa ditimpa lewat id-nya.
+fn penilaian_dalam_tugas(
+    state: &MobileState,
+    id_penilaian: &str,
+    id_guru: &str,
+) -> Result<(), CommandError> {
+    let lama: Option<(String, String)> = storage::database(&state.data_dir)?
+        .query_row(
+            "SELECT id_mapel, id_rombel FROM nilai_penilaian WHERE id_penilaian = ? LIMIT 1;",
+            params![id_penilaian],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    match lama {
+        Some((id_mapel, id_rombel)) => ditugaskan(state, id_guru, &id_mapel, &id_rombel),
+        None => Ok(()),
+    }
+}
+
+/// Cakupan untuk simpan penilaian: `id_guru` atas nama sendiri, mapel/rombel
+/// draft dan penilaian lama (bila ada) termasuk tugas pemanggil.
+pub fn cakupkan_penilaian(
+    state: &MobileState,
+    draft: &mut Value,
+    operator: &super::models::OperatorUser,
+) -> Result<(), CommandError> {
+    if semua_guru(operator) {
+        return Ok(());
+    }
+    super::class_attendance::cakupkan_draft(draft, operator, IZIN_NILAI_SEMUA_GURU)?;
+    let id_guru = text(draft, "id_guru").to_owned();
+    ditugaskan(state, &id_guru, text(draft, "id_mapel"), text(draft, "id_rombel"))?;
+    penilaian_dalam_tugas(state, text(draft, "id_penilaian"), &id_guru)
+}
+
+/// Cakupan untuk simpan nilai siswa: penilaiannya termasuk tugas pemanggil.
+pub fn cakupkan_nilai(
+    state: &MobileState,
+    draft: &Value,
+    operator: &super::models::OperatorUser,
+) -> Result<(), CommandError> {
+    if semua_guru(operator) {
+        return Ok(());
+    }
+    let id_guru = super::class_attendance::id_guru_efektif("", false, operator.id_karyawan.as_deref())
+        .map_err(|pesan| CommandError::new("VALIDATION_ERROR", pesan))?;
+    let id_penilaian = text(draft, "id_penilaian");
+    let ada: bool = storage::database(&state.data_dir)?
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM nilai_penilaian WHERE id_penilaian = ?);",
+            params![id_penilaian],
+            |row| row.get(0),
+        )
+        .map_err(|_| CommandError::internal())?;
+    if !ada {
+        return Err(CommandError::new("VALIDATION_ERROR", PESAN_NILAI_DI_LUAR_TUGAS));
+    }
+    penilaian_dalam_tugas(state, id_penilaian, &id_guru)
+}
+
 pub fn save_assessment(state: &MobileState, draft: &Value) -> Result<Value, CommandError> {
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;

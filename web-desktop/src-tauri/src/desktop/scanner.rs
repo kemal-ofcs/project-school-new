@@ -792,6 +792,49 @@ fn persist_rejection(
     enqueue_scan(transaction, client_id, local_id, log, None, None, None)
 }
 
+// Jam acuan (audit keamanan Fase 4, T-02).
+
+/// Jam database terakhir (epoch detik) beserta `Instant` saat ia dibaca.
+/// `Instant` monoton: tidak ikut berubah bila jam Windows/Android diubah, jadi
+/// perkiraan "sekarang" = jam database + waktu yang benar-benar berlalu.
+/// Hilang saat aplikasi ditutup; setelah itu scan ditandai sampai sync lagi.
+static JAM_ACUAN: std::sync::Mutex<Option<(i64, std::time::Instant)>> =
+    std::sync::Mutex::new(None);
+
+/// Selisih jam perangkat yang masih diterima (Q-2: 5 menit).
+pub const BATAS_SELISIH_JAM_DETIK: i64 = 300;
+pub const CATATAN_JAM_BELUM_TERVERIFIKASI: &str =
+    "Jam perangkat belum terverifikasi (belum sinkron sejak aplikasi dibuka).";
+
+/// Dipanggil setelah sync berhasil membaca jam database.
+pub fn catat_jam_acuan(jam_database: i64) {
+    if let Ok(mut acuan) = JAM_ACUAN.lock() {
+        *acuan = Some((jam_database, std::time::Instant::now()));
+    }
+}
+
+fn perkiraan_jam_acuan() -> Option<i64> {
+    let acuan = JAM_ACUAN.lock().ok()?;
+    acuan.map(|(jam, sejak)| jam + sejak.elapsed().as_secs() as i64)
+}
+
+/// `Ok(true)` = jam perangkat cocok dengan acuan, `Ok(false)` = belum ada
+/// acuan (scan diterima dan ditandai), `Err` = selisih melebihi batas.
+pub fn periksa_jam_perangkat(jam_perangkat: i64, perkiraan: Option<i64>) -> Result<bool, String> {
+    let Some(perkiraan) = perkiraan else {
+        return Ok(false);
+    };
+    let selisih = jam_perangkat - perkiraan;
+    if selisih.abs() > BATAS_SELISIH_JAM_DETIK {
+        let menit = (selisih.abs() + 59) / 60;
+        let arah = if selisih > 0 { "lebih cepat" } else { "lebih lambat" };
+        return Err(format!(
+            "Scan ditolak: jam perangkat {arah} {menit} menit dari jam server. Perbaiki jam perangkat lalu ulangi."
+        ));
+    }
+    Ok(true)
+}
+
 fn current_jakarta_moment(transaction: &Transaction<'_>) -> Result<LocalMoment, CommandError> {
     transaction
         .query_row(
@@ -1227,6 +1270,16 @@ fn submit_internal(
     let moment = match moment_override {
         Some(value) => value.clone(),
         None => current_jakarta_moment(&transaction)?,
+    };
+    // T-02: jam scan diambil dari jam OS perangkat. Bila ada jam acuan dari
+    // sync, selisih lebih dari 5 menit ditolak (juga saat offline, selama
+    // aplikasi belum ditutup); tanpa acuan, scan diterima tetapi ditandai.
+    let jam_terverifikasi = match moment_override {
+        Some(_) => true,
+        None => match periksa_jam_perangkat(storage::now_epoch_seconds(), perkiraan_jam_acuan()) {
+            Ok(terverifikasi) => terverifikasi,
+            Err(pesan) => return Ok(failure(&pesan, None)),
+        },
     };
     let employee = transaction
         .query_row(
@@ -2239,6 +2292,12 @@ fn submit_internal(
         Some(clearance) => format!("{system_note}. {clearance}"),
         None => system_note,
     };
+    // T-02: scan yang diterima tanpa jam acuan ditandai untuk ditinjau.
+    let system_note = match (jam_terverifikasi, system_note.trim().is_empty()) {
+        (true, _) => system_note,
+        (false, true) => CATATAN_JAM_BELUM_TERVERIFIKASI.to_owned(),
+        (false, false) => format!("{system_note}. {CATATAN_JAM_BELUM_TERVERIFIKASI}"),
+    };
     let log = decision_log(
         &moment,
         &employee,
@@ -2438,6 +2497,21 @@ mod tests {
     /// Desktop/Mobile (Rust). Tanpa vektor bersama, kedua implementasi bisa
     /// menilai berbeda dan hasilnya tampak sebagai "scan yang sama diterima di
     /// satu terminal tetapi ditolak di terminal lain" tanpa pesan apa pun.
+    /// T-02: tanpa acuan scan diterima tetapi ditandai; dengan acuan, selisih
+    /// lebih dari 5 menit ke arah mana pun ditolak.
+    #[test]
+    fn jam_perangkat_dibandingkan_dengan_jam_acuan() {
+        use super::periksa_jam_perangkat;
+        assert_eq!(periksa_jam_perangkat(1_000, None), Ok(false));
+        assert_eq!(periksa_jam_perangkat(1_000, Some(1_000)), Ok(true));
+        assert_eq!(periksa_jam_perangkat(1_300, Some(1_000)), Ok(true));
+        assert_eq!(periksa_jam_perangkat(700, Some(1_000)), Ok(true));
+        let maju = periksa_jam_perangkat(1_000 + 1_800, Some(1_000)).expect_err("maju 30 menit");
+        assert!(maju.contains("lebih cepat 30 menit"), "{maju}");
+        let mundur = periksa_jam_perangkat(1_000 - 301, Some(1_000)).expect_err("mundur");
+        assert!(mundur.contains("lebih lambat 6 menit"), "{mundur}");
+    }
+
     #[test]
     fn normalisasi_entri_ip_sama_dengan_typescript() {
         use super::normalize_ip_entry;
@@ -2894,6 +2968,37 @@ mod tests {
         assert!(cocok("S001|TOKEN-SISWA"));
         assert!(!cocok("S001|TOKEN-SALAH"));
         assert!(!cocok("S001"));
+    }
+
+    /// Ganti token kartu (T-08/T-16): kartu lama langsung ditolak, kartu baru
+    /// diterima, dan perubahan masuk outbox `employee/token`.
+    #[test]
+    fn ganti_token_kartu_membatalkan_kartu_lama() {
+        let (_dir, state) = fixture();
+        let lama = "K001|TOKEN-TEST";
+        let cocok = |qr: &str| {
+            super::qr_token_matches(&state, &json!({ "qrContent": qr }), "K001").expect("cek token")
+        };
+        assert!(cocok(lama));
+
+        let hasil = super::super::operational::rotate_employee_token(&state, "K001").expect("ganti");
+        let baru = hasil["qr_code"].as_str().expect("qr baru").to_owned();
+        assert!(baru.starts_with("K001|") && baru != lama, "{baru}");
+        assert!(!cocok(lama), "kartu lama masih diterima");
+        assert!(cocok(&baru), "kartu baru ditolak");
+
+        let antre: i64 = storage::database(&state.data_dir)
+            .expect("db")
+            .query_row(
+                "SELECT COUNT(*) FROM desktop_sync_outbox WHERE domain = 'employee' AND operation = 'token' AND entity_key = 'K001';",
+                [],
+                |row| row.get(0),
+            )
+            .expect("outbox");
+        assert_eq!(antre, 1);
+        let tidak_ada = super::super::operational::rotate_employee_token(&state, "TIDAK-ADA")
+            .expect_err("personil tidak ada");
+        assert_eq!(tidak_ada.code, "NOT_FOUND");
     }
 
     /// Sakelar hidup mengantrekan, dan hanya jenis yang dinyalakan.

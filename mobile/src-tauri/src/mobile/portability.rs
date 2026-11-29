@@ -50,6 +50,24 @@ use super::sync::CLIENT_SCHEMA_VERSION;
 const BACKUP_MAGIC: &[u8; 16] = b"SPPGBACKUPAESv1\0";
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
+/// Panjang minimum frasa sandi ekspor. Sama dengan `MIN_FRASA` di
+/// `DatabaseBackupCard.tsx` (Web/Desktop dan Mobile).
+const MIN_FRASA_EKSPOR: usize = 8;
+
+/// Frasa sandi ekspor wajib (temuan T-19): hub memuat hash password,
+/// `totp_secret`, dan data pribadi HRIS. Cadangan polos lama tetap bisa
+/// dipulihkan; yang ditutup hanya pembuatan yang baru.
+fn frasa_ekspor(passphrase: Option<&str>) -> Result<&str, CommandError> {
+    passphrase
+        .map(str::trim)
+        .filter(|value| value.chars().count() >= MIN_FRASA_EKSPOR)
+        .ok_or_else(|| {
+            CommandError::new(
+                "VALIDATION_ERROR",
+                format!("Isi frasa sandi cadangan minimal {MIN_FRASA_EKSPOR} karakter."),
+            )
+        })
+}
 
 /// Ukuran maksimum berkas cadangan yang mau dibaca ke memori saat impor.
 ///
@@ -221,6 +239,8 @@ pub fn export_database(
     state: &MobileState,
     passphrase: Option<&str>,
 ) -> Result<ExportReport, CommandError> {
+    // Diperiksa SEBELUM `VACUUM INTO` supaya salinan polos tidak pernah lahir.
+    let passphrase = frasa_ekspor(passphrase)?;
     let source = hub_path(state)?;
     if !source.is_file() {
         return Err(CommandError::new(
@@ -240,29 +260,20 @@ pub fn export_database(
     let plain_path = staging_dir.join("hub-export.db");
     vacuum_into(&source, &plain_path)?;
 
-    let passphrase = passphrase.map(str::trim).filter(|value| !value.is_empty());
-    let encrypted = passphrase.is_some();
+    let encrypted = true;
     let file_name = backup_file_name(encrypted);
     let output = staging_dir.join(&file_name);
 
-    let size_bytes = if let Some(passphrase) = passphrase {
-        let plain = Zeroizing::new(fs::read(&plain_path).map_err(|_| {
-            CommandError::new("BACKUP_FAILED", "Salinan database tidak dapat dibaca.")
-        })?);
-        let payload = encrypt_backup(&plain, passphrase)?;
-        let size = payload.len() as u64;
-        fs::write(&output, payload).map_err(|_| {
-            CommandError::new("BACKUP_FAILED", "Berkas cadangan tidak dapat ditulis.")
-        })?;
-        // Salinan polos tidak boleh tertinggal di disk setelah dienkripsi.
-        let _ = fs::remove_file(&plain_path);
-        size
-    } else {
-        fs::rename(&plain_path, &output).map_err(|_| {
-            CommandError::new("BACKUP_FAILED", "Berkas cadangan tidak dapat disiapkan.")
-        })?;
-        fs::metadata(&output).map(|meta| meta.len()).unwrap_or(0)
-    };
+    let plain = Zeroizing::new(fs::read(&plain_path).map_err(|_| {
+        CommandError::new("BACKUP_FAILED", "Salinan database tidak dapat dibaca.")
+    })?);
+    // Salinan polos tidak boleh tertinggal di disk, juga bila enkripsi gagal.
+    let _ = fs::remove_file(&plain_path);
+    let payload = encrypt_backup(&plain, passphrase)?;
+    let size_bytes = payload.len() as u64;
+    fs::write(&output, payload).map_err(|_| {
+        CommandError::new("BACKUP_FAILED", "Berkas cadangan tidak dapat ditulis.")
+    })?;
 
     // Salin ke folder yang benar-benar bisa dibuka pengguna. Berkas di folder
     // staging tetap dipertahankan sebagai sumber: pada Android ia satu-satunya
@@ -576,6 +587,15 @@ mod tests {
 
         let error = inspect_candidate(&asing).expect_err("harus ditolak");
         assert_eq!(error.code, "BACKUP_NOT_RECOGNIZED");
+    }
+
+    #[test]
+    fn ekspor_tanpa_frasa_sandi_ditolak() {
+        for kosong in [None, Some(""), Some("   "), Some("1234567"), Some("  1234567  ")] {
+            let error = frasa_ekspor(kosong).expect_err("harus ditolak");
+            assert_eq!(error.code, "VALIDATION_ERROR");
+        }
+        assert_eq!(frasa_ekspor(Some(" 12345678 ")).expect("sah"), "12345678");
     }
 
     #[test]

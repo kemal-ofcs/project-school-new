@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import {
+  aksesPublik,
   assertSameOriginMutation,
   OriginTidakDiizinkanError,
 } from "@/lib/server/http/request-security";
@@ -19,6 +20,7 @@ export const runtime = "nodejs";
  * keluar.
  */
 export async function POST(request: Request) {
+  aksesPublik("logout wali tanpa sesi tetap sah");
   try {
     assertSameOriginMutation(request);
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { bacaJsonBerbatas } from "@/lib/server/http/json-body";
 import {
+  aksesPublik,
   assertSameOriginMutation,
   getClientAddress,
   OriginTidakDiizinkanError,
@@ -35,6 +36,7 @@ export const runtime = "nodejs";
  * berpola.
  */
 export async function POST(request: Request) {
+  aksesPublik("OTP cek status PMB, dijaga rate limit");
   try {
     assertSameOriginMutation(request);
 

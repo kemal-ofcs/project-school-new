@@ -220,6 +220,10 @@ Sebelum membuka port, perhatikan hal berikut:
 - **Jangan buka port 8080 ke internet.** Perangkat yang dipakai di luar sekolah
   menyambung lewat VPN (misalnya WireGuard atau Tailscale), atau pakai Turso
   Cloud.
+- **Bila perangkat hilang**, cabut dulu di Pengaturan → Perangkat terdaftar
+  (Superadmin). Begitu perangkat itu tersambung lagi, ia keluar dan menghapus
+  token databasenya sendiri. Itu tidak menolong bila tokennya sudah sempat
+  disalin, jadi lanjutkan dengan langkah di bawah.
 - **Bila perangkat hilang atau staf keluar**, ulangi langkah 1 dan 3, lalu isi
   token baru di setiap perangkat yang masih dipakai. Kunci baru langsung
   mematikan semua token lama.

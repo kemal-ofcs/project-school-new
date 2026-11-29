@@ -100,6 +100,8 @@ const filesToSync = [
   // Pemeriksa lisensi offline. Wajib identik: satu lisensi yang sama dipasang
   // sekali per lembaga dan dibaca Desktop maupun Mobile dari database bersama.
   "license.rs",
+  // Audit keamanan Fase 1b: daftar perangkat dan sakelar cabut (T-18).
+  "perangkat.rs",
 ];
 
 /**

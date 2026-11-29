@@ -205,6 +205,12 @@ export const PERMISSION_CATALOG = [
     group: "Akademik",
   },
   {
+    // Tanpa izin ini presensi dicatat atas nama akun sendiri (T-32).
+    key: "class_attendance.manage_all",
+    name: "Catat Presensi Mapel untuk Semua Guru",
+    group: "Akademik",
+  },
+  {
     key: "class_attendance.delete",
     name: "Hapus Sesi Presensi Mapel",
     group: "Akademik",
@@ -312,6 +318,12 @@ export const PERMISSION_CATALOG = [
   {
     key: "grades.manage",
     name: "Kelola Penilaian & Input Nilai",
+    group: "Akademik",
+  },
+  {
+    // Tanpa izin ini nilai hanya untuk mapel/rombel yang ditugaskan (T-34).
+    key: "grades.manage_all",
+    name: "Kelola Nilai untuk Semua Guru",
     group: "Akademik",
   },
   {

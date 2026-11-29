@@ -42,6 +42,12 @@ export function assertSameOriginMutation(request: Request) {
 }
 
 /**
+ * Penanda handler yang sengaja dibuka untuk pengunjung tanpa sesi. Cerminan
+ * fungsi yang sama di `web-desktop`; dibaca `audit:route-auth`.
+ */
+export function aksesPublik(_alasan: string): void {}
+
+/**
  * Alamat pemanggil, dibaca dari header proxy — tidak pernah dari body.
  *
  * Sama seperti aturan pembatasan IP pada scanner: alamat yang dikirim sendiri

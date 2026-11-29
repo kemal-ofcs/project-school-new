@@ -1,7 +1,7 @@
 # HASIL.md — hasil `bun run check`
 
-- Waktu: 2026-11-27 20:42 WIB
-- Commit: d06db36 (+ 18 berkas berubah, belum commit)
+- Waktu: 2026-11-29 13:55 WIB
+- Commit: a8ae55d (+ 163 berkas berubah, belum commit)
 - Perintah: `bun run check` (root)
 - Exit code: 1
 - Status: **GAGAL**
@@ -22,16 +22,16 @@
 | `audit:confirm` (`scripts/audit-confirm.ts`) | Lulus |
 | `audit:silent-catch` (`scripts/audit-silent-catch.ts`) | Lulus |
 | `audit:list-bound` (`scripts/audit-list-bound.ts`) | Lulus |
-| `web-desktop` (`lint`) | GAGAL |
-| `web-desktop` (`typecheck` + `bun test` + `cargo test`) | Tidak sempat jalan di pipeline (diverifikasi terpisah: `typecheck` & `cargo test --no-run` lulus) |
-| `mobile` (`lint` + `typecheck` + `bun test` + `cargo test`) | Tidak sempat jalan di pipeline (diverifikasi terpisah: `lint` 649 berkas, `typecheck`, & `cargo test --no-run` lulus) |
-| `web-public` (`check`) | Tidak sempat jalan di pipeline (diverifikasi terpisah: `check:quick` lulus) |
+| `audit:command-guard` (`scripts/audit-command-guard.ts`) | Lulus |
+| `audit:route-auth` (`scripts/audit-route-auth.ts`) | Lulus |
+| `web-desktop` (`lint`: `biome check .`) | GAGAL |
+| `web-desktop` (`typecheck` + `test` + `test:rust`) | Tidak sempat jalan |
+| `mobile` (`check`) | Tidak sempat jalan |
+| `web-public` (`check`) | Tidak sempat jalan |
 
 ## Galat (maks 10, urutan kemunculan)
 1. `web-desktop/scripts/capture-promosi.ts:1` — `web-desktop:lint`: urutan import belum diurutkan Biome (`assist/source/organizeImports`)
-2. `web-desktop/scripts/capture-promosi.ts:10` — `web-desktop:lint`: format baris tidak sesuai formatter Biome
-3. `web-desktop/scripts/seed-demo-promosi.ts:151` — `web-desktop:lint`: format baris tidak sesuai formatter Biome
 
 ## Catatan
-- Ketiga galat Biome di atas berasal dari dua berkas skrip promosi lama (`capture-promosi.ts` dan `seed-demo-promosi.ts`) yang belum diformat sebelumnya; seluruh 9 berkas TS/TSX/JSON yang diubah pada optimasi build lolos `biome check` dengan 0 galat.
-- Kompilasi dan linking Rust memakai `rust-lld.exe` serta `run_with_context` lulus tanpa galat baik di `web-desktop` maupun `mobile`.
+- Seluruh 14 audit root lulus (termasuk `audit:command-guard` 944 command, 0 pelanggaran dan `audit:route-auth` 415 handler, 0 pelanggaran).
+- `web-desktop` (`biome check .`) mencatat 1 error pada `web-desktop/scripts/capture-promosi.ts:1` (urutan import) dan 12 warning `noExplicitAny` pada `web-desktop/scripts/seed-demo-promosi.ts`.

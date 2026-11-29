@@ -27,11 +27,14 @@ function formatSize(bytes: number): string {
  * cara customer memindahkan datanya sendiri: ganti laptop, pulihkan setelah
  * kerusakan, atau mengirimkannya saat meminta bantuan.
  *
- * Dua hal yang sengaja tampil menonjol: peringatan bahwa berkas tanpa frasa
- * sandi memuat hash password dan foto absensi, dan konfirmasi ketik-ulang
- * sebelum memulihkan — memulihkan berarti MENIMPA seluruh data, bukan
+ * Frasa sandi ekspor wajib (temuan T-19): berkasnya memuat hash password,
+ * rahasia 2FA, dan foto absensi. Konfirmasi ketik-ulang dituntut sebelum
+ * memulihkan — memulihkan berarti MENIMPA seluruh data, bukan
  * menggabungkannya.
  */
+/** Sama dengan `MIN_FRASA_EKSPOR` di `portability.rs`. */
+const MIN_FRASA = 8;
+
 export function DatabaseBackupCard({
   provider,
 }: {
@@ -114,7 +117,7 @@ export function DatabaseBackupCard({
       <h2 className="text-base font-black text-white">Cadangan database</h2>
       <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-400">
         Seluruh data perusahaan tersimpan di perangkat ini. Buat cadangan secara
-        berkala — tidak ada salinan lain di tempat mana pun.
+        berkala, karena tidak ada salinan lain di tempat mana pun.
       </p>
 
       {folder ? (
@@ -123,34 +126,28 @@ export function DatabaseBackupCard({
         </p>
       ) : null}
 
-      {/* ── Ekspor ─────────────────────────────────────────────────────── */}
+      {/* Ekspor */}
       <div className="mt-6 space-y-3 border-t border-white/10 pt-5">
         <h3 className="text-xs font-black text-slate-200">Buat cadangan</h3>
         <label className="block space-y-1.5 text-xs font-bold text-slate-300">
-          Frasa sandi (disarankan)
+          Frasa sandi (wajib, minimal {MIN_FRASA} karakter)
           <input
             type="password"
             value={passphrase}
             onChange={(event) => setPassphrase(event.target.value)}
-            placeholder="Kosongkan untuk berkas tanpa enkripsi"
             autoComplete="new-password"
             className="min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 font-mono text-xs text-white outline-none focus:border-cyan-400"
           />
         </label>
-
-        {passphrase.trim().length === 0 ? (
-          <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] font-bold leading-4 text-amber-200">
-            Tanpa frasa sandi, berkasnya dapat dibuka siapa pun yang memilikinya
-            — termasuk hash password, rahasia verifikasi dua langkah, dan foto
-            absensi. Isi frasa sandi kecuali Anda memang sedang menyiapkannya
-            untuk diagnosa.
-          </p>
-        ) : null}
+        <p className="text-[11px] leading-4 text-slate-400">
+          Berkas cadangan memuat hash password, rahasia verifikasi dua langkah,
+          dan foto absensi. Simpan frasa sandinya terpisah dari berkasnya.
+        </p>
 
         <button
           type="button"
           onClick={handleExport}
-          disabled={busy !== null}
+          disabled={busy !== null || passphrase.trim().length < MIN_FRASA}
           className="inline-flex min-h-11 items-center rounded-xl bg-cyan-400 px-5 text-xs font-black text-slate-950 transition hover:bg-cyan-300 disabled:opacity-50"
         >
           {busy === "export" ? "Menyiapkan..." : "Buat berkas cadangan"}
@@ -181,14 +178,14 @@ export function DatabaseBackupCard({
         ) : null}
       </div>
 
-      {/* ── Pulihkan ───────────────────────────────────────────────────── */}
+      {/* Pulihkan */}
       <div className="mt-6 space-y-3 border-t border-white/10 pt-5">
         <h3 className="text-xs font-black text-slate-200">
           Pulihkan dari cadangan
         </h3>
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-[11px] font-bold leading-4 text-rose-200">
-          Pemulihan MENIMPA seluruh data di perangkat ini — absensi, payroll,
-          operator, dan hak aksesnya — bukan menggabungkannya. Database yang
+          Pemulihan MENIMPA seluruh data di perangkat ini (absensi, payroll,
+          operator, dan hak aksesnya), bukan menggabungkannya. Database yang
           sekarang disimpan berdampingan lebih dulu, sehingga salah pilih berkas
           masih bisa dibatalkan secara manual.
         </p>

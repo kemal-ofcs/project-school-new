@@ -4,7 +4,10 @@ import {
   noStoreJson,
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
-import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import {
+  aksesPublik,
+  assertSameOriginMutation,
+} from "@/lib/server/http/request-security";
 
 export const runtime = "nodejs";
 
@@ -16,6 +19,7 @@ export const runtime = "nodejs";
  * kontak tetap lewat `company-profile/query` yang menuntut `settings.manage`.
  */
 export async function POST(request: NextRequest) {
+  aksesPublik("branding tampil di layar login");
   try {
     assertSameOriginMutation(request);
     const hasil = await getServerDatabase().execute(

@@ -112,10 +112,12 @@ pub fn share_desktop_file(
 /// `src/lib/client/share.ts`.
 #[tauri::command]
 pub fn mobile_share_file(
+    state: State<'_, MobileState>,
     filename: String,
     base64_data: String,
     title: Option<String>,
 ) -> Result<Value, CommandError> {
+    super::commands::require_session(&state)?;
     share_desktop_file(&filename, &base64_data, title.as_deref())
 }
 
@@ -182,10 +184,12 @@ pub async fn mobile_export_database_to_device(
 #[tauri::command]
 pub async fn mobile_save_file_to_device(
     app: tauri::AppHandle,
+    state: State<'_, MobileState>,
     filename: String,
     base64_data: String,
     mime_type: Option<String>,
 ) -> Result<Value, CommandError> {
+    super::commands::require_session(&state)?;
     let file_name = nama_berkas_aman(&filename);
     simpan_berkas(&app, &file_name, &base64_data, mime_type.as_deref()).await
 }

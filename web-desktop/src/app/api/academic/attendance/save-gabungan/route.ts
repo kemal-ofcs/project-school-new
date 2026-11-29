@@ -1,13 +1,20 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { requireWebPermission } from "@/lib/server/auth/authorize";
-import { ensureServerDatabaseInitialized } from "@/lib/server/db";
+import {
+  ensureServerDatabaseInitialized,
+  getServerDatabase,
+} from "@/lib/server/db";
 import {
   noStoreJson,
   readJsonBody,
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import {
+  idGuruPresensi,
+  periksaTanggalPresensi,
+} from "@/lib/services/cakupan-guru";
 import {
   type StudentAttendanceDraftItem,
   saveClassAttendanceGabungan,
@@ -51,7 +58,10 @@ const bodySchema = z
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "class_attendance.manage");
+    const actor = await requireWebPermission(
+      request,
+      "class_attendance.manage",
+    );
     await ensureServerDatabaseInitialized();
     const parsed = bodySchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {
@@ -62,12 +72,18 @@ export async function POST(request: NextRequest) {
     }
     const drafts = parsed.data.drafts.map((draft) => ({
       ...draft,
+      // T-32: tanpa izin semua guru, presensi dicatat atas nama akun sendiri.
+      id_guru: idGuruPresensi(actor, draft.id_guru),
       id_presensi_mapel: draft.id_presensi_mapel ?? undefined,
       items: draft.items.map((item) => ({
         ...item,
         status: item.status as StudentAttendanceDraftItem["status"],
       })),
     }));
+    // T-36: tanpa izin semua guru, hanya hari ini sampai 7 hari lalu.
+    for (const draft of drafts) {
+      await periksaTanggalPresensi(getServerDatabase(), actor, draft.tanggal);
+    }
     return noStoreJson(await saveClassAttendanceGabungan(drafts));
   } catch (error) {
     return toApiErrorResponse(error);

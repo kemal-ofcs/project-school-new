@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { PayrollRecapTable } from "@/components/payroll/PayrollRecapTable";
+import { SesiLuarJadwalPanel } from "@/components/payroll/SesiLuarJadwalPanel";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { MemuatHalaman } from "@/components/ui/MemuatHalaman";
@@ -391,6 +392,8 @@ export default function PayrollDashboardPage() {
           periodStart={periodStart}
           periodEnd={periodEnd}
         />
+
+        <SesiLuarJadwalPanel periodStart={periodStart} periodEnd={periodEnd} />
 
         {/* Modal Konfirmasi Buat Run */}
         {modalRunOpen ? (

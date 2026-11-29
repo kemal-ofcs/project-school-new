@@ -109,6 +109,8 @@ const HRIS_REKRUTMEN_MIGRATION_VERSION = 72;
 const HRIS_TRANSFER_MIGRATION_VERSION = 73;
 const ACCOUNT_DELETE_MIGRATION_VERSION = 74;
 const KINERJA_REIMBURSE_MIGRATION_VERSION = 75;
+const PERANGKAT_MIGRATION_VERSION = 76;
+const TOTP_LANGKAH_MIGRATION_VERSION = 77;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -555,6 +557,12 @@ export async function runDatabaseMigrations(client: Client) {
       "master_operator",
       "totp_confirmed_at",
       "ALTER TABLE master_operator ADD COLUMN totp_confirmed_at TEXT;",
+    ],
+    // v77: langkah TOTP terakhir yang dipakai login (temuan T-26).
+    [
+      "master_operator",
+      "totp_last_step",
+      "ALTER TABLE master_operator ADD COLUMN totp_last_step INTEGER;",
     ],
     [
       "master_operator",
@@ -3238,6 +3246,18 @@ export async function runDatabaseMigrations(client: Client) {
           VALUES (?, 'kinerja-periode-reimburse-jurnal', ?);`,
     args: [KINERJA_REIMBURSE_MIGRATION_VERSION, now],
   });
+  // v76: daftar perangkat dan sakelar cabut (`perangkat_terdaftar`, T-18).
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'perangkat-terdaftar', ?);`,
+    args: [PERANGKAT_MIGRATION_VERSION, now],
+  });
+  // v77: `master_operator.totp_last_step` (T-26; ALTER-nya di daftar kolom).
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'totp-langkah-terakhir', ?);`,
+    args: [TOTP_LANGKAH_MIGRATION_VERSION, now],
+  });
   // v62: sumber jurnal `Inventaris`, lalu v65: `Cicilan`. Cermin `ensure_journal_source_values` di
   // `storage.rs`/`turso.rs`. Indeks dan trigger cloud dipasang ulang dari
   // definisinya sendiri SETELAH baris disalin: trigger `trg_sync_append_*`
@@ -3495,6 +3515,22 @@ export async function runDatabaseMigrations(client: Client) {
           VALUES (?, 'inventory-installment', ?);`,
     args: [INVENTORY_INSTALLMENT_MIGRATION_VERSION, now],
   });
+
+  // v76: daftar perangkat dan sakelar cabut, cloud-only (`perangkat.rs`,
+  // `services/perangkat.ts`, temuan T-18). DDL WAJIB identik dengan `turso.rs`.
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS perangkat_terdaftar (
+      kode_perangkat TEXT PRIMARY KEY,
+      nama TEXT NOT NULL DEFAULT '',
+      platform TEXT NOT NULL DEFAULT '',
+      operator_terakhir TEXT,
+      terakhir_terlihat TEXT NOT NULL,
+      dicabut_pada TEXT,
+      dicabut_oleh TEXT,
+      alasan_cabut TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
 
   // v66: notifikasi grup Telegram, cloud-only seperti `app_wa_config`. DDL
   // WAJIB identik dengan `turso.rs`. `kejadian` tanpa CHECK: barisnya hanya
