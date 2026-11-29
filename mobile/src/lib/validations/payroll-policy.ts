@@ -152,10 +152,37 @@ export type PayrollCalcType = (typeof PAYROLL_CALC_TYPES)[number];
 /** Label jenis perhitungan yang dibaca manusia. */
 export const PAYROLL_CALC_TYPE_LABEL: Record<PayrollCalcType, string> = {
   FIXED: "Nominal Tetap (Rp)",
-  PERCENTAGE: "Persentase (%) Gaji Pokok",
+  PERCENTAGE: "Persentase (%)",
   PER_JP: "Nominal × JP Mengajar",
   PER_HADIR: "Nominal × Hari Hadir",
 };
+
+/**
+ * Basis pengali komponen bertipe `PERCENTAGE` (schema v78).
+ *
+ * `BASIC` = gaji pokok jam reguler (bawaan lama, sehingga komponen lama tidak
+ * pernah berubah angka diam-diam). `GROSS` = penghasilan kotor sebelum potongan
+ * (gaji pokok + lembur + honor JP + tunjangan tetap/non-persen-bruto + rapel),
+ * sehingga potongan atau tunjangan persentase tetap berlaku walau gaji pokok
+ * reguler Rp 0 (misal karyawan berhonor JP atau bertunjangan tetap).
+ * Cerminan `PAYROLL_PERCENT_BASES` / `normalize_percent_basis` di Rust.
+ */
+export const PAYROLL_PERCENT_BASES = ["BASIC", "GROSS"] as const;
+
+export type PayrollPercentBase = (typeof PAYROLL_PERCENT_BASES)[number];
+
+export const PAYROLL_PERCENT_BASIS_LABEL: Record<PayrollPercentBase, string> = {
+  BASIC: "Gaji Pokok (Jam Reguler)",
+  GROSS: "Penghasilan Kotor (Bruto)",
+};
+
+export function normalizePercentBasis(raw: unknown): PayrollPercentBase {
+  return String(raw ?? "")
+    .trim()
+    .toUpperCase() === "GROSS"
+    ? "GROSS"
+    : "BASIC";
+}
 
 /** Membandingkan dua teks tanpa memandang huruf besar-kecil dan spasi tepi. */
 function samaTeks(a: string, b: string): boolean {

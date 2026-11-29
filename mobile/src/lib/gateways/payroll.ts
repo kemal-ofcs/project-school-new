@@ -12,7 +12,10 @@ import type {
   RekapPph,
 } from "@/lib/validations/lapor-pajak";
 import type { HasilPph } from "@/lib/validations/pajak";
-import type { PayrollCalcType } from "@/lib/validations/payroll-policy";
+import type {
+  PayrollCalcType,
+  PayrollPercentBase,
+} from "@/lib/validations/payroll-policy";
 import type {
   AksiPengaturan,
   BankTampil,
@@ -61,6 +64,38 @@ export interface PayrollComponentRow {
   is_active: number;
   /** 1 = tunjangan tetap, ikut dasar BPJS (v67); potongan selalu 0. */
   dasar_bpjs: number;
+  /** Dasar hitung untuk `PERCENTAGE`: `"BASIC"` atau `"GROSS"` (v78). */
+  basis_persen?: PayrollPercentBase;
+}
+
+export interface HolidayWorkEntry {
+  tanggal: string;
+  menit: number;
+  alasan: string;
+}
+
+export interface PayrollComponentBreakdownItem {
+  id: string;
+  name: string;
+  category: string;
+  calc_type: string;
+  basis_persen?: PayrollPercentBase;
+  rate: number;
+  nominal: number;
+}
+
+export interface BulkSalaryConfigDraft {
+  id_karyawan_list: string[];
+  rate_per_hour: number;
+  rate_per_jp: number;
+  ptkp_status: string;
+  effective_date: string;
+  overwrite_existing: boolean;
+}
+
+export interface BulkSalaryConfigResult {
+  saved: number;
+  skipped: number;
 }
 
 export interface TaxRuleRow {
@@ -109,12 +144,20 @@ export interface PayrollRecapRow {
   unrated_teaching_jp: number;
   est_basic_salary: number;
   est_overtime_salary: number;
+  est_workday_overtime_salary?: number;
+  est_holiday_salary?: number;
+  total_hari_kerja?: number;
+  total_hari_libur?: number;
+  holiday_dates?: HolidayWorkEntry[];
   est_gross_salary: number;
   est_total_allowance: number;
   est_total_deduction: number;
+  components_breakdown?: PayrollComponentBreakdownItem[];
   est_bpjs_employee: number;
   est_pph21: number;
   est_net_salary: number;
+  est_kasbon?: number;
+  est_rapel?: number;
   /** Rincian PPh 21 per masa yang akan dibekukan (v67). */
   pajak: HasilPph;
   /** Cuti/izin Dibayar (HRIS v69): hari dan menit yang sudah ikut jam reguler. */
@@ -214,6 +257,24 @@ export async function saveSalaryConfig(
     { draft },
   );
   return response.sukses;
+}
+
+export async function saveSalaryConfigsBulk(
+  draft: BulkSalaryConfigDraft,
+): Promise<BulkSalaryConfigResult> {
+  if (isDesktopRuntime()) {
+    const result = await invokeDesktop<BulkSalaryConfigResult>(
+      "desktop_save_salary_configs_bulk",
+      { draft },
+    );
+    kickDesktopSync();
+    return result;
+  }
+  return requestWebApi<BulkSalaryConfigResult>(
+    "/api/payroll/config/salary/bulk",
+    "POST",
+    { draft },
+  );
 }
 
 export async function deleteSalaryConfig(id: string): Promise<boolean> {
@@ -812,6 +873,12 @@ export async function getEmployeePayrollEstimate(
       teaching_salary: row.teaching_salary,
       basic_salary: row.est_basic_salary,
       overtime_salary: row.est_overtime_salary,
+      workday_overtime_salary: row.est_workday_overtime_salary ?? 0,
+      holiday_salary: row.est_holiday_salary ?? 0,
+      total_hari_kerja: row.total_hari_kerja ?? 0,
+      total_hari_libur: row.total_hari_libur ?? 0,
+      holiday_dates: row.holiday_dates ?? [],
+      components: row.components_breakdown ?? [],
     }),
     created_at: new Date().toISOString(),
   };

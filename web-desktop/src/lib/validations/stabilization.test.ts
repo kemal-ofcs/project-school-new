@@ -54,6 +54,48 @@ describe("employee stabilization", () => {
     expect(Object.keys(errors)).toHaveLength(5);
     expect(firstValidationMessage(errors)).toBe("ID unik wajib diisi.");
   });
+
+  // Kembar `validasi_tanggal_daftar_dan_tmt_dan_urut_terbaru` di `operational.rs`.
+  test("menolak tanggal daftar lebih besar dari TMT dan TMT lebih besar dari tanggal selesai", () => {
+    const dasar = {
+      id_unik: "EMP_1",
+      kode_karyawan: "K1",
+      nama: "Ani",
+      divisi: "TU",
+      id_shift: 1,
+    };
+    expect(
+      validateEmployeeDraft({
+        ...dasar,
+        tanggal_daftar: "2026-01-01",
+        tanggal_mulai_aktif: "2026-01-10",
+        tanggal_selesai_aktif: "",
+      }),
+    ).toEqual({});
+    expect(
+      validateEmployeeDraft({
+        ...dasar,
+        tanggal_daftar: "2026-01-10",
+        tanggal_mulai_aktif: "2026-01-10",
+        tanggal_selesai_aktif: "2026-12-31",
+      }),
+    ).toEqual({});
+    expect(
+      validateEmployeeDraft({
+        ...dasar,
+        tanggal_daftar: "2026-02-01",
+        tanggal_mulai_aktif: "2026-01-15",
+      }).tanggal_mulai_aktif,
+    ).toBe("Tanggal mulai tugas (TMT) harus sama atau setelah tanggal daftar.");
+    expect(
+      validateEmployeeDraft({
+        ...dasar,
+        tanggal_daftar: "2026-01-01",
+        tanggal_mulai_aktif: "2026-06-01",
+        tanggal_selesai_aktif: "2026-05-31",
+      }).tanggal_selesai_aktif,
+    ).toBe("Tanggal selesai aktif tidak boleh lebih awal dari TMT.");
+  });
 });
 
 describe("shift stabilization", () => {

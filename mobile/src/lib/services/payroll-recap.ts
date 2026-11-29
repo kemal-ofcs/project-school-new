@@ -8,6 +8,7 @@ import {
   adaKomponenTetap,
   applyOvertimePolicy,
   type BpjsRule,
+  type ComponentBreakdownEntry,
   calculateComponents,
   calculateOvertimeIndex,
   hitungPajakMasa,
@@ -44,6 +45,12 @@ import {
   komponenRapel,
   rincianRapelJson,
 } from "@/lib/validations/payroll-rapel";
+
+export interface HolidayWorkEntry {
+  tanggal: string;
+  menit: number;
+  alasan: string;
+}
 
 export interface PayrollRecapRow {
   id_karyawan: string;
@@ -87,9 +94,15 @@ export interface PayrollRecapRow {
   unrated_teaching_jp: number;
   est_basic_salary: number;
   est_overtime_salary: number;
+  est_workday_overtime_salary: number;
+  est_holiday_salary: number;
+  total_hari_kerja: number;
+  total_hari_libur: number;
+  holiday_dates: HolidayWorkEntry[];
   est_gross_salary: number;
   est_total_allowance: number;
   est_total_deduction: number;
+  components_breakdown: ComponentBreakdownEntry[];
   est_bpjs_employee: number;
   est_pph21: number;
   est_net_salary: number;
@@ -237,11 +250,53 @@ async function loadPembanding(
   return hasil;
 }
 
+/** Rincian tanggal hari libur/akhir pekan per personil; cermin `load_holiday_work_entries`. */
+async function loadHolidayWorkEntries(
+  client: Client,
+  periodStart: string,
+  periodEnd: string,
+): Promise<Map<string, HolidayWorkEntry[]>> {
+  const result = await client.execute({
+    sql: `
+      SELECT
+        ah.id_karyawan,
+        ah.tanggal,
+        COALESCE(SUM(COALESCE(ah.jam_kerja, 0) + COALESCE(ah.lembur, 0)), 0) AS menit,
+        COALESCE(MAX(NULLIF(TRIM(hl.nama_libur), '')), 'Di luar hari kerja shift') AS alasan
+      FROM absensi_harian ah
+      LEFT JOIN tbl_hari_libur hl ON hl.tanggal = ah.tanggal AND hl.status_aktif = 1
+      LEFT JOIN tbl_shift sh ON sh.id_shift = ah.id_shift
+      WHERE ah.tanggal >= ? AND ah.tanggal <= ?
+        AND (
+          hl.tanggal IS NOT NULL
+          OR COALESCE(instr(COALESCE(NULLIF(TRIM(sh.hari_kerja), ''), '1,2,3,4,5,6,7'), replace(strftime('%w', ah.tanggal), '0', '7')), 1) = 0
+        )
+        AND (COALESCE(ah.jam_kerja, 0) + COALESCE(ah.lembur, 0) > 0 OR ah.status_kehadiran IN ('Hadir', 'PRESENT'))
+      GROUP BY ah.id_karyawan, ah.tanggal
+      ORDER BY ah.tanggal ASC;
+    `,
+    args: [periodStart, periodEnd],
+  });
+  const perOrang = new Map<string, HolidayWorkEntry[]>();
+  for (const row of result.rows) {
+    const id = String(row.id_karyawan ?? "");
+    const daftar = perOrang.get(id) ?? [];
+    daftar.push({
+      tanggal: String(row.tanggal ?? ""),
+      menit: Number(row.menit ?? 0),
+      alasan: String(row.alasan ?? "Di luar hari kerja shift"),
+    });
+    perOrang.set(id, daftar);
+  }
+  return perOrang;
+}
+
 async function loadPayrollComponents(
   client: Client,
 ): Promise<PayrollComponent[]> {
   const result = await client.execute(
-    `SELECT id, name, category, calc_type, default_value, applies_to, is_active, dasar_bpjs
+    `SELECT id, name, category, calc_type, default_value, applies_to, is_active, dasar_bpjs,
+            COALESCE(basis_persen, 'BASIC') AS basis_persen
      FROM payroll_components
      WHERE is_active = 1
      ORDER BY category, name ASC;`,
@@ -255,6 +310,7 @@ async function loadPayrollComponents(
     applies_to: String(row.applies_to),
     is_active: Number(row.is_active),
     dasar_bpjs: Number(row.dasar_bpjs ?? 0),
+    basis_persen: String(row.basis_persen ?? "BASIC"),
   }));
 }
 
@@ -350,6 +406,7 @@ export async function computePayrollRecap(
     statusPeriode,
     tugasPeriode,
     cutiPeriode,
+    holidayEntries,
   ] = await Promise.all([
     loadOvertimeTiers(client, "HARI_KERJA"),
     // Jenjang lembur hari libur dikonfigurasi terpisah oleh user di menu
@@ -396,7 +453,13 @@ export async function computePayrollRecap(
             COALESCE(SUM(CASE WHEN (hl.tanggal IS NOT NULL OR COALESCE(instr(COALESCE(NULLIF(TRIM(sh.hari_kerja), ''), '1,2,3,4,5,6,7'), replace(strftime('%w', ah.tanggal), '0', '7')), 1) = 0)
               THEN COALESCE(ah.jam_kerja, 0) ELSE 0 END), 0) AS total_libur_jam_kerja_menit,
             -- ?1/?2 bernomor; tanda tanya polos sesudahnya mulai dari 3.
-            ${KOLOM_PAJAK_SQL}
+            ${KOLOM_PAJAK_SQL},
+            COUNT(DISTINCT CASE WHEN ah.status_kehadiran IN ('Hadir', 'PRESENT')
+              AND NOT (hl.tanggal IS NOT NULL OR COALESCE(instr(COALESCE(NULLIF(TRIM(sh.hari_kerja), ''), '1,2,3,4,5,6,7'), replace(strftime('%w', ah.tanggal), '0', '7')), 1) = 0)
+              THEN ah.tanggal END) AS total_hari_kerja,
+            COUNT(DISTINCT CASE WHEN ah.status_kehadiran IN ('Hadir', 'PRESENT')
+              AND (hl.tanggal IS NOT NULL OR COALESCE(instr(COALESCE(NULLIF(TRIM(sh.hari_kerja), ''), '1,2,3,4,5,6,7'), replace(strftime('%w', ah.tanggal), '0', '7')), 1) = 0)
+              THEN ah.tanggal END) AS total_hari_libur
           FROM master_data md
           LEFT JOIN guru_data g ON g.id_guru = md.id_unik
           LEFT JOIN salary_configs sc ON sc.id_karyawan = md.id_unik
@@ -469,6 +532,7 @@ export async function computePayrollRecap(
     // HRIS Fase 2 (§20.2.7): cuti/izin Dibayar menambah menit reguler.
     // Cerminan `hr_pengajuan::cuti_dibayar`.
     cutiDibayar(client, periodStart, periodEnd),
+    loadHolidayWorkEntries(client, periodStart, periodEnd),
   ]);
   const tidakTetap = daftarStatusTidakTetap(
     tidakTetapRow.rows[0] ? String(tidakTetapRow.rows[0].value ?? "") : null,
@@ -539,6 +603,11 @@ export async function computePayrollRecap(
     // jadi seratus kalinya bilangan bulat dan perkaliannya menjadi eksak.
     const indeksRatusan = Math.round((otIndex + holidayIndex) * 100);
     const overtimeSalary = roundMoney((indeksRatusan * ratePerHour) / 100);
+    const otIndeksRatusan = Math.round(otIndex * 100);
+    const workdayOvertimeSalary = roundMoney(
+      (otIndeksRatusan * ratePerHour) / 100,
+    );
+    const holidaySalary = overtimeSalary - workdayOvertimeSalary;
 
     // Honor mengajar berdiri SENDIRI di samping upah kehadiran: gaji pokok
     // berasal dari jam di sekolah lewat scan gerbang, honor ini dari jam
@@ -551,9 +620,8 @@ export async function computePayrollRecap(
       Number(row.rate_per_jp || 0),
     );
 
-    // Tunjangan persentase tetap dihitung dari GAJI POKOK saja, sesuai label di
-    // layar konfigurasinya. Memasukkan honor mengajar ke dasarnya akan
-    // diam-diam mengubah arti setiap komponen persen yang sudah ada.
+    const rapel = rapelAktif.get(idKaryawan) ?? [];
+    const rapelTotal = rapel.reduce((n, item) => n + item.jumlah, 0);
     const subject: ComponentSubject = {
       id_karyawan: idKaryawan,
       jenis_personil: String(row.jenis_personil ?? ""),
@@ -564,15 +632,30 @@ export async function computePayrollRecap(
       total_teaching_jp: teaching.total_jp,
       total_hadir: Number(row.total_hadir || 0),
     };
+    const grossBaseBeforeComponents =
+      basicSalary + overtimeSalary + teaching.honor + rapelTotal;
     const {
       allowance: allowanceKomponen,
       deduction,
       dasarBpjs,
       breakdown: compBreakdown,
-    } = calculateComponents(basicSalary, components, subject);
-    const rapel = rapelAktif.get(idKaryawan) ?? [];
-    const rapelTotal = rapel.reduce((n, item) => n + item.jumlah, 0);
+    } = calculateComponents(
+      basicSalary,
+      components,
+      subject,
+      grossBaseBeforeComponents,
+    );
     const allowance = allowanceKomponen + rapelTotal;
+    const pakaiTarifLibur = overtimeAllowed && holidayTiers.length > 0;
+    const totalHariKerja = pakaiTarifLibur
+      ? Number(row.total_hari_kerja || 0)
+      : Number(row.total_hadir || 0);
+    const totalHariLibur = pakaiTarifLibur
+      ? Number(row.total_hari_libur || 0)
+      : 0;
+    const holidayDates = pakaiTarifLibur
+      ? (holidayEntries.get(idKaryawan) ?? [])
+      : [];
 
     const gross = basicSalary + overtimeSalary + teaching.honor + allowance;
     const statusPajak = statusPph(subject.status_kepegawaian, tidakTetap);
@@ -629,6 +712,8 @@ export async function computePayrollRecap(
       holiday_overtime_index: holidayIndex,
       basic_salary: basicSalary,
       overtime_salary: overtimeSalary,
+      workday_overtime_salary: workdayOvertimeSalary,
+      holiday_salary: holidaySalary,
       teaching_jp: teaching.total_jp,
       teaching_salary: teaching.honor,
       components: [
@@ -667,9 +752,15 @@ export async function computePayrollRecap(
       unrated_teaching_jp: teaching.unrated_jp,
       est_basic_salary: basicSalary,
       est_overtime_salary: overtimeSalary,
+      est_workday_overtime_salary: workdayOvertimeSalary,
+      est_holiday_salary: holidaySalary,
+      total_hari_kerja: totalHariKerja,
+      total_hari_libur: totalHariLibur,
+      holiday_dates: holidayDates,
       est_gross_salary: gross,
       est_total_allowance: allowance,
       est_total_deduction: totalDeduction,
+      components_breakdown: compBreakdown,
       est_bpjs_employee: bpjsEmployee,
       est_pph21: pph21Amount,
       est_net_salary: net,

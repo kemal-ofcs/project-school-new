@@ -111,6 +111,7 @@ const ACCOUNT_DELETE_MIGRATION_VERSION = 74;
 const KINERJA_REIMBURSE_MIGRATION_VERSION = 75;
 const PERANGKAT_MIGRATION_VERSION = 76;
 const TOTP_LANGKAH_MIGRATION_VERSION = 77;
+const PAYROLL_BASIS_PERSONIL_MIGRATION_VERSION = 78;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -1160,7 +1161,8 @@ export async function runDatabaseMigrations(client: Client) {
       applies_to TEXT NOT NULL DEFAULT 'ALL',
       is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      dasar_bpjs INTEGER NOT NULL DEFAULT 0 CHECK (dasar_bpjs IN (0, 1))
+      dasar_bpjs INTEGER NOT NULL DEFAULT 0 CHECK (dasar_bpjs IN (0, 1)),
+      basis_persen TEXT NOT NULL DEFAULT 'BASIC' CHECK (basis_persen IN ('BASIC', 'GROSS'))
     );
   `);
 
@@ -3258,6 +3260,12 @@ export async function runDatabaseMigrations(client: Client) {
           VALUES (?, 'totp-langkah-terakhir', ?);`,
     args: [TOTP_LANGKAH_MIGRATION_VERSION, now],
   });
+  // v78: `payroll_components.basis_persen` & `master_data.created_at`.
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'payroll-basis-persen-dan-urutan-personil', ?);`,
+    args: [PAYROLL_BASIS_PERSONIL_MIGRATION_VERSION, now],
+  });
   // v62: sumber jurnal `Inventaris`, lalu v65: `Cicilan`. Cermin `ensure_journal_source_values` di
   // `storage.rs`/`turso.rs`. Indeks dan trigger cloud dipasang ulang dari
   // definisinya sendiri SETELAH baris disalin: trigger `trg_sync_append_*`
@@ -3574,6 +3582,13 @@ export async function runDatabaseMigrations(client: Client) {
       "ALTER TABLE payroll_components ADD COLUMN dasar_bpjs INTEGER NOT NULL DEFAULT 0 CHECK (dasar_bpjs IN (0, 1));",
     );
   }
+  // v78: basis pengali komponen persentase ('BASIC' | 'GROSS'). Juga SETELAH
+  // rebuild `payroll_components` di atas.
+  if (!(await hasColumn(client, "payroll_components", "basis_persen"))) {
+    await client.execute(
+      "ALTER TABLE payroll_components ADD COLUMN basis_persen TEXT NOT NULL DEFAULT 'BASIC' CHECK (basis_persen IN ('BASIC', 'GROSS'));",
+    );
+  }
   // Koreksi TER B/C dan batas JP seed lama, sekali per database dan hanya
   // baris yang belum disunting admin (Q-7 (a)). Lapis baru sudah ditanam seed
   // di atas (`INSERT OR IGNORE`).
@@ -3810,6 +3825,12 @@ export async function runDatabaseMigrations(client: Client) {
       "master_data",
       "id_keluar",
       "ALTER TABLE master_data ADD COLUMN id_keluar TEXT;",
+    ],
+    // Waktu pembuatan baris personil (v78), untuk pengurutan daftar terbaru.
+    [
+      "master_data",
+      "created_at",
+      "ALTER TABLE master_data ADD COLUMN created_at TEXT;",
     ],
     [
       "master_operator",

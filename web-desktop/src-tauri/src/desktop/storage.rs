@@ -639,7 +639,9 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         id_atasan TEXT,
         -- Pegawai keluar (v70): id proses keluar yang berlaku, ditarik dari
         -- cloud. Perangkat tidak pernah menulisnya.
-        id_keluar TEXT
+        id_keluar TEXT,
+        -- Waktu pembuatan baris (v78), untuk pengurutan daftar terbaru.
+        created_at TEXT
       );
       CREATE TABLE IF NOT EXISTS id_card (
         id_card_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1513,7 +1515,8 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         applies_to TEXT NOT NULL DEFAULT 'ALL',
         is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        dasar_bpjs INTEGER NOT NULL DEFAULT 0 CHECK (dasar_bpjs IN (0, 1))
+        dasar_bpjs INTEGER NOT NULL DEFAULT 0 CHECK (dasar_bpjs IN (0, 1)),
+        basis_persen TEXT NOT NULL DEFAULT 'BASIC' CHECK (basis_persen IN ('BASIC', 'GROSS'))
       );
       CREATE TABLE IF NOT EXISTS tax_rules (
         id TEXT PRIMARY KEY,
@@ -2156,6 +2159,13 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         "dasar_bpjs",
         "ALTER TABLE payroll_components ADD COLUMN dasar_bpjs INTEGER NOT NULL DEFAULT 0 CHECK (dasar_bpjs IN (0, 1));",
     )?;
+    // v78: basis pengali komponen persentase ('BASIC' | 'GROSS').
+    ensure_column(
+        &connection,
+        "payroll_components",
+        "basis_persen",
+        "ALTER TABLE payroll_components ADD COLUMN basis_persen TEXT NOT NULL DEFAULT 'BASIC' CHECK (basis_persen IN ('BASIC', 'GROSS'));",
+    )?;
 
     // v17: melepas UNIQUE dari tabel akademik yang ikut sinkronisasi. Cerminan
     // `TursoClient::rebuild_without_unique` — lihat alasan lengkapnya di sana.
@@ -2256,6 +2266,8 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         ("id_atasan", "ALTER TABLE master_data ADD COLUMN id_atasan TEXT;"),
         // Pegawai keluar (v70).
         ("id_keluar", "ALTER TABLE master_data ADD COLUMN id_keluar TEXT;"),
+        // Waktu pembuatan baris (v78).
+        ("created_at", "ALTER TABLE master_data ADD COLUMN created_at TEXT;"),
     ] {
         ensure_column(&connection, "master_data", column, sql)?;
     }

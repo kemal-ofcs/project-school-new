@@ -23,7 +23,10 @@ import {
   type PayrollRunDetail,
   transitionPayrollStatus,
 } from "@/lib/gateways/payroll";
+import { syncNow } from "@/lib/gateways/sync-status";
+import { drainTelegramGateway } from "@/lib/gateways/telegram";
 import { useHydrated } from "@/lib/hooks/useHydrated";
+import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import { catatanPajakRun, keteranganPph } from "@/lib/validations/pajak";
 import { penyetujuSah } from "@/lib/validations/payroll-policy";
 import { bolehUnduh, STATUS_RUN_TRANSFER } from "@/lib/validations/transfer";
@@ -116,6 +119,14 @@ export default function RunDetailClient() {
         type: "success",
         message: `Status batch berhasil diubah menjadi ${targetStatus}.`,
       });
+      void (async () => {
+        try {
+          if (isDesktopRuntime()) await syncNow();
+          await drainTelegramGateway();
+        } catch {
+          // Best-effort: kegagalan kirim Telegram tidak membatalkan transisi.
+        }
+      })();
       await loadDetail();
     } catch (err: unknown) {
       setFeedback({
@@ -143,8 +154,13 @@ export default function RunDetailClient() {
   const canReview =
     hasPermission(user, "payroll.run.review") && currentStatus === "SUBMITTED";
   // Empat mata: pembuat run tidak boleh menyetujuinya sendiri (kedua backend).
+  const hasApprovePermission = hasPermission(user, "payroll.run.approve");
+  const isSameMakerBlocked =
+    hasApprovePermission &&
+    currentStatus === "REVIEWED" &&
+    !penyetujuSah(run?.created_by ?? "", user?.username ?? "");
   const canApprove =
-    hasPermission(user, "payroll.run.approve") &&
+    hasApprovePermission &&
     currentStatus === "REVIEWED" &&
     penyetujuSah(run?.created_by ?? "", user?.username ?? "");
   const canDisburse =
@@ -162,7 +178,7 @@ export default function RunDetailClient() {
     (STATUS_RUN_TRANSFER as readonly string[]).includes(currentStatus);
 
   return (
-    <AppShell contentClassName="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 md:py-8 lg:px-8">
+    <AppShell>
       <div className="space-y-6">
         <PageHeader
           eyebrow="Batch Payroll"
@@ -254,6 +270,16 @@ export default function RunDetailClient() {
           >
             {feedback.message}
           </FeedbackBanner>
+        ) : null}
+
+        {isSameMakerBlocked ? (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+            <strong>Prinsip Empat Mata (Maker-Checker):</strong> Anda adalah
+            pembuat batch ini (<code>{run?.created_by}</code>), sehingga tombol{" "}
+            <strong>Setujui (Approve)</strong> tidak aktif untuk akun Anda.
+            Persetujuan harus dilakukan oleh operator lain yang memiliki izin{" "}
+            <code>payroll.run.approve</code>.
+          </div>
         ) : null}
 
         {/* Ringkasan Metadata Batch */}
@@ -463,13 +489,20 @@ export default function RunDetailClient() {
               ) : null}
               <div>
                 <label className={LABEL} htmlFor="run-status-notes">
-                  Catatan atau justifikasi (opsional)
+                  {targetStatus === "REJECTED"
+                    ? "Alasan penolakan (wajib)"
+                    : "Catatan atau justifikasi (opsional)"}
                 </label>
                 <textarea
                   id="run-status-notes"
                   value={statusNotes}
                   onChange={(e) => setStatusNotes(e.target.value)}
-                  placeholder="Tambahkan catatan persetujuan atau alasan penolakan..."
+                  required={targetStatus === "REJECTED"}
+                  placeholder={
+                    targetStatus === "REJECTED"
+                      ? "Tuliskan alasan penolakan batch payroll..."
+                      : "Tambahkan catatan untuk riwayat audit dan notifikasi Telegram..."
+                  }
                   rows={3}
                   className={INPUT}
                 />
@@ -485,7 +518,10 @@ export default function RunDetailClient() {
                 <button
                   type="button"
                   onClick={handleExecuteTransition}
-                  disabled={transitioning}
+                  disabled={
+                    transitioning ||
+                    (targetStatus === "REJECTED" && !statusNotes.trim())
+                  }
                   className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold disabled:opacity-50"
                 >
                   {transitioning ? "Menyimpan..." : "Konfirmasi Ubah Status"}

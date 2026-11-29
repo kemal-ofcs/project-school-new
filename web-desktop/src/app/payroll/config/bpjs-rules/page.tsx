@@ -189,7 +189,7 @@ export default function BpjsRulesPage() {
   }
 
   return (
-    <AppShell contentClassName="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 md:py-8 lg:px-8">
+    <AppShell>
       <div className="space-y-6">
         <PageHeader
           eyebrow="Konfigurasi BPJS"
@@ -229,6 +229,19 @@ export default function BpjsRulesPage() {
         />
 
         <CatatanBatasJp />
+        <p className="rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs text-slate-300">
+          Tarif iuran di sini memakai persentase upah sesuai ketentuan BPJS
+          Pekerja Penerima Upah (PPU) karena terhubung langsung dengan batas
+          plafon upah dan perhitungan PPh 21. Bila sekolah memberikan subsidi
+          atau potongan BPJS Mandiri dengan nominal tetap, tambahkan lewat menu{" "}
+          <Link
+            href="/payroll/config"
+            className="font-semibold text-sky-400 underline-offset-2 hover:underline"
+          >
+            Komponen Tunjangan &amp; Potongan
+          </Link>
+          .
+        </p>
 
         {feedback ? (
           <FeedbackBanner

@@ -314,6 +314,26 @@ describe("aturan murni Telegram", () => {
       oleh: "Bendahara",
       catatan: "",
     };
+    expect(
+      pesanGajiStatus({
+        ...isi,
+        status: "DRAFT",
+        oleh: "Admin Payroll",
+        catatan: "Batch payroll dibuat.",
+      }),
+    ).toBe(
+      "💼 Proses gaji 01/10/2026–31/10/2026 dibuat (draft)\n42 pegawai · total bersih Rp187.400.000\nOleh: Admin Payroll",
+    );
+    expect(
+      pesanGajiStatus({
+        ...isi,
+        status: "SUBMITTED",
+        oleh: "Admin Payroll",
+        catatan: "Siap direview",
+      }),
+    ).toBe(
+      "💼 Proses gaji 01/10/2026–31/10/2026 diajukan untuk review\n42 pegawai · total bersih Rp187.400.000\nOleh: Admin Payroll\nCatatan: Siap direview",
+    );
     expect(pesanGajiStatus(isi)).toBe(
       "💼 Proses gaji 01/10/2026–31/10/2026 menunggu persetujuan\n42 pegawai · total bersih Rp187.400.000\nOleh: Bendahara",
     );
@@ -328,7 +348,7 @@ describe("aturan murni Telegram", () => {
         catatan: "transfer",
       }),
     ).toBe(
-      "💼 Proses gaji 26/09/2026–25/10/2026 sudah dibayar\n40 pegawai · total bersih Rp150.000.000\nOleh: Bendahara",
+      "💼 Proses gaji 26/09/2026–25/10/2026 sudah dibayar\n40 pegawai · total bersih Rp150.000.000\nOleh: Bendahara\nCatatan: transfer",
     );
     expect(
       pesanGajiStatus({
@@ -343,7 +363,7 @@ describe("aturan murni Telegram", () => {
     expect(
       pesanGajiStatus({
         ...isi,
-        status: "SUBMITTED",
+        status: "UNKNOWN",
         totalBersih: 1,
         oleh: "x",
       }),

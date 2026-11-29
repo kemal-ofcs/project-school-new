@@ -88,6 +88,11 @@ export default function KaryawanPage() {
   const [filterBackup, setFilterBackup] = useState<string>("");
   const [filterDivisi, setFilterDivisi] = useState<string>("");
   const [filterUnit, setFilterUnit] = useState<string>("");
+  const [filterJenis, setFilterJenis] = useState<string>("");
+  const [filterShift, setFilterShift] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"terbaru" | "nama_asc" | "nama_desc">(
+    "terbaru",
+  );
   const [terpilih, setTerpilih] = useState<string[]>([]);
   const importInputRef = useRef<HTMLInputElement>(null);
   const isSubmittingRef = useRef<boolean>(false);
@@ -193,7 +198,7 @@ export default function KaryawanPage() {
   // `status_backup` tidak tersedia sebagai parameter di gateway, jadi disaring
   // di sisi klien — pola yang sama dipakai versi Mobile.
   const karyawanTampil = useMemo(() => {
-    return karyawanList.filter((row) => {
+    const filtered = karyawanList.filter((row) => {
       if (
         filterBackup &&
         String(row.status_backup ?? "NORMAL") !== filterBackup
@@ -210,9 +215,38 @@ export default function KaryawanPage() {
           return false;
         }
       }
+      if (
+        filterJenis &&
+        String(row.jenis_personil || "Pegawai")
+          .trim()
+          .toLowerCase() !== filterJenis.toLowerCase()
+      ) {
+        return false;
+      }
+      if (filterShift && String(row.id_shift ?? "") !== filterShift) {
+        return false;
+      }
       return true;
     });
-  }, [karyawanList, filterBackup, filterUnit]);
+    if (sortBy === "nama_asc") {
+      return [...filtered].sort((a, b) =>
+        String(a.nama || "").localeCompare(String(b.nama || ""), "id"),
+      );
+    }
+    if (sortBy === "nama_desc") {
+      return [...filtered].sort((a, b) =>
+        String(b.nama || "").localeCompare(String(a.nama || ""), "id"),
+      );
+    }
+    return filtered;
+  }, [
+    karyawanList,
+    filterBackup,
+    filterUnit,
+    filterJenis,
+    filterShift,
+    sortBy,
+  ]);
 
   // Kolom Foto hanya butuh status "punya foto"; fotonya dimuat saat dibuka.
   const idKaryawanTampil = useMemo(
@@ -616,7 +650,7 @@ export default function KaryawanPage() {
   if (!canAccessArea(user, "karyawan")) redirect("/forbidden");
 
   return (
-    <AppShell contentClassName="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 md:py-8 lg:px-8">
+    <AppShell>
       <PageHeader
         eyebrow="Master Data Management"
         title="Data Karyawan"
@@ -762,6 +796,33 @@ export default function KaryawanPage() {
           </select>
 
           <select
+            aria-label="Filter jenis personil"
+            value={filterJenis}
+            onChange={(e) => setFilterJenis(e.target.value)}
+            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
+          >
+            <option value="">Semua Jenis</option>
+            <option value="Pegawai">Pegawai</option>
+            <option value="Kontrak">Kontrak</option>
+            <option value="Magang">Magang</option>
+            <option value="Harian">Harian</option>
+          </select>
+
+          <select
+            aria-label="Filter shift kerja"
+            value={filterShift}
+            onChange={(e) => setFilterShift(e.target.value)}
+            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
+          >
+            <option value="">Semua Shift</option>
+            {shiftList.map((s) => (
+              <option key={String(s.id_shift)} value={String(s.id_shift)}>
+                {String(s.nama_shift)}
+              </option>
+            ))}
+          </select>
+
+          <select
             value={filterBackup}
             onChange={(e) => setFilterBackup(e.target.value)}
             className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
@@ -770,6 +831,19 @@ export default function KaryawanPage() {
             <option value="">Semua Tipe</option>
             <option value="NORMAL">Karyawan Utama</option>
             <option value="BACKUP">Sedang Jadi Backup</option>
+          </select>
+
+          <select
+            aria-label="Urutkan daftar karyawan"
+            value={sortBy}
+            onChange={(e) =>
+              setSortBy(e.target.value as "terbaru" | "nama_asc" | "nama_desc")
+            }
+            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
+          >
+            <option value="terbaru">Urut: Terbaru</option>
+            <option value="nama_asc">Urut: Nama A–Z</option>
+            <option value="nama_desc">Urut: Nama Z–A</option>
           </select>
         </div>
       </form>

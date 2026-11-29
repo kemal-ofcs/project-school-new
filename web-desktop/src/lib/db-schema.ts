@@ -2,7 +2,7 @@ import type { Client } from "@libsql/client";
 import { BRANDING } from "@/lib/constants/branding";
 import { runDatabaseMigrations } from "./db-migrations";
 
-export const CURRENT_SCHEMA_VERSION = 77;
+export const CURRENT_SCHEMA_VERSION = 78;
 export const REQUIRED_TABLE_COUNT = 149;
 
 export async function isDatabaseSchemaReady(client: Client) {
@@ -109,7 +109,9 @@ export async function initDatabaseSchema(client: Client) {
         id_atasan TEXT,
         -- Pegawai keluar (v70): id proses keluar yang berlaku. Hanya ditulis
         -- Berlakukan/Batalkan di cloud.
-        id_keluar TEXT
+        id_keluar TEXT,
+        -- Waktu pembuatan baris (v78), untuk pengurutan daftar terbaru.
+        created_at TEXT
       );
     `);
 

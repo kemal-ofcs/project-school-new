@@ -20,7 +20,8 @@ import {
   type PayrollRunDetail,
   transitionPayrollStatus,
 } from "@/lib/gateways/payroll";
-import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
+import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
+import { drainTelegramGateway } from "@/lib/gateways/telegram";
 import { catatanPajakRun, keteranganPph } from "@/lib/validations/pajak";
 import { penyetujuSah } from "@/lib/validations/payroll-policy";
 
@@ -139,6 +140,10 @@ export default function RunDetailClient() {
     });
   }
   // Empat mata: pembuat run tidak boleh menyetujuinya sendiri (kedua backend).
+  const isSameMakerBlocked =
+    hasPermission(user, "payroll.run.approve") &&
+    status === "REVIEWED" &&
+    !penyetujuSah(run?.created_by ?? "", user?.username ?? "");
   if (
     hasPermission(user, "payroll.run.approve") &&
     status === "REVIEWED" &&
@@ -180,6 +185,14 @@ export default function RunDetailClient() {
 
   const executeTransition = async () => {
     if (!transition || isSubmittingRef.current) return;
+    if (transition.target === "REJECTED" && !notes.trim()) {
+      triggerHaptic("error");
+      setFeedback({
+        type: "error",
+        message: "Alasan penolakan wajib diisi sebelum menolak batch.",
+      });
+      return;
+    }
     isSubmittingRef.current = true;
     setSaving(true);
     setFeedback(null);
@@ -187,9 +200,12 @@ export default function RunDetailClient() {
       await transitionPayrollStatus(
         runId,
         transition.target,
-        notes || undefined,
+        notes.trim() || undefined,
         akunBayar,
       );
+      void syncNow()
+        .then(() => drainTelegramGateway())
+        .catch(() => {});
       triggerHaptic("success");
       setFeedback({
         type: "success",
@@ -276,6 +292,14 @@ export default function RunDetailClient() {
               Dibuat {run.created_by} ·{" "}
               {new Date(run.created_at).toLocaleString("id-ID")}
             </p>
+          </div>
+        ) : null}
+
+        {isSameMakerBlocked ? (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] leading-relaxed text-amber-200">
+            Batch ini dibuat oleh akun Anda sendiri. Sesuai aturan kontrol empat
+            mata, persetujuan akhir (Approve) harus dilakukan oleh operator lain
+            yang memiliki izin Setujui Payroll.
           </div>
         ) : null}
 
@@ -482,7 +506,9 @@ export default function RunDetailClient() {
               <button
                 type="button"
                 onClick={() => void executeTransition()}
-                disabled={saving}
+                disabled={
+                  saving || (transition.target === "REJECTED" && !notes.trim())
+                }
                 className={`min-h-11 flex-1 rounded-xl font-black shadow-lg transition active:scale-95 disabled:opacity-50 ${transition.className}`}
               >
                 {saving ? "Menyimpan..." : "Konfirmasi"}
@@ -525,14 +551,21 @@ export default function RunDetailClient() {
                 htmlFor="payroll-transition-notes"
                 className="mb-1 block text-[11px] font-semibold text-slate-400"
               >
-                Catatan / justifikasi (opsional)
+                {transition.target === "REJECTED"
+                  ? "Alasan penolakan (wajib)"
+                  : "Catatan / justifikasi (opsional)"}
               </label>
               <textarea
                 id="payroll-transition-notes"
                 rows={3}
+                required={transition.target === "REJECTED"}
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
-                placeholder="Catatan persetujuan atau alasan penolakan..."
+                placeholder={
+                  transition.target === "REJECTED"
+                    ? "Tuliskan alasan penolakan yang jelas untuk pembuat batch..."
+                    : "Catatan persetujuan atau informasi tambahan..."
+                }
                 className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none focus:border-sky-400"
               />
             </div>

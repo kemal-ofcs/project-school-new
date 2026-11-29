@@ -17,7 +17,8 @@ import {
   listPayrollRuns,
   type PayrollRunRow,
 } from "@/lib/gateways/payroll";
-import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
+import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
+import { drainTelegramGateway } from "@/lib/gateways/telegram";
 
 /*
  * Daftar batch payroll + pembuatan batch baru untuk Mobile — padanan
@@ -180,6 +181,9 @@ export default function MobilePayrollRunsPage() {
         periodStart,
         periodEnd,
       );
+      void syncNow()
+        .then(() => drainTelegramGateway())
+        .catch(() => {});
       triggerHaptic("success");
       setCreateOpen(false);
       router.push(`/payroll/runs/detail?id=${encodeURIComponent(run.id)}`);

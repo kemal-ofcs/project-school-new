@@ -19,7 +19,10 @@ import {
   getPayrollRecap,
   type PayrollRecapRow,
 } from "@/lib/gateways/payroll";
+import { syncNow } from "@/lib/gateways/sync-status";
+import { drainTelegramGateway } from "@/lib/gateways/telegram";
 import { useHydrated } from "@/lib/hooks/useHydrated";
+import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import { nadaStat } from "@/lib/utils/stat-card";
 import { bolehLapor } from "@/lib/validations/lapor-pajak";
 
@@ -127,6 +130,15 @@ export default function PayrollDashboardPage() {
         type: "success",
         message: `Batch payroll ${run.id} berhasil dibuat sebagai DRAFT.`,
       });
+      // Kirim notifikasi Telegram segera tanpa menunggu siklus berkala.
+      void (async () => {
+        try {
+          if (isDesktopRuntime()) await syncNow();
+          await drainTelegramGateway();
+        } catch {
+          // Best-effort: kegagalan kirim Telegram tidak membatalkan batch.
+        }
+      })();
       router.push(`/payroll/runs/detail?id=${encodeURIComponent(run.id)}`);
     } catch (err: unknown) {
       setFeedback({
@@ -186,7 +198,7 @@ export default function PayrollDashboardPage() {
   }
 
   return (
-    <AppShell contentClassName="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 md:py-8 lg:px-8">
+    <AppShell>
       <div className="space-y-6">
         <PageHeader
           eyebrow="Penggajian"

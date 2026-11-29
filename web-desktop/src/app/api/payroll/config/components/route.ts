@@ -17,7 +17,9 @@ import {
   APPLIES_TO_GROUP_PREFIXES,
   isStudentPersonnel,
   normalizeAppliesTo,
+  normalizePercentBasis,
   PAYROLL_CALC_TYPES,
+  PAYROLL_PERCENT_BASES,
 } from "@/lib/validations/payroll-policy";
 
 export const runtime = "nodejs";
@@ -37,6 +39,7 @@ const componentDraftSchema = z
     applies_to: z.string().max(255).default(""),
     is_active: z.union([z.literal(0), z.literal(1)]).default(1),
     dasar_bpjs: z.union([z.literal(0), z.literal(1)]).default(0),
+    basis_persen: z.enum(PAYROLL_PERCENT_BASES).default("BASIC"),
     created_at: z.string().nullable().optional(),
   })
   .strict();
@@ -123,11 +126,16 @@ export async function PUT(request: NextRequest) {
       }
     }
 
+    const basisPersen =
+      draft.calc_type === "PERCENTAGE"
+        ? normalizePercentBasis(draft.basis_persen)
+        : "BASIC";
+
     await client.execute({
       sql: `
         INSERT INTO payroll_components (
-          id, name, category, calc_type, default_value, applies_to, is_active, dasar_bpjs
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          id, name, category, calc_type, default_value, applies_to, is_active, dasar_bpjs, basis_persen
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           category = excluded.category,
@@ -135,7 +143,8 @@ export async function PUT(request: NextRequest) {
           default_value = excluded.default_value,
           applies_to = excluded.applies_to,
           is_active = excluded.is_active,
-          dasar_bpjs = excluded.dasar_bpjs;
+          dasar_bpjs = excluded.dasar_bpjs,
+          basis_persen = excluded.basis_persen;
       `,
       args: [
         compId,
@@ -146,6 +155,7 @@ export async function PUT(request: NextRequest) {
         appliesTo,
         draft.is_active,
         draft.category === "ALLOWANCE" ? draft.dasar_bpjs : 0,
+        basisPersen,
       ],
     });
 

@@ -213,6 +213,8 @@ describe("dynamic RBAC migration", () => {
       76,
       // v77 — langkah TOTP terakhir (`master_operator.totp_last_step`).
       77,
+      // v78 — basis persentase komponen payroll & `master_data.created_at`.
+      78,
     ]);
 
     const sessionColumns = await client.execute(

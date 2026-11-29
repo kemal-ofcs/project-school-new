@@ -29,6 +29,17 @@ const IDR = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
 });
 
+const TAX_CATEGORY_LABEL: Record<string, string> = {
+  PASAL_17: "Pasal 17",
+  TER_A: "TER A",
+  TER_B: "TER B",
+  TER_C: "TER C",
+};
+
+function labelTaxCategory(category: string): string {
+  return TAX_CATEGORY_LABEL[category] ?? category.replace(/_/g, " ");
+}
+
 export default function TaxRulesPage() {
   // Penjaga anti klik ganda (Aturan 5). `useState` tidak cukup: pembaruannya
   // dijadwalkan, sehingga dua klik dalam satu tick React sama-sama membaca
@@ -203,7 +214,7 @@ export default function TaxRulesPage() {
   const currentCategoryRules = rules.filter((r) => r.category === activeTab);
 
   return (
-    <AppShell contentClassName="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 md:py-8 lg:px-8">
+    <AppShell>
       <div className="space-y-6">
         <PageHeader
           eyebrow="Konfigurasi Pajak"
@@ -334,7 +345,9 @@ export default function TaxRulesPage() {
             <div>
               <h2 className="text-base font-bold text-slate-200">
                 Daftar Lapisan Tarif:{" "}
-                <span className="text-sky-400 font-mono">{activeTab}</span>
+                <span className="text-sky-400">
+                  {labelTaxCategory(activeTab)}
+                </span>
               </h2>
               <p className="text-xs text-slate-400 mt-1">
                 Penghasilan bruto bulanan dipetakan ke lapisan tarif yang
@@ -347,7 +360,7 @@ export default function TaxRulesPage() {
               className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-700 hover:bg-sky-800 text-white transition flex items-center gap-1.5 shadow-sm"
             >
               <Icon name="plus" className="w-3.5 h-3.5" />
-              Tambah Lapisan {activeTab}
+              Tambah Lapisan {labelTaxCategory(activeTab)}
             </button>
           </div>
 
@@ -414,7 +427,7 @@ export default function TaxRulesPage() {
                             onClick={() =>
                               handleDelete(
                                 r.id,
-                                `${r.category} Lapis ${idx + 1} (${r.rate_percentage}%)`,
+                                `${labelTaxCategory(r.category)} Lapis ${idx + 1} (${r.rate_percentage}%)`,
                               )
                             }
                             className="px-2.5 py-1 text-xs bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 rounded-lg border border-rose-800/40 transition"

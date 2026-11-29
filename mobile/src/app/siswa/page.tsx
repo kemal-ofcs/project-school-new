@@ -140,6 +140,9 @@ export default function SiswaMobilePage() {
   const [filterTahun, setFilterTahun] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState("");
   const [filterUnit, setFilterUnit] = useState("");
+  const [sortBy, setSortBy] = useState<"terbaru" | "nama_asc" | "nama_desc">(
+    "terbaru",
+  );
   const [terpilih, setTerpilih] = useState<string[]>([]);
 
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
@@ -240,7 +243,7 @@ export default function SiswaMobilePage() {
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
-    return siswa.filter((item) => {
+    const rows = siswa.filter((item) => {
       if (!cocokFilterTahun(item, filterTahun ?? "", idTahunAktif)) {
         return false;
       }
@@ -263,6 +266,25 @@ export default function SiswaMobilePage() {
             .includes(q),
       );
     });
+    if (sortBy === "nama_asc") {
+      return [...rows].sort((a, b) =>
+        String(a.nama_lengkap ?? "").localeCompare(
+          String(b.nama_lengkap ?? ""),
+          "id",
+          { sensitivity: "base" },
+        ),
+      );
+    }
+    if (sortBy === "nama_desc") {
+      return [...rows].sort((a, b) =>
+        String(b.nama_lengkap ?? "").localeCompare(
+          String(a.nama_lengkap ?? ""),
+          "id",
+          { sensitivity: "base" },
+        ),
+      );
+    }
+    return rows;
   }, [
     siswa,
     debouncedSearch,
@@ -270,6 +292,7 @@ export default function SiswaMobilePage() {
     filterUnit,
     filterTahun,
     idTahunAktif,
+    sortBy,
   ]);
 
   // Daftar hanya butuh status "punya foto"; fotonya dimuat saat dibuka.
@@ -826,6 +849,18 @@ export default function SiswaMobilePage() {
               {s}
             </option>
           ))}
+        </select>
+        <select
+          value={sortBy}
+          onChange={(e) =>
+            setSortBy(e.target.value as "terbaru" | "nama_asc" | "nama_desc")
+          }
+          aria-label="Urutkan daftar peserta didik"
+          className="shrink-0 rounded-xl border border-white/10 bg-slate-800/60 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500"
+        >
+          <option value="terbaru">Urut: Terbaru</option>
+          <option value="nama_asc">Urut: Nama A–Z</option>
+          <option value="nama_desc">Urut: Nama Z–A</option>
         </select>
       </div>
 

@@ -44,7 +44,7 @@ export async function getTeachers() {
            COALESCE(m.tanggal_selesai_aktif, '') AS tanggal_selesai_aktif
     FROM guru_data g
     JOIN master_data m ON m.id_unik = g.id_guru
-    ORDER BY m.nama ASC;
+    ORDER BY COALESCE(NULLIF(g.created_at, ''), '') DESC, m.nama ASC;
   `;
   const res = await db.execute(sql);
   return res.rows;
@@ -152,8 +152,8 @@ export async function saveTeacher(draft: {
       INSERT INTO master_data (
         id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp,
         id_shift, status_aktif, tanggal_daftar, catatan, token_absensi, qr_code,
-        status_qr, jenis_personil, unit, status_backup, email, tanggal_mulai_aktif
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, 1), ?, date('now','+7 hours'), 'Data PTK Sekolah', ?, ?, 'Generated', 'GURU', NULLIF(?, ''), 'NORMAL', NULLIF(?, ''), NULLIF(?, ''))
+        status_qr, jenis_personil, unit, status_backup, email, tanggal_mulai_aktif, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, 1), ?, date('now','+7 hours'), 'Data PTK Sekolah', ?, ?, 'Generated', 'GURU', NULLIF(?, ''), 'NORMAL', NULLIF(?, ''), NULLIF(?, ''), datetime('now'))
       ON CONFLICT(id_unik) DO UPDATE SET
         kode_karyawan = excluded.kode_karyawan,
         nama = excluded.nama,
@@ -292,7 +292,7 @@ export async function getStudents(id_rombel?: string | null) {
     LEFT JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = r.id_tahun_ajaran
     LEFT JOIN master_data m ON m.id_unik = s.id_siswa
     WHERE (? IS NULL OR s.id_rombel = ?)
-    ORDER BY s.nama_lengkap ASC;
+    ORDER BY COALESCE(NULLIF(s.created_at, ''), '') DESC, s.nama_lengkap ASC;
   `;
   const res = await db.execute({
     sql,
@@ -385,8 +385,8 @@ export async function saveStudent(draft: {
       INSERT INTO master_data (
         id_unik, kode_karyawan, nama, divisi, jabatan_status, lp,
         id_shift, status_aktif, tanggal_daftar, catatan, token_absensi, qr_code,
-        status_qr, jenis_personil, unit, status_backup
-      ) VALUES (?, ?, ?, 'Peserta Didik', 'Siswa', ?, COALESCE(?, 1), ?, date('now','+7 hours'), 'Data Siswa Sekolah', ?, ?, 'Generated', 'SISWA', NULLIF(?, ''), 'NORMAL')
+        status_qr, jenis_personil, unit, status_backup, created_at
+      ) VALUES (?, ?, ?, 'Peserta Didik', 'Siswa', ?, COALESCE(?, 1), ?, date('now','+7 hours'), 'Data Siswa Sekolah', ?, ?, 'Generated', 'SISWA', NULLIF(?, ''), 'NORMAL', datetime('now'))
       ON CONFLICT(id_unik) DO UPDATE SET
         kode_karyawan = excluded.kode_karyawan,
         nama = excluded.nama,

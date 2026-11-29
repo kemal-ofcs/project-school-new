@@ -278,8 +278,8 @@ export default function DashboardPage() {
   if (!canAccessArea(user, "dashboard")) redirect("/forbidden");
 
   return (
-    <AppShell contentClassName="px-4 py-6 sm:px-6 md:py-8 lg:px-8">
-      <div className="mx-auto w-full max-w-7xl space-y-8">
+    <AppShell>
+      <div className="w-full space-y-8">
         {/* Top Header Navigation with Action Buttons */}
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-slate-800 pb-6">
           <div>

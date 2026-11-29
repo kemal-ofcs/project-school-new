@@ -15,7 +15,7 @@ export default function JamKosongPage() {
   }
 
   return (
-    <AppShell contentClassName="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6 md:py-8 lg:px-8">
+    <AppShell>
       <PageHeader
         eyebrow="Akademik"
         title="Jam Kosong"

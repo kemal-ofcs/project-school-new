@@ -34,15 +34,20 @@ import {
   type SalaryConfigRow,
   savePayrollComponent,
   saveSalaryConfig,
+  saveSalaryConfigsBulk,
 } from "@/lib/gateways/payroll";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import {
   APPLIES_TO_ALL,
   isStudentPersonnel,
   labelAppliesTo,
+  normalizePercentBasis,
   PAYROLL_CALC_TYPE_LABEL,
   PAYROLL_CALC_TYPES,
+  PAYROLL_PERCENT_BASE_LABEL,
+  PAYROLL_PERCENT_BASES,
   type PayrollCalcType,
+  type PayrollPercentBase,
   TEACHER_EMPLOYMENT_STATUSES,
 } from "@/lib/validations/payroll-policy";
 
@@ -106,11 +111,22 @@ interface ComponentDraft {
   name: string;
   category: "ALLOWANCE" | "DEDUCTION";
   calc_type: PayrollCalcType;
+  basis_persen: PayrollPercentBase;
   value: string;
   applies_to: string;
   is_active: number;
   /** 1 = tunjangan tetap, ikut dasar BPJS (v67). */
   dasar_bpjs: number;
+}
+
+interface BulkSalaryDraft {
+  scope: "ALL" | "PERSONIL" | "DIVISI" | "UNIT";
+  scopeValue: string;
+  rate: string;
+  rateJp: string;
+  ptkp_status: string;
+  effective_date: string;
+  onlyUnset: boolean;
 }
 
 type DeleteTarget =
@@ -134,6 +150,7 @@ export default function MobilePayrollConfigPage() {
   } | null>(null);
 
   const [salaryDraft, setSalaryDraft] = useState<SalaryDraft | null>(null);
+  const [bulkDraft, setBulkDraft] = useState<BulkSalaryDraft | null>(null);
   const [employeeFilter, setEmployeeFilter] = useState("");
   const [componentDraft, setComponentDraft] = useState<ComponentDraft | null>(
     null,
@@ -213,6 +230,53 @@ export default function MobilePayrollConfigPage() {
     [payrollPersonnel],
   );
 
+  const unitList = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          payrollPersonnel
+            .map((emp) => String(emp.unit ?? "").trim())
+            .filter((unit) => unit !== ""),
+        ),
+      ).sort(),
+    [payrollPersonnel],
+  );
+
+  const configuredEmployeeIds = useMemo(
+    () => new Set(salaryConfigs.map((cfg) => cfg.id_karyawan)),
+    [salaryConfigs],
+  );
+
+  const bulkMatchedPersonnel = useMemo(() => {
+    if (!bulkDraft) return [];
+    return payrollPersonnel.filter((emp) => {
+      if (bulkDraft.scope === "ALL") return true;
+      if (bulkDraft.scope === "PERSONIL") {
+        const role = String(emp.jenis_personil ?? "")
+          .trim()
+          .toUpperCase();
+        if (bulkDraft.scopeValue === "Guru") return role === "GURU";
+        return role !== "GURU" && role !== "SISWA";
+      }
+      if (bulkDraft.scope === "DIVISI") {
+        return String(emp.divisi ?? "").trim() === bulkDraft.scopeValue;
+      }
+      return String(emp.unit ?? "").trim() === bulkDraft.scopeValue;
+    });
+  }, [bulkDraft, payrollPersonnel]);
+
+  const bulkUnsetCount = useMemo(
+    () =>
+      bulkMatchedPersonnel.filter(
+        (emp) => !configuredEmployeeIds.has(String(emp.id_unik)),
+      ).length,
+    [bulkMatchedPersonnel, configuredEmployeeIds],
+  );
+
+  const bulkTargetCount = bulkDraft?.onlyUnset
+    ? bulkUnsetCount
+    : bulkMatchedPersonnel.length;
+
   // Sasaran `TUGAS:` (Q-29). Tanpa izin lihat pegawai daftarnya kosong.
   const [jenisTugas, setJenisTugas] = useState<JenisTugas[]>([]);
   useEffect(() => {
@@ -272,6 +336,73 @@ export default function MobilePayrollConfigPage() {
       ptkp_status: "TK/0",
       effective_date: today,
     });
+  };
+
+  const openBulkSalary = () => {
+    triggerHaptic("light");
+    setFormError(null);
+    setBulkDraft({
+      scope: "ALL",
+      scopeValue: "",
+      rate: "25000",
+      rateJp: "0",
+      ptkp_status: "TK/0",
+      effective_date: today,
+      onlyUnset: true,
+    });
+  };
+
+  const submitBulkSalary = async () => {
+    if (!bulkDraft || isSubmittingRef.current) return;
+    const rate = Number(bulkDraft.rate);
+    if (!Number.isInteger(rate) || rate <= 0) {
+      setFormError("Rate per jam harus bilangan bulat lebih dari 0.");
+      return;
+    }
+    const rateJp = Number(bulkDraft.rateJp || 0);
+    if (!Number.isInteger(rateJp) || rateJp < 0) {
+      setFormError("Tarif per jam pelajaran harus bilangan bulat, minimal 0.");
+      return;
+    }
+    if (!bulkDraft.effective_date) {
+      setFormError("Tanggal berlaku wajib diisi.");
+      return;
+    }
+    const targetIds = bulkMatchedPersonnel.map((emp) => String(emp.id_unik));
+    if (targetIds.length === 0 || bulkTargetCount === 0) {
+      setFormError("Tidak ada personil yang memenuhi kriteria simpan massal.");
+      return;
+    }
+    isSubmittingRef.current = true;
+    setSaving(true);
+    setFormError(null);
+    try {
+      const hasil = await saveSalaryConfigsBulk({
+        id_karyawan_list: targetIds,
+        rate_per_hour: rate,
+        rate_per_jp: rateJp,
+        ptkp_status: bulkDraft.ptkp_status,
+        effective_date: bulkDraft.effective_date,
+        overwrite_existing: !bulkDraft.onlyUnset,
+      });
+      triggerHaptic("success");
+      setBulkDraft(null);
+      setFeedback({
+        type: "success",
+        message: `Berhasil menyimpan rate untuk ${hasil.saved} personil${hasil.skipped > 0 ? ` (${hasil.skipped} dilewati karena sudah punya rate)` : ""}.`,
+      });
+      await loadData(true);
+    } catch (err) {
+      triggerHaptic("error");
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : "Gagal menyimpan rate gaji massal.",
+      );
+    } finally {
+      isSubmittingRef.current = false;
+      setSaving(false);
+    }
   };
 
   const openEditSalary = (cfg: SalaryConfigRow) => {
@@ -360,6 +491,7 @@ export default function MobilePayrollConfigPage() {
       name: "",
       category: "ALLOWANCE",
       calc_type: "FIXED",
+      basis_persen: "BASIC",
       value: "0",
       applies_to: "ALL",
       is_active: 1,
@@ -374,6 +506,7 @@ export default function MobilePayrollConfigPage() {
       name: comp.name,
       category: comp.category,
       calc_type: comp.calc_type,
+      basis_persen: normalizePercentBasis(comp.basis_persen),
       value: String(comp.default_value),
       applies_to: comp.applies_to || "ALL",
       is_active: comp.is_active,
@@ -410,6 +543,10 @@ export default function MobilePayrollConfigPage() {
         name,
         category: componentDraft.category,
         calc_type: componentDraft.calc_type,
+        basis_persen:
+          componentDraft.calc_type === "PERCENTAGE"
+            ? componentDraft.basis_persen
+            : "BASIC",
         default_value: value,
         applies_to: componentDraft.applies_to,
         is_active: componentDraft.is_active,
@@ -553,6 +690,15 @@ export default function MobilePayrollConfigPage() {
               />
               <button
                 type="button"
+                onClick={openBulkSalary}
+                aria-label="Tambah rate gaji secara massal"
+                className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500/25 active:scale-95"
+              >
+                <Icon name="users" className="size-4" />
+                Massal
+              </button>
+              <button
+                type="button"
                 onClick={openNewSalary}
                 aria-label="Atur rate gaji karyawan"
                 className="grid size-11 shrink-0 place-items-center rounded-xl bg-sky-700 text-on-accent shadow-lg transition hover:bg-sky-600 active:scale-95"
@@ -597,6 +743,11 @@ export default function MobilePayrollConfigPage() {
                         </p>
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span className="rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono font-bold text-indigo-300">
+                          {cfg.rate_per_jp > 0
+                            ? `${IDR.format(cfg.rate_per_jp)}/JP`
+                            : "Rate / JP: -"}
+                        </span>
                         <span className="rounded-md border border-white/10 bg-slate-950/60 px-2 py-0.5 font-bold text-slate-300">
                           PTKP {cfg.ptkp_status || "-"}
                         </span>
@@ -705,6 +856,9 @@ export default function MobilePayrollConfigPage() {
                             {PAYROLL_CALC_TYPE_LABEL[
                               comp.calc_type as PayrollCalcType
                             ] ?? comp.calc_type}
+                            {comp.calc_type === "PERCENTAGE"
+                              ? ` (${normalizePercentBasis(comp.basis_persen) === "GROSS" ? "Bruto" : "Gaji Pokok"})`
+                              : ""}
                           </span>
                           {comp.is_active === 0 ? (
                             <span className="rounded-md border border-white/15 bg-slate-500/15 px-2 py-0.5 font-bold text-slate-400">
@@ -1087,6 +1241,44 @@ export default function MobilePayrollConfigPage() {
               />
             </div>
 
+            {componentDraft.calc_type === "PERCENTAGE" ? (
+              <div>
+                <label
+                  htmlFor="component-basis-persen"
+                  className={CONFIG_LABEL_CLASS}
+                >
+                  Dasar hitung persentase
+                </label>
+                <select
+                  id="component-basis-persen"
+                  value={componentDraft.basis_persen}
+                  onChange={(event) =>
+                    setComponentDraft((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            basis_persen: normalizePercentBasis(
+                              event.target.value,
+                            ),
+                          }
+                        : prev,
+                    )
+                  }
+                  className={CONFIG_INPUT_CLASS}
+                >
+                  {PAYROLL_PERCENT_BASES.map((basis) => (
+                    <option key={basis} value={basis}>
+                      {PAYROLL_PERCENT_BASE_LABEL[basis]}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Pilih &quot;Total Bruto&quot; jika persentase harus ikut
+                  menghitung honor JP, lembur/hari libur, dan tunjangan.
+                </p>
+              </div>
+            ) : null}
+
             {componentDraft.category === "ALLOWANCE" && (
               <label
                 htmlFor="component-dasar-bpjs"
@@ -1114,6 +1306,235 @@ export default function MobilePayrollConfigPage() {
                 </span>
               </label>
             )}
+          </>
+        ) : null}
+      </ConfigFormModal>
+
+      <ConfigFormModal
+        isOpen={Boolean(bulkDraft)}
+        title="Tambah Rate Gaji Massal"
+        titleId="payroll-bulk-salary-title"
+        error={formError}
+        saving={saving}
+        submitLabel={`Simpan (${bulkTargetCount})`}
+        onDismissError={() => setFormError(null)}
+        onClose={() => setBulkDraft(null)}
+        onSubmit={() => void submitBulkSalary()}
+      >
+        {bulkDraft ? (
+          <>
+            <div>
+              <label htmlFor="bulk-salary-scope" className={CONFIG_LABEL_CLASS}>
+                Sasaran personil
+              </label>
+              <select
+                id="bulk-salary-scope"
+                value={bulkDraft.scope}
+                onChange={(event) => {
+                  const nextScope = event.target
+                    .value as BulkSalaryDraft["scope"];
+                  const nextVal =
+                    nextScope === "PERSONIL"
+                      ? "Pegawai"
+                      : nextScope === "DIVISI"
+                        ? (divisiList[0] ?? "")
+                        : nextScope === "UNIT"
+                          ? (unitList[0] ?? "")
+                          : "";
+                  setBulkDraft((prev) =>
+                    prev
+                      ? { ...prev, scope: nextScope, scopeValue: nextVal }
+                      : prev,
+                  );
+                }}
+                className={CONFIG_INPUT_CLASS}
+              >
+                <option value="ALL">Semua personil digaji (non-siswa)</option>
+                <option value="PERSONIL">Menurut jenis personil</option>
+                {divisiList.length > 0 ? (
+                  <option value="DIVISI">Menurut divisi</option>
+                ) : null}
+                {unitList.length > 0 ? (
+                  <option value="UNIT">Menurut unit</option>
+                ) : null}
+              </select>
+            </div>
+
+            {bulkDraft.scope !== "ALL" ? (
+              <div>
+                <label
+                  htmlFor="bulk-salary-scope-val"
+                  className={CONFIG_LABEL_CLASS}
+                >
+                  {bulkDraft.scope === "PERSONIL"
+                    ? "Jenis personil"
+                    : bulkDraft.scope === "DIVISI"
+                      ? "Divisi"
+                      : "Unit"}
+                </label>
+                <select
+                  id="bulk-salary-scope-val"
+                  value={bulkDraft.scopeValue}
+                  onChange={(event) =>
+                    setBulkDraft((prev) =>
+                      prev ? { ...prev, scopeValue: event.target.value } : prev,
+                    )
+                  }
+                  className={CONFIG_INPUT_CLASS}
+                >
+                  {bulkDraft.scope === "PERSONIL" ? (
+                    <>
+                      <option value="Pegawai">Semua Karyawan (Non-Guru)</option>
+                      <option value="Guru">Semua Guru</option>
+                    </>
+                  ) : bulkDraft.scope === "DIVISI" ? (
+                    divisiList.map((div) => (
+                      <option key={div} value={div}>
+                        {div}
+                      </option>
+                    ))
+                  ) : (
+                    unitList.map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="bulk-salary-rate"
+                  className={CONFIG_LABEL_CLASS}
+                >
+                  Rate pokok (Rp/jam)
+                </label>
+                <input
+                  id="bulk-salary-rate"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  step={1}
+                  value={bulkDraft.rate}
+                  onChange={(event) =>
+                    setBulkDraft((prev) =>
+                      prev ? { ...prev, rate: event.target.value } : prev,
+                    )
+                  }
+                  required
+                  className={`${CONFIG_INPUT_CLASS} font-mono`}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="bulk-salary-rate-jp"
+                  className={CONFIG_LABEL_CLASS}
+                >
+                  Tarif bawaan (Rp/JP)
+                </label>
+                <input
+                  id="bulk-salary-rate-jp"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  value={bulkDraft.rateJp}
+                  onChange={(event) =>
+                    setBulkDraft((prev) =>
+                      prev ? { ...prev, rateJp: event.target.value } : prev,
+                    )
+                  }
+                  className={`${CONFIG_INPUT_CLASS} font-mono`}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="bulk-salary-ptkp"
+                  className={CONFIG_LABEL_CLASS}
+                >
+                  Status PTKP
+                </label>
+                <select
+                  id="bulk-salary-ptkp"
+                  value={bulkDraft.ptkp_status}
+                  onChange={(event) =>
+                    setBulkDraft((prev) =>
+                      prev
+                        ? { ...prev, ptkp_status: event.target.value }
+                        : prev,
+                    )
+                  }
+                  className={CONFIG_INPUT_CLASS}
+                >
+                  {PTKP_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="bulk-salary-date"
+                  className={CONFIG_LABEL_CLASS}
+                >
+                  Tanggal berlaku
+                </label>
+                <input
+                  id="bulk-salary-date"
+                  type="date"
+                  value={bulkDraft.effective_date}
+                  onChange={(event) =>
+                    setBulkDraft((prev) =>
+                      prev
+                        ? { ...prev, effective_date: event.target.value }
+                        : prev,
+                    )
+                  }
+                  required
+                  className={`${CONFIG_INPUT_CLASS} font-mono`}
+                />
+              </div>
+            </div>
+
+            <label
+              htmlFor="bulk-salary-only-unset"
+              className="flex min-h-11 items-start gap-2 text-xs text-slate-300"
+            >
+              <input
+                id="bulk-salary-only-unset"
+                type="checkbox"
+                checked={bulkDraft.onlyUnset}
+                onChange={(event) =>
+                  setBulkDraft((prev) =>
+                    prev ? { ...prev, onlyUnset: event.target.checked } : prev,
+                  )
+                }
+                className="mt-0.5 h-5 w-5 accent-sky-500"
+              />
+              <span>
+                Hanya personil yang belum punya rate
+                <span className="block text-[11px] text-slate-500">
+                  Rate khusus yang sudah diatur tidak tertimpa.
+                </span>
+              </span>
+            </label>
+
+            <div className="rounded-xl border border-sky-500/20 bg-sky-500/10 p-3 text-[11px] text-sky-200">
+              Cocok: <strong>{bulkMatchedPersonnel.length} personil</strong> ·
+              Akan disimpan: <strong>{bulkTargetCount} personil</strong>
+              {bulkDraft.onlyUnset &&
+              bulkMatchedPersonnel.length > bulkUnsetCount
+                ? ` (${bulkMatchedPersonnel.length - bulkUnsetCount} dilewati)`
+                : ""}
+              .
+            </div>
           </>
         ) : null}
       </ConfigFormModal>

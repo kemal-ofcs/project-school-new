@@ -2,6 +2,7 @@ import "server-only";
 
 import { formatTanggalOperasional } from "@/lib/attendance/time-policy";
 import { db, ensureDbInitialized } from "@/lib/db";
+import { ApiRequestError } from "@/lib/server/http/api-response";
 import { periksaOrganisasi, tulisOrganisasi } from "@/lib/services/hris";
 import {
   statusAktifKeluar,
@@ -12,6 +13,10 @@ import {
   PETA_BAGIAN_SQL,
   PETA_JABATAN_SQL,
 } from "@/lib/validations/hris";
+import {
+  firstValidationMessage,
+  validateEmployeeDates,
+} from "@/lib/validations/stabilization";
 
 export interface KaryawanInput {
   id_unik: string;
@@ -126,6 +131,20 @@ export async function importKaryawanMassal(drafts: KaryawanInput[]) {
       gagal.push({ index, pesan: hasil?.galat ?? "Divisi tidak dikenal." });
       return [];
     }
+    const todayRow =
+      draft.tanggal_daftar || formatTanggalOperasional(Date.now());
+    const startRow = draft.tanggal_mulai_aktif || todayRow;
+    const galatTanggal = firstValidationMessage(
+      validateEmployeeDates({
+        tanggal_daftar: todayRow,
+        tanggal_mulai_aktif: startRow,
+        tanggal_selesai_aktif: draft.tanggal_selesai_aktif,
+      }),
+    );
+    if (galatTanggal) {
+      gagal.push({ index, pesan: galatTanggal });
+      return [];
+    }
     return [
       {
         ...draft,
@@ -166,8 +185,8 @@ export async function importKaryawanMassal(drafts: KaryawanInput[]) {
             id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp,
             id_shift, status_aktif, tanggal_daftar, catatan, token_absensi,
             qr_code, status_qr, jenis_personil, tanggal_mulai_aktif,
-            tanggal_selesai_aktif, unit, status_backup, email
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Generated', ?, ?, ?, ?, 'NORMAL', ?);`,
+            tanggal_selesai_aktif, unit, status_backup, email, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Generated', ?, ?, ?, ?, 'NORMAL', ?, datetime('now'));`,
           args: [
             data.id_unik,
             data.kode_karyawan,
@@ -226,7 +245,8 @@ export async function getDaftarKaryawan(filter?: {
       m.catatan, m.status_qr, m.jenis_personil, m.tanggal_mulai_aktif,
       m.tanggal_selesai_aktif, m.status_backup, s.nama_shift,
       c.idcard_status, c.idcard_pdf_url, c.link_qr_png, m.unit, m.email,
-      m.id_bagian, m.id_jabatan, m.id_atasan, COALESCE(m.id_keluar, '') AS id_keluar
+      m.id_bagian, m.id_jabatan, m.id_atasan, COALESCE(m.id_keluar, '') AS id_keluar,
+      COALESCE(m.created_at, '') AS created_at
     FROM master_data m
     LEFT JOIN tbl_shift s ON m.id_shift = s.id_shift
     LEFT JOIN id_card c ON m.id_unik = c.id_unik
@@ -261,7 +281,8 @@ export async function getDaftarKaryawan(filter?: {
     params.push(filter.status_aktif);
   }
 
-  query += " ORDER BY m.nama ASC;";
+  query +=
+    " ORDER BY COALESCE(NULLIF(m.created_at, ''), NULLIF(m.tanggal_daftar, ''), '') DESC, m.nama ASC;";
 
   const res = await db.execute({ sql: query, args: params });
   return res.rows as unknown as Record<string, unknown>[];
@@ -342,6 +363,17 @@ export async function tambahKaryawan(masukan: KaryawanInput) {
   const tokenAbsensi = generateRandomToken(10);
   const qrCodePayload = `${data.id_unik}|${tokenAbsensi}`;
   const today = data.tanggal_daftar || formatTanggalOperasional(Date.now());
+  const startDate = data.tanggal_mulai_aktif || today;
+  const galatTanggal = firstValidationMessage(
+    validateEmployeeDates({
+      tanggal_daftar: today,
+      tanggal_mulai_aktif: startDate,
+      tanggal_selesai_aktif: data.tanggal_selesai_aktif,
+    }),
+  );
+  if (galatTanggal) {
+    throw new ApiRequestError(galatTanggal, 400);
+  }
 
   // 1. Insert ke master_data
   await db.execute({
@@ -350,8 +382,8 @@ export async function tambahKaryawan(masukan: KaryawanInput) {
         id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp,
         id_shift, status_aktif, tanggal_daftar, catatan, token_absensi, qr_code,
         status_qr, jenis_personil, tanggal_mulai_aktif, tanggal_selesai_aktif,
-        unit, status_backup, email
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Generated', ?, ?, ?, ?, 'NORMAL', ?);
+        unit, status_backup, email, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Generated', ?, ?, ?, ?, 'NORMAL', ?, datetime('now'));
     `,
     args: [
       data.id_unik,
@@ -368,7 +400,7 @@ export async function tambahKaryawan(masukan: KaryawanInput) {
       tokenAbsensi,
       qrCodePayload,
       data.jenis_personil || "Pegawai",
-      data.tanggal_mulai_aktif || today,
+      startDate,
       data.tanggal_selesai_aktif || "",
       data.unit || null,
       data.email || null,
@@ -404,6 +436,27 @@ export async function updateKaryawan(
     ...(org?.id_bagian ? { divisi: org.divisi } : {}),
     ...(org?.id_jabatan ? { jabatan_status: org.jabatan_status } : {}),
   };
+  let effectiveDaftar = data.tanggal_daftar?.trim() ?? "";
+  if (
+    !effectiveDaftar &&
+    (data.tanggal_mulai_aktif || data.tanggal_selesai_aktif)
+  ) {
+    const existingRow = await db.execute({
+      sql: "SELECT COALESCE(tanggal_daftar, '') AS tanggal_daftar FROM master_data WHERE id_unik = ? LIMIT 1;",
+      args: [id_unik],
+    });
+    effectiveDaftar = String(existingRow.rows[0]?.tanggal_daftar ?? "");
+  }
+  const galatTanggal = firstValidationMessage(
+    validateEmployeeDates({
+      tanggal_daftar: effectiveDaftar,
+      tanggal_mulai_aktif: data.tanggal_mulai_aktif,
+      tanggal_selesai_aktif: data.tanggal_selesai_aktif,
+    }),
+  );
+  if (galatTanggal) {
+    throw new ApiRequestError(galatTanggal, 400);
+  }
   if (org) await tulisOrganisasi(db, id_unik, org);
 
   const updates: string[] = [];

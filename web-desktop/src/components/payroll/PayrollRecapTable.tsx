@@ -79,6 +79,7 @@ export function PayrollRecapTable({
     let hadir = 0;
     let regHours = 0;
     let otHours = 0;
+    let holidayHours = 0;
     let teachingJp = 0;
     let gross = 0;
     let net = 0;
@@ -87,12 +88,13 @@ export function PayrollRecapTable({
       hadir += r.total_hadir;
       regHours += r.total_regular_hours;
       otHours += r.total_overtime_hours;
+      holidayHours += r.total_holiday_hours;
       teachingJp += r.total_teaching_jp;
       gross += r.est_gross_salary;
       net += r.est_net_salary;
     }
 
-    return { hadir, regHours, otHours, teachingJp, gross, net };
+    return { hadir, regHours, otHours, holidayHours, teachingJp, gross, net };
   }, [filtered]);
 
   return (
@@ -137,10 +139,11 @@ export function PayrollRecapTable({
               <th className="py-3 px-4 text-center">Hadir</th>
               <th className="py-3 px-4 text-right">Jam Reguler</th>
               <th className="py-3 px-4 text-right">Jam Lembur</th>
+              <th className="py-3 px-4 text-right">Jam Hari Libur</th>
               <th className="py-3 px-4 text-right">JP Mengajar</th>
               <th className="py-3 px-4 text-right">Rate / Jam</th>
               <th className="py-3 px-4 text-right">Gaji Pokok</th>
-              <th className="py-3 px-4 text-right">Upah Lembur</th>
+              <th className="py-3 px-4 text-right">Upah Lembur / Libur</th>
               <th className="py-3 px-4 text-right">Est. Take Home</th>
               <th className="py-3 px-4 text-center">Aksi</th>
             </tr>
@@ -148,13 +151,13 @@ export function PayrollRecapTable({
           <tbody className="divide-y divide-slate-800">
             {isLoading ? (
               <tr>
-                <td colSpan={11} className="py-8 text-center text-slate-500">
+                <td colSpan={12} className="py-8 text-center text-slate-500">
                   Memuat data rekap payroll...
                 </td>
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={11} className="py-8 text-center text-slate-500">
+                <td colSpan={12} className="py-8 text-center text-slate-500">
                   Tidak ada data karyawan yang cocok.
                 </td>
               </tr>
@@ -177,13 +180,26 @@ export function PayrollRecapTable({
                     </span>
                   </td>
                   <td className="py-3 px-4 text-center font-semibold text-slate-200">
-                    {row.total_hadir} hr
+                    <div>{row.total_hadir} hr</div>
+                    {(row.total_hari_libur ?? 0) > 0 ? (
+                      <div className="text-[10px] font-normal text-rose-300">
+                        {row.total_hari_kerja ?? 0} kerja ·{" "}
+                        {row.total_hari_libur} libur
+                      </div>
+                    ) : null}
                   </td>
                   <td className="py-3 px-4 text-right font-mono text-slate-300">
                     {row.total_regular_hours.toFixed(1)} j
                   </td>
                   <td className="py-3 px-4 text-right font-mono text-amber-400 font-semibold">
                     {row.total_overtime_hours.toFixed(1)} j
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono text-rose-400 font-semibold">
+                    {row.total_holiday_hours > 0 ? (
+                      `${row.total_holiday_hours.toFixed(1)} j`
+                    ) : (
+                      <span className="font-normal text-slate-600">0.0 j</span>
+                    )}
                   </td>
                   <td className="py-3 px-4 text-right font-mono text-sky-300">
                     {row.total_teaching_jp > 0 ? (
@@ -242,6 +258,9 @@ export function PayrollRecapTable({
                 </td>
                 <td className="py-3 px-4 text-right font-mono text-amber-400">
                   {totals.otHours.toFixed(1)} j
+                </td>
+                <td className="py-3 px-4 text-right font-mono text-rose-400">
+                  {totals.holidayHours.toFixed(1)} j
                 </td>
                 <td className="py-3 px-4 text-right font-mono text-sky-300">
                   {totals.teachingJp > 0 ? `${totals.teachingJp} JP` : "-"}
@@ -344,6 +363,12 @@ export function PayrollRecapTable({
                 <span className="font-bold text-white text-sm">
                   {selectedRow.total_hadir} Hari
                 </span>
+                {(selectedRow.total_hari_libur ?? 0) > 0 ? (
+                  <span className="block text-[10px] text-rose-300">
+                    {selectedRow.total_hari_kerja ?? 0} kerja ·{" "}
+                    {selectedRow.total_hari_libur} libur
+                  </span>
+                ) : null}
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 block">
@@ -377,7 +402,10 @@ export function PayrollRecapTable({
                 I. Penghasilan Kotor
               </div>
               <div className="flex justify-between py-1 border-b border-white/5">
-                <span className="text-slate-300">Gaji Pokok (Reguler)</span>
+                <span className="text-slate-300">
+                  Gaji Pokok (Reguler ·{" "}
+                  {selectedRow.total_regular_hours.toFixed(2)}j)
+                </span>
                 <span className="font-mono font-medium text-white">
                   {IDR.format(selectedRow.est_basic_salary)}
                 </span>
@@ -399,16 +427,62 @@ export function PayrollRecapTable({
                   menit, jadi cutinya tidak menambah gaji.
                 </p>
               ) : null}
-              <div className="flex justify-between py-1 border-b border-white/5">
-                <span className="text-slate-300">
-                  Upah Lembur (Indeks Hari Kerja{" "}
-                  {selectedRow.total_overtime_index.toFixed(2)} + Hari Libur{" "}
-                  {selectedRow.total_holiday_overtime_index.toFixed(2)})
-                </span>
-                <span className="font-mono font-medium text-amber-300">
-                  {IDR.format(selectedRow.est_overtime_salary)}
-                </span>
-              </div>
+              {selectedRow.total_holiday_hours > 0 ||
+              (selectedRow.est_holiday_salary ?? 0) > 0 ? (
+                <>
+                  <div className="flex justify-between py-1 border-b border-white/5">
+                    <span className="text-slate-300">
+                      Upah Lembur Hari Kerja (Indeks{" "}
+                      {selectedRow.total_overtime_index.toFixed(2)})
+                    </span>
+                    <span className="font-mono font-medium text-amber-300">
+                      {IDR.format(selectedRow.est_workday_overtime_salary ?? 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-white/5">
+                    <span className="text-slate-300">
+                      Upah Kerja Hari Libur · PP 35/2021 (
+                      {selectedRow.total_holiday_hours.toFixed(2)}j · Indeks{" "}
+                      {selectedRow.total_holiday_overtime_index.toFixed(2)})
+                    </span>
+                    <span className="font-mono font-medium text-rose-300">
+                      {IDR.format(
+                        selectedRow.est_holiday_salary ??
+                          selectedRow.est_overtime_salary,
+                      )}
+                    </span>
+                  </div>
+                  {(selectedRow.holiday_dates?.length ?? 0) > 0 ? (
+                    <div className="rounded-lg border border-rose-500/20 bg-rose-500/5 px-3 py-2 text-[11px] text-slate-300 space-y-1">
+                      <div className="font-semibold text-rose-300">
+                        Rincian tanggal masuk hitungan Hari Libur (bukan Gaji
+                        Pokok):
+                      </div>
+                      {selectedRow.holiday_dates?.map((entry) => (
+                        <div
+                          key={entry.tanggal}
+                          className="flex justify-between gap-2 text-slate-400"
+                        >
+                          <span className="font-mono">{entry.tanggal}</span>
+                          <span>
+                            {(entry.menit / 60).toFixed(2)}j · {entry.alasan}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div className="flex justify-between py-1 border-b border-white/5">
+                  <span className="text-slate-300">
+                    Upah Lembur Hari Kerja (Indeks{" "}
+                    {selectedRow.total_overtime_index.toFixed(2)})
+                  </span>
+                  <span className="font-mono font-medium text-amber-300">
+                    {IDR.format(selectedRow.est_overtime_salary)}
+                  </span>
+                </div>
+              )}
               {selectedRow.total_teaching_jp > 0 && (
                 <div className="flex justify-between py-1 border-b border-white/5">
                   <span className="text-slate-300">
@@ -423,14 +497,57 @@ export function PayrollRecapTable({
                   </span>
                 </div>
               )}
-              {selectedRow.est_total_allowance > 0 && (
-                <div className="flex justify-between py-1 border-b border-white/5">
-                  <span className="text-slate-300">Tunjangan Tambahan</span>
-                  <span className="font-mono font-medium text-emerald-300">
-                    {IDR.format(selectedRow.est_total_allowance)}
-                  </span>
-                </div>
-              )}
+              {(() => {
+                const allowances = (
+                  selectedRow.components_breakdown ?? []
+                ).filter((c) => c.category === "ALLOWANCE");
+                const hasDetail =
+                  allowances.length > 0 || (selectedRow.est_rapel ?? 0) > 0;
+                if (hasDetail) {
+                  return (
+                    <>
+                      {allowances.map((comp) => (
+                        <div
+                          key={comp.id}
+                          className="flex justify-between gap-2 py-1 border-b border-white/5"
+                        >
+                          <span className="text-slate-300">
+                            {comp.name}
+                            {comp.calc_type === "PERCENTAGE" ? (
+                              <span className="ml-1.5 text-[10px] text-slate-400">
+                                ({comp.rate}% dari{" "}
+                                {comp.basis_persen === "GROSS"
+                                  ? "Bruto"
+                                  : "Gaji Pokok"}
+                                )
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="font-mono font-medium text-emerald-300">
+                            {IDR.format(comp.nominal)}
+                          </span>
+                        </div>
+                      ))}
+                      {(selectedRow.est_rapel ?? 0) > 0 ? (
+                        <div className="flex justify-between py-1 border-b border-white/5">
+                          <span className="text-slate-300">Rapel Gaji</span>
+                          <span className="font-mono font-medium text-emerald-300">
+                            {IDR.format(selectedRow.est_rapel ?? 0)}
+                          </span>
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                }
+                return selectedRow.est_total_allowance > 0 ? (
+                  <div className="flex justify-between py-1 border-b border-white/5">
+                    <span className="text-slate-300">Tunjangan Tambahan</span>
+                    <span className="font-mono font-medium text-emerald-300">
+                      {IDR.format(selectedRow.est_total_allowance)}
+                    </span>
+                  </div>
+                ) : null;
+              })()}
               <div className="flex justify-between py-1.5 font-bold text-slate-100 bg-white/[0.03] px-2 rounded-lg">
                 <span>Total Penghasilan Kotor</span>
                 <span className="font-mono text-sky-300">
@@ -452,7 +569,7 @@ export function PayrollRecapTable({
                   </span>
                 </div>
               )}
-              {selectedRow.est_pph21 > 0 && (
+              {selectedRow.est_pph21 !== 0 && (
                 <div className="flex justify-between py-1 border-b border-white/5">
                   <span className="text-slate-300">
                     Pajak PPh 21 (TER {selectedRow.ptkp_status})
@@ -462,14 +579,61 @@ export function PayrollRecapTable({
                   </span>
                 </div>
               )}
-              {selectedRow.est_total_deduction > 0 && (
-                <div className="flex justify-between py-1 border-b border-white/5">
-                  <span className="text-slate-300">Potongan Tambahan</span>
-                  <span className="font-mono text-rose-400">
-                    {IDR.format(selectedRow.est_total_deduction)}
-                  </span>
-                </div>
-              )}
+              {(() => {
+                const deductions = (
+                  selectedRow.components_breakdown ?? []
+                ).filter((c) => c.category !== "ALLOWANCE");
+                const hasDetail =
+                  deductions.length > 0 || (selectedRow.est_kasbon ?? 0) > 0;
+                if (hasDetail) {
+                  return (
+                    <>
+                      {deductions.map((comp) => (
+                        <div
+                          key={comp.id}
+                          className="flex justify-between gap-2 py-1 border-b border-white/5"
+                        >
+                          <span className="text-slate-300">
+                            {comp.name}
+                            {comp.calc_type === "PERCENTAGE" ? (
+                              <span className="ml-1.5 text-[10px] text-slate-400">
+                                ({comp.rate}% dari{" "}
+                                {comp.basis_persen === "GROSS"
+                                  ? "Bruto"
+                                  : "Gaji Pokok"}
+                                {comp.nominal === 0 &&
+                                comp.basis_persen !== "GROSS"
+                                  ? " · ubah ke Bruto di Konfigurasi Gaji jika gaji pokok Rp 0"
+                                  : ""}
+                                )
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="font-mono text-rose-400">
+                            {IDR.format(comp.nominal)}
+                          </span>
+                        </div>
+                      ))}
+                      {(selectedRow.est_kasbon ?? 0) > 0 ? (
+                        <div className="flex justify-between py-1 border-b border-white/5">
+                          <span className="text-slate-300">Cicilan Kasbon</span>
+                          <span className="font-mono text-rose-400">
+                            {IDR.format(selectedRow.est_kasbon ?? 0)}
+                          </span>
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                }
+                return selectedRow.est_total_deduction > 0 ? (
+                  <div className="flex justify-between py-1 border-b border-white/5">
+                    <span className="text-slate-300">Potongan Tambahan</span>
+                    <span className="font-mono text-rose-400">
+                      {IDR.format(selectedRow.est_total_deduction)}
+                    </span>
+                  </div>
+                ) : null;
+              })()}
               <div className="flex justify-between py-1.5 font-bold text-slate-100 bg-white/[0.03] px-2 rounded-lg">
                 <span>Total Seluruh Potongan</span>
                 <span className="font-mono text-rose-400">

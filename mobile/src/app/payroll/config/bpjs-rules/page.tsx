@@ -266,6 +266,16 @@ export default function MobileBpjsRulesPage() {
 
         <CatatanBatasJp />
 
+        <div className="rounded-2xl border border-sky-500/20 bg-sky-500/5 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-300">
+          Tarif BPJS PPU dihitung dalam persentase upah dengan plafon maksimal
+          sesuai regulasi. Untuk subsidi atau potongan BPJS Mandiri ber-nominal
+          tetap, tambahkan di menu{" "}
+          <span className="font-semibold text-sky-300">
+            Komponen Tunjangan &amp; Potongan
+          </span>{" "}
+          bertipe Nominal Tetap.
+        </div>
+
         {feedback ? (
           <FeedbackBanner
             type={feedback.type}

@@ -1639,7 +1639,7 @@ pub fn list_teachers(state: &MobileState) -> Result<Value, CommandError> {
                COALESCE(m.id_keluar, ''), COALESCE(m.tanggal_selesai_aktif, '')
         FROM guru_data g
         JOIN master_data m ON m.id_unik = g.id_guru
-        ORDER BY m.nama ASC;
+        ORDER BY COALESCE(NULLIF(g.created_at, ''), '') DESC, m.nama ASC;
     "#;
     let sql = sql.replace("{berkontrak}", super::hris::BERKONTRAK_SQL);
 
@@ -1836,8 +1836,8 @@ pub fn save_teacher(state: &MobileState, draft: &Value) -> Result<Value, Command
         INSERT INTO master_data (
             id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp,
             id_shift, status_aktif, tanggal_daftar, catatan, token_absensi, qr_code,
-            status_qr, jenis_personil, unit, status_backup, email, tanggal_mulai_aktif
-        ) VALUES (?1, ?2, ?3, ?13, ?14, ?4, ?5, COALESCE(?6, 1), ?7, date('now','+7 hours'), 'Data PTK Sekolah', ?8, ?9, 'Generated', 'GURU', NULLIF(?10, ''), 'NORMAL', NULLIF(?12, ''), NULLIF(?17, ''))
+            status_qr, jenis_personil, unit, status_backup, email, tanggal_mulai_aktif, created_at
+        ) VALUES (?1, ?2, ?3, ?13, ?14, ?4, ?5, COALESCE(?6, 1), ?7, date('now','+7 hours'), 'Data PTK Sekolah', ?8, ?9, 'Generated', 'GURU', NULLIF(?10, ''), 'NORMAL', NULLIF(?12, ''), NULLIF(?17, ''), ?19)
         ON CONFLICT(id_unik) DO UPDATE SET
             kode_karyawan = excluded.kode_karyawan,
             nama = excluded.nama,
@@ -1879,7 +1879,8 @@ pub fn save_teacher(state: &MobileState, draft: &Value) -> Result<Value, Command
             !org.id_bagian.is_empty(),
             !org.id_jabatan.is_empty(),
             tmt,
-            draft.get("tanggal_mulai_aktif").is_some()
+            draft.get("tanggal_mulai_aktif").is_some(),
+            now
         ],
     )
     .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menyimpan identitas personil guru: {e}")))?;
@@ -2014,7 +2015,7 @@ pub fn list_students(state: &MobileState, id_rombel: Option<&str>) -> Result<Val
         LEFT JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = r.id_tahun_ajaran
         LEFT JOIN master_data m ON m.id_unik = s.id_siswa
         WHERE (?1 IS NULL OR s.id_rombel = ?1)
-        ORDER BY s.nama_lengkap ASC;
+        ORDER BY COALESCE(NULLIF(s.created_at, ''), '') DESC, s.nama_lengkap ASC;
     "#;
 
     let mut stmt = conn.prepare(sql).map_err(|_| CommandError::internal())?;
@@ -2201,8 +2202,8 @@ pub fn save_student(state: &MobileState, draft: &Value) -> Result<Value, Command
         INSERT INTO master_data (
             id_unik, kode_karyawan, nama, divisi, jabatan_status, lp,
             id_shift, status_aktif, tanggal_daftar, catatan, token_absensi, qr_code,
-            status_qr, jenis_personil, unit, status_backup
-        ) VALUES (?1, ?2, ?3, 'Peserta Didik', 'Siswa', ?4, COALESCE(?8, 1), ?5, date('now','+7 hours'), 'Data Siswa Sekolah', ?6, ?7, 'Generated', 'SISWA', NULLIF(?9, ''), 'NORMAL')
+            status_qr, jenis_personil, unit, status_backup, created_at
+        ) VALUES (?1, ?2, ?3, 'Peserta Didik', 'Siswa', ?4, COALESCE(?8, 1), ?5, date('now','+7 hours'), 'Data Siswa Sekolah', ?6, ?7, 'Generated', 'SISWA', NULLIF(?9, ''), 'NORMAL', ?10)
         ON CONFLICT(id_unik) DO UPDATE SET
             kode_karyawan = excluded.kode_karyawan,
             nama = excluded.nama,
@@ -2226,7 +2227,8 @@ pub fn save_student(state: &MobileState, draft: &Value) -> Result<Value, Command
             token,
             qr_code,
             id_shift,
-            unit
+            unit,
+            now
         ],
     )
     .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menyimpan identitas personil siswa: {e}")))?;

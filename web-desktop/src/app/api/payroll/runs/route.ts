@@ -316,6 +316,9 @@ export async function PATCH(request: NextRequest) {
       ) {
         throw new AuthorizationError(PESAN_PENYETUJU_SAMA, 403);
       }
+      if (target === "REJECTED" && !(body.notes ?? "").trim()) {
+        throw new ApiRequestError("Alasan penolakan wajib diisi.", 400);
+      }
       if (target === "PAID") {
         await assertAkunBayar(tx, akunBayar);
       }

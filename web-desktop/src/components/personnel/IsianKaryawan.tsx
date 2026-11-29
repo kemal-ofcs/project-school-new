@@ -280,8 +280,14 @@ export function IsianKaryawan({
                   tanggal_daftar: e.target.value,
                 })
               }
+              aria-invalid={!!formErrors.tanggal_daftar}
               className="min-h-10 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 text-white outline-none focus:border-sky-500"
             />
+            {formErrors.tanggal_daftar ? (
+              <p className="mt-1 text-[11px] font-sans text-rose-400">
+                {formErrors.tanggal_daftar}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -320,6 +326,11 @@ export function IsianKaryawan({
           <input
             id="employee-start-date"
             type="date"
+            min={
+              !rekrutmen && formData.tanggal_daftar
+                ? formData.tanggal_daftar
+                : undefined
+            }
             value={formData.tanggal_mulai_aktif || ""}
             onChange={(e) =>
               setFormData({
@@ -327,8 +338,14 @@ export function IsianKaryawan({
                 tanggal_mulai_aktif: e.target.value,
               })
             }
+            aria-invalid={!!formErrors.tanggal_mulai_aktif}
             className="min-h-10 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 text-white outline-none focus:border-sky-500"
           />
+          {formErrors.tanggal_mulai_aktif ? (
+            <p className="mt-1 text-[11px] font-sans text-rose-400">
+              {formErrors.tanggal_mulai_aktif}
+            </p>
+          ) : null}
         </div>
         {!rekrutmen ? (
           <div>
@@ -341,6 +358,7 @@ export function IsianKaryawan({
             <input
               id="employee-end-date"
               type="date"
+              min={formData.tanggal_mulai_aktif || undefined}
               value={formData.tanggal_selesai_aktif || ""}
               onChange={(e) =>
                 setFormData({
@@ -348,8 +366,14 @@ export function IsianKaryawan({
                   tanggal_selesai_aktif: e.target.value,
                 })
               }
+              aria-invalid={!!formErrors.tanggal_selesai_aktif}
               className="min-h-10 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 text-white outline-none focus:border-sky-500"
             />
+            {formErrors.tanggal_selesai_aktif ? (
+              <p className="mt-1 text-[11px] font-sans text-rose-400">
+                {formErrors.tanggal_selesai_aktif}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>

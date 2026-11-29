@@ -392,12 +392,12 @@ export default function MobileTaxRulesPage() {
                     </p>
                   </div>
                   <ConfigRowActions
-                    deleteLabel={`Hapus lapisan ${index + 1} ${rule.category}`}
+                    deleteLabel={`Hapus lapisan ${index + 1} ${active?.title ?? rule.category.replace(/_/g, " ")}`}
                     onEdit={() => openEdit(rule)}
                     onDelete={() =>
                       setDeleteTarget({
                         id: rule.id,
-                        label: `${rule.category} lapis ${index + 1} (${rule.rate_percentage}%)`,
+                        label: `${active?.title ?? rule.category.replace(/_/g, " ")} lapis ${index + 1} (${rule.rate_percentage}%)`,
                       })
                     }
                   />

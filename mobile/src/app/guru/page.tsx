@@ -108,6 +108,9 @@ export default function GuruMobilePage() {
   const debouncedSearch = useDebounce(search, 200);
   const [filterStatus, setFilterStatus] = useState("");
   const [filterUnit, setFilterUnit] = useState("");
+  const [sortBy, setSortBy] = useState<"terbaru" | "nama_asc" | "nama_desc">(
+    "terbaru",
+  );
   const [terpilih, setTerpilih] = useState<string[]>([]);
 
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
@@ -176,7 +179,7 @@ export default function GuruMobilePage() {
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
-    return guru.filter((item) => {
+    const rows = guru.filter((item) => {
       if (filterUnit) {
         const unitBaris = String(item.unit || "").trim();
         if (
@@ -203,7 +206,22 @@ export default function GuruMobilePage() {
           .includes(q),
       );
     });
-  }, [guru, debouncedSearch, filterStatus, filterUnit]);
+    if (sortBy === "nama_asc") {
+      return [...rows].sort((a, b) =>
+        String(a.nama ?? "").localeCompare(String(b.nama ?? ""), "id", {
+          sensitivity: "base",
+        }),
+      );
+    }
+    if (sortBy === "nama_desc") {
+      return [...rows].sort((a, b) =>
+        String(b.nama ?? "").localeCompare(String(a.nama ?? ""), "id", {
+          sensitivity: "base",
+        }),
+      );
+    }
+    return rows;
+  }, [guru, debouncedSearch, filterStatus, filterUnit, sortBy]);
 
   // Daftar hanya butuh status "punya foto"; fotonya dimuat saat dibuka.
   const idTampil = useMemo(
@@ -610,6 +628,18 @@ export default function GuruMobilePage() {
               {s}
             </option>
           ))}
+        </select>
+        <select
+          value={sortBy}
+          onChange={(e) =>
+            setSortBy(e.target.value as "terbaru" | "nama_asc" | "nama_desc")
+          }
+          aria-label="Urutkan daftar guru"
+          className="shrink-0 rounded-xl border border-white/10 bg-slate-800/60 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-indigo-500"
+        >
+          <option value="terbaru">Urut: Terbaru</option>
+          <option value="nama_asc">Urut: Nama A–Z</option>
+          <option value="nama_desc">Urut: Nama Z–A</option>
         </select>
       </div>
 

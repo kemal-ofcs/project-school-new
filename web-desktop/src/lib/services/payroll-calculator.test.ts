@@ -415,6 +415,89 @@ describe("jenis perhitungan komponen", () => {
     }
   });
 
+  test("komponen persentase membedakan basis gaji pokok dan bruto", async () => {
+    const { calculateComponents } = await import("./payroll-calculator");
+    const subject = {
+      id_karyawan: "emp-1",
+      jenis_personil: "Pegawai",
+      status_kepegawaian: "",
+      divisi: "TU",
+      tugas: [],
+      total_teaching_jp: 0,
+      total_hadir: 2,
+    };
+    const components = [
+      {
+        id: "c-tetap",
+        name: "Tunjangan Tetap",
+        category: "ALLOWANCE",
+        calc_type: "FIXED",
+        default_value: 70_000,
+        applies_to: "ALL",
+        is_active: 1,
+        dasar_bpjs: 0,
+        basis_persen: "BASIC" as const,
+      },
+      {
+        id: "c-bonus",
+        name: "Insentif Bruto",
+        category: "ALLOWANCE",
+        calc_type: "PERCENTAGE",
+        default_value: 10,
+        applies_to: "ALL",
+        is_active: 1,
+        dasar_bpjs: 0,
+        basis_persen: "GROSS" as const,
+      },
+      {
+        id: "c-pot-basic",
+        name: "Potongan Pokok",
+        category: "DEDUCTION",
+        calc_type: "PERCENTAGE",
+        default_value: 5,
+        applies_to: "ALL",
+        is_active: 1,
+        dasar_bpjs: 0,
+        basis_persen: "BASIC" as const,
+      },
+      {
+        id: "c-pot-gross",
+        name: "Potongan Bruto",
+        category: "DEDUCTION",
+        calc_type: "PERCENTAGE",
+        default_value: 5,
+        applies_to: "ALL",
+        is_active: 1,
+        dasar_bpjs: 0,
+        basis_persen: "GROSS" as const,
+      },
+    ];
+    // Kembar `komponen_persen_basis_basic_dan_gross` di `payroll/engine.rs`:
+    // Gaji pokok 0, tunjangan tetap 70.000 -> Insentif 10% GROSS = 7.000,
+    // Potongan 5% BASIC = 0, Potongan 5% GROSS dari 77.000 = 3.850.
+    const { allowance, deduction, breakdown } = calculateComponents(
+      0,
+      components,
+      subject,
+      0,
+    );
+    expect(allowance).toBe(77_000);
+    expect(deduction).toBe(3_850);
+    expect(breakdown).toHaveLength(4);
+    expect(breakdown[1]).toMatchObject({
+      basis_persen: "GROSS",
+      nominal: 7_000,
+    });
+    expect(breakdown[2]).toMatchObject({
+      basis_persen: "BASIC",
+      nominal: 0,
+    });
+    expect(breakdown[3]).toMatchObject({
+      basis_persen: "GROSS",
+      nominal: 3_850,
+    });
+  });
+
   test("dasar negatif tidak pernah mengurangi tunjangan", async () => {
     const { calculateComponents } = await import("./payroll-calculator");
     // JP dan hari hadir tidak bisa negatif lewat jalur normal, tetapi

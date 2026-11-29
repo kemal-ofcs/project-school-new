@@ -10,6 +10,44 @@ interface EmployeeDraft {
   kode_karyawan: string;
   nama: string;
   email?: string;
+  tanggal_daftar?: string;
+  tanggal_mulai_aktif?: string;
+  tanggal_selesai_aktif?: string;
+}
+
+/** Cermin pesan `validasi_tanggal_karyawan` di `operational.rs`. */
+export const PESAN_TANGGAL_DAFTAR_SETELAH_TMT =
+  "Tanggal daftar tidak boleh sesudah TMT (Tanggal Mulai Tugas).";
+
+/** Cermin pesan `validasi_tanggal_karyawan` di `operational.rs`. */
+export const PESAN_TMT_SETELAH_SELESAI_AKTIF =
+  "TMT (Tanggal Mulai Tugas) tidak boleh sesudah Tanggal Selesai Aktif.";
+
+const TANGGAL_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Validasi urutan tanggal daftar, TMT, dan selesai aktif karyawan.
+ * Cerminan `validasi_tanggal_karyawan` di `operational.rs`; diuji dengan vektor
+ * yang sama. Hari yang sama diperbolehkan (`<=`).
+ */
+export function validateEmployeeDates(dates: {
+  tanggal_daftar?: string;
+  tanggal_mulai_aktif?: string;
+  tanggal_selesai_aktif?: string;
+}): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const daftar = (dates.tanggal_daftar ?? "").trim();
+  const tmt = (dates.tanggal_mulai_aktif ?? "").trim();
+  const selesai = (dates.tanggal_selesai_aktif ?? "").trim();
+
+  if (TANGGAL_ISO.test(daftar) && TANGGAL_ISO.test(tmt) && daftar > tmt) {
+    errors.tanggal_daftar = PESAN_TANGGAL_DAFTAR_SETELAH_TMT;
+    errors.tanggal_mulai_aktif = PESAN_TANGGAL_DAFTAR_SETELAH_TMT;
+  }
+  if (TANGGAL_ISO.test(tmt) && TANGGAL_ISO.test(selesai) && tmt > selesai) {
+    errors.tanggal_selesai_aktif = PESAN_TMT_SETELAH_SELESAI_AKTIF;
+  }
+  return errors;
 }
 
 interface ShiftDraft {
@@ -59,6 +97,14 @@ export function validateEmployeeDraft(data: EmployeeDraft) {
   if (data.email?.trim() && !isValidOperatorEmail(data.email)) {
     errors.email = PESAN_EMAIL_TIDAK_VALID;
   }
+  Object.assign(
+    errors,
+    validateEmployeeDates({
+      tanggal_daftar: data.tanggal_daftar,
+      tanggal_mulai_aktif: data.tanggal_mulai_aktif,
+      tanggal_selesai_aktif: data.tanggal_selesai_aktif,
+    }),
+  );
 
   return errors;
 }

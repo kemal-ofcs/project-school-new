@@ -72,6 +72,9 @@ export default function GuruPage() {
   const [filterStatus, setFilterStatus] = useState("");
   const [filterKepegawaian, setFilterKepegawaian] = useState("");
   const [filterUnit, setFilterUnit] = useState("");
+  const [sortBy, setSortBy] = useState<"terbaru" | "nama_asc" | "nama_desc">(
+    "terbaru",
+  );
   const [terpilih, setTerpilih] = useState<string[]>([]);
 
   const [feedback, setFeedback] = useState<{
@@ -153,7 +156,7 @@ export default function GuruPage() {
   }, [loadData]);
 
   const filteredTeachers = useMemo(() => {
-    return guruList.filter((item) => {
+    const filtered = guruList.filter((item) => {
       const nama = String(item.nama || "").toLowerCase();
       const nip = String(item.nip || "").toLowerCase();
       const nuptk = String(item.nuptk || "").toLowerCase();
@@ -192,7 +195,18 @@ export default function GuruPage() {
       }
       return true;
     });
-  }, [guruList, search, filterStatus, filterKepegawaian, filterUnit]);
+    if (sortBy === "nama_asc") {
+      return [...filtered].sort((a, b) =>
+        String(a.nama || "").localeCompare(String(b.nama || ""), "id"),
+      );
+    }
+    if (sortBy === "nama_desc") {
+      return [...filtered].sort((a, b) =>
+        String(b.nama || "").localeCompare(String(a.nama || ""), "id"),
+      );
+    }
+    return filtered;
+  }, [guruList, search, filterStatus, filterKepegawaian, filterUnit, sortBy]);
 
   // Kolom Foto hanya butuh status "punya foto"; fotonya dimuat saat dibuka.
   const idGuruTampil = useMemo(
@@ -532,7 +546,7 @@ export default function GuruPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
+      <div className="flex w-full flex-1 flex-col gap-6">
         <PageHeader
           eyebrow="PTK"
           title="Guru & PTK"
@@ -693,6 +707,26 @@ export default function GuruPage() {
               </option>
               <option value="Nonaktif" className="bg-slate-900 text-slate-100">
                 Nonaktif
+              </option>
+            </select>
+            <select
+              value={sortBy}
+              onChange={(e) =>
+                setSortBy(
+                  e.target.value as "terbaru" | "nama_asc" | "nama_desc",
+                )
+              }
+              aria-label="Urutkan daftar guru"
+              className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+            >
+              <option value="terbaru" className="bg-slate-900 text-slate-100">
+                Urut: Terbaru
+              </option>
+              <option value="nama_asc" className="bg-slate-900 text-slate-100">
+                Urut: Nama A–Z
+              </option>
+              <option value="nama_desc" className="bg-slate-900 text-slate-100">
+                Urut: Nama Z–A
               </option>
             </select>
           </div>

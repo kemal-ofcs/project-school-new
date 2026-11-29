@@ -47,6 +47,16 @@ fn normalize_personnel_role(raw: &str) -> &'static str {
     }
 }
 
+/// Bentuk kanonik `payroll_components.basis_persen`.
+/// Cerminan `normalizePercentBasis` di `src/lib/validations/payroll-policy.ts`.
+pub fn normalize_percent_basis(raw: &str) -> &'static str {
+    if raw.trim().eq_ignore_ascii_case("GROSS") {
+        "GROSS"
+    } else {
+        "BASIC"
+    }
+}
+
 pub struct PayrollCalculator;
 
 impl PayrollCalculator {
@@ -341,30 +351,38 @@ impl PayrollCalculator {
     ///
     /// Mengembalikan `(tunjangan, potongan, tunjangan bertanda dasar_bpjs,
     /// rincian)`. Yang ketiga ikut dasar BPJS (tunjangan tetap, Q-3 (a)).
+    ///
+    /// Komponen `PERCENTAGE` memakai `basis_persen`:
+    /// - `"BASIC"` (bawaan): persen dari `basic_salary` (tahap 1).
+    /// - `"GROSS"` kategori `ALLOWANCE`: persen dari `gross_base_before_components`
+    ///   ditambah tunjangan tahap 1 (tahap 2).
+    /// - `"GROSS"` kategori `DEDUCTION`: persen dari penghasilan kotor akhir
+    ///   (`gross_base_before_components` + seluruh tunjangan, tahap 3).
+    ///
+    /// Cerminan `calculateComponents` di `payroll-calculator.ts`.
     pub fn calculate_components(
         basic_salary: Decimal,
         components: &[PayrollComponent],
         subject: &ComponentSubject,
+        gross_base_before_components: Decimal,
     ) -> (Decimal, Decimal, Decimal, Vec<serde_json::Value>) {
-        let mut total_allowance = Decimal::ZERO;
+        let mut nominals: Vec<Option<Decimal>> = vec![None; components.len()];
+        let mut stage1_allowance = Decimal::ZERO;
+        let mut stage2_allowance = Decimal::ZERO;
         let mut total_deduction = Decimal::ZERO;
         let mut dasar_bpjs = Decimal::ZERO;
-        let mut breakdown = Vec::new();
 
-        for comp in components {
-            if comp.is_active == 0 {
+        // Tahap 1: FIXED, PER_JP, PER_HADIR, dan PERCENTAGE basis BASIC.
+        for (idx, comp) in components.iter().enumerate() {
+            if comp.is_active == 0 || !Self::applies_to_subject(&comp.applies_to, subject) {
                 continue;
             }
-            if !Self::applies_to_subject(&comp.applies_to, subject) {
+            let basis = normalize_percent_basis(&comp.basis_persen);
+            if comp.calc_type == "PERCENTAGE" && basis == "GROSS" {
                 continue;
             }
 
             let default_val = Decimal::from_f64_retain(comp.default_value).unwrap_or(Decimal::ZERO);
-            // Keempat jenis dieja di SATU tempat ini, dan `_` jatuh ke nominal
-            // tetap — sama seperti sebelum PER_JP dan PER_HADIR ada. Jenis
-            // asing karena itu tidak pernah membuat slip gagal terbit; ia hanya
-            // membayar nominal yang tertulis, yang memang bentuk paling jinak
-            // dari sebuah nilai yang tidak dikenali.
             let nominal = match comp.calc_type.as_str() {
                 "PERCENTAGE" => (basic_salary * (default_val / Decimal::from(100)))
                     .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero),
@@ -376,19 +394,72 @@ impl PayrollCalculator {
             };
 
             if comp.category == "ALLOWANCE" {
-                total_allowance += nominal;
+                stage1_allowance += nominal;
                 if comp.dasar_bpjs == 1 {
                     dasar_bpjs += nominal;
                 }
             } else {
                 total_deduction += nominal;
             }
+            nominals[idx] = Some(nominal);
+        }
 
+        // Tahap 2: tunjangan PERCENTAGE basis GROSS.
+        let gross_for_allowance = (gross_base_before_components + stage1_allowance).max(Decimal::ZERO);
+        for (idx, comp) in components.iter().enumerate() {
+            if nominals[idx].is_some()
+                || comp.is_active == 0
+                || !Self::applies_to_subject(&comp.applies_to, subject)
+            {
+                continue;
+            }
+            if comp.category != "ALLOWANCE" {
+                continue;
+            }
+            let default_val = Decimal::from_f64_retain(comp.default_value).unwrap_or(Decimal::ZERO);
+            let nominal = (gross_for_allowance * (default_val / Decimal::from(100)))
+                .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
+            stage2_allowance += nominal;
+            if comp.dasar_bpjs == 1 {
+                dasar_bpjs += nominal;
+            }
+            nominals[idx] = Some(nominal);
+        }
+
+        let total_allowance = stage1_allowance + stage2_allowance;
+
+        // Tahap 3: potongan PERCENTAGE basis GROSS dari penghasilan kotor akhir.
+        let final_gross = (gross_base_before_components + total_allowance).max(Decimal::ZERO);
+        for (idx, comp) in components.iter().enumerate() {
+            if nominals[idx].is_some()
+                || comp.is_active == 0
+                || !Self::applies_to_subject(&comp.applies_to, subject)
+            {
+                continue;
+            }
+            let default_val = Decimal::from_f64_retain(comp.default_value).unwrap_or(Decimal::ZERO);
+            let nominal = (final_gross * (default_val / Decimal::from(100)))
+                .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
+            total_deduction += nominal;
+            nominals[idx] = Some(nominal);
+        }
+
+        let mut breakdown = Vec::new();
+        for (idx, comp) in components.iter().enumerate() {
+            let Some(nominal) = nominals[idx] else {
+                continue;
+            };
+            let basis = if comp.calc_type == "PERCENTAGE" {
+                normalize_percent_basis(&comp.basis_persen)
+            } else {
+                "BASIC"
+            };
             breakdown.push(json!({
                 "id": comp.id,
                 "name": comp.name,
                 "category": comp.category,
                 "calc_type": comp.calc_type,
+                "basis_persen": basis,
                 "rate": comp.default_value,
                 "nominal": nominal.to_i64().unwrap_or(0)
             }));
@@ -618,14 +689,90 @@ mod tests {
                 applies_to: "ALL".to_string(),
                 is_active: 1,
                 dasar_bpjs: 0,
+                basis_persen: "BASIC".to_string(),
             };
             let (allowance, _, _, _) = PayrollCalculator::calculate_components(
                 Decimal::from(2_000_000),
                 std::slice::from_ref(&comp),
                 &subject,
+                Decimal::from(2_000_000),
             );
             assert_eq!(allowance, Decimal::from(*harapan), "calc_type: {calc_type}");
         }
+    }
+
+    #[test]
+    fn komponen_persen_basis_basic_dan_gross() {
+        let subject = ComponentSubject {
+            id_karyawan: "emp-1".to_string(),
+            ..Default::default()
+        };
+        let components = [
+            PayrollComponent {
+                id: "c-fix".to_string(),
+                name: "Tunjangan Tetap".to_string(),
+                category: "ALLOWANCE".to_string(),
+                calc_type: "FIXED".to_string(),
+                default_value: 70_000.0,
+                applies_to: "ALL".to_string(),
+                is_active: 1,
+                dasar_bpjs: 0,
+                basis_persen: "BASIC".to_string(),
+            },
+            PayrollComponent {
+                id: "c-gross-allow".to_string(),
+                name: "Insentif Bruto 10%".to_string(),
+                category: "ALLOWANCE".to_string(),
+                calc_type: "PERCENTAGE".to_string(),
+                default_value: 10.0,
+                applies_to: "ALL".to_string(),
+                is_active: 1,
+                dasar_bpjs: 0,
+                basis_persen: "GROSS".to_string(),
+            },
+            PayrollComponent {
+                id: "c-basic-ded".to_string(),
+                name: "Potongan Pokok 5%".to_string(),
+                category: "DEDUCTION".to_string(),
+                calc_type: "PERCENTAGE".to_string(),
+                default_value: 5.0,
+                applies_to: "ALL".to_string(),
+                is_active: 1,
+                dasar_bpjs: 0,
+                basis_persen: "BASIC".to_string(),
+            },
+            PayrollComponent {
+                id: "c-gross-ded".to_string(),
+                name: "Potongan Bruto 5%".to_string(),
+                category: "DEDUCTION".to_string(),
+                calc_type: "PERCENTAGE".to_string(),
+                default_value: 5.0,
+                applies_to: "ALL".to_string(),
+                is_active: 1,
+                dasar_bpjs: 0,
+                basis_persen: "GROSS".to_string(),
+            },
+        ];
+
+        // Gaji pokok 0, tunjangan tetap 70.000:
+        // - Insentif Bruto 10% dari 70.000 = 7.000 (total tunjangan 77.000)
+        // - Potongan Pokok 5% dari 0 = 0
+        // - Potongan Bruto 5% dari 77.000 = 3.850
+        let (allow, ded, _, breakdown) = PayrollCalculator::calculate_components(
+            Decimal::ZERO,
+            &components,
+            &subject,
+            Decimal::ZERO,
+        );
+        assert_eq!(allow, Decimal::from(77_000));
+        assert_eq!(ded, Decimal::from(3_850));
+        assert_eq!(breakdown.len(), 4);
+        assert_eq!(breakdown[1]["basis_persen"], "GROSS");
+        assert_eq!(breakdown[1]["nominal"], 7_000);
+        assert_eq!(breakdown[2]["basis_persen"], "BASIC");
+        assert_eq!(breakdown[2]["nominal"], 0);
+        assert_eq!(breakdown[3]["basis_persen"], "GROSS");
+        assert_eq!(breakdown[3]["nominal"], 3_850);
     }
 
     #[test]
@@ -648,11 +795,13 @@ mod tests {
             applies_to: "ALL".to_string(),
             is_active: 1,
             dasar_bpjs: 0,
+            basis_persen: "BASIC".to_string(),
         };
         let (allowance, _, _, _) = PayrollCalculator::calculate_components(
             Decimal::ZERO,
             std::slice::from_ref(&comp),
             &subject,
+            Decimal::ZERO,
         );
         assert_eq!(allowance, Decimal::ZERO);
     }
@@ -1020,6 +1169,7 @@ mod tests {
             applies_to: "ALL".to_string(),
             is_active: 1,
             dasar_bpjs,
+            basis_persen: "BASIC".to_string(),
         };
         let components = [
             komponen("jabatan", "FIXED", 500_000.0, 1),
@@ -1031,8 +1181,12 @@ mod tests {
             ..Default::default()
         };
         let basic = Decimal::from(4_000_000);
-        let (allowance, _, dasar_tunjangan, rincian) =
-            PayrollCalculator::calculate_components(basic, &components, &subject);
+        let (allowance, _, dasar_tunjangan, rincian) = PayrollCalculator::calculate_components(
+            basic,
+            &components,
+            &subject,
+            basic + Decimal::from(3_000_000),
+        );
         assert_eq!(allowance, Decimal::from(1_000_000));
         assert_eq!(dasar_tunjangan, Decimal::from(500_000));
         assert!(super::ada_komponen_tetap(&rincian));

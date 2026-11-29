@@ -20,7 +20,7 @@ use super::{
 /// `CURRENT_SCHEMA_VERSION` di `web-desktop/src/lib/db-schema.ts` setiap kali
 /// migrasi baru ditambahkan, karena keduanya membaca tabel `schema_migration`
 /// yang sama di Turso.
-pub const CLIENT_SCHEMA_VERSION: i64 = 77;
+pub const CLIENT_SCHEMA_VERSION: i64 = 78;
 
 /// Hanya `cloud > client` yang berbahaya; `cloud <= client` adalah kondisi normal.
 fn is_client_schema_outdated(cloud_version: i64) -> bool {
@@ -109,6 +109,8 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
             "id_atasan",
             // v70: hanya ditulis cloud (Berlakukan/Batalkan keluar).
             "id_keluar",
+            // v78: waktu pembuatan baris, untuk urutan terbaru.
+            "created_at",
         ],
         conflict_column: "id_unik",
         entity_column: "id_unik",
@@ -495,6 +497,7 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
             "applies_to",
             "is_active",
             "dasar_bpjs",
+            "basis_persen",
         ],
         conflict_column: "id",
         entity_column: "id",
@@ -2776,7 +2779,9 @@ pub fn enqueue_employee_snapshot(
           -- '' = dikosongkan.
           'id_bagian', id_bagian, 'id_jabatan', id_jabatan, 'id_atasan', id_atasan,
           -- v70: dibawa apa adanya; handler cloud tidak pernah menulisnya.
-          'id_keluar', id_keluar
+          'id_keluar', id_keluar,
+          -- v78: waktu pembuatan baris.
+          'created_at', created_at
         ) FROM master_data WHERE id_unik = ?;
         "#,
             params![employee_id],
@@ -3951,7 +3956,7 @@ fn ensure_unsynced_payroll_data_enqueued(state: &DesktopState) -> Result<(), Com
 
     // 5. Payroll Components
     if let Ok(mut stmt) = transaction.prepare(
-        "SELECT id, name, category, calc_type, default_value, applies_to, is_active, dasar_bpjs
+        "SELECT id, name, category, calc_type, default_value, applies_to, is_active, dasar_bpjs, basis_persen
          FROM payroll_components
          WHERE id NOT IN (
              SELECT entity_key FROM desktop_sync_outbox WHERE domain = 'payroll' AND operation = 'payroll-component'
@@ -3970,12 +3975,13 @@ fn ensure_unsynced_payroll_data_enqueued(state: &DesktopState) -> Result<(), Com
                     row.get::<_, String>(5)?,
                     row.get::<_, i64>(6)?,
                     row.get::<_, i64>(7)?,
+                    row.get::<_, String>(8)?,
                 ))
             })
             .and_then(|mapped| mapped.collect::<Result<Vec<_>, _>>())
         {
             drop(stmt);
-            for (id, name, category, calc_type, default_value, applies_to, is_active, dasar_bpjs) in rows {
+            for (id, name, category, calc_type, default_value, applies_to, is_active, dasar_bpjs, basis_persen) in rows {
                 let payload = json!({
                     "id": id,
                     "name": name,
@@ -3985,6 +3991,7 @@ fn ensure_unsynced_payroll_data_enqueued(state: &DesktopState) -> Result<(), Com
                     "applies_to": applies_to,
                     "is_active": is_active,
                     "dasar_bpjs": dasar_bpjs,
+                    "basis_persen": basis_persen,
                 });
                 let _ = enqueue(&transaction, &client_id, "payroll", "payroll-component", &id, &payload, None);
             }

@@ -20,9 +20,8 @@ const bannerStyles = {
 const SUCCESS_DISMISS_MS = 5000;
 
 /**
- * Wadah bersama toast di level halaman: di atas bottom nav (z-50), di BAWAH
- * backdrop Modal (z-80). Saat dialog terbuka, pesan halaman yang sama dengan
- * pesan di dalam dialog tertutup backdrop sehingga tidak terbaca dua kali.
+ * Wadah bersama toast di level halaman: berada di atas bottom nav (z-50) dan
+ * backdrop Modal (z-80) agar error saat dialog terbuka tidak ikut buram.
  */
 function toastHost() {
   const existing = document.getElementById("feedback-toasts");
@@ -30,7 +29,7 @@ function toastHost() {
   const host = document.createElement("div");
   host.id = "feedback-toasts";
   host.className =
-    "pointer-events-none fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[70] flex flex-col gap-2";
+    "pointer-events-none fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[90] flex flex-col gap-2";
   document.body.appendChild(host);
   return host;
 }

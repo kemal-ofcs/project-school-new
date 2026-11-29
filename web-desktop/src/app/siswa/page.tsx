@@ -112,6 +112,9 @@ export default function SiswaPage() {
   const [filterTahun, setFilterTahun] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState("");
   const [filterUnit, setFilterUnit] = useState("");
+  const [sortBy, setSortBy] = useState<"terbaru" | "nama_asc" | "nama_desc">(
+    "terbaru",
+  );
   const [terpilih, setTerpilih] = useState<string[]>([]);
 
   const [feedback, setFeedback] = useState<{
@@ -233,7 +236,7 @@ export default function SiswaPage() {
     tahunList.find((t) => t.id_tahun_ajaran === id);
 
   const filteredStudents = useMemo(() => {
-    return siswaList.filter((item) => {
+    const filtered = siswaList.filter((item) => {
       if (!cocokFilterTahun(item, filterTahun ?? "", idTahunAktif)) {
         return false;
       }
@@ -270,7 +273,32 @@ export default function SiswaPage() {
       }
       return true;
     });
-  }, [siswaList, search, filterStatus, filterUnit, filterTahun, idTahunAktif]);
+    if (sortBy === "nama_asc") {
+      return [...filtered].sort((a, b) =>
+        String(a.nama_lengkap || "").localeCompare(
+          String(b.nama_lengkap || ""),
+          "id",
+        ),
+      );
+    }
+    if (sortBy === "nama_desc") {
+      return [...filtered].sort((a, b) =>
+        String(b.nama_lengkap || "").localeCompare(
+          String(a.nama_lengkap || ""),
+          "id",
+        ),
+      );
+    }
+    return filtered;
+  }, [
+    siswaList,
+    search,
+    filterStatus,
+    filterUnit,
+    filterTahun,
+    idTahunAktif,
+    sortBy,
+  ]);
 
   // Kolom Foto hanya butuh status "punya foto"; fotonya dimuat saat dibuka.
   const idSiswaTampil = useMemo(
@@ -789,7 +817,7 @@ export default function SiswaPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
+      <div className="flex w-full flex-1 flex-col gap-6">
         <PageHeader
           eyebrow="Kesiswaan"
           title="Peserta Didik"
@@ -1009,6 +1037,26 @@ export default function SiswaPage() {
                   {status}
                 </option>
               ))}
+            </select>
+            <select
+              value={sortBy}
+              onChange={(e) =>
+                setSortBy(
+                  e.target.value as "terbaru" | "nama_asc" | "nama_desc",
+                )
+              }
+              aria-label="Urutkan daftar peserta didik"
+              className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+            >
+              <option value="terbaru" className="bg-slate-900 text-slate-100">
+                Urut: Terbaru
+              </option>
+              <option value="nama_asc" className="bg-slate-900 text-slate-100">
+                Urut: Nama A–Z
+              </option>
+              <option value="nama_desc" className="bg-slate-900 text-slate-100">
+                Urut: Nama Z–A
+              </option>
             </select>
           </div>
         </div>

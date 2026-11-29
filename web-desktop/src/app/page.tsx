@@ -130,7 +130,7 @@ export default function Home() {
   if (!canAccessArea(user, "home")) redirect("/forbidden");
 
   return (
-    <AppShell contentClassName="mx-auto w-full max-w-5xl space-y-6 px-4 py-5 sm:px-6 md:py-7">
+    <AppShell>
       {/* 1. Header Ringkas Pengguna */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
         <div>

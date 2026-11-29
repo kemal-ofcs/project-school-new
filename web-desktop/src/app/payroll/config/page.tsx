@@ -26,6 +26,7 @@ import {
   type SalaryConfigRow,
   savePayrollComponent,
   saveSalaryConfig,
+  saveSalaryConfigsBulk,
 } from "@/lib/gateways/payroll";
 import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
@@ -34,9 +35,13 @@ import {
   APPLIES_TO_ALL,
   isStudentPersonnel,
   labelAppliesTo,
+  normalizePercentBasis,
   PAYROLL_CALC_TYPE_LABEL,
   PAYROLL_CALC_TYPES,
+  PAYROLL_PERCENT_BASES,
+  PAYROLL_PERCENT_BASIS_LABEL,
   type PayrollCalcType,
+  type PayrollPercentBase,
   TEACHER_EMPLOYMENT_STATUSES,
 } from "@/lib/validations/payroll-policy";
 
@@ -67,6 +72,19 @@ export default function PayrollConfigPage() {
   const [salarySearch, setSalarySearch] = useState("");
   const [loadingSalary, setLoadingSalary] = useState(true);
   const [modalSalaryOpen, setModalSalaryOpen] = useState(false);
+  const [modalBulkSalaryOpen, setModalBulkSalaryOpen] = useState(false);
+  const [bulkScope, setBulkScope] = useState<
+    "ALL" | "PERSONIL" | "DIVISI" | "UNIT"
+  >("ALL");
+  const [bulkScopeValue, setBulkScopeValue] = useState("Guru");
+  const [bulkOnlyUnset, setBulkOnlyUnset] = useState(true);
+  const [bulkRateHour, setBulkRateHour] = useState(25000);
+  const [bulkRateJp, setBulkRateJp] = useState(0);
+  const [bulkPtkp, setBulkPtkp] = useState("TK/0");
+  const [bulkEffectiveDate, setBulkEffectiveDate] = useState(() =>
+    formatTanggalOperasional(Date.now()),
+  );
+  const [savingBulk, setSavingBulk] = useState(false);
   const [draftSalary, setDraftSalary] = useState<Partial<SalaryConfigRow>>({
     id_karyawan: "",
     rate_per_hour: 25000,
@@ -87,6 +105,7 @@ export default function PayrollConfigPage() {
     applies_to: "ALL",
     is_active: 1,
     dasar_bpjs: 0,
+    basis_persen: "BASIC",
   });
 
   const [feedback, setFeedback] = useState<{
@@ -126,6 +145,40 @@ export default function PayrollConfigPage() {
         .filter((divisi) => divisi !== ""),
     ),
   ).sort();
+
+  const unitList = Array.from(
+    new Set(
+      payrollPersonnel
+        .map((emp) => String(emp.unit ?? "").trim())
+        .filter((unit) => unit !== ""),
+    ),
+  ).sort();
+
+  const configuredEmployeeIds = new Set(
+    salaryConfigs.map((cfg) => cfg.id_karyawan),
+  );
+
+  const bulkMatchedPersonnel = payrollPersonnel.filter((emp) => {
+    if (bulkScope === "ALL") return true;
+    if (bulkScope === "PERSONIL") {
+      const role = String(emp.jenis_personil ?? "")
+        .trim()
+        .toUpperCase();
+      if (bulkScopeValue === "Guru") return role === "GURU";
+      return role !== "GURU" && role !== "SISWA";
+    }
+    if (bulkScope === "DIVISI") {
+      return String(emp.divisi ?? "").trim() === bulkScopeValue;
+    }
+    return String(emp.unit ?? "").trim() === bulkScopeValue;
+  });
+
+  const bulkUnsetCount = bulkMatchedPersonnel.filter(
+    (emp) => !configuredEmployeeIds.has(String(emp.id_unik)),
+  ).length;
+  const bulkTargetCount = bulkOnlyUnset
+    ? bulkUnsetCount
+    : bulkMatchedPersonnel.length;
 
   const loadSalaryData = useCallback(async () => {
     setLoadingSalary(true);
@@ -231,6 +284,48 @@ export default function PayrollConfigPage() {
     }
   };
 
+  const handleSaveBulkSalary = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmittingRef.current) return;
+    const targetIds = bulkMatchedPersonnel.map((emp) => String(emp.id_unik));
+    if (targetIds.length === 0 || bulkTargetCount === 0) {
+      setFeedback({
+        type: "error",
+        message: "Tidak ada personil yang memenuhi kriteria simpan massal.",
+      });
+      return;
+    }
+    isSubmittingRef.current = true;
+    setSavingBulk(true);
+    try {
+      const hasil = await saveSalaryConfigsBulk({
+        id_karyawan_list: targetIds,
+        rate_per_hour: bulkRateHour,
+        rate_per_jp: bulkRateJp,
+        ptkp_status: bulkPtkp,
+        effective_date: bulkEffectiveDate,
+        overwrite_existing: !bulkOnlyUnset,
+      });
+      setModalBulkSalaryOpen(false);
+      setFeedback({
+        type: "success",
+        message: `Rate massal tersimpan untuk ${hasil.saved} personil${hasil.skipped > 0 ? ` (${hasil.skipped} dilewati)` : ""}.`,
+      });
+      await loadSalaryData();
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Gagal menyimpan rate gaji massal.",
+      });
+    } finally {
+      isSubmittingRef.current = false;
+      setSavingBulk(false);
+    }
+  };
+
   const handleDeleteSalary = async (id: string, name: string) => {
     if (isSubmittingRef.current) return;
     if (
@@ -318,7 +413,7 @@ export default function PayrollConfigPage() {
   }
 
   return (
-    <AppShell contentClassName="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 md:py-8 lg:px-8">
+    <AppShell>
       <div className="space-y-6">
         <PageHeader
           eyebrow="Konfigurasi"
@@ -413,7 +508,7 @@ export default function PayrollConfigPage() {
             aria-labelledby="tab-konfigurasi-gaji-salary"
             className="space-y-4"
           >
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-2">
               <input
                 aria-label="Cari karyawan"
                 type="text"
@@ -422,24 +517,44 @@ export default function PayrollConfigPage() {
                 onChange={(e) => setSalarySearch(e.target.value)}
                 className="px-3 py-1.5 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 w-64 focus:outline-none focus:border-sky-500"
               />
-              <button
-                type="button"
-                onClick={() => {
-                  setDraftSalary({
-                    id_karyawan: employees[0]?.id_unik
-                      ? String(employees[0].id_unik)
-                      : "",
-                    rate_per_hour: 25000,
-                    ptkp_status: "TK/0",
-                    effective_date: formatTanggalOperasional(Date.now()),
-                  });
-                  setModalSalaryOpen(true);
-                }}
-                className="px-3 py-1.5 bg-sky-700 hover:bg-sky-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Icon name="plus" className="w-3.5 h-3.5" />
-                Atur Rate Karyawan
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkScope("ALL");
+                    setBulkScopeValue("Guru");
+                    setBulkOnlyUnset(true);
+                    setBulkRateHour(25000);
+                    setBulkRateJp(0);
+                    setBulkPtkp("TK/0");
+                    setBulkEffectiveDate(formatTanggalOperasional(Date.now()));
+                    setModalBulkSalaryOpen(true);
+                  }}
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Icon name="users" className="w-3.5 h-3.5" />
+                  Tambah Massal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftSalary({
+                      id_karyawan: payrollPersonnel[0]?.id_unik
+                        ? String(payrollPersonnel[0].id_unik)
+                        : "",
+                      rate_per_hour: 25000,
+                      rate_per_jp: 0,
+                      ptkp_status: "TK/0",
+                      effective_date: formatTanggalOperasional(Date.now()),
+                    });
+                    setModalSalaryOpen(true);
+                  }}
+                  className="px-3 py-1.5 bg-sky-700 hover:bg-sky-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Icon name="plus" className="w-3.5 h-3.5" />
+                  Atur Rate Karyawan
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60">
@@ -448,6 +563,7 @@ export default function PayrollConfigPage() {
                   <tr>
                     <th className="py-3 px-4">Karyawan / ID</th>
                     <th className="py-3 px-4 text-right">Rate / Jam</th>
+                    <th className="py-3 px-4 text-right">Rate / JP</th>
                     <th className="py-3 px-4 text-center">Status PTKP</th>
                     <th className="py-3 px-4">Tanggal Efektif</th>
                     <th className="py-3 px-4">Diatur Oleh</th>
@@ -458,7 +574,7 @@ export default function PayrollConfigPage() {
                   {loadingSalary ? (
                     <tr>
                       <td
-                        colSpan={6}
+                        colSpan={7}
                         className="py-8 text-center text-slate-500"
                       >
                         Memuat data rate gaji...
@@ -467,7 +583,7 @@ export default function PayrollConfigPage() {
                   ) : salaryConfigs.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={6}
+                        colSpan={7}
                         className="py-8 text-center text-slate-500"
                       >
                         Belum ada rate gaji karyawan yang diatur.
@@ -493,6 +609,13 @@ export default function PayrollConfigPage() {
                           </td>
                           <td className="py-3 px-4 text-right font-mono font-bold text-sky-400">
                             {IDR.format(cfg.rate_per_hour)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono text-slate-200">
+                            {cfg.rate_per_jp > 0 ? (
+                              IDR.format(cfg.rate_per_jp)
+                            ) : (
+                              <span className="text-slate-500">-</span>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-center font-semibold text-slate-300">
                             <span className="px-2 py-0.5 bg-slate-800 border border-slate-700 rounded text-xs">
@@ -564,6 +687,7 @@ export default function PayrollConfigPage() {
                     applies_to: "ALL",
                     is_active: 1,
                     dasar_bpjs: 0,
+                    basis_persen: "BASIC",
                   });
                   setModalCompOpen(true);
                 }}
@@ -628,9 +752,11 @@ export default function PayrollConfigPage() {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-center text-xs font-mono text-slate-400">
-                          {PAYROLL_CALC_TYPE_LABEL[
-                            comp.calc_type as PayrollCalcType
-                          ] ?? comp.calc_type}
+                          {comp.calc_type === "PERCENTAGE"
+                            ? `Persentase (${PAYROLL_PERCENT_BASIS_LABEL[normalizePercentBasis(comp.basis_persen)]})`
+                            : (PAYROLL_CALC_TYPE_LABEL[
+                                comp.calc_type as PayrollCalcType
+                              ] ?? comp.calc_type)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono font-bold text-slate-200">
                           {comp.calc_type === "PERCENTAGE"
@@ -650,7 +776,12 @@ export default function PayrollConfigPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              setDraftComp(comp);
+                              setDraftComp({
+                                ...comp,
+                                basis_persen: normalizePercentBasis(
+                                  comp.basis_persen,
+                                ),
+                              });
                               setModalCompOpen(true);
                             }}
                             className="px-2 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-sky-400 rounded border border-slate-700"
@@ -830,6 +961,196 @@ export default function PayrollConfigPage() {
           </Modal>
         ) : null}
 
+        {/* Modal Tambah Massal Rate Gaji */}
+        {modalBulkSalaryOpen ? (
+          <Modal
+            title="Tambah Massal Rate Gaji Karyawan"
+            titleId="modal-bulk-salary-config"
+            onClose={() => setModalBulkSalaryOpen(false)}
+          >
+            <form
+              onSubmit={handleSaveBulkSalary}
+              className="space-y-4 text-sm text-slate-300"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block text-xs font-semibold text-slate-400 uppercase">
+                  <span>Kelompok Target</span>
+                  <select
+                    value={bulkScope}
+                    onChange={(e) => {
+                      const next = e.target.value as
+                        | "ALL"
+                        | "PERSONIL"
+                        | "DIVISI"
+                        | "UNIT";
+                      setBulkScope(next);
+                      if (next === "PERSONIL") setBulkScopeValue("Guru");
+                      if (next === "DIVISI")
+                        setBulkScopeValue(divisiList[0] ?? "");
+                      if (next === "UNIT") setBulkScopeValue(unitList[0] ?? "");
+                    }}
+                    className="w-full mt-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500 font-normal"
+                  >
+                    <option value="ALL">Semua Personil Digaji</option>
+                    <option value="PERSONIL">Menurut Jenis Personil</option>
+                    {divisiList.length > 0 ? (
+                      <option value="DIVISI">Menurut Divisi</option>
+                    ) : null}
+                    {unitList.length > 0 ? (
+                      <option value="UNIT">Menurut Unit</option>
+                    ) : null}
+                  </select>
+                </label>
+
+                {bulkScope === "PERSONIL" ? (
+                  <label className="block text-xs font-semibold text-slate-400 uppercase">
+                    <span>Jenis Personil</span>
+                    <select
+                      value={bulkScopeValue}
+                      onChange={(e) => setBulkScopeValue(e.target.value)}
+                      className="w-full mt-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500 font-normal"
+                    >
+                      <option value="Guru">Guru</option>
+                      <option value="Pegawai">Pegawai / Staf</option>
+                    </select>
+                  </label>
+                ) : bulkScope === "DIVISI" ? (
+                  <label className="block text-xs font-semibold text-slate-400 uppercase">
+                    <span>Pilih Divisi</span>
+                    <select
+                      value={bulkScopeValue}
+                      onChange={(e) => setBulkScopeValue(e.target.value)}
+                      className="w-full mt-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500 font-normal"
+                    >
+                      {divisiList.map((div) => (
+                        <option key={div} value={div}>
+                          {div}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : bulkScope === "UNIT" ? (
+                  <label className="block text-xs font-semibold text-slate-400 uppercase">
+                    <span>Pilih Unit</span>
+                    <select
+                      value={bulkScopeValue}
+                      onChange={(e) => setBulkScopeValue(e.target.value)}
+                      className="w-full mt-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500 font-normal"
+                    >
+                      {unitList.map((unit) => (
+                        <option key={unit} value={unit}>
+                          {unit}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
+
+              <div className="rounded-xl border border-slate-700 bg-slate-950/60 px-3.5 py-2.5 text-xs text-slate-300">
+                Cocok dengan filter:{" "}
+                <strong className="text-sky-400">
+                  {bulkMatchedPersonnel.length} personil
+                </strong>{" "}
+                ({bulkUnsetCount} belum punya rate,{" "}
+                {bulkMatchedPersonnel.length - bulkUnsetCount} sudah punya
+                rate). Akan diterapkan ke{" "}
+                <strong className="text-emerald-400">
+                  {bulkTargetCount} personil
+                </strong>
+                .
+              </div>
+
+              <label className="flex items-start gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={bulkOnlyUnset}
+                  onChange={(e) => setBulkOnlyUnset(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-sky-600"
+                />
+                <span>
+                  Hanya terapkan ke personil yang belum punya rate
+                  <span className="block text-slate-500">
+                    Hilangkan centang bila ingin menimpa rate yang sudah ada
+                    pada tanggal efektif yang sama atau menambahkan tanggal
+                    berlaku baru untuk semuanya.
+                  </span>
+                </span>
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block text-xs font-semibold text-slate-400 uppercase">
+                  <span>Rate Gaji Pokok (Rp / Jam)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={bulkRateHour}
+                    onChange={(e) => setBulkRateHour(Number(e.target.value))}
+                    className="w-full mt-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500 font-mono font-normal"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-400 uppercase">
+                  <span>Tarif Bawaan (Rp / JP)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={bulkRateJp}
+                    onChange={(e) => setBulkRateJp(Number(e.target.value))}
+                    className="w-full mt-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500 font-mono font-normal"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-400 uppercase">
+                  <span>Status PTKP</span>
+                  <select
+                    value={bulkPtkp}
+                    onChange={(e) => setBulkPtkp(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500 font-normal"
+                  >
+                    <option value="TK/0">TK/0 (Lajang 0 Tanggungan)</option>
+                    <option value="TK/1">TK/1 (Lajang 1 Tanggungan)</option>
+                    <option value="TK/2">TK/2 (Lajang 2 Tanggungan)</option>
+                    <option value="TK/3">TK/3 (Lajang 3 Tanggungan)</option>
+                    <option value="K/0">K/0 (Kawin 0 Tanggungan)</option>
+                    <option value="K/1">K/1 (Kawin 1 Tanggungan)</option>
+                    <option value="K/2">K/2 (Kawin 2 Tanggungan)</option>
+                    <option value="K/3">K/3 (Kawin 3 Tanggungan)</option>
+                  </select>
+                </label>
+                <label className="block text-xs font-semibold text-slate-400 uppercase">
+                  <span>Tanggal Berlaku Efektif</span>
+                  <input
+                    type="date"
+                    required
+                    value={bulkEffectiveDate}
+                    onChange={(e) => setBulkEffectiveDate(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500 font-normal"
+                  />
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-4 border-t border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setModalBulkSalaryOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingBulk || bulkTargetCount === 0}
+                  className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {savingBulk
+                    ? "Menyimpan..."
+                    : `Terapkan ke ${bulkTargetCount} Personil`}
+                </button>
+              </div>
+            </form>
+          </Modal>
+        ) : null}
+
         {/* Modal Form Component */}
         {modalCompOpen ? (
           <Modal
@@ -905,6 +1226,35 @@ export default function PayrollConfigPage() {
                   </label>
                 </div>
               </div>
+
+              {draftComp.calc_type === "PERCENTAGE" ? (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 uppercase mb-1">
+                    <span>Basis Persentase</span>
+                    <select
+                      value={normalizePercentBasis(draftComp.basis_persen)}
+                      onChange={(e) =>
+                        setDraftComp((prev) => ({
+                          ...prev,
+                          basis_persen: e.target.value as PayrollPercentBase,
+                        }))
+                      }
+                      className="w-full mt-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500 font-normal"
+                    >
+                      {PAYROLL_PERCENT_BASES.map((basis) => (
+                        <option key={basis} value={basis}>
+                          {PAYROLL_PERCENT_BASIS_LABEL[basis]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Pilih <strong>Penghasilan Kotor (Bruto)</strong> agar
+                    persentase tetap menghitung dari lembur, honor JP, dan
+                    tunjangan meskipun gaji pokok reguler Rp 0.
+                  </p>
+                </div>
+              ) : null}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-400 uppercase mb-1">

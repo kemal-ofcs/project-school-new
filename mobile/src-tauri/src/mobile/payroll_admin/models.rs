@@ -63,6 +63,35 @@ fn default_active() -> i64 {
     1
 }
 
+fn default_basis_persen() -> String {
+    "BASIC".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HolidayWorkEntry {
+    pub tanggal: String,
+    pub menit: i64,
+    pub alasan: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BulkSalaryConfigDraft {
+    pub id_karyawan_list: Vec<String>,
+    pub rate_per_hour: i64,
+    #[serde(default)]
+    pub rate_per_jp: i64,
+    pub ptkp_status: String,
+    pub effective_date: String,
+    #[serde(default)]
+    pub overwrite_existing: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BulkSalaryConfigResult {
+    pub saved: i64,
+    pub skipped: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OvertimeTierRule {
     #[serde(default)]
@@ -92,6 +121,10 @@ pub struct PayrollComponent {
     /// Tunjangan tetap yang menjadi dasar BPJS (v67, Q-3 (a)); bawaan 0.
     #[serde(default)]
     pub dasar_bpjs: i64,
+    /// Dasar hitung untuk `calc_type = 'PERCENTAGE'`: `'BASIC'` (gaji pokok)
+    /// atau `'GROSS'` (penghasilan kotor). Bawaan `'BASIC'`.
+    #[serde(default = "default_basis_persen")]
+    pub basis_persen: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -258,9 +291,21 @@ pub struct PayrollRecapRow {
     pub unrated_teaching_jp: i64,
     pub est_basic_salary: i64,
     pub est_overtime_salary: i64,
+    #[serde(default)]
+    pub est_workday_overtime_salary: i64,
+    #[serde(default)]
+    pub est_holiday_salary: i64,
+    #[serde(default)]
+    pub total_hari_kerja: i64,
+    #[serde(default)]
+    pub total_hari_libur: i64,
+    #[serde(default)]
+    pub holiday_dates: Vec<HolidayWorkEntry>,
     pub est_gross_salary: i64,
     pub est_total_allowance: i64,
     pub est_total_deduction: i64,
+    #[serde(default)]
+    pub components_breakdown: Vec<serde_json::Value>,
     pub est_bpjs_employee: i64,
     pub est_pph21: i64,
     pub est_net_salary: i64,
