@@ -39,3 +39,24 @@ test("pesan domain tetap diteruskan apa adanya", async () => {
   expect(response.status).toBe(409);
   expect((await response.json()).pesan).toBe("Shift masih dipakai karyawan.");
 });
+
+test("galat tak terduga tidak membocorkan detail internal (T-46)", async () => {
+  const { toApiErrorResponse } = await import("./api-response");
+  const diam = spyOn(console, "error").mockImplementation(() => {});
+  const sistem = Object.assign(
+    new Error("ENOENT: no such file or directory, open '/app/rahasia.json'"),
+    { code: "ENOENT" },
+  );
+  for (const galat of [
+    new TypeError("Cannot read properties of undefined (reading 'trim')"),
+    new RangeError("Invalid array length"),
+    sistem,
+  ]) {
+    const response = toApiErrorResponse(galat);
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body.pesan).not.toContain("trim");
+    expect(body.pesan).not.toContain("/app/");
+  }
+  diam.mockRestore();
+});

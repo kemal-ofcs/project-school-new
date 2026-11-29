@@ -10,6 +10,7 @@ import {
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import { tolakNilaiTerkunci } from "@/lib/services/cakupan-guru";
 import { deleteAssessment } from "@/lib/services/grades";
 
 export const runtime = "nodejs";
@@ -17,11 +18,16 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "grades.delete");
+    const actor = await requireWebPermission(request, "grades.delete");
     await ensureServerDatabaseInitialized();
 
     const { idPenilaian } = await readJsonBody<{ idPenilaian: string }>(
       request,
+    );
+    await tolakNilaiTerkunci(
+      getServerDatabase(),
+      actor,
+      String(idPenilaian ?? ""),
     );
     await deleteAssessment(getServerDatabase(), idPenilaian);
     return noStoreJson({ sukses: true });

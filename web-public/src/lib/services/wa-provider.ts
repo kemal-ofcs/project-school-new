@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Client } from "@libsql/client";
+import { urlGatewayDitolak } from "@/lib/validations/gateway-wa";
 
 /**
  * Kontrak gateway WhatsApp: cara membaca konfigurasinya, dan cara memanggilnya.
@@ -31,7 +32,6 @@ export interface StoredWaConfig {
   importManualEnabled: boolean;
   uksEnabled: boolean;
   tagihanEnabled: boolean;
-  tutupBukuEnabled: boolean;
 }
 
 export async function readFullWaConfig(
@@ -41,8 +41,7 @@ export async function readFullWaConfig(
     sql: `
       SELECT id, provider, api_key, api_url, sender_number, is_active, daily_limit,
              scan_masuk_enabled, scan_pulang_enabled, bolos_enabled, ambang_alfa_enabled,
-      koreksi_admin_enabled, import_manual_enabled, uks_enabled, tagihan_enabled,
-      tutup_buku_enabled
+      koreksi_admin_enabled, import_manual_enabled, uks_enabled, tagihan_enabled
       FROM app_wa_config
       WHERE id = 'default'
       LIMIT 1;
@@ -71,7 +70,6 @@ export async function readFullWaConfig(
     importManualEnabled: Number(row.import_manual_enabled ?? 0) === 1,
     uksEnabled: Number(row.uks_enabled ?? 0) === 1,
     tagihanEnabled: Number(row.tagihan_enabled ?? 0) === 1,
-    tutupBukuEnabled: Number(row.tutup_buku_enabled ?? 0) === 1,
   };
 }
 
@@ -147,8 +145,12 @@ export async function sendViaProvider(
   message: string,
 ): Promise<void> {
   const permintaan = buatPermintaanProvider(config, targetPhone, message);
+  const ditolak = urlGatewayDitolak(permintaan.url);
+  if (ditolak) throw new Error(ditolak);
+  // Redirect tidak diikuti (T-45): 3xx bisa mengarahkan ke alamat yang ditolak.
   const res = await fetch(permintaan.url, {
     method: "POST",
+    redirect: "manual",
     headers: {
       Authorization: permintaan.authorization,
       "Content-Type": "application/json",
@@ -156,6 +158,14 @@ export async function sendViaProvider(
     body: JSON.stringify(permintaan.body),
   });
 
+  if (
+    res.type === "opaqueredirect" ||
+    (res.status >= 300 && res.status < 400)
+  ) {
+    throw new Error(
+      `${permintaan.label} mengalihkan permintaan (HTTP ${res.status}); redirect tidak diikuti.`,
+    );
+  }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new Error(

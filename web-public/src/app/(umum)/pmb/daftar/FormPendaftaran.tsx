@@ -533,6 +533,7 @@ export function FormPendaftaran({
           emailWali: ambil("emailWali") || null,
           pilihanJurusan: ambil("pilihanJurusan"),
           pilihanUnit: ambil("pilihanUnit") || null,
+          jebakan: ambil("situs_pendaftar"),
           berkas: berkas.map(({ jenis, namaFile, mime, kontenBase64 }) => ({
             jenis,
             namaFile,
@@ -662,6 +663,22 @@ export function FormPendaftaran({
       onSubmit={kirim}
       ref={formRef}
     >
+      {/* Honeypot (T-43): tak terlihat dan tak terjangkau Tab, hanya bot yang
+          mengisinya. Bukan `display: none` karena sebagian bot melewatinya. */}
+      <div
+        aria-hidden="true"
+        className="absolute -left-[9999px] h-px w-px overflow-hidden"
+      >
+        <label>
+          Situs web
+          <input
+            autoComplete="off"
+            name="situs_pendaftar"
+            tabIndex={-1}
+            type="text"
+          />
+        </label>
+      </div>
       <nav aria-label="Langkah pendaftaran">
         <p className="text-sm text-teks-lembut">
           Langkah {langkah + 1} dari {LANGKAH.length}

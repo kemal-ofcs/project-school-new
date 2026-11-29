@@ -112,6 +112,8 @@ export const pendaftaranSchema = z
     // Isian DAPODIK (v49). Wajib ada: formulir lama tanpa langkah DAPODIK
     // ditolak, bukan diterima setengah.
     dataDapodik: dataDapodikSchema,
+    // Honeypot (T-43): kolom tersembunyi yang hanya diisi bot pengisi formulir.
+    jebakan: z.string().max(200).optional(),
   })
   .strict();
 

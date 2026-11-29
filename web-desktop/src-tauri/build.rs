@@ -461,6 +461,7 @@ const DESKTOP_COMMANDS: &[&str] = &[
     "desktop_grade_delete_type",
     "desktop_grade_save_weights",
     "desktop_grade_save_school_days",
+    "desktop_grade_set_lock",
     "desktop_grade_recap",
     "desktop_grade_erapor",
     "desktop_list_articles",

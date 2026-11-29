@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Client } from "@libsql/client";
+import { urlGatewayDitolak } from "@/lib/validations/gateway-wa";
 
 /**
  * Kontrak gateway WhatsApp: cara membaca konfigurasinya, dan cara memanggilnya.
@@ -144,8 +145,12 @@ export async function sendViaProvider(
   message: string,
 ): Promise<void> {
   const permintaan = buatPermintaanProvider(config, targetPhone, message);
+  const ditolak = urlGatewayDitolak(permintaan.url);
+  if (ditolak) throw new Error(ditolak);
+  // Redirect tidak diikuti (T-45): 3xx bisa mengarahkan ke alamat yang ditolak.
   const res = await fetch(permintaan.url, {
     method: "POST",
+    redirect: "manual",
     headers: {
       Authorization: permintaan.authorization,
       "Content-Type": "application/json",
@@ -153,6 +158,14 @@ export async function sendViaProvider(
     body: JSON.stringify(permintaan.body),
   });
 
+  if (
+    res.type === "opaqueredirect" ||
+    (res.status >= 300 && res.status < 400)
+  ) {
+    throw new Error(
+      `${permintaan.label} mengalihkan permintaan (HTTP ${res.status}); redirect tidak diikuti.`,
+    );
+  }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new Error(

@@ -44,8 +44,8 @@ import {
   normalizePercentBasis,
   PAYROLL_CALC_TYPE_LABEL,
   PAYROLL_CALC_TYPES,
-  PAYROLL_PERCENT_BASE_LABEL,
   PAYROLL_PERCENT_BASES,
+  PAYROLL_PERCENT_BASIS_LABEL,
   type PayrollCalcType,
   type PayrollPercentBase,
   TEACHER_EMPLOYMENT_STATUSES,
@@ -1268,7 +1268,7 @@ export default function MobilePayrollConfigPage() {
                 >
                   {PAYROLL_PERCENT_BASES.map((basis) => (
                     <option key={basis} value={basis}>
-                      {PAYROLL_PERCENT_BASE_LABEL[basis]}
+                      {PAYROLL_PERCENT_BASIS_LABEL[basis]}
                     </option>
                   ))}
                 </select>

@@ -49,6 +49,20 @@ export const KEBIJAKAN_CEK_STATUS: KebijakanRateLimit = {
   blokirMenit: 15,
 };
 
+/**
+ * Batas kedua untuk jalur tanggal lahir, dihitung per NOMOR pendaftaran.
+ *
+ * Batas per IP bisa dilewati dengan berganti alamat, padahal tebakannya
+ * tertuju ke satu nomor dan hanya ada beberapa ribu tanggal lahir yang
+ * mungkin. Akibatnya, orang lain bisa mengunci cek status satu nomor selama
+ * satu jam. Itu harga yang wajar karena jalur OTP dan meja sekolah tetap ada.
+ */
+export const KEBIJAKAN_CEK_STATUS_NOMOR: KebijakanRateLimit = {
+  maksPercobaan: 10,
+  jendelaMenit: 60,
+  blokirMenit: 60,
+};
+
 export interface HasilRateLimit {
   diizinkan: boolean;
   /** Detik tersisa sampai boleh mencoba lagi; 0 bila diizinkan. */

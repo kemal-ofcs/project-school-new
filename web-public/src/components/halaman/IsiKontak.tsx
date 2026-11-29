@@ -7,6 +7,7 @@ import {
   muatKontenLingkup,
   muatProfilLingkup,
 } from "@/lib/server/lingkup-data";
+import { tautanLuar } from "@/lib/services/gambar-konten";
 import type { Lingkup } from "@/lib/services/halaman-unit";
 
 /** Isi halaman Kontak, dipakai situs umum dan situs unit. */
@@ -61,7 +62,12 @@ export async function IsiKontak({ lingkup }: { lingkup: Lingkup }) {
           ikon: Globe,
           judul: "Situs Resmi",
           isi: profil.situs,
-          href: profil.situs,
+          // Hanya http(s) (T-48). Alamat tanpa skema ("www.sekolah.sch.id")
+          // dianggap https; yang lain tampil sebagai teks tanpa tautan.
+          href:
+            tautanLuar(profil.situs) ??
+            tautanLuar(`https://${profil.situs}`) ??
+            undefined,
           luar: true,
         }
       : null,

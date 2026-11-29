@@ -138,6 +138,9 @@ export interface KonfigurasiNilai {
   total_bobot: number;
   hari_sekolah: HariSekolah;
   unit: Array<{ id_unit: string; nama_unit: string }>;
+  /** Periode terkunci, `"id_tahun_ajaran|semester"` (T-40). */
+  kunci_nilai: string[];
+  tahun_ajaran: Array<{ id_tahun_ajaran: string; nama_tahun: string }>;
 }
 
 export interface RekapNilaiAkhir {

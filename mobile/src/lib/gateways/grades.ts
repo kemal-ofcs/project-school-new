@@ -15,6 +15,7 @@ import type {
   PenilaianFilter,
   PenilaianItem,
   RekapNilaiAkhir,
+  Semester,
   SimpanNilaiDraft,
 } from "@/types/grades";
 
@@ -168,6 +169,18 @@ export function simpanBobotNilai(
     "desktop_grade_save_weights",
     { bobotKehadiran, items },
     "/api/academic/grades/save-weights",
+  );
+}
+
+export function aturKunciNilai(input: {
+  idTahunAjaran: string;
+  semester: Semester;
+  terkunci: boolean;
+}): Promise<{ sukses: boolean; kunci_nilai: string[] }> {
+  return panggil(
+    "desktop_grade_set_lock",
+    input,
+    "/api/academic/grades/set-lock",
   );
 }
 

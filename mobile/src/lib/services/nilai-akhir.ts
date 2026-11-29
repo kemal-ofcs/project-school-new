@@ -3,6 +3,11 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import type { Client, Transaction } from "@libsql/client";
 import {
+  aturKunci,
+  daftarKunci,
+  KUNCI_NILAI_TERKUNCI,
+} from "@/lib/validations/kunci-nilai";
+import {
   type BarisTahunAjaran,
   type BobotJenis,
   hadirDiGerbang,
@@ -140,6 +145,7 @@ export async function config(client: Client): Promise<KonfigurasiNilai> {
   const unit = await client.execute(
     "SELECT id_unit, nama_unit FROM akademik_unit ORDER BY nama_unit, id_unit LIMIT 100;",
   );
+  const tahunAjaran = await client.execute(TAHUN_AJARAN_KUNCI_SQL);
   return {
     jenis,
     bobot_kehadiran: kehadiran,
@@ -150,6 +156,11 @@ export async function config(client: Client): Promise<KonfigurasiNilai> {
     unit: unit.rows.map((row) => ({
       id_unit: String(row.id_unit),
       nama_unit: String(row.nama_unit),
+    })),
+    kunci_nilai: daftarKunci(await setting(client, KUNCI_NILAI_TERKUNCI)),
+    tahun_ajaran: tahunAjaran.rows.map((row) => ({
+      id_tahun_ajaran: String(row.id_tahun_ajaran),
+      nama_tahun: String(row.nama_tahun),
     })),
   };
 }
@@ -272,6 +283,43 @@ export async function saveSchoolDays(
     tulisSetting(tx, KUNCI_HARI_SEKOLAH, JSON.stringify(cek.value)),
   );
   return { sukses: true as const, hari_sekolah: cek.value };
+}
+
+/** Cermin `TAHUN_AJARAN_KUNCI_SQL` di `nilai_akhir.rs`. */
+export const TAHUN_AJARAN_KUNCI_SQL =
+  "SELECT id_tahun_ajaran, nama_tahun FROM akademik_tahun_ajaran ORDER BY tanggal_mulai DESC, id_tahun_ajaran LIMIT 40;";
+
+/** Cermin `set_lock` (T-40). */
+export async function setLock(
+  client: Client,
+  idTahunAjaran: string,
+  semester: string,
+  terkunci: boolean,
+): Promise<{ sukses: true; kunci_nilai: string[] }> {
+  const bersih = semester.trim();
+  if (bersih !== "Ganjil" && bersih !== "Genap") {
+    galat("Semester harus Ganjil atau Genap.");
+  }
+  const daftar = await withTransaction(client, async (tx) => {
+    const ada = await tx.execute({
+      sql: "SELECT EXISTS(SELECT 1 FROM akademik_tahun_ajaran WHERE id_tahun_ajaran = ?) AS ada;",
+      args: [idTahunAjaran.trim()],
+    });
+    if (Number(ada.rows[0]?.ada) !== 1) {
+      const error = new NilaiAkhirError("Tahun ajaran tidak ditemukan.");
+      Object.assign(error, { code: "NOT_FOUND", status: 404 });
+      throw error;
+    }
+    const baru = aturKunci(
+      await setting(tx, KUNCI_NILAI_TERKUNCI),
+      idTahunAjaran,
+      bersih,
+      terkunci,
+    );
+    await tulisSetting(tx, KUNCI_NILAI_TERKUNCI, JSON.stringify(baru));
+    return baru;
+  });
+  return { sukses: true as const, kunci_nilai: daftar };
 }
 
 /** Cermin `rentang_untuk`. */

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   PENCATAT_BAYAR_CICILAN_SQL,
+  PENCATAT_BAYAR_PMB_SQL,
   PENCATAT_MUTASI_INVENTARIS_SQL,
   PENCATAT_PEMBAYARAN_SQL,
   PENCATAT_TAGIHAN_SQL,
@@ -50,6 +51,7 @@ describe("kembaran Rust", () => {
       PENCATAT_TAGIHAN_SQL,
       PENCATAT_BAYAR_CICILAN_SQL,
       PENCATAT_MUTASI_INVENTARIS_SQL,
+      PENCATAT_BAYAR_PMB_SQL,
     ]) {
       expect(rust).toContain(`"${teks}"`);
     }

@@ -484,6 +484,93 @@ pub fn cakupkan_nilai(
     penilaian_dalam_tugas(state, id_penilaian, &id_guru)
 }
 
+// Kunci nilai per tahun ajaran + semester (audit keamanan Fase 6, T-40).
+// Kembar `validations/kunci-nilai.ts`, vektor sama di kedua tes.
+
+/// Kunci `setting_gex_system`: larik JSON berisi `"id_tahun_ajaran|semester"`.
+pub const KUNCI_NILAI_TERKUNCI: &str = "nilai_semester_terkunci";
+pub const PESAN_NILAI_TERKUNCI: &str = "Nilai semester ini sudah dikunci. Perubahan hanya bisa dilakukan pemegang izin semua guru.";
+pub const PERIODE_PENILAIAN_SQL: &str = "SELECT id_tahun_ajaran, semester FROM nilai_penilaian WHERE id_penilaian = ? LIMIT 1;";
+
+pub fn periode_kunci(id_tahun_ajaran: &str, semester: &str) -> String {
+    format!("{}|{}", id_tahun_ajaran.trim(), semester.trim())
+}
+
+/// Isi setting yang rusak dibaca sebagai kosong (tidak ada yang terkunci):
+/// setting ini hanya ditulis lewat `atur_kunci`, jadi isi rusak berarti
+/// penulisan langsung ke database, bukan jalur aplikasi.
+pub fn daftar_kunci(teks: Option<&str>) -> Vec<String> {
+    let mut daftar: Vec<String> = teks
+        .and_then(|teks| serde_json::from_str::<Vec<Value>>(teks).ok())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|item| item.trim().to_owned())
+        .filter(|item| !item.is_empty())
+        .collect();
+    daftar.sort();
+    daftar.dedup();
+    daftar
+}
+
+pub fn semester_terkunci(teks: Option<&str>, id_tahun_ajaran: &str, semester: &str) -> bool {
+    daftar_kunci(teks).contains(&periode_kunci(id_tahun_ajaran, semester))
+}
+
+/// Daftar baru setelah satu periode dikunci atau dibuka.
+pub fn atur_kunci(teks: Option<&str>, id_tahun_ajaran: &str, semester: &str, terkunci: bool) -> Vec<String> {
+    let periode = periode_kunci(id_tahun_ajaran, semester);
+    let mut daftar: Vec<String> = daftar_kunci(teks).into_iter().filter(|item| item != &periode).collect();
+    if terkunci {
+        daftar.push(periode);
+        daftar.sort();
+    }
+    daftar
+}
+
+/// Tolak perubahan penilaian/nilai di semester terkunci. Periode penilaian
+/// lama ikut diperiksa supaya penilaian tidak bisa dipindah keluar dari
+/// semester terkunci lewat edit.
+pub fn tolak_nilai_terkunci(
+    state: &MobileState,
+    operator: &super::models::OperatorUser,
+    id_penilaian: &str,
+    periode_draft: Option<(&str, &str)>,
+) -> Result<(), CommandError> {
+    if semua_guru(operator) {
+        return Ok(());
+    }
+    let connection = storage::database(&state.data_dir)?;
+    let teks: Option<String> = connection
+        .query_row(
+            "SELECT value FROM setting_gex_system WHERE key = ?;",
+            params![KUNCI_NILAI_TERKUNCI],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    let mut periode: Vec<(String, String)> = periode_draft
+        .map(|(tahun, semester)| (tahun.to_owned(), semester.to_owned()))
+        .into_iter()
+        .collect();
+    if !id_penilaian.trim().is_empty() {
+        let lama: Option<(String, String)> = connection
+            .query_row(PERIODE_PENILAIAN_SQL, params![id_penilaian], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()
+            .map_err(|_| CommandError::internal())?;
+        periode.extend(lama);
+    }
+    if periode
+        .iter()
+        .any(|(tahun, semester)| semester_terkunci(teks.as_deref(), tahun, semester))
+    {
+        return Err(CommandError::new("VALIDATION_ERROR", PESAN_NILAI_TERKUNCI));
+    }
+    Ok(())
+}
+
 pub fn save_assessment(state: &MobileState, draft: &Value) -> Result<Value, CommandError> {
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
@@ -880,6 +967,33 @@ pub fn delete_assessment(state: &MobileState, id_penilaian: &str) -> Result<Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Vektor kembar `kunci-nilai.test.ts`.
+    #[test]
+    fn kunci_nilai_kembar() {
+        let kasus: [(Option<&str>, &str, &str, bool); 8] = [
+            (None, "ta-1", "Ganjil", false),
+            (Some(r#"["ta-1|Ganjil"]"#), "ta-1", "Ganjil", true),
+            (Some(r#"["ta-1|Ganjil"]"#), "ta-1", "Genap", false),
+            (Some(r#"["ta-1|Ganjil"]"#), "ta-2", "Ganjil", false),
+            (Some(r#"[" ta-1|Ganjil "]"#), " ta-1 ", "Ganjil", true),
+            (Some(r#"["ta-1|Ganjil", 5, null]"#), "ta-1", "Ganjil", true),
+            (Some("rusak"), "ta-1", "Ganjil", false),
+            (Some(""), "ta-1", "Ganjil", false),
+        ];
+        for (teks, tahun, semester, terkunci) in kasus {
+            assert_eq!(semester_terkunci(teks, tahun, semester), terkunci, "{teks:?} {tahun} {semester}");
+        }
+        assert_eq!(
+            atur_kunci(Some(r#"["ta-2|Genap","ta-2|Genap"]"#), "ta-1", "Ganjil", true),
+            vec!["ta-1|Ganjil".to_owned(), "ta-2|Genap".to_owned()]
+        );
+        assert_eq!(
+            atur_kunci(Some(r#"["ta-1|Ganjil","ta-2|Genap"]"#), "ta-1", "Ganjil", false),
+            vec!["ta-2|Genap".to_owned()]
+        );
+        assert!(atur_kunci(None, "ta-1", "Genap", false).is_empty());
+    }
 
     #[test]
     fn jenis_asing_ditolak_bukan_dinormalkan() {

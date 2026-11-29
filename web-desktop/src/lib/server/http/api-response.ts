@@ -77,6 +77,19 @@ export function toApiErrorResponse(error: unknown) {
       500,
     );
   }
+  // T-46: galat pemrograman dan galat sistem Node membawa nama properti,
+  // path berkas, atau alamat internal. Pesan domain dilempar sebagai `Error`
+  // biasa (atau turunannya) dan tetap diteruskan di bawah.
+  if (galatTakTerduga(error)) {
+    console.error("[api] galat tak terduga:", error);
+    return noStoreJson(
+      {
+        sukses: false,
+        pesan: "Operasi gagal karena kesalahan sistem. Hubungi admin.",
+      },
+      500,
+    );
+  }
   const isConflict =
     message.includes("terakhir") ||
     message.includes("masih dipakai") ||
@@ -91,4 +104,17 @@ export function parsePositiveId(value: unknown, label: string) {
     throw new ApiRequestError(`${label} tidak valid.`, 400);
   }
   return parsed;
+}
+
+function galatTakTerduga(error: unknown): boolean {
+  if (
+    error instanceof TypeError ||
+    error instanceof RangeError ||
+    error instanceof ReferenceError ||
+    error instanceof SyntaxError
+  ) {
+    return true;
+  }
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^E[A-Z_]+$/.test(code);
 }

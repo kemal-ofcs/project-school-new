@@ -11,7 +11,9 @@ import {
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import { tolakBatalSendiri } from "@/lib/services/pemisahan-tugas";
 import { cancelPmbPayment, PmbValidationError } from "@/lib/services/pmb-admin";
+import { PENCATAT_BAYAR_PMB_SQL } from "@/lib/validations/pemisahan-tugas";
 
 export const runtime = "nodejs";
 
@@ -35,6 +37,12 @@ export async function POST(request: NextRequest) {
         parsed.error.issues[0]?.message ?? "Permintaan pembatalan tidak valid.",
       );
     }
+    await tolakBatalSendiri(
+      getServerDatabase(),
+      operator,
+      PENCATAT_BAYAR_PMB_SQL,
+      parsed.data.idPendaftar,
+    );
     await cancelPmbPayment(
       getServerDatabase(),
       parsed.data.idPendaftar,

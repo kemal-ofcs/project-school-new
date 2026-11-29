@@ -180,6 +180,7 @@ pub fn run() {
             mobile::commands::desktop_grade_delete_type,
             mobile::commands::desktop_grade_save_weights,
             mobile::commands::desktop_grade_save_school_days,
+            mobile::commands::desktop_grade_set_lock,
             mobile::commands::desktop_grade_recap,
             mobile::commands::desktop_grade_erapor,
             mobile::commands::desktop_list_pmb_waves,

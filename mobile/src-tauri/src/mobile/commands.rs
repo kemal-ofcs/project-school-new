@@ -1911,6 +1911,15 @@ pub fn desktop_export_database(
     passphrase: Option<String>,
 ) -> Result<portability::ExportReport, CommandError> {
     let operator = require_permission(&state, "database_backup.export")?;
+    // T-50: isi ekspor = seluruh hub (hash password dan TOTP Superadmin, data
+    // HRIS rahasia). Diperiksa di sini juga karena role lama bisa masih
+    // memegang izinnya dari seed sebelum izin ini khusus Superadmin.
+    if !operator.is_superadmin {
+        return Err(CommandError::new(
+            "DESKTOP_ACCESS_DENIED",
+            "Ekspor cadangan database hanya dapat dilakukan Superadmin.",
+        ));
+    }
     let report = portability::export_database(&state, passphrase.as_deref())?;
     storage::audit(
         &state.data_dir,
@@ -5581,7 +5590,7 @@ pub async fn desktop_drain_wa_queue(
     require_permission(&state, "notification.send")?;
     let client_id = super::sync::ensure_client_id(&state)?;
     let turso = state.get_turso_client()?;
-    super::wa_sender::drain(&turso, &state.http, &client_id, otomatis.unwrap_or(false)).await
+    super::wa_sender::drain(&turso, &client_id, otomatis.unwrap_or(false)).await
 }
 
 /// Konfigurasi notifikasi Telegram memegang token bot: hanya Superadmin.
@@ -5934,7 +5943,7 @@ pub async fn desktop_cancel_pmb_payment(
     let operator = require_permission(&state, "pmb.manage")?;
     state
         .get_turso_client()?
-        .cancel_pmb_payment(&id_pendaftar, &alasan, &operator.username)
+        .cancel_pmb_payment(&id_pendaftar, &alasan, &operator.username, operator.is_superadmin)
         .await
 }
 
@@ -6498,6 +6507,16 @@ pub fn desktop_save_assessment(
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "grades.manage")?;
     super::grades::cakupkan_penilaian(&state, &mut draft, &operator)?;
+    let periode = (
+        draft["id_tahun_ajaran"].as_str().unwrap_or(""),
+        draft["semester"].as_str().unwrap_or(""),
+    );
+    super::grades::tolak_nilai_terkunci(
+        &state,
+        &operator,
+        draft["id_penilaian"].as_str().unwrap_or(""),
+        Some(periode),
+    )?;
     super::grades::save_assessment(&state, &draft)
 }
 
@@ -6509,6 +6528,12 @@ pub fn desktop_save_scores(
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "grades.manage")?;
     super::grades::cakupkan_nilai(&state, &draft, &operator)?;
+    super::grades::tolak_nilai_terkunci(
+        &state,
+        &operator,
+        draft["id_penilaian"].as_str().unwrap_or(""),
+        None,
+    )?;
     super::grades::save_scores(&state, &draft)
 }
 
@@ -6518,7 +6543,8 @@ pub fn desktop_delete_assessment(
     state: State<'_, MobileState>,
     id_penilaian: String,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "grades.delete")?;
+    let operator = require_permission(&state, "grades.delete")?;
+    super::grades::tolak_nilai_terkunci(&state, &operator, &id_penilaian, None)?;
     super::grades::delete_assessment(&state, &id_penilaian)
 }
 
@@ -6566,6 +6592,18 @@ pub fn desktop_grade_save_school_days(
 ) -> Result<Value, CommandError> {
     require_permission(&state, "grades.configure")?;
     super::nilai_akhir::save_school_days(&state, hari_sekolah)
+}
+
+/// Mengunci atau membuka nilai satu tahun ajaran + semester (T-40).
+#[tauri::command]
+pub fn desktop_grade_set_lock(
+    state: State<'_, MobileState>,
+    id_tahun_ajaran: String,
+    semester: String,
+    terkunci: bool,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "grades.configure")?;
+    super::nilai_akhir::set_lock(&state, &id_tahun_ajaran, &semester, terkunci)
 }
 
 /// Rekap nilai akhir satu rombel × mapel × semester, dihitung saat diminta.

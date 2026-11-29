@@ -108,6 +108,17 @@ pertahanan berlapis), **Info**.
 Sapuan cepat untuk menentukan urutan fase; audit penuh tiap fase bisa menambah atau menurunkan.
 Status terkini dan temuan baru (T-09 dst.) ada di `prd-audit-keamanan/temuan.md`, bukan di sini.
 
+**Ringkasan akhir program (Fase 0–8 ditulis 2026-11-29, belum di-commit).** Register berisi
+51 temuan (T-01..T-51). Kritis: tidak ada. Tinggi: T-02, T-32, T-36 diperbaiki; T-16 diterima dengan fitur ganti token kartu; T-01
+diputuskan Q-1 (a), yaitu terima 2-tier dengan mitigasi berlapis (trigger append-only dan
+`jejak_mutasi` di cloud, registri perangkat, jam acuan scanner). Sedang: semuanya diperbaiki atau
+diterima dengan alasan tertulis. Yang masih terbuka: T-10 (sebagian, paritas izin tiga command
+pra-sesi) dan T-11 (Info, beda izin command ↔ route di `inventaris.md`). T-13/T-14 diterima
+karena jalurnya hanya lewat stronghold yang ditahan. Gate baru `audit:command-guard` dan
+`audit:route-auth` masuk `check:quick`. Sisa langkah: `jalankan-antislop` lalu `jalankan-check`
+pemilik, uji browser/emulator untuk fitur yang menyentuh UI (kunci nilai, ganti token kartu,
+kartu perangkat, honeypot PMB), dan port ke repo perusahaan (Q-4).
+
 **Fase 0 ditulis 2026-11-29**: inventaris (`inventaris.md`), register, gate `audit:command-guard`
 dan `audit:route-auth`, penanda `akses_publik`/`aksesPublik` di 20 command dan 18 handler pra-login,
 `require_session` di 6 command yang hanya dipakai setelah login, command debug dihapus. Belum

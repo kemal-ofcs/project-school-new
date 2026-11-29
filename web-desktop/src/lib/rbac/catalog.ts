@@ -666,6 +666,9 @@ export const SUPERADMIN_ONLY_PERMISSIONS = new Set<PermissionKey>([
   "operators.manage",
   "roles.manage",
   "payroll.config.manage",
+  // Isi ekspor Mode Database Lokal = seluruh hub, termasuk hash password dan
+  // TOTP Superadmin serta data HRIS rahasia (T-50).
+  "database_backup.export",
 ]);
 
 export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([

@@ -7,6 +7,7 @@ import {
   normalizeOperatorPhone,
 } from "@/lib/operators/contact";
 import { ApiRequestError } from "@/lib/server/http/api-response";
+import { urlGatewayDitolak } from "@/lib/validations/gateway-wa";
 import {
   clampPengingatHariLewat,
   clampPengingatHariSebelum,
@@ -451,6 +452,9 @@ export async function saveWaConfig(
       "Provider WhatsApp tidak valid. Pilih fonnte, wablas, atau custom.",
     );
   }
+
+  const urlDitolak = urlGatewayDitolak(draft.apiUrl ?? "");
+  if (urlDitolak) throw new Error(urlDitolak);
 
   // Preserve existing apiKey if not provided in draft (Rule 11)
   let finalApiKey = draft.apiKey.trim();

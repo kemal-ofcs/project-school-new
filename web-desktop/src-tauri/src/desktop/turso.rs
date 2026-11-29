@@ -656,6 +656,7 @@ pub const SUPERADMIN_ONLY_PERMISSIONS: &[&str] = &[
     "operators.manage",
     "roles.manage",
     "payroll.config.manage",
+    "database_backup.export",
 ];
 
 pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
@@ -664,6 +665,7 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "operators.manage",
     "roles.manage",
     "payroll.config.manage",
+    "database_backup.export",
     "diagnostics.view",
     // SENSITIVE_MUTATION_PERMISSIONS
     "history.edit",
@@ -850,6 +852,15 @@ static SCHEMA_VERIFIED: std::sync::OnceLock<Mutex<HashSet<String>>> = std::sync:
 
 fn schema_verified_cache() -> &'static Mutex<HashSet<String>> {
     SCHEMA_VERIFIED.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Lupakan semua database yang sudah diverifikasi, dipakai setelah hub lokal
+/// diganti isi cadangan (T-51): pemeriksaan berikutnya menjalankan
+/// `ensure_schema` lagi bila sentinelnya tidak ada.
+pub(crate) fn lupakan_skema_terverifikasi() {
+    if let Ok(mut verified) = schema_verified_cache().lock() {
+        verified.clear();
+    }
 }
 
 /// Apakah pesan error menandakan skema cloud tertinggal dari kode ini.
@@ -6172,6 +6183,12 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // -2054: trigger `jejak_mutasi` untuk `pmb_pendaftar` (T-41).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2054, 'pmb-jejak-mutasi-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -6680,7 +6697,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2053;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2054;",
                 vec![],
             )
             .await
@@ -9355,6 +9372,9 @@ impl TursoClient {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty());
+        if let Some(pesan) = api_url.and_then(crate::desktop::wa_sender::url_gateway_ditolak) {
+            return Err(CommandError::new("VALIDATION_ERROR", pesan));
+        }
         let sender_number = draft
             .get("senderNumber")
             .and_then(Value::as_str)
@@ -10675,6 +10695,7 @@ impl TursoClient {
         id_pendaftar: &str,
         alasan: &str,
         operator: &str,
+        superadmin: bool,
     ) -> Result<Value, CommandError> {
         let alasan = alasan.trim();
         if !(5..=255).contains(&alasan.chars().count()) {
@@ -10684,6 +10705,23 @@ impl TursoClient {
             ));
         }
         let sekarang = self.baca_keadaan_bayar_pmb(id_pendaftar).await?;
+        // T-39: `pmb_pendaftar` cloud-only, jadi pencatatnya dibaca di sini,
+        // bukan lewat `billing::tolak_batal_sendiri` yang membaca SQLite lokal.
+        let pencatat = self
+            .query_one(
+                crate::desktop::billing::PENCATAT_BAYAR_PMB_SQL,
+                vec![json!(id_pendaftar)],
+            )
+            .await?
+            .to_objects()
+            .into_iter()
+            .next()
+            .and_then(|baris| baris.get("pencatat").and_then(Value::as_str).map(str::to_owned));
+        if let Some(pesan) = pencatat.as_deref().and_then(|pencatat| {
+            crate::desktop::billing::pembatal_ditolak(operator, pencatat, superadmin)
+        }) {
+            return Err(CommandError::new("VALIDATION_ERROR", pesan));
+        }
         if let Some(pesan) =
             crate::desktop::pmb_bayar::tolak_batal_bayar(&sekarang.keadaan_pendaftar())
         {
@@ -17805,6 +17843,29 @@ const JEJAK_LUAR_SNAPSHOT: &[(&str, &str, &[&str], &[&str])] = &[
         ],
         &[],
     ),
+    // Cloud-only: status dan uang pendaftaran tidak ikut jurnal keuangan,
+    // jadi jejak inilah yang menunjukkan siapa mencatat lalu membatalkan
+    // bayar. Data pribadi pendaftar sengaja tidak disalin.
+    (
+        "pmb_pendaftar",
+        "id_pendaftar",
+        &[
+            "id_pendaftar",
+            "nomor_pendaftaran",
+            "status",
+            "diverifikasi_oleh",
+            "id_siswa",
+            "biaya_tagihan",
+            "batas_bayar",
+            "dibayar_jumlah",
+            "dibayar_tanggal",
+            "dibayar_metode",
+            "dibayar_dicatat_oleh",
+            "dibayar_dicatat_at",
+            "pembayaran_batal_catatan",
+        ],
+        &[],
+    ),
 ];
 
 /// `OLD.a IS NOT NEW.a OR …`: trigger hanya bereaksi bila isi baris benar-benar
@@ -19656,7 +19717,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE riwayat_identitas_karyawan;
-                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database lama");
 
@@ -19692,7 +19753,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE inventory_unit;
-                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database lama");
 
@@ -19729,7 +19790,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE personil_wajah;
                      ALTER TABLE absensi_foto DROP COLUMN wajah_vonis;
-                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database lama");
 
@@ -19768,7 +19829,7 @@ mod tests {
                     "DROP TABLE keu_akun;
                      DROP TABLE keu_jurnal;
                      DROP TABLE keu_jurnal_baris;
-                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database lama");
 
@@ -19978,7 +20039,7 @@ mod tests {
                     "DROP TABLE keu_pinjaman;
                      DROP TABLE keu_pinjaman_mutasi;
                      DROP TABLE keu_pinjaman_tunda;
-                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database lama");
 
@@ -20015,7 +20076,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE keu_tagihan;
                      DROP TABLE keu_tagihan_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20053,7 +20114,7 @@ mod tests {
                      DROP TABLE keu_pembayaran;
                      DROP TABLE keu_pembayaran_alokasi;
                      DROP TABLE keu_pembayaran_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20091,7 +20152,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_del;
                      ALTER TABLE nilai_penilaian DROP COLUMN id_jenis;
-                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20140,7 +20201,7 @@ mod tests {
                      INSERT INTO payroll_components (id, name, category, calc_type, default_value, applies_to) VALUES ('c1', 'Tunjangan TU', 'ALLOWANCE', 'FIXED', 100000, 'DIVISI:Tata Usaha');
                      INSERT INTO hari_libur_whitelist (id, scope_type, scope_value) VALUES ('w1', 'DIVISI', 'Tata Usaha');
                      DELETE FROM hr_bagian; DELETE FROM hr_bagian_nama; DELETE FROM hr_jabatan;
-                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database v67");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20370,7 +20431,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_del;
                      ALTER TABLE payroll_components DROP COLUMN dasar_bpjs;
-                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053);",
+                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054);",
                 )
                 .expect("siapkan database lama");
 

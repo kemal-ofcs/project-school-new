@@ -882,8 +882,7 @@ fn query_json(
     let mut statement = connection.prepare(sql).map_err(db_error)?;
     let names: Vec<String> = statement
         .column_names()
-        .iter()
-        .map(|n| (*n).to_owned())
+        .map(str::to_owned)
         .collect();
     let rows = statement
         .query_map(args, |row| {
@@ -2457,6 +2456,7 @@ pub const PENCATAT_PEMBAYARAN_SQL: &str = "SELECT dibuat_oleh AS pencatat FROM k
 pub const PENCATAT_TAGIHAN_SQL: &str = "SELECT dibuat_oleh AS pencatat FROM keu_tagihan WHERE id_tagihan = ? LIMIT 1;";
 pub const PENCATAT_BAYAR_CICILAN_SQL: &str = "SELECT dicatat_oleh AS pencatat FROM keu_cicilan_bayar WHERE id_bayar = ? LIMIT 1;";
 pub const PENCATAT_MUTASI_INVENTARIS_SQL: &str = "SELECT dicatat_oleh AS pencatat FROM inventory_mutasi WHERE id_mutasi = ? LIMIT 1;";
+pub const PENCATAT_BAYAR_PMB_SQL: &str = "SELECT dibayar_dicatat_oleh AS pencatat FROM pmb_pendaftar WHERE id_pendaftar = ? LIMIT 1;";
 
 /// Pembatalan oleh orang yang sama dengan pencatatnya ditolak, kecuali
 /// Superadmin. Modus yang ditutup: terima tunai, catat kuitansi, batalkan

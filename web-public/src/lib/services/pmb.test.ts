@@ -5,6 +5,10 @@ import { dataDapodikSchema } from "@/lib/validations/pmb-dapodik";
 import {
   GelombangTidakTerbukaError,
   KuotaPenuhError,
+  MAKS_PENDAFTAR_PER_WA,
+  PESAN_NISN_GANDA,
+  PESAN_WA_PENUH,
+  PendaftaranGandaError,
   readGelombangAktif,
   readPilihanPmb,
   readStatusPendaftaran,
@@ -325,7 +329,7 @@ describe("tulisPendaftaran", () => {
     await tulisPendaftaran(client, gelombang, MASUKAN);
 
     await expect(
-      tulisPendaftaran(client, gelombang, MASUKAN),
+      tulisPendaftaran(client, gelombang, { ...MASUKAN, nisn: "0077654321" }),
     ).rejects.toBeInstanceOf(KuotaPenuhError);
   });
 
@@ -378,7 +382,12 @@ describe("tulisPendaftaran", () => {
     // apa pun.
     const opsi = { acak, sekarang: 1_700_000_000_000 };
     await tulisPendaftaran(client, gelombang, MASUKAN, opsi);
-    const kedua = await tulisPendaftaran(client, gelombang, MASUKAN, opsi);
+    const kedua = await tulisPendaftaran(
+      client,
+      gelombang,
+      { ...MASUKAN, nisn: "0077654321" },
+      opsi,
+    );
 
     expect(kedua.nomorPendaftaran).toBeTruthy();
     const jumlah = await client.execute(
@@ -579,7 +588,7 @@ describe("biaya pendaftaran (v52)", () => {
     await tulisPendaftaran(client, gelombang, MASUKAN);
 
     await expect(
-      tulisPendaftaran(client, gelombang, MASUKAN),
+      tulisPendaftaran(client, gelombang, { ...MASUKAN, nisn: "0077654321" }),
     ).rejects.toBeInstanceOf(KuotaPenuhError);
 
     await client.execute({
@@ -666,5 +675,61 @@ describe("unit tujuan (v58)", () => {
       "SELECT pilihan_unit FROM pmb_pendaftar LIMIT 1;",
     );
     expect(baris.rows[0]?.pilihan_unit).toBe("SMK");
+  });
+});
+
+// T-43: spam pendaftaran tidak boleh menghabiskan kuota dengan data yang sama.
+describe("pendaftar ganda", () => {
+  test("NISN yang sama di gelombang yang sama ditolak", async () => {
+    const client = await siapkanDatabase();
+    await tambahGelombang(client);
+    const gelombang = await gelombangTerbuka(client);
+    await tulisPendaftaran(client, gelombang, MASUKAN);
+
+    const kedua = tulisPendaftaran(client, gelombang, {
+      ...MASUKAN,
+      noWhatsappWali: "+6281299999999",
+    });
+    await expect(kedua).rejects.toBeInstanceOf(PendaftaranGandaError);
+    await expect(kedua).rejects.toThrow(PESAN_NISN_GANDA);
+  });
+
+  test("NISN tidak berformat 10 digit tidak saling menghalangi", async () => {
+    const client = await siapkanDatabase();
+    await tambahGelombang(client);
+    const gelombang = await gelombangTerbuka(client);
+    await tulisPendaftaran(client, gelombang, { ...MASUKAN, nisn: "-" });
+    const kedua = await tulisPendaftaran(client, gelombang, {
+      ...MASUKAN,
+      nisn: "-",
+    });
+    expect(kedua.nomorPendaftaran).toBeTruthy();
+  });
+
+  test("pendaftar yang dibatalkan boleh mendaftar ulang dengan NISN sama", async () => {
+    const client = await siapkanDatabase();
+    await tambahGelombang(client);
+    const gelombang = await gelombangTerbuka(client);
+    await tulisPendaftaran(client, gelombang, MASUKAN);
+    await client.execute(
+      "UPDATE pmb_pendaftar SET status = 'Dibatalkan' WHERE 1 = 1;",
+    );
+    const kedua = await tulisPendaftaran(client, gelombang, MASUKAN);
+    expect(kedua.nomorPendaftaran).toBeTruthy();
+  });
+
+  test(`satu nomor WA wali paling banyak ${MAKS_PENDAFTAR_PER_WA} pendaftar`, async () => {
+    const client = await siapkanDatabase();
+    await tambahGelombang(client);
+    const gelombang = await gelombangTerbuka(client);
+    for (let i = 0; i < MAKS_PENDAFTAR_PER_WA; i++) {
+      await tulisPendaftaran(client, gelombang, {
+        ...MASUKAN,
+        nisn: `007000000${i}`,
+      });
+    }
+    await expect(
+      tulisPendaftaran(client, gelombang, { ...MASUKAN, nisn: "0079999999" }),
+    ).rejects.toThrow(PESAN_WA_PENUH);
   });
 });

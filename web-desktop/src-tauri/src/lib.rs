@@ -476,6 +476,7 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             desktop::commands::desktop_grade_delete_type,
             desktop::commands::desktop_grade_save_weights,
             desktop::commands::desktop_grade_save_school_days,
+            desktop::commands::desktop_grade_set_lock,
             desktop::commands::desktop_grade_recap,
             desktop::commands::desktop_grade_erapor,
             desktop::commands::desktop_list_articles,

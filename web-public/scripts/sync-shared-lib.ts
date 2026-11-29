@@ -72,6 +72,9 @@ const filesToCopy = [
   "lib/operators/contact.ts",
   "lib/operators/contact.test.ts",
   "lib/services/wa-provider.ts",
+  // Pemeriksa URL gateway WA kustom (T-45), dipakai `wa-provider.ts`.
+  "lib/validations/gateway-wa.ts",
+  "lib/validations/gateway-wa.test.ts",
   // Isian DAPODIK formulir PMB: validator yang dipakai formulir situs publik
   // wajib sama dengan yang dibaca tampilan dan ekspor panel admin.
   "lib/validations/pmb-dapodik.ts",

@@ -11,6 +11,7 @@ import { SchemaNotReadyError } from "@/lib/server/schema-readiness";
 import {
   GelombangTidakTerbukaError,
   KuotaPenuhError,
+  PendaftaranGandaError,
   readGelombangAktif,
   readPilihanPmb,
   tulisPendaftaran,
@@ -80,6 +81,16 @@ export async function POST(request: Request) {
       );
     }
 
+    if (parsed.data.jebakan?.trim()) {
+      return NextResponse.json(
+        {
+          error: "VALIDATION_ERROR",
+          message: "Data pendaftaran belum lengkap atau tidak valid.",
+        },
+        { status: 400 },
+      );
+    }
+
     const gelombang = await readGelombangAktif(client);
     if (!gelombang) throw new GelombangTidakTerbukaError();
 
@@ -133,7 +144,8 @@ function jawabKegagalan(error: unknown, konteks: string) {
 
   if (
     error instanceof GelombangTidakTerbukaError ||
-    error instanceof KuotaPenuhError
+    error instanceof KuotaPenuhError ||
+    error instanceof PendaftaranGandaError
   ) {
     return NextResponse.json(
       { error: "TIDAK_DAPAT_DIPROSES", message: error.message },

@@ -140,6 +140,7 @@
     "allow-desktop-grade-delete-type",
     "allow-desktop-grade-save-weights",
     "allow-desktop-grade-save-school-days",
+    "allow-desktop-grade-set-lock",
     "allow-desktop-grade-recap",
     "allow-desktop-grade-erapor",
     "allow-desktop-list-pmb-waves",

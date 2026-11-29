@@ -147,6 +147,61 @@ pub fn provider_request(
     }
 }
 
+// URL gateway kustom (audit keamanan Fase 7, T-45). Kembar
+// `validations/gateway-wa.ts`, vektor sama di kedua tes. Gateway di LAN
+// tetap boleh (pemakaian nyata); yang ditolak hanya perangkat ini sendiri dan
+// alamat metadata cloud, tempat server Web paling berbahaya bila disuruh POST.
+pub const PESAN_URL_GATEWAY_TIDAK_SAH: &str = "URL gateway WhatsApp harus diawali http:// atau https://.";
+pub const PESAN_URL_GATEWAY_INTERNAL: &str = "URL gateway WhatsApp tidak boleh menunjuk ke perangkat ini atau alamat metadata cloud.";
+
+pub fn url_gateway_ditolak(url: &str) -> Option<&'static str> {
+    let url = url.trim();
+    if url.is_empty() {
+        return None;
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return Some(PESAN_URL_GATEWAY_TIDAK_SAH);
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Some(PESAN_URL_GATEWAY_TIDAK_SAH);
+    }
+    let host = parsed
+        .host_str()
+        .unwrap_or("")
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    let internal = host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "metadata.google.internal"
+        || host == "0.0.0.0"
+        || host.starts_with("0.")
+        || host.starts_with("127.")
+        || host.starts_with("169.254.")
+        || host == "::"
+        || host == "::1"
+        || host.starts_with("::ffff:")
+        || ["fe8", "fe9", "fea", "feb"].iter().any(|awal| host.starts_with(awal) && host.contains(':'));
+    internal.then_some(PESAN_URL_GATEWAY_INTERNAL)
+}
+
+/// Klien kirim WA yang TIDAK mengikuti redirect: gateway yang membalas 3xx
+/// bisa mengarahkan permintaan ke alamat yang ditolak `url_gateway_ditolak`.
+fn klien_tanpa_redirect() -> Result<&'static reqwest::Client, CommandError> {
+    static KLIEN: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(klien) = KLIEN.get() {
+        return Ok(klien);
+    }
+    let klien = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| CommandError::internal())?;
+    Ok(KLIEN.get_or_init(|| klien))
+}
+
 /// Fonnte menjawab HTTP 200 dengan `status: false` saat menolak pesan.
 fn fonnte_rejection(body: &str) -> Option<String> {
     let data: Value = serde_json::from_str(body).ok()?;
@@ -167,6 +222,9 @@ fn fonnte_rejection(body: &str) -> Option<String> {
 }
 
 async fn send(http: &reqwest::Client, request: &ProviderRequest) -> Result<(), String> {
+    if let Some(pesan) = url_gateway_ditolak(&request.url) {
+        return Err(pesan.to_owned());
+    }
     let response = http
         .post(&request.url)
         .header(AUTHORIZATION, &request.authorization)
@@ -176,6 +234,9 @@ async fn send(http: &reqwest::Client, request: &ProviderRequest) -> Result<(), S
         .await
         .map_err(|error| format!("{} tidak dapat dihubungi: {error}", request.label))?;
     let status = response.status();
+    if status.is_redirection() {
+        return Err(format!("{} mengalihkan permintaan (HTTP {}); redirect tidak diikuti.", request.label, status.as_u16()));
+    }
     let body = response.text().await.unwrap_or_default();
     if !status.is_success() {
         return Err(format!(
@@ -284,11 +345,11 @@ fn result(
 /// bila sakelar "Kirim otomatis" menyala; tombol manual tidak terpengaruh.
 pub async fn drain(
     turso: &TursoClient,
-    http: &reqwest::Client,
     sender_id: &str,
     otomatis: bool,
 ) -> Result<Value, CommandError> {
     turso.ensure_schema_current().await?;
+    let http = klien_tanpa_redirect()?;
 
     if otomatis {
         let auto_on = turso
@@ -561,6 +622,32 @@ mod tests {
             provider_request(&config("custom", Some("  ")), "62812", "Yo").unwrap_err(),
             "URL custom endpoint belum diisi."
         );
+    }
+
+    #[test]
+    fn url_gateway_kembar() {
+        // Vektor kembar `gateway-wa.test.ts` (T-45).
+        let kasus: [(&str, Option<&str>); 16] = [
+            ("", None),
+            ("https://api.fonnte.com/send", None),
+            ("http://192.168.1.20:8000/send", None),
+            ("http://wa.lokal:3000/api", None),
+            ("ftp://contoh.id/kirim", Some(PESAN_URL_GATEWAY_TIDAK_SAH)),
+            ("bukan url", Some(PESAN_URL_GATEWAY_TIDAK_SAH)),
+            ("http://localhost:8080/kirim", Some(PESAN_URL_GATEWAY_INTERNAL)),
+            ("http://api.localhost/kirim", Some(PESAN_URL_GATEWAY_INTERNAL)),
+            ("http://127.0.0.1:8080/v2/pipeline", Some(PESAN_URL_GATEWAY_INTERNAL)),
+            ("http://0x7f.1/kirim", Some(PESAN_URL_GATEWAY_INTERNAL)),
+            ("http://169.254.169.254/latest/meta-data", Some(PESAN_URL_GATEWAY_INTERNAL)),
+            ("http://metadata.google.internal/", Some(PESAN_URL_GATEWAY_INTERNAL)),
+            ("http://0.0.0.0:80/", Some(PESAN_URL_GATEWAY_INTERNAL)),
+            ("http://[::1]:8080/", Some(PESAN_URL_GATEWAY_INTERNAL)),
+            ("http://[::ffff:127.0.0.1]/", Some(PESAN_URL_GATEWAY_INTERNAL)),
+            ("http://[fe80::1]/", Some(PESAN_URL_GATEWAY_INTERNAL)),
+        ];
+        for (url, harapan) in kasus {
+            assert_eq!(url_gateway_ditolak(url), harapan, "{url}");
+        }
     }
 
     #[test]

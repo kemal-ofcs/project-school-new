@@ -429,8 +429,7 @@ fn query_json(
     let mut statement = connection.prepare(sql).map_err(db_error)?;
     let names: Vec<String> = statement
         .column_names()
-        .iter()
-        .map(|n| (*n).to_owned())
+        .map(str::to_owned)
         .collect();
     let rows = statement
         .query_map(args, |row| {
@@ -556,12 +555,17 @@ pub fn config(state: &MobileState) -> Result<Value, CommandError> {
         "SELECT id_unit, nama_unit FROM akademik_unit ORDER BY nama_unit, id_unit LIMIT 100;",
         &[],
     )?;
+    let tahun_ajaran = query_json(&connection, TAHUN_AJARAN_KUNCI_SQL, &[])?;
     Ok(json!({
         "jenis": jenis,
         "bobot_kehadiran": kehadiran,
         "total_bobot": total,
         "hari_sekolah": parse_hari_sekolah(setting(&connection, KUNCI_HARI_SEKOLAH)?.as_deref()).to_json(),
         "unit": unit,
+        "kunci_nilai": super::grades::daftar_kunci(
+            setting(&connection, super::grades::KUNCI_NILAI_TERKUNCI)?.as_deref()
+        ),
+        "tahun_ajaran": tahun_ajaran,
     }))
 }
 
@@ -760,6 +764,50 @@ pub fn save_school_days(state: &MobileState, nilai: Value) -> Result<Value, Comm
     tulis_setting(&transaction, &client_id, KUNCI_HARI_SEKOLAH, &teks)?;
     transaction.commit().map_err(db_error)?;
     Ok(json!({ "sukses": true, "hari_sekolah": valid.to_json() }))
+}
+
+/// Tahun ajaran yang ditawarkan di kartu Kunci Nilai. Kembar
+/// `TAHUN_AJARAN_KUNCI_SQL` di `services/nilai-akhir.ts`.
+const TAHUN_AJARAN_KUNCI_SQL: &str = "SELECT id_tahun_ajaran, nama_tahun FROM akademik_tahun_ajaran ORDER BY tanggal_mulai DESC, id_tahun_ajaran LIMIT 40;";
+
+/// Kunci atau buka nilai satu tahun ajaran + semester (T-40).
+pub fn set_lock(
+    state: &MobileState,
+    id_tahun_ajaran: &str,
+    semester: &str,
+    terkunci: bool,
+) -> Result<Value, CommandError> {
+    let semester = semester.trim();
+    if !matches!(semester, "Ganjil" | "Genap") {
+        return Err(invalid("Semester harus Ganjil atau Genap."));
+    }
+    let client_id = sync::ensure_client_id(state)?;
+    let mut connection = storage::database(&state.data_dir)?;
+    let transaction = connection.transaction().map_err(db_error)?;
+    let ada: bool = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM akademik_tahun_ajaran WHERE id_tahun_ajaran = ?);",
+            params![id_tahun_ajaran.trim()],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    if !ada {
+        return Err(CommandError::new("NOT_FOUND", "Tahun ajaran tidak ditemukan."));
+    }
+    let daftar = super::grades::atur_kunci(
+        setting(&transaction, super::grades::KUNCI_NILAI_TERKUNCI)?.as_deref(),
+        id_tahun_ajaran,
+        semester,
+        terkunci,
+    );
+    tulis_setting(
+        &transaction,
+        &client_id,
+        super::grades::KUNCI_NILAI_TERKUNCI,
+        &json!(daftar).to_string(),
+    )?;
+    transaction.commit().map_err(db_error)?;
+    Ok(json!({ "sukses": true, "kunci_nilai": daftar }))
 }
 
 /// Rentang tanggal semester untuk satu baris tahun ajaran (keputusan B).

@@ -13,6 +13,12 @@ import {
   PESAN_NILAI_DI_LUAR_TUGAS,
   tanggalPresensiDitolak,
 } from "@/lib/validations/cakupan-guru";
+import {
+  KUNCI_NILAI_TERKUNCI,
+  PERIODE_PENILAIAN_SQL,
+  PESAN_NILAI_TERKUNCI,
+  semesterTerkunci,
+} from "@/lib/validations/kunci-nilai";
 
 /**
  * Penerapan cakupan guru di route Web (audit keamanan Fase 3b, T-32/T-34).
@@ -121,5 +127,44 @@ export async function periksaCakupanNilai(
   const guru = idGuru(actor, "", IZIN_NILAI_SEMUA_GURU);
   if (!(await penilaianDalamTugas(client, idPenilaian, guru))) {
     throw new AuthorizationError(PESAN_NILAI_DI_LUAR_TUGAS, 403);
+  }
+}
+
+/**
+ * Tolak perubahan penilaian/nilai di semester terkunci (T-40). Periode
+ * penilaian lama ikut diperiksa supaya penilaian tidak bisa dipindah keluar
+ * dari semester terkunci. Padanan `grades::tolak_nilai_terkunci`.
+ */
+export async function tolakNilaiTerkunci(
+  client: Client,
+  actor: OperatorUser,
+  idPenilaian: string,
+  periodeDraft?: { idTahunAjaran: string; semester: string },
+) {
+  if (punya(actor, IZIN_NILAI_SEMUA_GURU)) return;
+  const setelan = await client.execute({
+    sql: "SELECT value FROM setting_gex_system WHERE key = ?;",
+    args: [KUNCI_NILAI_TERKUNCI],
+  });
+  const teks = setelan.rows[0]?.value;
+  const daftar = teks === undefined || teks === null ? null : String(teks);
+  const periode = periodeDraft ? [periodeDraft] : [];
+  if (idPenilaian.trim()) {
+    const lama = await client.execute({
+      sql: PERIODE_PENILAIAN_SQL,
+      args: [idPenilaian],
+    });
+    const baris = lama.rows[0];
+    if (baris) {
+      periode.push({
+        idTahunAjaran: String(baris.id_tahun_ajaran),
+        semester: String(baris.semester),
+      });
+    }
+  }
+  if (
+    periode.some((p) => semesterTerkunci(daftar, p.idTahunAjaran, p.semester))
+  ) {
+    throw new AuthorizationError(PESAN_NILAI_TERKUNCI, 403);
   }
 }

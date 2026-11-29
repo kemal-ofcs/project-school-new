@@ -19,6 +19,9 @@ export const PENCATAT_BAYAR_CICILAN_SQL =
   "SELECT dicatat_oleh AS pencatat FROM keu_cicilan_bayar WHERE id_bayar = ? LIMIT 1;";
 export const PENCATAT_MUTASI_INVENTARIS_SQL =
   "SELECT dicatat_oleh AS pencatat FROM inventory_mutasi WHERE id_mutasi = ? LIMIT 1;";
+/** Cloud-only: dibaca dari cloud, tidak dari SQLite lokal. */
+export const PENCATAT_BAYAR_PMB_SQL =
+  "SELECT dibayar_dicatat_oleh AS pencatat FROM pmb_pendaftar WHERE id_pendaftar = ? LIMIT 1;";
 
 /** Banding nama pengguna tanpa huruf besar dan spasi tepi. */
 export function pembatalDitolak(input: {

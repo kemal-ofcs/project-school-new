@@ -101,6 +101,55 @@ export class KuotaPenuhError extends Error {
   }
 }
 
+/** Pendaftar sama yang terdeteksi sebelum menulis (T-43). */
+export class PendaftaranGandaError extends Error {
+  readonly status = 409;
+
+  constructor(pesan: string) {
+    super(pesan);
+    this.name = "PendaftaranGandaError";
+  }
+}
+
+/** Saudara kembar tetap bisa didaftarkan dengan satu nomor WA wali. */
+export const MAKS_PENDAFTAR_PER_WA = 3;
+export const PESAN_NISN_GANDA =
+  "NISN ini sudah terdaftar di gelombang ini. Hubungi sekolah bila datanya perlu diperbaiki.";
+export const PESAN_WA_PENUH = `Satu nomor WhatsApp wali paling banyak dipakai ${MAKS_PENDAFTAR_PER_WA} pendaftar di gelombang ini. Hubungi sekolah bila perlu menambah.`;
+
+/**
+ * Pendaftar aktif (memakan kuota) di gelombang yang sama: pendaftaran yang
+ * ditolak, dibatalkan, atau kedaluwarsa tidak menghalangi daftar ulang.
+ * NISN hanya dicocokkan bila berformat 10 digit; isian seperti "-" dari
+ * calon siswa yang belum punya NISN tidak saling menghalangi.
+ */
+export async function periksaPendaftarGanda(
+  client: Client,
+  idGelombang: string,
+  masukan: Pick<MasukanPendaftaran, "nisn" | "noWhatsappWali">,
+): Promise<void> {
+  const nisn = masukan.nisn.trim();
+  const hasil = await client.execute({
+    sql: `SELECT
+            SUM(CASE WHEN p.nisn = ? THEN 1 ELSE 0 END) AS nisn_sama,
+            SUM(CASE WHEN p.no_whatsapp_wali = ? THEN 1 ELSE 0 END) AS wa_sama
+            FROM pmb_pendaftar p
+           WHERE p.id_gelombang = ?
+             AND ${SQL_MEMAKAN_KUOTA_PMB};`,
+    args: [
+      /^\d{10}$/.test(nisn) ? nisn : null,
+      masukan.noWhatsappWali,
+      idGelombang,
+    ],
+  });
+  const baris = hasil.rows[0];
+  if (Number(baris?.nisn_sama ?? 0) > 0)
+    throw new PendaftaranGandaError(PESAN_NISN_GANDA);
+  if (Number(baris?.wa_sama ?? 0) >= MAKS_PENDAFTAR_PER_WA) {
+    throw new PendaftaranGandaError(PESAN_WA_PENUH);
+  }
+}
+
 /**
  * Simpan satu pendaftaran beserta berkasnya, atomik.
  *
@@ -139,6 +188,8 @@ export async function tulisPendaftaran(
   }
 
   await pastikanKolomPmb(client);
+  // Setelah pemeriksaan skema: SQL-nya membaca kolom bayar v52.
+  await periksaPendaftarGanda(client, gelombang.id, masukan);
 
   let terakhir: unknown = null;
 

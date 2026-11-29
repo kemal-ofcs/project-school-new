@@ -9,10 +9,12 @@ import {
 } from "react";
 import { Modal } from "@/components/ui/Modal";
 import {
+  aturKunciNilai,
   getKonfigurasiNilai,
   hapusJenisNilai,
   type JenisNilaiItem,
   type KonfigurasiNilai,
+  type Semester,
   simpanBobotNilai,
   simpanHariSekolah,
   simpanJenisNilai,
@@ -104,6 +106,7 @@ export function PengaturanNilai({
       ) : null}
       <PanelBobot bolehAtur={bolehAtur} data={data} onBerubah={berubah} />
       <PanelHariSekolah bolehAtur={bolehAtur} data={data} onBerubah={berubah} />
+      <PanelKunciNilai bolehAtur={bolehAtur} data={data} onBerubah={berubah} />
     </div>
   );
 }
@@ -597,6 +600,112 @@ function PanelHariSekolah({
           </button>
         ) : null}
       </form>
+    </section>
+  );
+}
+
+// ── Kunci nilai (T-40) ──────────────────────────────────────────────────────
+
+const SEMESTER: Semester[] = ["Ganjil", "Genap"];
+
+function PanelKunciNilai({
+  data,
+  bolehAtur,
+  onBerubah,
+}: {
+  data: KonfigurasiNilai;
+  bolehAtur: boolean;
+  onBerubah: (kabar: string) => Promise<void>;
+}) {
+  const [galat, setGalat] = useState<string | null>(null);
+  const [sibuk, setSibuk] = useState<string | null>(null);
+  const isSubmittingRef = useRef(false);
+  const terkunci = new Set(data.kunci_nilai);
+
+  async function ubah(
+    idTahunAjaran: string,
+    semester: Semester,
+    kunci: boolean,
+  ) {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setSibuk(`${idTahunAjaran}|${semester}`);
+    setGalat(null);
+    try {
+      await aturKunciNilai({ idTahunAjaran, semester, terkunci: kunci });
+      await onBerubah(
+        kunci
+          ? `Nilai semester ${semester} dikunci.`
+          : `Kunci nilai semester ${semester} dibuka.`,
+      );
+    } catch (error) {
+      setGalat(pesan(error, "Kunci nilai tidak bisa diubah."));
+    } finally {
+      isSubmittingRef.current = false;
+      setSibuk(null);
+    }
+  }
+
+  return (
+    <section className={`${KOTAK} space-y-4`}>
+      <div>
+        <h2 className="font-semibold text-white">Kunci Nilai</h2>
+        <p className="text-slate-400 text-sm">
+          Kunci semester setelah rapor dicetak atau diekspor ke e-Rapor.
+          Penilaian dan nilai semester yang terkunci tidak bisa diubah atau
+          dihapus, kecuali oleh pemegang izin "Kelola Nilai untuk Semua Guru".
+          Perangkat yang sedang luring baru ikut terkunci setelah sinkron.
+        </p>
+      </div>
+      {data.tahun_ajaran.length === 0 ? (
+        <p className="text-slate-400 text-sm">Belum ada tahun ajaran.</p>
+      ) : (
+        <ul className="divide-y divide-white/5">
+          {data.tahun_ajaran.map((tahun) => (
+            <li
+              className="flex flex-wrap items-center gap-3 py-3"
+              key={tahun.id_tahun_ajaran}
+            >
+              <span className="min-w-32 flex-1 text-sm text-white">
+                {tahun.nama_tahun}
+              </span>
+              {SEMESTER.map((semester) => {
+                const kunci = `${tahun.id_tahun_ajaran}|${semester}`;
+                const aktif = terkunci.has(kunci);
+                return (
+                  <span className="flex items-center gap-2" key={semester}>
+                    <span className="text-slate-400 text-sm">
+                      {semester}: {aktif ? "Terkunci" : "Terbuka"}
+                    </span>
+                    {bolehAtur ? (
+                      <button
+                        className={TOMBOL_KEDUA}
+                        data-konfirmasi
+                        disabled={sibuk !== null}
+                        onClick={() =>
+                          void ubah(tahun.id_tahun_ajaran, semester, !aktif)
+                        }
+                        type="button"
+                      >
+                        {sibuk === kunci
+                          ? "Menyimpan…"
+                          : aktif
+                            ? "Buka kunci"
+                            : "Kunci"}
+                      </button>
+                    ) : null}
+                  </span>
+                );
+              })}
+            </li>
+          ))}
+        </ul>
+      )}
+      {galat ? (
+        <p className={GALAT} role="alert">
+          {galat}
+        </p>
+      ) : null}
     </section>
   );
 }

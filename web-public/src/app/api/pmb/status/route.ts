@@ -17,6 +17,7 @@ import {
 import {
   catatPercobaan,
   KEBIJAKAN_CEK_STATUS,
+  KEBIJAKAN_CEK_STATUS_NOMOR,
   kunciRateLimit,
   periksaRateLimit,
 } from "@/lib/services/rate-limit";
@@ -129,6 +130,25 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+
+    const kunciNomor = await kunciRateLimit(
+      "status-nomor",
+      parsed.data.nomorPendaftaran.toUpperCase(),
+    );
+    const batasNomor = await periksaRateLimit(client, kunciNomor);
+    if (!batasNomor.diizinkan) {
+      return NextResponse.json(
+        {
+          error: "TERLALU_BANYAK_PERMINTAAN",
+          message: `Terlalu banyak percobaan untuk nomor ini. Coba lagi dalam ${Math.ceil(batasNomor.cobaLagiDetik / 60)} menit.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(batasNomor.cobaLagiDetik) },
+        },
+      );
+    }
+    await catatPercobaan(client, kunciNomor, KEBIJAKAN_CEK_STATUS_NOMOR);
 
     const status = await readStatusPendaftaran(client, parsed.data);
     if (!status) return tidakDitemukan;

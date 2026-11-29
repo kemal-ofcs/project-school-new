@@ -1130,7 +1130,7 @@ pub(crate) fn rows_json_with(
     args: impl rusqlite::Params,
 ) -> Result<Vec<Value>, CommandError> {
     let mut statement = connection.prepare(sql).map_err(db_error)?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| (*n).to_owned()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
     let rows = statement
         .query_map(args, |row| {
             let mut obj = serde_json::Map::new();
