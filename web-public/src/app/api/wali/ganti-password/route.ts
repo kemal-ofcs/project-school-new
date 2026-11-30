@@ -88,6 +88,7 @@ export async function POST(request: Request) {
       sesi.idSiswa,
       passwordLama,
       passwordBaru,
+      sesi.sessionId,
     );
 
     if (!hasil.sukses) {

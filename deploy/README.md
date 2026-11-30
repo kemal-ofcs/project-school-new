@@ -169,9 +169,33 @@ pemindai QR dan foto bukti, pada alamat HTTPS.
 
 ## Cadangan
 
-Seluruh data ada di folder `data/database`. Hentikan layanan dengan
-`docker compose stop`, salin folder itu ke tempat lain, lalu jalankan
-`docker compose start`.
+Seluruh data ada di folder `data/database`. `cadangkan.sh` menghentikan
+database selama beberapa detik, mengemas folder itu ke
+`cadangan/database-<tanggal>.tar.gz`, lalu menyalakannya lagi. Hanya 14 salinan
+terbaru yang disimpan; ubah lewat `KOS_SIMPAN_CADANGAN`.
+
+Jadwalkan setiap hari. Jalankan `crontab -e`, lalu tambahkan satu baris
+(sesuaikan foldernya):
+
+```
+0 2 * * * cd /opt/manajemen-sekolah && sh cadangkan.sh >> cadangan.log 2>&1
+```
+
+Cadangan di server yang sama ikut hilang bila server rusak atau terkena
+ransomware. Karena itu:
+
+- **Simpan salinan kedua di luar server**, setidaknya seminggu sekali: hard
+  disk eksternal yang dicabut setelah disalin, atau penyimpanan cloud milik
+  sekolah. Server tidak boleh bisa menghapus salinan itu.
+- **Berkas cadangan berisi seluruh data sekolah**, termasuk hash password.
+  Simpan seperti dokumen rahasia.
+- **Uji pemulihan sekali per semester**, di komputer lain:
+  1. Salin folder pemasangan (tanpa `data/`) dan satu berkas cadangan.
+  2. Jalankan `mkdir -p data && tar -xzf <berkas cadangan> -C data`.
+  3. Jalankan `docker compose up -d`, lalu periksa data terbaru bisa dibuka.
+
+Pemasangan yang memakai Turso Cloud punya pemulihan titik waktu dari Turso
+sendiri, sesuai paket langganannya.
 
 ## Memperbarui aplikasi
 
@@ -187,7 +211,17 @@ Data tidak tersentuh: ia ada di folder `data/`, di luar image.
 
 Port database tidak dibuka secara bawaan. Bila hanya versi Web yang dipakai,
 biarkan tertutup. Bila Desktop atau Mobile perlu menyambung ke database ini,
-pasang autentikasinya lebih dulu, baru buka port-nya:
+pasang autentikasinya lebih dulu (langkah 1), lalu pilih SATU jalur:
+
+| Jalur | Untuk | Token terenkripsi di jaringan |
+|---|---|---|
+| A. HTTPS lewat proxy | Server dengan nama domain (`KOS_TLS` berisi email) | Ya |
+| B. VPN (Tailscale, WireGuard) | Perangkat di luar sekolah, atau server tanpa domain | Ya, oleh VPN |
+| C. HTTP polos di port 8080 | Hanya jaringan kabel staf yang terpisah dari WiFi siswa | **Tidak** |
+
+Jalur C adalah satu-satunya yang mengirim token tanpa enkripsi: siapa pun yang
+tersambung ke jaringan itu bisa menyadapnya dan mendapat akses penuh ke
+database. Pakai A atau B bila memungkinkan.
 
 1. Buat kunci dan token database. Jalankan di folder ini, setelah
    `KOS_WEB_IMAGE` di `.env` terisi:
@@ -202,24 +236,31 @@ pasang autentikasinya lebih dulu, baru buka port-nya:
    `KOS_DATABASE_AUTH_TOKEN=...`. Ganti dua baris yang masih kosong di `.env`
    dengan keduanya.
 2. Di `docker-compose.yml`, pada layanan `database`, hapus tanda `#` di depan
-   baris `environment:`, `ports:`, dan baris di bawah masing-masing. Ganti
-   `192.168.1.10` dengan alamat IP server.
-3. Jalankan `docker compose up -d`.
-4. Di Desktop atau Mobile, pilih server libSQL sendiri dengan alamat
-   `http://<IP server>:8080`, lalu isi tokennya dengan nilai
-   `KOS_DATABASE_AUTH_TOKEN`.
+   `environment:` dan baris di bawahnya.
+3. Sesuai jalur:
+   - **A.** Arahkan satu nama domain (misalnya `db.sekolah.sch.id`) ke server
+     ini, isi `KOS_DATABASE_ADDRESS` di `.env` dengan nama itu, lalu di
+     `Caddyfile` hapus tanda `#` pada blok database di bagian bawah. Port 8080
+     tetap tertutup.
+   - **B.** Pasang VPN di server dan setiap perangkat, lalu hapus tanda `#` di
+     depan `ports:` dan baris di bawahnya. Ganti `192.168.1.10` dengan alamat
+     VPN server.
+   - **C.** Hapus tanda `#` di depan `ports:` dan baris di bawahnya. Ganti
+     `192.168.1.10` dengan alamat IP server di jaringan kabel staf.
+4. Jalankan `docker compose up -d`.
+5. Di Desktop atau Mobile, pilih server libSQL sendiri, isi tokennya dengan
+   nilai `KOS_DATABASE_AUTH_TOKEN`, dan alamatnya:
+   - **A.** `https://db.sekolah.sch.id`
+   - **B.** `http://<alamat VPN server>:8080`
+   - **C.** `http://<IP server>:8080`
 
-Sebelum membuka port, perhatikan hal berikut:
+Perhatikan juga hal berikut:
 
 - **Token memberi akses penuh ke seluruh data**, melewati login dan hak akses
   aplikasi. Simpan seperti password Superadmin dan pasang hanya di perangkat
   milik sekolah.
-- **Lalu lintas ke port 8080 tidak dienkripsi.** Siapa pun di jaringan yang
-  sama bisa menyadap token dan data. Letakkan server dan perangkat staf di
-  jaringan yang terpisah dari WiFi siswa dan tamu.
 - **Jangan buka port 8080 ke internet.** Perangkat yang dipakai di luar sekolah
-  menyambung lewat VPN (misalnya WireGuard atau Tailscale), atau pakai Turso
-  Cloud.
+  menyambung lewat jalur A atau B, atau pakai Turso Cloud.
 - **Bila perangkat hilang**, cabut dulu di Pengaturan → Perangkat terdaftar
   (Superadmin). Begitu perangkat itu tersambung lagi, ia keluar dan menghapus
   token databasenya sendiri. Itu tidak menolong bila tokennya sudah sempat

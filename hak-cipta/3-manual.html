@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Manual Penggunaan - Manajemen Sekolah</title>
+<link rel="stylesheet" href="gaya.css">
+</head>
+<body>
+<h1>Manual Penggunaan Manajemen Sekolah</h1>
+<p class="kecil">Versi 1.0.0 &middot; Kemal Office Studio &middot; 2026</p>
+
+<h2>Daftar isi</h2>
+<ol>
+  <li>Mengenal aplikasi</li>
+  <li>Pemasangan dan persiapan pertama</li>
+  <li>Masuk dan keamanan akun</li>
+  <li>Tata letak layar</li>
+  <li>Urutan pengisian data awal</li>
+  <li>Absensi gerbang dengan kartu QR</li>
+  <li>Kehadiran: koreksi, riwayat, dan pemantauan</li>
+  <li>Personil dan kepegawaian</li>
+  <li>Akademik dan KBM</li>
+  <li>Sarpras: inventaris dan UKS</li>
+  <li>Keuangan</li>
+  <li>Penggajian, shift, dan hari libur</li>
+  <li>Komunikasi, situs publik, PMB, dan portal wali</li>
+  <li>Sistem: pengaturan, operator, dan cadangan data</li>
+  <li>Bekerja tanpa internet dan sinkronisasi</li>
+  <li>Masalah yang sering ditemui</li>
+</ol>
+
+<!-- 1 -->
+<section class="bab">
+<h1>1. Mengenal aplikasi</h1>
+<p>Manajemen Sekolah adalah aplikasi untuk mengurus administrasi sekolah dari satu tempat: kehadiran siswa, guru, dan pegawai; jadwal dan presensi kelas; kepegawaian; penggajian; keuangan; inventaris; serta situs sekolah dan penerimaan murid baru.</p>
+
+<h2>Tiga bentuk aplikasi</h2>
+<table>
+  <tr><th style="width:22%">Bentuk</th><th>Dipakai untuk</th><th style="width:30%">Butuh internet?</th></tr>
+  <tr><td>Desktop</td><td>Komputer tata usaha, operator, dan terminal scan di gerbang (Windows, macOS, Linux).</td><td>Tidak selalu. Data dikirim saat jaringan kembali.</td></tr>
+  <tr><td>Android</td><td>Ponsel guru dan petugas: scan kartu, presensi kelas, jurnal, dan pekerjaan lapangan.</td><td>Tidak selalu. Data dikirim saat jaringan kembali.</td></tr>
+  <tr><td>Web</td><td>Dibuka lewat browser dari mana saja.</td><td>Ya.</td></tr>
+</table>
+<p>Ketiganya memakai satu database yang sama. Data yang dicatat di ponsel guru akan muncul di komputer tata usaha, begitu juga sebaliknya.</p>
+
+<h2>Peran pengguna</h2>
+<p>Setiap akun punya satu peran (role). Peran menentukan menu yang tampil dan tindakan yang boleh dilakukan. Contoh pembagian yang umum:</p>
+<table>
+  <tr><th style="width:25%">Peran</th><th>Pekerjaan utama</th></tr>
+  <tr><td>Superadmin</td><td>Memegang seluruh sistem, membuat akun dan peran, mengubah pengaturan keamanan.</td></tr>
+  <tr><td>Admin / Tata Usaha</td><td>Data siswa, guru, pegawai, akademik, dan koreksi absensi.</td></tr>
+  <tr><td>Guru</td><td>Presensi KBM, jurnal mengajar, dan input nilai.</td></tr>
+  <tr><td>Bendahara</td><td>Tagihan siswa, pembukuan, kasbon, dan penggajian.</td></tr>
+  <tr><td>Petugas gerbang</td><td>QR Scanner di terminal gerbang.</td></tr>
+</table>
+<p class="catatan">Nama dan isi peran bisa diatur sendiri oleh Superadmin di menu <b>Operator &rarr; Role &amp; Akses</b>. Bila sebuah menu tidak tampil, artinya peran Anda belum diberi izin untuk menu itu.</p>
+</section>
+
+<!-- 2 -->
+<section class="bab">
+<h1>2. Pemasangan dan persiapan pertama</h1>
+
+<h2>Memasang aplikasi</h2>
+<ul>
+  <li><b>Desktop (Windows):</b> jalankan berkas pemasang dari Kemal Office Studio, ikuti langkahnya sampai selesai, lalu buka <b>Manajemen Sekolah</b> dari menu Start.</li>
+  <li><b>Android:</b> pasang berkas APK yang diberikan. Bila ponsel menolak, izinkan pemasangan dari sumber tersebut di pengaturan ponsel.</li>
+  <li><b>Web:</b> buka alamat situs aplikasi sekolah Anda di browser.</li>
+</ul>
+
+<h2>Menghubungkan database</h2>
+<p>Saat pertama dibuka, aplikasi Desktop dan Android meminta alamat database. Data ini biasanya diberikan oleh Kemal Office Studio atau pengelola server sekolah.</p>
+<ol>
+  <li>Pilih jenis database: <b>Turso Cloud</b> atau <b>server database sekolah sendiri</b>.</li>
+  <li>Isi <b>URL database Turso</b> atau <b>Alamat server database</b>.</li>
+  <li>Isi <b>Auth Token</b>. Untuk server sekolah di jaringan lokal, token boleh dikosongkan bila server tidak memakainya.</li>
+  <li>Tekan <b>Cek database</b>. Aplikasi memeriksa apakah database bisa dipakai dan apakah sudah punya akun.</li>
+  <li>Bila database sudah punya akun, tekan <b>Gunakan database ini &amp; lanjut login</b>.</li>
+</ol>
+<p class="catatan">Auth Token disimpan terenkripsi di perangkat dan tidak bisa dibaca kembali dari layar. Simpan salinannya di tempat aman.</p>
+
+<h2>Membuat Superadmin pertama</h2>
+<p>Bila database masih kosong, aplikasi menampilkan <b>Buat Superadmin pertama</b>. Akun ini memegang seluruh sistem dan hanya bisa dibuat sekali.</p>
+<ol>
+  <li>Isi nama, username, email, nomor HP, dan password.</li>
+  <li>Ulangi password di kolom konfirmasi dengan isi yang sama persis.</li>
+  <li>Tekan <b>Aktifkan Superadmin</b>.</li>
+  <li>Aplikasi menampilkan <b>delapan kode pemulihan</b>. Cetak atau tulis kode itu dan simpan di tempat aman. Kode ini satu-satunya cara memulihkan akun Superadmin bila password lupa dan tidak ada email.</li>
+</ol>
+
+<h2>Lisensi</h2>
+<p>Status lisensi terlihat di <b>Pengaturan &rarr; Lisensi</b>. Bila aplikasi meminta aktivasi, kirim kode perangkat yang tampil di layar itu ke Kemal Office Studio untuk dibuatkan berkas lisensi.</p>
+</section>
+
+<!-- 3 -->
+<section class="bab">
+<h1>3. Masuk dan keamanan akun</h1>
+
+<h2>Masuk</h2>
+<ol>
+  <li>Isi <b>Username / Kode Operator</b> dan <b>Password</b>.</li>
+  <li>Tekan <b>Masuk Aplikasi</b>.</li>
+  <li>Bila verifikasi dua langkah aktif, masukkan kode 6 angka dari aplikasi autentikator di ponsel.</li>
+</ol>
+<p>Di Desktop dan Android, akun yang pernah masuk saat online tetap bisa masuk ketika jaringan mati, selama batas waktu yang ditentukan aplikasi.</p>
+
+<h2>Lupa password</h2>
+<p>Tekan <b>Lupa Password</b> di layar masuk, lalu ikuti langkahnya: cari akun, pastikan identitas, dan ambil foto wajah. Setelah itu salah satu jalur berikut berlaku:</p>
+<ul>
+  <li><b>Email:</b> tautan reset dikirim ke email akun, bila sekolah sudah mengatur email.</li>
+  <li><b>Persetujuan di aplikasi:</b> permintaan menunggu disetujui oleh petugas yang berwenang. Petugas melihat foto pemohon sebelum menyetujui.</li>
+  <li><b>Kode pemulihan cetak:</b> masukkan salah satu kode yang dicetak saat akun dibuat. Setiap kode hanya berlaku sekali.</li>
+</ul>
+
+<h3>Untuk petugas yang menyetujui</h3>
+<ol>
+  <li>Buka <b>Riwayat Reset</b>. Permintaan baru berstatus <b>Menunggu Persetujuan</b>.</li>
+  <li>Periksa foto wajah pemohon, skor liveness, dan identitas yang diketik pemohon. Pastikan foto itu memang pemilik akun.</li>
+  <li>Tekan <b>Setujui</b>. Aplikasi menampilkan kode reset <b>satu kali saja</b>. Sampaikan kode itu langsung ke pemohon. Bila ragu, tekan <b>Tolak</b>.</li>
+</ol>
+
+<h2>Menjaga akun</h2>
+<p>Di <b>Pengaturan &rarr; Akun &amp; Keamanan</b> Anda bisa:</p>
+<ul>
+  <li>mengganti password,</li>
+  <li>menyalakan verifikasi dua langkah dengan memindai kode QR memakai aplikasi autentikator,</li>
+  <li>menerbitkan ulang kode pemulihan. Kode lama langsung tidak berlaku, jadi buang cetakan lama.</li>
+</ul>
+</section>
+
+<!-- 4 -->
+<section class="bab">
+<h1>4. Tata letak layar</h1>
+<p>Di Web dan Desktop, layar terbagi dua: menu di sisi kiri dan isi halaman di sisi kanan. Tombol garis tiga di samping nama sekolah menyembunyikan atau memunculkan menu.</p>
+<table>
+  <tr><th style="width:30%">Kelompok menu</th><th>Isi</th></tr>
+  <tr><td>Utama</td><td>Home, QR Scanner, Dashboard</td></tr>
+  <tr><td>Kehadiran</td><td>Operasional, Riwayat, Dasbor Kehadiran, Audit Absensi, Foto Absensi, Pendaftaran Wajah</td></tr>
+  <tr><td>Personil</td><td>Karyawan, Kepegawaian, Cuti &amp; Izin, Guru / PTK, Peserta Didik, ID Card, Riwayat Identitas</td></tr>
+  <tr><td>Akademik &amp; KBM</td><td>Akademik, Presensi KBM, Jam Kosong, Jurnal Mengajar, Leger Kehadiran, Penilaian, Bimbingan Konseling</td></tr>
+  <tr><td>Sarpras</td><td>Inventaris, Kunjungan UKS</td></tr>
+  <tr><td>Keuangan</td><td>Pembukuan, Tagihan Siswa, Kasbon Karyawan</td></tr>
+  <tr><td>Penggajian &amp; Aturan Kerja</td><td>Penggajian, Shift, Hari Libur</td></tr>
+  <tr><td>Komunikasi &amp; Situs Publik</td><td>Notifikasi WA, Situs Publik, PMB</td></tr>
+  <tr><td>Sistem</td><td>Pengaturan, Operator, Riwayat Reset</td></tr>
+</table>
+<h2>Menu di Android</h2>
+<p>Di Android, menu ada di bilah bawah layar:</p>
+<table>
+  <tr><th style="width:26%">Tombol</th><th>Isi</th></tr>
+  <tr><td>Beranda</td><td>Pintasan ke pekerjaan harian: Presensi KBM, Jurnal Mengajar, Leger Kehadiran, slip dan estimasi gaji, dan lainnya.</td></tr>
+  <tr><td>Operasional</td><td>Koreksi absensi, Notifikasi WA, Riwayat, Dashboard, Dasbor Kehadiran, Operator, dan Riwayat Reset.</td></tr>
+  <tr><td>Scanner</td><td>QR Scanner, dengan pintasan ke Riwayat dan Dasbor Kehadiran.</td></tr>
+  <tr><td>Karyawan &amp; PD</td><td>Karyawan, Peserta Didik, Guru / PTK, dan ID Card.</td></tr>
+  <tr><td>Menu</td><td>Semua menu lain, dikelompokkan sama seperti di Web.</td></tr>
+</table>
+<p>Menu yang tampil tetap mengikuti izin peran Anda.</p>
+
+<h2>Halaman Home</h2>
+<p>Halaman pertama setelah masuk. Isinya sapaan, <b>Aktivitas Presensi Terkini</b> (scan terakhir hari ini), dan <b>Perhatian Operasional</b> (hal yang perlu ditindaklanjuti). Dari sini ada pintasan <b>Mulai Pindai QR</b>, <b>Pantau Anomali</b>, <b>Kirim WA Peringatan</b>, dan <b>Semua Riwayat</b>.</p>
+
+<h2>Tab dan konfirmasi</h2>
+<p>Banyak halaman memakai <b>tab</b> di bagian atas untuk memisahkan pekerjaan, misalnya tab <b>Tahun Ajaran</b>, <b>Rombel / Kelas</b>, dan <b>Jadwal Mengajar</b> di halaman Akademik.</p>
+<p>Saat Anda menyimpan perubahan penting, aplikasi meminta konfirmasi lebih dulu. Baca ringkasannya, lalu tekan simpan bila sudah benar.</p>
+<p>Tampilan terang dan gelap bisa diganti lewat tombol tema di bilah atas layar.</p>
+</section>
+
+<!-- 5 -->
+<section class="bab">
+<h1>5. Urutan pengisian data awal</h1>
+<p>Isi data dengan urutan di bawah. Setiap langkah dipakai oleh langkah sesudahnya, jadi melompat urutan akan membuat pilihan di formulir kosong.</p>
+<table>
+  <tr><th style="width:6%">No</th><th style="width:30%">Menu</th><th>Yang diisi</th></tr>
+  <tr><td>1</td><td>Pengaturan &rarr; Umum</td><td>Nama sekolah, logo, alamat, dan identitas lain yang tampil di kartu dan laporan.</td></tr>
+  <tr><td>2</td><td>Shift</td><td>Jam masuk dan pulang untuk siswa, guru, dan pegawai.</td></tr>
+  <tr><td>3</td><td>Hari Libur</td><td>Kalender libur tahun berjalan.</td></tr>
+  <tr><td>4</td><td>Akademik &rarr; Tahun Ajaran, Unit, Jurusan</td><td>Tahun ajaran aktif dan struktur sekolah.</td></tr>
+  <tr><td>5</td><td>Akademik &rarr; Rombel / Kelas, Mata Pelajaran</td><td>Daftar kelas dan mata pelajaran.</td></tr>
+  <tr><td>6</td><td>Guru / PTK, Karyawan</td><td>Data guru dan pegawai.</td></tr>
+  <tr><td>7</td><td>Peserta Didik</td><td>Data siswa beserta rombel dan nomor WhatsApp wali.</td></tr>
+  <tr><td>8</td><td>Akademik &rarr; Penugasan Guru, Jadwal Mengajar</td><td>Siapa mengajar apa, di kelas mana, jam berapa.</td></tr>
+  <tr><td>9</td><td>ID Card</td><td>Cetak kartu QR untuk semua personil.</td></tr>
+  <tr><td>10</td><td>Operator</td><td>Buat akun untuk guru, bendahara, dan petugas lain.</td></tr>
+</table>
+</section>
+
+<!-- 6 -->
+<section class="bab">
+<h1>6. Absensi gerbang dengan kartu QR</h1>
+
+<h2>Mencetak kartu</h2>
+<ol>
+  <li>Buka <b>ID Card</b>.</li>
+  <li>Pilih jenis personil (siswa, guru, atau pegawai) dan desain kartu.</li>
+  <li>Pilih orang yang kartunya dicetak, lalu cetak. Ukuran kartu mengikuti standar CR80 (ukuran kartu ATM).</li>
+</ol>
+<p>Setiap orang punya kode QR sendiri yang dibuat otomatis saat datanya disimpan. Kartu yang hilang bisa dicetak ulang dari menu yang sama.</p>
+
+<h2>Memindai kartu</h2>
+<ol>
+  <li>Buka <b>QR Scanner</b> di terminal gerbang atau ponsel petugas.</li>
+  <li>Izinkan aplikasi memakai kamera.</li>
+  <li>Arahkan kartu ke kamera. Aplikasi mencatat jam masuk atau jam pulang sesuai shift orang tersebut, dan menyebut hasilnya di layar.</li>
+</ol>
+<p>Bila pengaturan sekolah mewajibkannya, aplikasi juga mengambil foto bukti dan mencocokkan wajah dengan pemilik kartu. Wajah yang tidak terbaca tidak menahan absensi; hasilnya dicatat untuk diperiksa di <b>Foto Absensi</b>.</p>
+
+<h2>Aturan jam</h2>
+<ul>
+  <li>Jam yang tercatat adalah jam sistem (WIB), bukan jam yang tampil di perangkat.</li>
+  <li>Scan masuk hanya diterima di jendela waktu sebelum jam masuk yang diatur di <b>Shift</b>. Lewat dari toleransi dicatat terlambat.</li>
+  <li>Untuk shift malam (jam pulang lebih awal dari jam masuk), scan pulang dihitung untuk hari berikutnya.</li>
+  <li>Pada hari libur, scan ditolak kecuali untuk shift atau divisi yang dikecualikan di <b>Hari Libur</b>.</li>
+</ul>
+
+<h2>Notifikasi ke wali</h2>
+<p>Bila diaktifkan, setiap scan siswa memasukkan pesan WhatsApp ke antrean untuk wali. Antrean terlihat di <b>Notifikasi WA</b>.</p>
+</section>
+
+<!-- 7 -->
+<section class="bab">
+<h1>7. Kehadiran: koreksi, riwayat, dan pemantauan</h1>
+
+<h2>Operasional</h2>
+<ul>
+  <li><b>Koreksi Admin:</b> memperbaiki absensi yang salah, misalnya lupa scan pulang. Pilih orang dan tanggal, isi jam yang benar, beri alasan, lalu simpan. Status terlambat dihitung ulang otomatis.</li>
+  <li><b>Penugasan Backup:</b> menugaskan staf pengganti untuk shift tertentu.</li>
+  <li><b>Import Manual:</b> memasukkan data presensi dari berkas Excel, misalnya dari mesin absensi lama.</li>
+</ul>
+
+<h2>Riwayat</h2>
+<p>Tab <b>Log Scan</b> menampilkan setiap scan apa adanya. Tab <b>Absensi Harian</b> menampilkan rekap per orang per hari: jam masuk, jam pulang, dan statusnya. Keduanya bisa disaring per tanggal dan diekspor ke Excel.</p>
+
+<h2>Pemantauan</h2>
+<ul>
+  <li><b>Dashboard:</b> ringkasan kehadiran hari ini dan papan peringkat kedisiplinan.</li>
+  <li><b>Dasbor Kehadiran:</b> pergerakan siswa dan guru di gerbang dan kelas hari ini. Tab <b>Deteksi Anomali</b> menandai pola yang janggal, misalnya siswa scan masuk gerbang tetapi tidak hadir di kelas.</li>
+</ul>
+
+<h2>Audit Absensi</h2>
+<p>Pemeriksaan kesehatan data absensi untuk satu tanggal.</p>
+<ol>
+  <li>Pilih tanggal, lalu tekan <b>Muat Ulang</b>.</li>
+  <li>Baca kartu ringkasan: <b>Skor Kualitas</b>, <b>Wajib Absen</b>, <b>Belum Scan Masuk</b> (jam absen sudah lewat), <b>Belum Scan Pulang</b> (sesi menggantung), <b>Perlu Verifikasi</b>, dan <b>Alfa</b>.</li>
+  <li>Di daftar temuan, saring <b>Perlu Tindakan</b> lebih dulu. Perbaiki yang memang salah lewat <b>Operasional &rarr; Koreksi Admin</b>. Temuan berlabel <b>Informasi</b> biasanya hanya berarti jendela scan belum tutup.</li>
+</ol>
+
+<h2>Foto Absensi</h2>
+<p>Berisi foto yang diambil terminal saat scan, untuk peran yang diwajibkan foto bukti. Setiap foto mencatat waktu scan, jenis scan, alamat IP perangkat, operator, dan hasil pencocokan wajah (<b>Cocok</b>, <b>Tidak Cocok</b>, atau <b>Tidak Diperiksa</b>).</p>
+<ul>
+  <li>Saring per tanggal atau cari nama, ID, divisi, atau kode operator. Isi foto baru diunduh saat dibuka.</li>
+  <li>Periksa foto berstatus <b>Tidak Cocok</b>: bisa jadi kartu dipakai orang lain.</li>
+  <li>Petugas berwenang bisa menghapus satu foto atau <b>membersihkan foto lama</b> untuk menghemat ruang.</li>
+</ul>
+
+<h2>Pendaftaran Wajah</h2>
+<p>Wajah yang terdaftar di sini dicocokkan dengan pemilik kartu saat scan. Fitur ini berlaku bila verifikasi wajah dinyalakan di <b>Pengaturan &rarr; Absensi</b>.</p>
+<ol>
+  <li>Cari nama orangnya. Statusnya tampil sebagai <b>Terdaftar</b>, <b>Belum terdaftar</b>, atau <b>Perlu daftar ulang</b>.</li>
+  <li>Tekan <b>Daftarkan</b> (atau <b>Daftar ulang</b>), lalu minta orang itu menghadap lurus ke kamera di tempat yang cukup terang.</li>
+  <li>Tekan <b>Ambil sampel wajah</b>. Bila wajah belum terbaca, ulangi dengan posisi lebih lurus.</li>
+</ol>
+<p>Untuk banyak orang sekaligus, pakai <b>Daftar massal dari foto profil</b>. Cara ini hanya berlaku untuk orang yang sudah punya foto profil yang jelas.</p>
+</section>
+
+<!-- 8 -->
+<section class="bab">
+<h1>8. Personil dan kepegawaian</h1>
+
+<h2>Peserta Didik, Guru / PTK, dan Karyawan</h2>
+<ol>
+  <li>Buka menu yang sesuai, lalu tekan tombol tambah.</li>
+  <li>Isi data. Untuk siswa, pilih rombel dan isi nomor WhatsApp wali. Untuk guru dan pegawai, pilih shift.</li>
+  <li>Simpan. Kode QR untuk kartu dibuat otomatis.</li>
+</ol>
+<p>Data yang dihapus dinonaktifkan, tidak dibuang, sehingga riwayat absensinya tetap ada.</p>
+
+<h2>Impor dan ekspor data siswa</h2>
+<ul>
+  <li><b>Template</b> &rarr; isi di Excel &rarr; <b>Import Excel</b>: memasukkan banyak siswa sekaligus.</li>
+  <li><b>Export Excel</b>: mengunduh data siswa. Untuk mengubah banyak kolom sekaligus, ubah berkas itu lalu impor lagi. Baris yang <code>id_siswa</code>-nya sudah ada akan diperbarui, tidak ditambah.</li>
+  <li><b>Ubah massal:</b> centang beberapa siswa di tabel untuk mengubah satu kolom sekaligus, misalnya rombel.</li>
+  <li><b>Impor DAPODIK:</b> unggah berkas <code>daftar_pd</code> dari DAPODIK (format .xlsx) untuk mengisi data pelengkap seperti akta lahir, jarak ke sekolah, dan penerima KPS/PKH. Data siswa, rombel, dan QR tidak berubah.</li>
+  <li><b>Ekspor DAPODIK:</b> mengunduh data dalam susunan DAPODIK dan menunjukkan isian wajib yang masih kosong.</li>
+</ul>
+
+<h2>Akun wali murid</h2>
+<p>Setiap siswa punya satu akun wali untuk masuk ke Portal Wali Murid di situs sekolah (lihat bab 13).</p>
+<ol>
+  <li>Di <b>Peserta Didik</b>, tekan <b>Akun Wali &amp; Cetak Slip</b>.</li>
+  <li>Pilih siswa, lalu terbitkan kredensial. Aplikasi membuat kata sandi sementara yang acak dan menampilkan slip untuk dicetak. Kata sandi itu hanya bisa dicetak saat itu; slip lama tidak berlaku lagi.</li>
+  <li>Bagikan slip ke wali. Wali yang sudah mengganti kata sandi sendiri tidak terkena penerbitan ulang.</li>
+</ol>
+<p>Bila wali lupa kata sandi, buka akun wali siswa itu dan pilih reset. Kata sandi sementara yang baru tampil sekali, dan semua sesi wali yang sedang masuk langsung dikeluarkan. Kata sandi itu juga bisa dikirim lewat WhatsApp ke nomor wali.</p>
+
+<h2>Riwayat Identitas</h2>
+<p>Bila dua perangkat membuat data karyawan dengan ID Unik yang sama, petugas bisa memilih <b>Gunakan Versi Lokal</b> untuk menimpa data di server. Setiap penimpaan seperti itu tercatat di sini: data sebelum dan sesudah, operator, dan perangkatnya. Halaman ini hanya untuk diperiksa dan membutuhkan jaringan.</p>
+
+<h2>Kepegawaian</h2>
+<p>Halaman ini berisi beberapa tab:</p>
+<table>
+  <tr><th style="width:28%">Tab</th><th>Kegunaan</th></tr>
+  <tr><td>Daftar</td><td>Seluruh guru dan tenaga kependidikan menurut unit, bagian, dan jabatan.</td></tr>
+  <tr><td>Struktur, Organisasi</td><td>Bagan organisasi dan atasan langsung.</td></tr>
+  <tr><td>Kontrak</td><td>Masa kontrak pegawai dan tanggal berakhirnya.</td></tr>
+  <tr><td>Tugas Tambahan</td><td>Wali kelas, kepala lab, dan tugas lain di luar mengajar.</td></tr>
+  <tr><td>Laporan PTK, Beban Mengajar</td><td>Rekap jam mengajar per guru.</td></tr>
+  <tr><td>Surat</td><td>Surat keputusan dan surat peringatan.</td></tr>
+  <tr><td>Keluar</td><td>Pegawai yang berhenti dan perhitungan haknya.</td></tr>
+  <tr><td>Kinerja</td><td>Penilaian kinerja pegawai.</td></tr>
+  <tr><td>Rekrutmen, Pelatihan, Reimbursement</td><td>Penerimaan pegawai baru, riwayat pelatihan, dan penggantian biaya.</td></tr>
+</table>
+<p class="catatan">Data pribadi pegawai, surat peringatan, data keluar, dan kinerja hanya disimpan di database pusat. Halaman ini membutuhkan jaringan.</p>
+
+<h2>Cuti &amp; Izin</h2>
+<ol>
+  <li>Pegawai mengajukan cuti, izin, sakit, atau dinas luar beserta tanggal dan alasannya.</li>
+  <li>Atasan melihat pengajuan di tab <b>Menunggu</b> atau <b>Perlu ditinjau</b>, lalu menyetujui atau menolak.</li>
+  <li>Pengajuan guru yang disetujui memunculkan jam pelajarannya di <b>Jam Kosong</b> untuk dicarikan pengganti.</li>
+</ol>
+</section>
+
+<!-- 9 -->
+<section class="bab">
+<h1>9. Akademik dan KBM</h1>
+
+<h2>Akademik</h2>
+<p>Tab di halaman ini diisi berurutan: <b>Tahun Ajaran</b>, <b>Unit</b>, <b>Jurusan</b>, <b>Rombel / Kelas</b>, <b>Mata Pelajaran</b>, <b>Penugasan Guru</b>, <b>Jadwal Mengajar</b>, lalu <b>Jam Pelajaran</b>. Hanya satu tahun ajaran yang bisa aktif dalam satu waktu.</p>
+
+<h2>Jam Pelajaran dan bel sekolah</h2>
+<p>Tab <b>Jam Pelajaran</b> berisi jadwal bel. Jadwal ini dipakai juga oleh jadwal mengajar dan Presensi KBM untuk menampilkan pukul setiap jam pelajaran.</p>
+<ol>
+  <li>Pilih unit. <b>Semua unit</b> berlaku untuk unit yang belum punya jadwal sendiri.</li>
+  <li>Tambahkan baris bel: jenis (<b>KBM</b>, <b>Istirahat</b>, <b>Upacara</b>, atau <b>Pulang</b>), jam ke berapa untuk KBM, pukul mulai, dan harinya (<b>Setiap hari</b> atau hari tertentu).</li>
+  <li>Tekan <b>Simpan Pengaturan</b>.</li>
+</ol>
+<p>Agar bel berbunyi otomatis, nyalakan <b>Bel di Perangkat Ini</b> di bagian bawah tab yang sama, pada <b>satu perangkat saja</b>, misalnya PC ruang TU yang tersambung ke pengeras suara. Tekan <b>Uji suara</b> untuk mencobanya. Setiap baris bisa diberi berkas MP3; tanpa MP3, bel berbunyi ding-dong. Bel hanya berbunyi selama aplikasi terbuka di perangkat itu. Di HP, bel berhenti saat layar mati.</p>
+<p class="catatan">Menghapus jam bel tidak menghapus presensi yang sudah tercatat pada jam itu.</p>
+<p>Di tab <b>Jadwal Mengajar</b>, jadwal diisi dalam bentuk tabel hari dan jam pelajaran per rombel. Jadwal satu rombel bisa disalin ke rombel lain lalu disesuaikan.</p>
+
+<h2>Presensi KBM</h2>
+<ol>
+  <li>Guru membuka <b>Presensi KBM</b>, memilih rombel, mata pelajaran, dan jam pelajaran.</li>
+  <li>Daftar siswa muncul. Tandai setiap siswa: <b>Hadir</b>, <b>Izin</b>, <b>Sakit</b>, <b>Alfa</b>, atau <b>Dispensasi</b>.</li>
+  <li>Simpan. Presensi yang sama bisa dibuka dan diperbaiki lagi.</li>
+</ol>
+<p>Untuk kelas gabungan (beberapa rombel diajar bersama), presensi dicatat per rombel dalam satu kali simpan.</p>
+
+<h2>Jurnal Mengajar</h2>
+<p>Setelah mengajar, guru mencatat materi, capaian pembelajaran, dan catatan khusus kelas untuk jam pelajaran itu.</p>
+
+<h2>Jam Kosong</h2>
+<p>Menampilkan jam pelajaran guru yang cuti atau izin. Petugas kurikulum memilih guru pengganti untuk setiap jam.</p>
+
+<h2>Leger Kehadiran</h2>
+<p>Tab <b>Pratinjau Langsung</b> menghitung rekap kehadiran siswa per rombel dan mata pelajaran untuk periode yang dipilih. Bila sudah benar, bekukan hasilnya ke tab <b>Leger Beku</b> untuk dipakai di rapor. Leger beku tidak berubah walaupun presensi diperbaiki kemudian, sampai dibekukan ulang.</p>
+
+<h2>Penilaian</h2>
+<ul>
+  <li><b>Pengaturan Nilai:</b> jenis penilaian dan bobotnya.</li>
+  <li><b>Penilaian:</b> guru mengisi nilai siswa per mata pelajaran.</li>
+  <li><b>Rekap Nilai Akhir:</b> nilai akhir yang dihitung dari bobot.</li>
+</ul>
+
+<h2>Bimbingan Konseling</h2>
+<p>Mencatat kasus kedisiplinan, pemanggilan wali, dan sesi konseling. Data ini rahasia, hanya disimpan di database pusat, dan membutuhkan jaringan.</p>
+</section>
+
+<!-- 10 -->
+<section class="bab">
+<h1>10. Sarpras: inventaris dan UKS</h1>
+
+<h2>Inventaris</h2>
+<table>
+  <tr><th style="width:24%">Tab</th><th>Kegunaan</th></tr>
+  <tr><td>Ringkasan</td><td>Jumlah barang per tempat dan kondisi.</td></tr>
+  <tr><td>Barang</td><td>Daftar jenis barang.</td></tr>
+  <tr><td>Catat Mutasi</td><td>Mencatat barang masuk, keluar, berpindah tempat, atau berubah kondisi.</td></tr>
+  <tr><td>Kedaluwarsa</td><td>Barang yang mendekati atau melewati tanggal kedaluwarsa, misalnya obat UKS.</td></tr>
+  <tr><td>Dipinjam</td><td>Barang yang sedang dipinjam dan siapa peminjamnya.</td></tr>
+  <tr><td>Servis</td><td>Barang yang sedang diperbaiki.</td></tr>
+  <tr><td>Pengajuan</td><td>Permintaan pembelian barang dan persetujuannya.</td></tr>
+  <tr><td>Opname</td><td>Penghitungan fisik barang dan selisihnya dengan catatan.</td></tr>
+  <tr><td>Kartu Stok</td><td>Riwayat lengkap satu barang.</td></tr>
+</table>
+<p>Jumlah stok tidak diketik langsung. Stok selalu dihitung dari catatan mutasi, jadi setiap perubahan harus dicatat lewat <b>Catat Mutasi</b> atau <b>Opname</b>.</p>
+
+<h2>Kunjungan UKS</h2>
+<p>Catat siapa yang datang ke UKS, keluhannya, obat yang diberikan, dan tindak lanjutnya. Obat yang diberikan mengurangi stok di Inventaris.</p>
+</section>
+
+<!-- 11 -->
+<section class="bab">
+<h1>11. Keuangan</h1>
+
+<h2>Tagihan Siswa</h2>
+<ol>
+  <li>Di tab <b>Jenis &amp; Tarif</b>, buat jenis tagihan seperti SPP, uang gedung, atau seragam beserta nominalnya.</li>
+  <li>Di tab <b>Keringanan</b>, atur potongan untuk siswa tertentu, misalnya anak yatim atau saudara kandung.</li>
+  <li>Di tab <b>Terbitkan</b>, terbitkan tagihan untuk satu siswa, satu rombel, atau satu angkatan. Nominal tagihan dibekukan saat terbit.</li>
+  <li>Saat wali membayar, catat di tab <b>Bayar</b>. Kuitansi dibuat otomatis dan bisa dicetak dari tab <b>Kuitansi</b>.</li>
+  <li>Pantau siswa yang belum lunas di tab <b>Tunggakan</b>, dan rekapnya di tab <b>Rekap</b>.</li>
+</ol>
+
+<h2>Pembukuan</h2>
+<table>
+  <tr><th style="width:24%">Tab</th><th>Kegunaan</th></tr>
+  <tr><td>Bagan Akun</td><td>Daftar akun (kas, bank, pendapatan, beban, dan seterusnya). Diisi pertama kali.</td></tr>
+  <tr><td>Jurnal</td><td>Mencatat transaksi. Pembayaran tagihan, gaji, dan kasbon masuk ke sini otomatis.</td></tr>
+  <tr><td>Dari Inventaris, Cicilan</td><td>Transaksi pembelian barang dan cicilannya.</td></tr>
+  <tr><td>Buku Besar, Neraca Saldo</td><td>Saldo setiap akun, dihitung dari jurnal.</td></tr>
+  <tr><td>Laporan</td><td>Laporan keuangan, bisa diekspor ke Excel atau PDF.</td></tr>
+  <tr><td>Tutup Buku</td><td>Mengunci periode yang sudah selesai.</td></tr>
+</table>
+<p class="catatan">Jurnal yang salah tidak dihapus. Batalkan dengan jurnal pembalik, lalu catat jurnal yang benar. Dengan begitu jejak setiap transaksi tetap utuh.</p>
+
+<h2>Kasbon Karyawan</h2>
+<p>Catat pinjaman karyawan beserta jumlah cicilannya. Cicilan dipotong otomatis saat penggajian. Sisa kasbon dihitung dari cicilan yang benar-benar dipotong atau dilunasi.</p>
+</section>
+
+<!-- 12 -->
+<section class="bab">
+<h1>12. Penggajian, shift, dan hari libur</h1>
+
+<h2>Shift</h2>
+<p>Atur jam masuk, jam pulang, jendela awal scan, toleransi terlambat, istirahat, dan jam kerja normal. Satu orang mengikuti satu shift; guru dan pegawai bisa punya shift berbeda.</p>
+
+<h2>Hari Libur</h2>
+<p>Tambahkan libur satu per satu atau sekaligus. Bila ada kelompok yang tetap masuk pada hari libur, tambahkan pengecualiannya per shift atau divisi.</p>
+
+<h2>Penggajian</h2>
+<ol>
+  <li><b>Siapkan tarif</b> di halaman konfigurasi penggajian: honor per jam pelajaran, jenjang lembur, tarif PPh 21, dan iuran BPJS. Tarif bawaan sudah tersedia dan bisa disesuaikan.</li>
+  <li><b>Buat batch</b> penggajian untuk satu periode. Aplikasi menghitung honor dari jadwal dan kehadiran, tunjangan, potongan kasbon, PPh 21, dan BPJS.</li>
+  <li><b>Periksa dan setujui.</b> Batch melewati tahap diajukan, ditinjau, lalu disetujui oleh pejabat yang berwenang. Batch yang salah bisa ditolak dan dibuat ulang.</li>
+  <li><b>Bayar dan bagikan slip.</b> Setelah disetujui, unduh berkas transfer gaji untuk bank dan cetak slip gaji.</li>
+</ol>
+<ul>
+  <li><b>Rapel Gaji:</b> bila tarif dinaikkan dengan tanggal berlaku mundur, menu ini mencari selisih gaji yang sudah dibayar dan membayarkannya.</li>
+  <li><b>Pelaporan:</b> rekap PPh 21, BPJS, dan bukti potong A1 tahunan.</li>
+</ul>
+<p class="catatan">Batch yang sudah dibayar tidak dihitung ulang walaupun tarif berubah. Setiap batch menyimpan tarif yang berlaku saat dibuat.</p>
+</section>
+
+<!-- 13 -->
+<section class="bab">
+<h1>13. Komunikasi, situs publik, PMB, dan portal wali</h1>
+
+<h2>Notifikasi WA</h2>
+<p>Menampilkan antrean pesan WhatsApp otomatis untuk wali, misalnya kabar siswa sudah sampai di sekolah. Dari halaman ini Anda juga bisa mengirim pesan manual lewat WhatsApp Web dan membatalkan pesan yang belum terkirim. Nomor pengirim dan isi pesan diatur di <b>Pengaturan &rarr; Email &amp; WhatsApp</b>.</p>
+
+<h2>Situs Publik</h2>
+<p>Kelola isi situs sekolah: berita, liputan kegiatan, profil, program, dan kontak. Pilih unit sekolah lebih dulu bila sekolah punya beberapa unit, lalu ubah isinya dan terbitkan.</p>
+
+<h2>PMB (Penerimaan Murid Baru)</h2>
+<ol>
+  <li>Calon siswa mendaftar lewat formulir di situs sekolah.</li>
+  <li>Petugas membuka <b>PMB</b>, memeriksa data dan berkas pendaftar, lalu memverifikasinya.</li>
+  <li>Pendaftar yang diterima diangkat menjadi siswa aktif, dan datanya masuk ke <b>Peserta Didik</b>.</li>
+</ol>
+<p class="kecil">Data PMB berada di database pusat dan membutuhkan jaringan.</p>
+
+<h2>Portal Wali Murid</h2>
+<p>Wali murid membuka situs sekolah, lalu masuk ke <b>Portal Wali Murid</b> dengan salah satu cara:</p>
+<ul>
+  <li><b>Kata Sandi:</b> isi NIS atau NISN anak dan kata sandi dari slip akun wali, lalu tekan <b>Masuk dengan Kata Sandi</b>. Saat pertama masuk, wali diminta membuat kata sandi baru.</li>
+  <li><b>WhatsApp OTP:</b> isi NIS atau NISN anak, tekan <b>Kirim Kode WhatsApp</b>, lalu masukkan kode enam digit yang dikirim ke nomor WhatsApp wali yang terdaftar di sekolah.</li>
+</ul>
+<p>Di dalam portal, wali bisa melihat <b>Profil</b>, <b>Kehadiran</b>, <b>Presensi Mapel</b>, <b>Nilai</b>, <b>Rekap Rapor</b>, dan <b>Tagihan</b> anaknya.</p>
+<p class="catatan">Pastikan nomor WhatsApp wali di <b>Peserta Didik</b> benar. Nomor itu dipakai untuk kode masuk, reset kata sandi, dan notifikasi kehadiran.</p>
+
+<h2>Notifikasi Telegram internal</h2>
+<p>Pesan untuk wali dikirim lewat WhatsApp. Pemberitahuan untuk staf sekolah dikirim lewat bot Telegram ke grup internal per bidang: <b>Pimpinan</b>, <b>Kepegawaian</b>, <b>Keuangan</b>, dan <b>Inventaris</b>. Isinya misalnya kontrak pegawai yang akan berakhir atau pengajuan pembelian baru. Pengaturan ini hanya bisa dibuka Superadmin.</p>
+<ol>
+  <li>Buat bot lewat <b>@BotFather</b> di Telegram dan salin tokennya.</li>
+  <li>Buka <b>Pengaturan &rarr; Email &amp; WhatsApp</b>, bagian <b>Notifikasi Grup Telegram</b>, lalu tempel token tersebut. Token tidak pernah ditampilkan kembali.</li>
+  <li>Tambahkan bot ke setiap grup, lalu kirim <code>/start</code> di grup itu.</li>
+  <li>Kembali ke aplikasi, pilih grup untuk tiap bidang, lalu nyalakan <b>Aktifkan notifikasi Telegram</b>.</li>
+</ol>
+<p class="kecil">Kejadian sebelum notifikasi dinyalakan tidak dikirim. Perbarui semua aplikasi Desktop dan Android sebelum menyalakannya.</p>
+</section>
+
+<!-- 14 -->
+<section class="bab">
+<h1>14. Sistem: pengaturan, operator, dan cadangan data</h1>
+
+<h2>Pengaturan</h2>
+<table>
+  <tr><th style="width:26%">Tab</th><th>Isi</th></tr>
+  <tr><td>Umum</td><td>Identitas sekolah dan tampilan aplikasi.</td></tr>
+  <tr><td>Akun &amp; Keamanan</td><td>Ganti password, verifikasi dua langkah, kode pemulihan.</td></tr>
+  <tr><td>Absensi</td><td>Foto bukti, verifikasi wajah, batas alamat IP, dan lokasi scan.</td></tr>
+  <tr><td>Email &amp; WhatsApp</td><td>Email pengirim untuk reset password, pengaturan WhatsApp, dan notifikasi grup Telegram.</td></tr>
+  <tr><td>Data &amp; Sinkronisasi</td><td>Cadangan dan pemulihan database, perangkat terdaftar, dan status sinkronisasi.</td></tr>
+  <tr><td>Lisensi</td><td>Status dan masa berlaku lisensi (Desktop dan Android).</td></tr>
+  <tr><td>Gaji &amp; Pajak</td><td>NPWP sekolah atau yayasan, penandatangan bukti potong, dan nomor pendaftaran BPJS.</td></tr>
+</table>
+
+<h2>Operator</h2>
+<ol>
+  <li>Di tab <b>Role &amp; Akses</b>, buat peran dan centang izin yang boleh dipakai.</li>
+  <li>Di tab <b>Pengguna</b>, buat akun dan pilih perannya. Akun guru dan staf bisa dibuat sekaligus dari data personil.</li>
+  <li>Pengguna baru mengganti password sendiri saat pertama masuk.</li>
+</ol>
+<p>Bila izin sebuah peran diubah, pengguna dengan peran itu harus masuk ulang. Perubahan keamanan hanya bisa dilakukan Superadmin saat online.</p>
+
+<h2>Riwayat Reset</h2>
+<p>Setiap pengajuan Lupa Password tercatat di sini, lengkap dengan foto wajah pemohon, hasil uji liveness, jalur yang dipakai, dan apakah password akhirnya berhasil diganti. Dari halaman ini petugas menyetujui atau menolak permintaan (lihat bab 3). Petugas yang berwenang juga bisa menghapus satu riwayat atau membersihkan riwayat lama.</p>
+
+<h2>Cadangan dan pemulihan data</h2>
+<ol>
+  <li>Buka <b>Pengaturan &rarr; Data &amp; Sinkronisasi</b>.</li>
+  <li>Tekan tombol ekspor cadangan. Isi frasa sandi bila ingin berkas cadangan dienkripsi, dan simpan frasa sandi itu.</li>
+  <li>Simpan berkas cadangan di luar komputer, misalnya flashdisk atau penyimpanan awan.</li>
+</ol>
+<p>Saat memulihkan, aplikasi memeriksa berkas cadangan lebih dulu dan menyimpan database lama di sebelahnya, sehingga data lama tidak hilang bila pemulihan dibatalkan.</p>
+<p class="catatan">Buat cadangan minimal seminggu sekali, dan setiap kali sebelum tutup buku atau penggajian.</p>
+</section>
+
+<!-- 15 -->
+<section class="bab">
+<h1>15. Bekerja tanpa internet dan sinkronisasi</h1>
+<ul>
+  <li>Aplikasi Desktop dan Android tetap bisa dipakai saat jaringan mati: scan kartu, presensi kelas, jurnal, nilai, dan sebagian besar pencatatan lain.</li>
+  <li>Perubahan disimpan di perangkat dan dikirim otomatis ke database pusat begitu jaringan kembali. Absensi dikirim lebih dulu daripada data lain.</li>
+  <li>Data dari perangkat lain ditarik secara berkala.</li>
+  <li>Status sinkronisasi dan jumlah data yang belum terkirim terlihat di <b>Pengaturan &rarr; Data &amp; Sinkronisasi</b>.</li>
+  <li>Beberapa halaman selalu butuh jaringan karena datanya hanya ada di database pusat: data pribadi kepegawaian, Bimbingan Konseling, PMB, dan perubahan keamanan akun.</li>
+</ul>
+<p class="catatan">Jangan mencopot aplikasi atau menghapus data perangkat saat masih ada data yang belum terkirim. Data itu akan hilang.</p>
+</section>
+
+<!-- 16 -->
+<section class="bab">
+<h1>16. Masalah yang sering ditemui</h1>
+<table>
+  <tr><th style="width:34%">Masalah</th><th>Yang perlu dilakukan</th></tr>
+  <tr><td>Menu tertentu tidak tampil.</td><td>Peran Anda belum diberi izin. Minta Superadmin menambahkannya di <b>Operator &rarr; Role &amp; Akses</b>, lalu masuk ulang.</td></tr>
+  <tr><td>Kamera scanner tidak menyala.</td><td>Izinkan akses kamera untuk aplikasi di pengaturan perangkat, lalu buka ulang halaman QR Scanner.</td></tr>
+  <tr><td>Scan ditolak padahal kartu benar.</td><td>Periksa jendela waktu di <b>Shift</b> dan kalender di <b>Hari Libur</b>. Bila memang salah catat, perbaiki lewat <b>Operasional &rarr; Koreksi Admin</b>.</td></tr>
+  <tr><td>Data dari perangkat lain belum muncul.</td><td>Pastikan kedua perangkat terhubung ke jaringan, lalu cek status di <b>Pengaturan &rarr; Data &amp; Sinkronisasi</b>.</td></tr>
+  <tr><td>"Database tidak menjawab" saat masuk.</td><td>Periksa jaringan dan server database. Di Desktop dan Android, akun yang pernah masuk tetap bisa masuk tanpa jaringan.</td></tr>
+  <tr><td>Lupa password Superadmin.</td><td>Pakai salah satu kode pemulihan cetak di layar <b>Lupa Password</b>.</td></tr>
+  <tr><td>Stok inventaris tidak sesuai.</td><td>Lakukan <b>Opname</b>. Selisihnya dicatat otomatis sebagai mutasi.</td></tr>
+  <tr><td>Jurnal keuangan salah.</td><td>Buat jurnal pembalik, lalu catat ulang jurnal yang benar.</td></tr>
+  <tr><td>Aplikasi meminta aktivasi lisensi.</td><td>Hubungi Kemal Office Studio dengan kode perangkat dari <b>Pengaturan &rarr; Lisensi</b>.</td></tr>
+</table>
+</section>
+</body>
+</html>

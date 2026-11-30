@@ -8,6 +8,9 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+schtasks /Create /TN "Manajemen Sekolah - Cadangan" /TR "\"%~dp0Cadangkan.cmd\"" /SC DAILY /ST 02:00 /RU SYSTEM /RL HIGHEST /F
+if errorlevel 1 echo Cadangan harian gagal dijadwalkan. Jalankan Cadangkan.cmd sendiri secara berkala.
 schtasks /Run /TN "Manajemen Sekolah"
 echo Aplikasi akan menyala otomatis setiap Windows dinyalakan.
+echo Cadangan dibuat setiap hari pukul 02.00 di folder cadangan.
 pause

@@ -76,6 +76,20 @@ export async function POST(request: Request) {
       );
     }
 
+    // Gateway diperiksa SEBELUM siswa dicari (T-54). Sebelumnya hanya NIS yang
+    // terdaftar yang mendapat 503, sehingga balasannya membedakan keduanya.
+    const konfigurasi = await readFullWaConfig(client);
+    if (!konfigurasi?.isActive || !konfigurasi.apiKey) {
+      return NextResponse.json(
+        {
+          error: "GATEWAY_BELUM_SIAP",
+          message:
+            "Pengiriman kode belum dapat dilakukan. Silakan hubungi sekolah.",
+        },
+        { status: 503 },
+      );
+    }
+
     const siswa = await cariSiswaUntukOtp(client, nomorInduk);
     if (!siswa) {
       return NextResponse.json({
@@ -91,24 +105,6 @@ export async function POST(request: Request) {
       siswa.idSiswa,
       siswa.nomorWali,
     );
-
-    const konfigurasi = await readFullWaConfig(client);
-    if (!konfigurasi?.isActive || !konfigurasi.apiKey) {
-      await tandaiPengirimanOtp(
-        client,
-        otp.idOtp,
-        false,
-        "Gateway WhatsApp belum aktif",
-      );
-      return NextResponse.json(
-        {
-          error: "GATEWAY_BELUM_SIAP",
-          message:
-            "Pengiriman kode belum dapat dilakukan. Silakan hubungi sekolah.",
-        },
-        { status: 503 },
-      );
-    }
 
     try {
       await sendViaProvider(

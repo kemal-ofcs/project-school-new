@@ -669,6 +669,10 @@ export const SUPERADMIN_ONLY_PERMISSIONS = new Set<PermissionKey>([
   // Isi ekspor Mode Database Lokal = seluruh hub, termasuk hash password dan
   // TOTP Superadmin serta data HRIS rahasia (T-50).
   "database_backup.export",
+  // Pemulihan menimpa seluruh hub, termasuk `master_operator` dan `app_role`:
+  // pemegangnya bisa memasang hub buatan dan menjadikan dirinya Superadmin
+  // (T-55).
+  "database_backup.restore",
 ]);
 
 export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
@@ -690,10 +694,6 @@ export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
   "attendance_photo.delete",
   // Wajah yang salah di nama seseorang meloloskan kartu yang dipinjamkan.
   "face_template.manage",
-  // Memulihkan cadangan MENIMPA seluruh data perusahaan sekaligus — absensi,
-  // payroll, operator, dan hak aksesnya. Tidak ada operasi lain di aplikasi ini
-  // yang bisa menghapus sebanyak itu dalam satu langkah.
-  "database_backup.restore",
   // Menyetujui pemulihan berarti menyerahkan kendali sebuah akun kepada orang
   // yang sedang berdiri di depan layar. Peninjaunya WAJIB sadar memikul itu,
   // jadi tidak ikut paket bawaan Admin.

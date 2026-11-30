@@ -1947,6 +1947,7 @@ pub fn desktop_import_database(
     passphrase: Option<String>,
 ) -> Result<portability::ImportReport, CommandError> {
     let operator = require_permission(&state, "database_backup.restore")?;
+    tolak_pemulihan_bukan_superadmin(&operator)?;
     let report = portability::import_database(
         &state,
         std::path::Path::new(source_path.trim()),
@@ -1975,6 +1976,7 @@ pub fn desktop_import_database_bytes(
     passphrase: Option<String>,
 ) -> Result<portability::ImportReport, CommandError> {
     let operator = require_permission(&state, "database_backup.restore")?;
+    tolak_pemulihan_bukan_superadmin(&operator)?;
     let payload = BASE64_STANDARD.decode(base64_data.trim()).map_err(|_| {
         CommandError::new("BACKUP_CORRUPT", "Isi berkas cadangan tidak dapat dibaca.")
     })?;
@@ -2441,6 +2443,36 @@ pub async fn desktop_restore_device(
     let operator = require_permission(&state, "settings.manage")?;
     tolak_bukan_superadmin(&operator)?;
     perangkat::pulihkan(&state, &kode_perangkat).await
+}
+
+/// T-55: pemulihan menimpa seluruh hub, termasuk operator dan role-nya.
+/// Diperiksa di command juga karena role lama bisa masih memegang
+/// `database_backup.restore` dari sebelum izin itu khusus Superadmin.
+fn tolak_pemulihan_bukan_superadmin(operator: &OperatorUser) -> Result<(), CommandError> {
+    if operator.is_superadmin {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "DESKTOP_ACCESS_DENIED",
+        "Pemulihan database dari cadangan hanya dapat dilakukan Superadmin.",
+    ))
+}
+
+#[cfg(test)]
+mod pemulihan_superadmin_tests {
+    #[test]
+    fn kedua_command_pemulihan_menolak_bukan_superadmin() {
+        let sumber = include_str!("commands.rs");
+        for nama in ["desktop_import_database(", "desktop_import_database_bytes("] {
+            let mulai = sumber.find(&format!("pub fn {nama}")).expect("command ada");
+            let badan = sumber[mulai..].split("\n}\n").next().expect("badan");
+            assert!(
+                badan.contains("tolak_pemulihan_bukan_superadmin(&operator)?;"),
+                "{nama} wajib menolak non-Superadmin"
+            );
+        }
+        assert!(super::super::turso::SUPERADMIN_ONLY_PERMISSIONS.contains(&"database_backup.restore"));
+    }
 }
 
 /// Kelola operator dan role hanya untuk Superadmin, sama dengan route Web

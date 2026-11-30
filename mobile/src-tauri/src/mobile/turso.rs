@@ -663,6 +663,7 @@ pub const SUPERADMIN_ONLY_PERMISSIONS: &[&str] = &[
     "roles.manage",
     "payroll.config.manage",
     "database_backup.export",
+    "database_backup.restore",
 ];
 
 pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
@@ -672,6 +673,7 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "roles.manage",
     "payroll.config.manage",
     "database_backup.export",
+    "database_backup.restore",
     "diagnostics.view",
     // SENSITIVE_MUTATION_PERMISSIONS
     "history.edit",
@@ -682,7 +684,6 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "two_factor.reset",
     "attendance_photo.delete",
     "face_template.manage",
-    "database_backup.restore",
     "password_reset.approve",
     "class_attendance.delete",
     "teaching_journal.delete",

@@ -326,8 +326,23 @@ perpanjangan dari Pengaturan, bagian Lisensi.
 
 ## Cadangan
 
-Seluruh data ada di folder `data`. Jalankan `Hentikan.cmd`, salin folder itu ke
-tempat lain, lalu jalankan `Mulai.cmd` lagi.
+Seluruh data ada di folder `data`. `Cadangkan.cmd` menghentikan aplikasi selama
+beberapa detik, mengemas folder itu ke `cadangan\data-<tanggal>.zip`, lalu
+menyalakannya lagi. Hanya 14 salinan terbaru yang disimpan.
+`Pasang-otomatis.cmd` menjadwalkannya setiap hari pukul 02.00. Tanpa
+`Pasang-otomatis.cmd`, jalankan `Cadangkan.cmd` sendiri secara berkala.
+
+Cadangan di komputer yang sama ikut hilang bila komputernya rusak atau terkena
+ransomware. Karena itu:
+
+- **Simpan salinan kedua di luar komputer ini**, setidaknya seminggu sekali:
+  hard disk eksternal yang dicabut setelah disalin, atau penyimpanan cloud
+  milik sekolah. Komputer server tidak boleh bisa menghapus salinan itu.
+- **Berkas cadangan berisi seluruh data sekolah**, termasuk hash password.
+  Simpan seperti dokumen rahasia.
+- **Uji pemulihan sekali per semester**, di komputer lain: ekstrak paket yang
+  sama, ekstrak satu berkas cadangan menjadi folder `data`, salin `.env`, lalu
+  jalankan `Mulai.cmd` dan periksa data terbaru bisa dibuka.
 
 ## Memperbarui aplikasi
 

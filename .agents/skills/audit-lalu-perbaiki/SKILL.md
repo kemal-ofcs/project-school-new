@@ -9,7 +9,9 @@ description: >-
   setiap kali user meminta audit, review, atau "cek apakah sudah benar" atas sebuah area, misalnya
   "audit keamanan sebelum rilis", "audit fitur export import dan template", "cek apakah jalur X
   sudah aman", "review halaman karyawan guru siswa apakah sudah benar", "cari celah di login",
-  "apakah fitur ini ada bug", atau ketika user membalas daftar temuan dengan keputusan per huruf
+  "apakah fitur ini ada bug", "cari celah/bug keamanan", "apakah aman dari hacker", "cek serangan
+  siber/checklist serangan", "pentest", "bug hunting", "tutup celah keamanan", atau ketika user
+  membalas daftar temuan dengan keputusan per huruf
   ("A setuju, B lewati, lanjutkan rekomendasi kamu 5, 6, 8-16"). JANGAN dipakai untuk: satu bug
   dengan gejala yang sudah jelas dan user minta hipotesis dulu (itu alur debugging, bukan audit),
   fitur baru atau perubahan aturan bisnis (pakai `kerjakan-fitur-lintas-platform`), perbaikan
@@ -72,7 +74,12 @@ Fakta yang menentukan hampir setiap temuan dan setiap perbaikan:
    (`NEXT_PUBLIC_*`); injection (SQL, command, XSS lewat `innerHTML`/`dangerouslySetInnerHTML`);
    route tanpa `requireWebPermission`/`requireWebSession`; validasi input; rate limit dan brute
    force; CORS, security header, flag cookie; dependensi rentan (`bun audit` per workspace,
-   `cargo audit` bila terpasang); data sensitif di log atau respons galat.
+   `cargo audit` bila terpasang); data sensitif di log atau respons galat. Buka dulu
+   `.agents/skills/absensi-sppg-rules/references/20-pola-serangan.md`: tabel kelas serangan per
+   stack (di mana di-Grep, celah yang dicari, invarian yang harus tetap benar) dan register
+   `prd-audit-keamanan/temuan.md`. Keputusan yang sudah `Diterima` di register tidak ditawarkan
+   ulang; temuan baru diberi nomor T-berikutnya. Uji aktif (curl, skrip, emulator) HANYA ke
+   `localhost`/emulator dengan data seed.
 8. Untuk audit fungsional, uji jalur bolak-balik: template → isi → import, dan export → sunting →
    import ulang. Periksa apa yang hilang, apa yang diam-diam dilewati, dan apa yang tersimpan salah
    tanpa pesan.

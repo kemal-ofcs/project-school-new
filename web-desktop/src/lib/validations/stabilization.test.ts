@@ -8,6 +8,8 @@ import {
   emailPersonil,
   firstValidationMessage,
   isValidTime,
+  PESAN_TANGGAL_DAFTAR_SETELAH_TMT,
+  PESAN_TMT_SETELAH_SELESAI_AKTIF,
   validateEmployeeDraft,
   validateShiftDraft,
 } from "./stabilization";
@@ -86,7 +88,7 @@ describe("employee stabilization", () => {
         tanggal_daftar: "2026-02-01",
         tanggal_mulai_aktif: "2026-01-15",
       }).tanggal_mulai_aktif,
-    ).toBe("Tanggal mulai tugas (TMT) harus sama atau setelah tanggal daftar.");
+    ).toBe(PESAN_TANGGAL_DAFTAR_SETELAH_TMT);
     expect(
       validateEmployeeDraft({
         ...dasar,
@@ -94,7 +96,7 @@ describe("employee stabilization", () => {
         tanggal_mulai_aktif: "2026-06-01",
         tanggal_selesai_aktif: "2026-05-31",
       }).tanggal_selesai_aktif,
-    ).toBe("Tanggal selesai aktif tidak boleh lebih awal dari TMT.");
+    ).toBe(PESAN_TMT_SETELAH_SELESAI_AKTIF);
   });
 });
 

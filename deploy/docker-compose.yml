@@ -26,7 +26,11 @@ services:
     # jaringan yang sama bisa membaca dan mengubah seluruh data langsung dari
     # database, melewati login dan hak akses aplikasi.
     #
-    # Buka hanya bila aplikasi Desktop atau Mobile ikut memakai database ini,
+    # Desktop dan Mobile sebaiknya menyambung lewat HTTPS di proxy (blok
+    # database di Caddyfile), sehingga port ini tidak perlu dibuka sama sekali.
+    # `environment:` di bawah tetap wajib dihidupkan untuk itu.
+    #
+    # Buka port hanya untuk jaringan kabel staf yang terpisah dari WiFi siswa,
     # dan pasang autentikasinya lebih dulu. Langkahnya: README.md, bagian
     # "Aplikasi Desktop dan Mobile". Port diikat ke IP server di jaringan
     # sekolah, bukan "8080:8080": di Linux, Docker melewati aturan firewall
@@ -97,6 +101,8 @@ services:
       # Alamat admin di paket ini tidak memakai port, jadi sama dengan namanya.
       - KOS_SITE_HOST=${KOS_SITE_ADDRESS}
       - KOS_TLS=${KOS_TLS:-internal}
+      - KOS_HSTS=${KOS_HSTS:-}
+      - KOS_DATABASE_ADDRESS=${KOS_DATABASE_ADDRESS:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/caddy:/data

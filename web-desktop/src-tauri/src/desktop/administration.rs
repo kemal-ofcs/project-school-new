@@ -610,11 +610,20 @@ fn rebuild_attendance_from_logs(
 }
 
 fn rows_as_json(connection: &rusqlite::Connection, sql: &str) -> Result<Value, CommandError> {
+    rows_as_json_dengan(connection, sql, [])
+}
+
+/// `rows_as_json` dengan nilai lewat placeholder, bukan dirangkai ke SQL (T-59).
+fn rows_as_json_dengan<P: rusqlite::Params>(
+    connection: &rusqlite::Connection,
+    sql: &str,
+    nilai: P,
+) -> Result<Value, CommandError> {
     let mut statement = connection
         .prepare(sql)
         .map_err(|_| CommandError::internal())?;
     let rows = statement
-        .query_map([], |row| row.get::<_, String>(0))
+        .query_map(nilai, |row| row.get::<_, String>(0))
         .map_err(|_| CommandError::internal())?;
     let values = rows
         .collect::<Result<Vec<_>, _>>()
@@ -623,6 +632,24 @@ fn rows_as_json(connection: &rusqlite::Connection, sql: &str) -> Result<Value, C
         .map(|value| serde_json::from_str(&value).unwrap_or(Value::Null))
         .collect();
     Ok(Value::Array(values))
+}
+
+#[cfg(test)]
+mod rows_as_json_dengan_tests {
+    #[test]
+    fn nilai_berkutip_tidak_mengubah_kueri() {
+        let c = rusqlite::Connection::open_in_memory().expect("db");
+        c.execute_batch(
+            "CREATE TABLE t (tanggal TEXT, nama TEXT);
+             INSERT INTO t VALUES ('2026-11-01', 'Budi'), ('2026-11-02', 'Ani');",
+        )
+        .expect("isi");
+        let sql = "SELECT json_object('nama', nama) FROM t WHERE tanggal BETWEEN ?1 AND ?2 AND (?3 = '' OR nama LIKE '%' || ?3 || '%');";
+        let semua = super::rows_as_json_dengan(&c, sql, rusqlite::params!["2026-11-01", "2026-11-02", ""]).expect("kueri");
+        assert_eq!(semua.as_array().map(Vec::len), Some(2));
+        let suntik = super::rows_as_json_dengan(&c, sql, rusqlite::params!["2026-11-01' OR '1'='1", "2026-11-02", "x' OR '1'='1"]).expect("kueri");
+        assert_eq!(suntik.as_array().map(Vec::len), Some(0));
+    }
 }
 
 pub fn list_corrections(state: &DesktopState, filter: &Value) -> Result<Value, CommandError> {
@@ -2621,26 +2648,28 @@ pub fn dashboard_data(
         );
     }
     let division = text(filter, "divisi").replace("'", "''");
-    if kind == "scan-history" {
-        let date_clause = if !text(filter, "tanggal_mulai").is_empty()
-            && !text(filter, "tanggal_selesai").is_empty()
-        {
-            let start = text(filter, "tanggal_mulai").replace('\'', "''");
-            let end = text(filter, "tanggal_selesai").replace('\'', "''");
-            format!("tanggal_kerja BETWEEN '{start}' AND '{end}'")
+    // Rentang tanggal filter; satu tanggal = rentang satu hari, sehingga kedua
+    // kueri di bawah selalu memakai `BETWEEN ?1 AND ?2`.
+    let rentang_tanggal = || -> Result<(String, String), CommandError> {
+        let mulai = text(filter, "tanggal_mulai");
+        let selesai = text(filter, "tanggal_selesai");
+        if !mulai.is_empty() && !selesai.is_empty() {
+            return Ok((mulai.to_owned(), selesai.to_owned()));
+        }
+        let tanggal = if text(filter, "tanggal").is_empty() {
+            connection
+                .query_row("SELECT date('now','+7 hours');", [], |row| {
+                    row.get::<_, String>(0)
+                })
+                .map_err(|_| CommandError::internal())?
         } else {
-            let date = if text(filter, "tanggal").is_empty() {
-                connection
-                    .query_row("SELECT date('now','+7 hours');", [], |row| {
-                        row.get::<_, String>(0)
-                    })
-                    .map_err(|_| CommandError::internal())?
-            } else {
-                text(filter, "tanggal").replace('\'', "''")
-            };
-            format!("tanggal_kerja = '{date}'")
+            text(filter, "tanggal").to_owned()
         };
-        let search = text(filter, "search").replace('\'', "''");
+        Ok((tanggal.clone(), tanggal))
+    };
+    if kind == "scan-history" {
+        let (mulai, selesai) = rentang_tanggal()?;
+        let search = text(filter, "search");
         let limit = filter
             .get("limit")
             .and_then(Value::as_i64)
@@ -2651,7 +2680,7 @@ pub fn dashboard_data(
             .and_then(Value::as_i64)
             .unwrap_or(0)
             .max(0);
-        return rows_as_json(
+        return rows_as_json_dengan(
             &connection,
             &format!(
                 r#"
@@ -2673,33 +2702,17 @@ pub fn dashboard_data(
             'id_referensi', COALESCE(id_referensi,''),
             'kode_operator', COALESCE(kode_operator,'')
           )
-          FROM log_scan WHERE {date_clause}
-            AND ('{search}' = '' OR nama LIKE '%{search}%' OR id_karyawan LIKE '%{search}%'
-              OR divisi LIKE '%{search}%' OR id_referensi LIKE '%{search}%' OR kode_operator LIKE '%{search}%')
+          FROM log_scan WHERE tanggal_kerja BETWEEN ?1 AND ?2
+            AND (?3 = '' OR nama LIKE '%' || ?3 || '%' OR id_karyawan LIKE '%' || ?3 || '%'
+              OR divisi LIKE '%' || ?3 || '%' OR id_referensi LIKE '%' || ?3 || '%' OR kode_operator LIKE '%' || ?3 || '%')
           ORDER BY timestamp_scan DESC, id_log DESC LIMIT {limit} OFFSET {offset};
         "#
             ),
+            params![mulai, selesai, search],
         );
     }
     if kind == "daily" {
-        let date_clause = if !text(filter, "tanggal_mulai").is_empty()
-            && !text(filter, "tanggal_selesai").is_empty()
-        {
-            let start = text(filter, "tanggal_mulai").replace('\'', "''");
-            let end = text(filter, "tanggal_selesai").replace('\'', "''");
-            format!("a.tanggal BETWEEN '{start}' AND '{end}'")
-        } else {
-            let date = if text(filter, "tanggal").is_empty() {
-                connection
-                    .query_row("SELECT date('now','+7 hours');", [], |row| {
-                        row.get::<_, String>(0)
-                    })
-                    .map_err(|_| CommandError::internal())?
-            } else {
-                text(filter, "tanggal").replace('\'', "''")
-            };
-            format!("a.tanggal = '{date}'")
-        };
+        let (mulai, selesai) = rentang_tanggal()?;
         // `absensi_harian` bertambah satu baris per personil per hari dan tidak
         // pernah dipangkas: rentang satu bulan pada 800 personil berarti ±24.000
         // baris dalam satu balasan IPC. Batasnya dijepit di sini persis seperti
@@ -2714,7 +2727,7 @@ pub fn dashboard_data(
             .and_then(Value::as_i64)
             .unwrap_or(0)
             .max(0);
-        return rows_as_json(
+        return rows_as_json_dengan(
             &connection,
             &format!(
                 r#"
@@ -2749,11 +2762,12 @@ pub fn dashboard_data(
             'kode_shift', COALESCE(s.kode_shift, a.id_shift)
           )
           FROM absensi_harian a LEFT JOIN master_data m ON a.id_karyawan = m.id_unik
-          LEFT JOIN tbl_shift s ON a.id_shift = s.id_shift WHERE {date_clause}
-          AND ('{division}' = '' OR a.kelas_divisi = '{division}') ORDER BY a.update_terakhir DESC, a.tanggal DESC, a.nama
+          LEFT JOIN tbl_shift s ON a.id_shift = s.id_shift WHERE a.tanggal BETWEEN ?1 AND ?2
+          AND (?3 = '' OR a.kelas_divisi = ?3) ORDER BY a.update_terakhir DESC, a.tanggal DESC, a.nama
           LIMIT {limit} OFFSET {offset};
         "#
             ),
+            params![mulai, selesai, text(filter, "divisi")],
         );
     }
 

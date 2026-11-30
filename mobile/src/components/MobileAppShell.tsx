@@ -17,6 +17,7 @@ import { KonfirmasiSimpan } from "./KonfirmasiSimpan";
 import { LicenseNotice } from "./license/LicenseNotice";
 import { MobileBottomNav } from "./MobileBottomNav";
 import { MobileHeader } from "./MobileHeader";
+import { NolDepanAngka } from "./NolDepanAngka";
 import { PullToRefresh } from "./PullToRefresh";
 
 /** Durasi minimal indikator terlihat supaya tarikan tidak terasa "tidak melakukan apa-apa". */
@@ -85,6 +86,7 @@ export function MobileAppShell({
       <AutoPemberitahuanRunner />
       <BelSekolahRunner />
       <KonfirmasiSimpan />
+      <NolDepanAngka />
       <MobileHeader />
       <LicenseNotice />
       <PullToRefresh

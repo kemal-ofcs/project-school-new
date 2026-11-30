@@ -25,6 +25,7 @@
     "tauri:android:build": "bun run android:patch && tauri android build",
     "tauri:android:build:arm64": "bun run android:patch && tauri android build --target aarch64 --apk",
     "tauri:android:build:arm64:fast": "SPPG_FAST_EXPORT=1 bun run tauri:android:build:arm64",
+    "tauri:android:build:arm64:uji": "SPPG_FAST_EXPORT=1 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256 CARGO_PROFILE_RELEASE_INCREMENTAL=true bun run tauri:android:build:arm64",
     "tauri:android:build:split": "bun run android:patch && tauri android build --split-per-abi --apk",
     "tauri:android:build:aab": "bun run android:patch && tauri android build --target aarch64 --aab",
     "tauri:ios": "tauri ios",

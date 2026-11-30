@@ -1,24 +1,29 @@
 import type { Metadata } from "next";
-import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { EfekDesktop } from "@/components/visual/EfekDesktop";
 import { SKRIP_GERBANG_EFEK } from "@/components/visual/gerbang-efek";
 import { muatProfilSekolah } from "@/lib/server/school-data";
 import { namaTampil, profilKosong } from "@/lib/services/school-profile";
 import "./globals.css";
 
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ["latin"],
+// Font disimpan di repo (subset latin, variable, Fontsource 5.3.0, lisensi OFL
+// di folder fonts/), bukan `next/font/google`: versi Google mengunduh ulang
+// setiap `next build`, sehingga paket:build gagal tanpa internet.
+const plusJakartaSans = localFont({
+  src: "./fonts/plus-jakarta-sans-latin-wght-normal.woff2",
+  weight: "200 800",
   variable: "--font-sans",
   display: "swap",
 });
 
 // Judul section: serif editorial supaya beranda terasa berwibawa seperti
 // buku induk sekolah; teks isi tetap Plus Jakarta Sans demi keterbacaan.
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["600", "700"],
+const playfair = localFont({
+  src: "./fonts/playfair-display-latin-wght-normal.woff2",
+  weight: "400 900",
   variable: "--font-judul",
   display: "swap",
+  adjustFontFallback: "Times New Roman",
 });
 
 /**

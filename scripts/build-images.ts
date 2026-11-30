@@ -157,6 +157,7 @@ function utama() {
     "Caddyfile",
     "README.md",
     "buat-token-database.mjs",
+    "cadangkan.sh",
   ]) {
     copyFileSync(path.join(deploy, berkas), path.join(folder, berkas));
   }
@@ -181,7 +182,7 @@ function utama() {
   console.log(`    ${PRODUCT}-${versi}.tar (${ukuranMb} MB)`);
   for (const image of [...tags, ...pendukung]) console.log(`      ${image}`);
   console.log(
-    "    docker-compose.yml, Caddyfile, .env.example, README.md, buat-token-database.mjs",
+    "    docker-compose.yml, Caddyfile, .env.example, README.md, buat-token-database.mjs, cadangkan.sh",
   );
   console.log(
     "\nLisensi diterbitkan terpisah, setelah pembeli mengirim kode server dari halaman /setup.",

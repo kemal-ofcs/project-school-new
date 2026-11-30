@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Program - Manajemen Sekolah</title>
+<link rel="stylesheet" href="gaya.css">
+</head>
+<body>
+<h1>Deskripsi Program Komputer</h1>
+
+<h2>1. Identitas program</h2>
+<table>
+  <tr><th style="width:35%">Butir</th><th>Keterangan</th></tr>
+  <tr><td>Nama program</td><td>Manajemen Sekolah</td></tr>
+  <tr><td>Versi</td><td>1.0.0</td></tr>
+  <tr><td>Pencipta dan pemegang</td><td>Kemal Office Studio</td></tr>
+  <tr><td>Bentuk</td><td>Aplikasi Web, aplikasi Desktop (Windows, macOS, Linux), dan aplikasi Android</td></tr>
+  <tr><td>Bahasa pemrograman</td><td>TypeScript (antarmuka dan layanan Web), Rust (mesin aplikasi Desktop dan Android)</td></tr>
+  <tr><td>Kerangka kerja</td><td>Next.js dan React untuk antarmuka, Tauri untuk Desktop dan Android</td></tr>
+  <tr><td>Basis data</td><td>SQLite di perangkat, LibSQL (Turso Cloud atau server sekolah sendiri) sebagai database bersama</td></tr>
+</table>
+
+<h2>2. Fungsi program</h2>
+<p>Manajemen Sekolah mengelola pekerjaan administrasi sekolah dalam satu aplikasi: kehadiran siswa, guru, dan pegawai lewat kartu QR; kegiatan belajar mengajar; kepegawaian; penggajian; keuangan dan tagihan siswa; inventaris; serta situs publik dan penerimaan murid baru. Satu database dipakai bersama oleh semua perangkat, sehingga data yang dicatat di satu perangkat terlihat di perangkat lain.</p>
+
+<h2>3. Cara kerja</h2>
+<ul>
+  <li><b>Tetap jalan tanpa internet.</b> Aplikasi Desktop dan Android menyimpan data di database lokal perangkat. Saat jaringan putus, petugas tetap bisa memindai kartu dan mencatat data. Perubahan disimpan dalam antrean dan dikirim ke database bersama begitu jaringan kembali.</li>
+  <li><b>Sinkronisasi dua arah.</b> Perangkat mengirim perubahannya dan menarik perubahan dari perangkat lain. Data yang masih menunggu terkirim tidak pernah tertimpa oleh tarikan dari database bersama.</li>
+  <li><b>Waktu dari sistem.</b> Jam masuk dan pulang dicatat oleh mesin aplikasi, bukan oleh jam yang bisa diubah di layar, dengan zona waktu WIB.</li>
+  <li><b>Hak akses per peran.</b> Setiap akun punya peran (role) dengan daftar izin. Menu dan tombol yang tidak diizinkan tidak tampil, dan pemeriksaan yang sama dilakukan lagi di sisi server.</li>
+</ul>
+
+<h2>4. Modul program</h2>
+<table>
+  <tr><th style="width:24%">Kelompok</th><th style="width:26%">Modul</th><th>Fungsi</th></tr>
+  <tr><td rowspan="3">Utama</td><td>Home</td><td>Halaman awal dengan pintasan ke pekerjaan harian.</td></tr>
+  <tr><td>QR Scanner</td><td>Memindai kartu QR untuk absensi gerbang, dengan foto bukti dan pencocokan wajah bila dinyalakan.</td></tr>
+  <tr><td>Dashboard</td><td>Ringkasan kehadiran hari ini dan papan peringkat kedisiplinan.</td></tr>
+  <tr><td rowspan="6">Kehadiran</td><td>Operasional</td><td>Koreksi absensi oleh admin, penugasan staf pengganti, dan impor data presensi manual.</td></tr>
+  <tr><td>Riwayat</td><td>Log scan gerbang dan rekap absensi harian.</td></tr>
+  <tr><td>Dasbor Kehadiran</td><td>Pemantauan pergerakan siswa dan guru di gerbang dan kelas hari ini, termasuk deteksi anomali.</td></tr>
+  <tr><td>Audit Absensi</td><td>Pemeriksaan keutuhan log scan dan indikasi kehadiran yang janggal.</td></tr>
+  <tr><td>Foto Absensi</td><td>Foto yang diambil terminal saat scan, beserta alamat IP dan operatornya.</td></tr>
+  <tr><td>Pendaftaran Wajah</td><td>Data wajah pemilik kartu untuk dicocokkan saat scan.</td></tr>
+  <tr><td rowspan="7">Personil</td><td>Karyawan</td><td>Data pegawai dan staf, penugasan shift, dan status aktif.</td></tr>
+  <tr><td>Kepegawaian</td><td>Struktur organisasi, kontrak, tugas tambahan, beban mengajar, surat, pegawai keluar, kinerja, rekrutmen, pelatihan, dan reimbursement.</td></tr>
+  <tr><td>Cuti &amp; Izin</td><td>Pengajuan cuti, izin, sakit, dan dinas luar beserta keputusannya.</td></tr>
+  <tr><td>Guru / PTK</td><td>Data tenaga pendidik dan mata pelajaran yang diampu.</td></tr>
+  <tr><td>Peserta Didik</td><td>Data siswa, rombel, kontak wali, dan token QR.</td></tr>
+  <tr><td>ID Card</td><td>Desain dan cetak kartu QR ukuran CR80.</td></tr>
+  <tr><td>Riwayat Identitas</td><td>Jejak perubahan data identitas pegawai.</td></tr>
+  <tr><td rowspan="7">Akademik &amp; KBM</td><td>Akademik</td><td>Tahun ajaran, unit, jurusan, rombel, mata pelajaran, penugasan guru, dan jadwal mengajar.</td></tr>
+  <tr><td>Presensi KBM</td><td>Presensi siswa per jam pelajaran di kelas.</td></tr>
+  <tr><td>Jam Kosong</td><td>Jam pelajaran guru yang cuti atau izin dan guru penggantinya.</td></tr>
+  <tr><td>Jurnal Mengajar</td><td>Materi, capaian, dan catatan kelas per jam pelajaran.</td></tr>
+  <tr><td>Leger Kehadiran</td><td>Rekap kehadiran siswa per rombel dan mata pelajaran untuk rapor.</td></tr>
+  <tr><td>Penilaian</td><td>Pengaturan penilaian, input nilai, dan rekap nilai akhir.</td></tr>
+  <tr><td>Bimbingan Konseling</td><td>Kasus kedisiplinan, pemanggilan wali, dan riwayat sesi konseling.</td></tr>
+  <tr><td rowspan="2">Sarpras</td><td>Inventaris</td><td>Stok barang per tempat, mutasi, peminjaman, servis, kedaluwarsa, pengajuan, opname, dan kartu stok.</td></tr>
+  <tr><td>Kunjungan UKS</td><td>Kunjungan siswa ke UKS, keluhan, obat, dan tindak lanjut.</td></tr>
+  <tr><td rowspan="3">Keuangan</td><td>Pembukuan</td><td>Jurnal umum, buku besar, neraca saldo, laporan, tutup buku, dan bagan akun.</td></tr>
+  <tr><td>Tagihan Siswa</td><td>SPP dan tagihan lain, pembayaran, kuitansi, keringanan, dan tunggakan.</td></tr>
+  <tr><td>Kasbon Karyawan</td><td>Pinjaman karyawan yang dicicil lewat potong gaji.</td></tr>
+  <tr><td rowspan="3">Penggajian &amp; Aturan Kerja</td><td>Penggajian</td><td>Perhitungan honor, tunjangan, PPh 21, BPJS, persetujuan bertingkat, slip gaji, rapel, dan laporan pajak.</td></tr>
+  <tr><td>Shift</td><td>Jam masuk, jam pulang, toleransi, istirahat, dan shift malam.</td></tr>
+  <tr><td>Hari Libur</td><td>Kalender libur dan pengecualiannya.</td></tr>
+  <tr><td rowspan="3">Komunikasi &amp; Situs Publik</td><td>Notifikasi WA</td><td>Antrean pesan WhatsApp otomatis ke wali dan pengiriman manual.</td></tr>
+  <tr><td>Situs Publik</td><td>Berita, kegiatan, profil, program, dan kontak di situs sekolah.</td></tr>
+  <tr><td>PMB</td><td>Peninjauan pendaftar dari situs publik, verifikasi berkas, dan pengangkatan menjadi siswa.</td></tr>
+  <tr><td rowspan="3">Sistem</td><td>Pengaturan</td><td>Identitas sekolah, keamanan akun, aturan absensi, email dan WhatsApp, data dan sinkronisasi, lisensi, serta gaji dan pajak.</td></tr>
+  <tr><td>Operator</td><td>Akun pengguna, peran, dan izin akses.</td></tr>
+  <tr><td>Riwayat Reset</td><td>Riwayat permintaan pemulihan password.</td></tr>
+</table>
+
+<h2>5. Keamanan</h2>
+<ul>
+  <li>Password disimpan dalam bentuk hash, tidak pernah sebagai teks asli.</li>
+  <li>Kredensial database di perangkat disimpan terenkripsi (AES-256-GCM, kunci turunan Argon2id) dan terikat ke perangkat itu.</li>
+  <li>Verifikasi dua langkah (TOTP) untuk akun yang menyalakannya.</li>
+  <li>Pemulihan password lewat email, persetujuan peninjau di aplikasi, atau kode pemulihan cetak.</li>
+  <li>Cadangan database bisa dienkripsi dengan frasa sandi.</li>
+</ul>
+
+<!--GAMBAR-->
+</body>
+</html>

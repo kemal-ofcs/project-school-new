@@ -46,6 +46,9 @@ const filesToCopy = [
   "components/GantiPasswordForm.tsx",
   // Konfirmasi sebelum menyimpan formulir, dipasang di kedua shell.
   "components/KonfirmasiSimpan.tsx",
+  // Nol di depan input angka ("0300" → "300"), dipasang di kedua shell.
+  "components/NolDepanAngka.tsx",
+  "components/NolDepanAngka.test.ts",
   // Dropdown berpencarian untuk daftar panjang.
   "components/ui/PilihCari.tsx",
   "components/ui/Sakelar.tsx",

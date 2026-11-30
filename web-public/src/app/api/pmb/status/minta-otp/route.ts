@@ -86,6 +86,19 @@ export async function POST(request: Request) {
       );
     }
 
+    // Gateway diperiksa SEBELUM pendaftar dicari (T-54), supaya 503 tidak
+    // membedakan nomor yang terdaftar dari yang tidak.
+    const konfigurasi = await readFullWaConfig(client);
+    if (!konfigurasi?.isActive || !konfigurasi.apiKey) {
+      return NextResponse.json(
+        {
+          error: "GATEWAY_BELUM_SIAP",
+          message: "Pengiriman kode gagal. Silakan hubungi sekolah.",
+        },
+        { status: 503 },
+      );
+    }
+
     const pendaftar = await cariPendaftarUntukOtp(client, nomor);
     if (!pendaftar || !pendaftar.nomorWali) {
       return NextResponse.json({
@@ -101,23 +114,6 @@ export async function POST(request: Request) {
       pendaftar.idPendaftar,
       pendaftar.nomorWali,
     );
-
-    const konfigurasi = await readFullWaConfig(client);
-    if (!konfigurasi) {
-      await tandaiPengirimanOtp(
-        client,
-        otp.idOtp,
-        false,
-        "Konfigurasi WhatsApp hilang",
-      );
-      return NextResponse.json(
-        {
-          error: "GATEWAY_BELUM_SIAP",
-          message: "Pengiriman kode gagal. Silakan hubungi sekolah.",
-        },
-        { status: 503 },
-      );
-    }
 
     try {
       await sendViaProvider(

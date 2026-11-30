@@ -80,8 +80,10 @@ function buatId(prefix: string): string {
  */
 export function samarkanNomor(nomor: string): string {
   const bersih = nomor.trim();
-  if (bersih.length <= 4) return "••••";
-  return `${bersih.slice(0, 5)}••••${bersih.slice(-4)}`;
+  // Hanya tiga digit terakhir (T-54): awalan `+62812` ditambah empat digit
+  // akhir menyisakan empat digit tersembunyi, yang mudah ditebak.
+  if (bersih.length <= 3) return "••••";
+  return `••••${bersih.slice(-3)}`;
 }
 
 export interface SiswaUntukOtp {
@@ -643,15 +645,47 @@ export async function baruMasukLewatOtp(
   return Boolean(hasil.rows[0]);
 }
 
+export const MIN_PASSWORD_WALI = 10;
+
+/**
+ * Aturan password pilihan wali (T-52). Login password hanya dibatasi per IP,
+ * jadi password yang bisa ditebak dari dokumen anak (NIS, NISN, tanggal lahir
+ * berupa angka) cukup dicoba ke banyak NIS dari IP yang berganti-ganti.
+ */
+export function aturanPasswordWali(
+  passwordBaru: string,
+  nomorInduk: (string | null)[],
+): string | null {
+  if (Array.from(passwordBaru).length < MIN_PASSWORD_WALI) {
+    return `Kata sandi baru minimal ${MIN_PASSWORD_WALI} karakter.`;
+  }
+  if (/^\d+$/.test(passwordBaru)) {
+    return "Kata sandi baru tidak boleh hanya angka.";
+  }
+  const kecil = passwordBaru.toLowerCase();
+  for (const nomor of nomorInduk) {
+    const bersih = nomor?.trim().toLowerCase();
+    if (bersih && kecil.includes(bersih)) {
+      return "Kata sandi baru tidak boleh memuat nomor induk siswa.";
+    }
+  }
+  return null;
+}
+
+/**
+ * `sesiDipertahankan`: sesi yang sedang dipakai untuk mengganti password.
+ * Sesi wali lain untuk siswa ini dicabut (T-53), sehingga orang yang sempat
+ * masuk di perangkat lain keluar begitu password diganti.
+ */
 export async function gantiPasswordWali(
   client: Client,
   idSiswa: string,
   passwordLama: string,
   passwordBaru: string,
+  sesiDipertahankan: string | null = null,
 ): Promise<{ sukses: boolean; pesanError?: string }> {
-  if (!passwordBaru || passwordBaru.length < 8) {
-    return { sukses: false, pesanError: "Kata sandi baru minimal 8 karakter." };
-  }
+  const lemahAwal = aturanPasswordWali(passwordBaru, []);
+  if (lemahAwal) return { sukses: false, pesanError: lemahAwal };
   if (passwordLama && passwordLama === passwordBaru) {
     return {
       sukses: false,
@@ -677,18 +711,12 @@ export async function gantiPasswordWali(
     };
   }
 
-  const formulaLama = hitungPasswordDefaultWali(
+  // Formula lama `NISN + unit` ikut tertolak di sini karena memuat NISN.
+  const lemah = aturanPasswordWali(passwordBaru, [
     baris.nis ? String(baris.nis) : null,
     baris.nisn ? String(baris.nisn) : null,
-    baris.unit ? String(baris.unit) : null,
-  );
-  if (passwordBaru === formulaLama) {
-    return {
-      sukses: false,
-      pesanError:
-        "Kata sandi baru tidak boleh berupa nomor induk digabung unit sekolah.",
-    };
-  }
+  ]);
+  if (lemah) return { sukses: false, pesanError: lemah };
 
   // Wali yang baru saja masuk lewat kode WhatsApp sudah membuktikan
   // penguasaan nomor wali, jadi boleh membuat password baru tanpa password
@@ -706,15 +734,26 @@ export async function gantiPasswordWali(
   }
 
   const hashBaru = await hashPasswordWali(passwordBaru);
-  await client.execute({
-    sql: `INSERT INTO wali_kredensial (id_siswa, password_hash, changed_at, created_at, updated_at)
+  await client.batch(
+    [
+      {
+        sql: `INSERT INTO wali_kredensial (id_siswa, password_hash, changed_at, created_at, updated_at)
           VALUES (?, ?, datetime('now'), datetime('now'), datetime('now'))
           ON CONFLICT(id_siswa) DO UPDATE SET
             password_hash = excluded.password_hash,
             changed_at = datetime('now'),
             updated_at = datetime('now');`,
-    args: [idSiswa, hashBaru],
-  });
+        args: [idSiswa, hashBaru],
+      },
+      {
+        sql: `UPDATE wali_session
+             SET revoked_at = datetime('now'), revoked_reason = 'password-diganti'
+           WHERE id_siswa = ? AND revoked_at IS NULL AND session_id IS NOT ?;`,
+        args: [idSiswa, sesiDipertahankan],
+      },
+    ],
+    "write",
+  );
 
   return { sukses: true };
 }

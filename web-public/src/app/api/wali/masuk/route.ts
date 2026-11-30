@@ -12,6 +12,7 @@ import { COOKIE_SESI_WALI, OPSI_COOKIE_SESI } from "@/lib/server/wali-session";
 import {
   catatPercobaan,
   KEBIJAKAN_CEK_STATUS,
+  KEBIJAKAN_CEK_STATUS_NOMOR,
   kunciRateLimit,
   periksaRateLimit,
 } from "@/lib/services/rate-limit";
@@ -72,6 +73,28 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
+
+      // Batas kedua per NIS (T-52): batas per IP bisa dilewati dengan berganti
+      // alamat. Sisi buruknya, orang lain bisa mengunci jalur password satu
+      // NIS selama satu jam; jalur kode WhatsApp tetap terbuka.
+      const kunciNomor = await kunciRateLimit(
+        "wali-masuk-nomor",
+        nomorInduk.toUpperCase(),
+      );
+      const batasNomor = await periksaRateLimit(client, kunciNomor);
+      if (!batasNomor.diizinkan) {
+        return NextResponse.json(
+          {
+            error: "TERLALU_BANYAK_PERMINTAAN",
+            message: `Terlalu banyak percobaan untuk nomor induk ini. Coba lagi dalam ${Math.ceil(batasNomor.cobaLagiDetik / 60)} menit, atau masuk dengan kode WhatsApp.`,
+          },
+          {
+            status: 429,
+            headers: { "Retry-After": String(batasNomor.cobaLagiDetik) },
+          },
+        );
+      }
+      await catatPercobaan(client, kunciNomor, KEBIJAKAN_CEK_STATUS_NOMOR);
 
       const hasil = await autentikasiPasswordWali(client, nomorInduk, password);
       if (!hasil.sukses || !hasil.idSiswa) {

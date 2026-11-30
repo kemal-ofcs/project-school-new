@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createClient } from "@libsql/client";
 import {
+  aturanPasswordWali,
   autentikasiPasswordWali,
   bacaSesiWali,
   buatKodeOtp,
@@ -130,13 +131,11 @@ describe("buatKodeOtp", () => {
 });
 
 describe("samarkanNomor", () => {
-  test("menyisakan empat digit terakhir saja", () => {
-    const tersamar = samarkanNomor("+6281234567788");
-    expect(tersamar).toContain("7788");
-    // Menampilkan nomor utuh akan mengubah layar ini menjadi alat pencarian
-    // nomor telepon wali: siapa pun yang tahu NIS memperoleh nomor orang tuanya.
-    expect(tersamar).not.toBe("+6281234567788");
-    expect(tersamar).not.toContain("234567");
+  test("menyisakan tiga digit terakhir saja", () => {
+    // Menampilkan awalan + empat digit akhir menyisakan empat digit
+    // tersembunyi, cukup untuk menebak nomor orang tua dari NIS (T-54).
+    expect(samarkanNomor("+6281234567788")).toBe("••••788");
+    expect(samarkanNomor("123")).toBe("••••");
   });
 });
 
@@ -526,6 +525,44 @@ describe("kredensial kata sandi portal wali", () => {
       "K7PQ2MXH9A",
     );
     expect(loginLama.sukses).toBe(false);
+  });
+
+  test("aturan password wali menolak yang bisa ditebak dari dokumen anak", () => {
+    const nomor = ["1001", "0091001"];
+    expect(aturanPasswordWali("Abcdefghi", nomor)).toContain("minimal 10");
+    expect(aturanPasswordWali("2010051201", nomor)).toContain("hanya angka");
+    expect(aturanPasswordWali("Rahasia0091001", nomor)).toContain(
+      "nomor induk",
+    );
+    expect(aturanPasswordWali("ANAK1001kita", nomor)).toContain("nomor induk");
+    expect(aturanPasswordWali("KataSandiBaru#2026", nomor)).toBeNull();
+    expect(aturanPasswordWali("KataSandiBaru#2026", [null, ""])).toBeNull();
+  });
+
+  test("ganti password mencabut sesi wali lain, kecuali sesi yang dipakai", async () => {
+    const client = await siapkanDatabase();
+    await tambahSiswa(client);
+    await terbitkan(client, "K7PQ2MXH9A");
+    const dipakai = await terbitkanSesiWali(client, "sis-1", "", null);
+    const lain = await terbitkanSesiWali(client, "sis-1", "", null);
+
+    const ubah = await gantiPasswordWali(
+      client,
+      "sis-1",
+      "K7PQ2MXH9A",
+      "KataSandiBaru#2026",
+      dipakai.sessionId,
+    );
+    expect(ubah.sukses).toBe(true);
+
+    const sesi = await client.execute(
+      "SELECT session_id, revoked_at FROM wali_session;",
+    );
+    const dicabut = new Map(
+      sesi.rows.map((r) => [String(r.session_id), r.revoked_at !== null]),
+    );
+    expect(dicabut.get(dipakai.sessionId)).toBe(false);
+    expect(dicabut.get(lain.sessionId)).toBe(true);
   });
 
   test("password baru tidak boleh berupa formula lama", async () => {

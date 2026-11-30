@@ -5,7 +5,9 @@ description: >-
   Web, Desktop, Mobile, dan portal publik: temuan bernomor dengan severity, file:baris, dampak nyata,
   dan fix; minta keputusan per huruf, BERHENTI, lalu kerjakan HANYA yang disetujui dengan paritas
   TS+Rust, sinkronisasi Mobile, dan tes. Pakai untuk "audit…", "cek apakah X sudah benar/aman",
-  "cari celah di…", atau balasan keputusan per huruf atas daftar temuan. Bukan untuk satu bug yang
+  "cari celah/bug keamanan", "apakah aman dari hacker", "cek serangan siber/checklist serangan",
+  "pentest", "bug hunting", "tutup celah keamanan", atau balasan keputusan per huruf atas daftar
+  temuan. Bukan untuk satu bug yang
   gejalanya jelas, fitur baru (`kerjakan-fitur-lintas-platform`), tema saja, review diff/PR, atau
   commit.
 ---
@@ -32,7 +34,10 @@ kanonik (Mobile `src/app/**`, `src/components/**`, `storage.rs`, `lib.rs`, `buil
 6. Keamanan, periksa dan catat setiap kategori (termasuk yang bersih): autentikasi/sesi, otorisasi
    dan IDOR, secret di kode/bundle (`NEXT_PUBLIC_*`), injection (SQL, command, XSS `innerHTML`),
    route tanpa `requireWebPermission`/`requireWebSession`, validasi input, rate limit, CORS/header/
-   cookie, dependensi (`bun audit`, `cargo audit`), data sensitif di log/galat.
+   cookie, dependensi (`bun audit`, `cargo audit`), data sensitif di log/galat. Buka
+   `references/20-pola-serangan.md` dulu: tabel kelas serangan per stack (di mana di-Grep, celah,
+   invarian) dan register `prd-audit-keamanan/temuan.md`; temuan baru diberi nomor T-berikutnya di
+   register itu. Uji aktif hanya ke `localhost`/emulator.
 7. Fungsional: uji bolak-balik (template → isi → import; export → sunting → import ulang).
 8. Verifikasi setiap dugaan (baca baris, cek pemanggil, pemeriksaan baca-saja). Jangan mencetak
    secret; cukup "ada/kosong". Sebelum merekomendasikan fix fungsi bersama, Grep semua pemanggilnya.

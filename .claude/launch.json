@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-desktop",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "--cwd", "web-desktop", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "absensi-perusahaan",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "--cwd", "C:/dev/absensi-perusahaan/web-desktop", "dev"],
+      "port": 3002
+    }
+  ]
+}

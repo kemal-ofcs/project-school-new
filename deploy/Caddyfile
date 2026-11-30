@@ -42,12 +42,25 @@
 
 {$KOS_SITE_ADDRESS} {
 	tls {$KOS_TLS}
+	# Kosong, atau baris HSTS bila sertifikatnya resmi (lihat KOS_HSTS di .env).
+	{$KOS_HSTS}
 	encode gzip
 	reverse_proxy {$KOS_WEB_UPSTREAM:web:3000}
 }
 
 {$KOS_PUBLIC_ADDRESS} {
 	tls {$KOS_TLS}
+	{$KOS_HSTS}
 	encode gzip
 	reverse_proxy {$KOS_PUBLIC_UPSTREAM:public:3000}
 }
+
+# Database untuk aplikasi Desktop dan Mobile lewat HTTPS. Hanya paket Docker,
+# dan hanya bila server punya nama domain bersertifikat resmi (KOS_TLS berisi
+# email). Token database tidak lagi lewat tanpa enkripsi dan port 8080 tetap
+# tertutup. Langkahnya: README.md, bagian "Aplikasi Desktop dan Mobile".
+# {$KOS_DATABASE_ADDRESS} {
+# 	tls {$KOS_TLS}
+# 	{$KOS_HSTS}
+# 	reverse_proxy database:8080
+# }

@@ -41,8 +41,8 @@ export function FormGantiPassword({
     const passwordBaru = String(data.get("passwordBaru") ?? "");
     const konfirmasi = String(data.get("konfirmasiPassword") ?? "");
 
-    if (passwordBaru.length < 8) {
-      setGalat("Kata sandi baru minimal 8 karakter.");
+    if (passwordBaru.length < 10) {
+      setGalat("Kata sandi baru minimal 10 karakter.");
       isSubmittingRef.current = false;
       return;
     }
@@ -127,13 +127,13 @@ export function FormGantiPassword({
           className="block text-sm text-teks-lembut"
           htmlFor={`${id}-password-baru`}
         >
-          Kata Sandi Baru (min. 8 karakter)
+          Kata Sandi Baru (min. 10 karakter, bukan nomor induk)
         </label>
         <input
           autoComplete="new-password"
           className="mt-1 w-full rounded-md border border-garis bg-latar px-3 py-2 text-teks"
           id={`${id}-password-baru`}
-          minLength={8}
+          minLength={10}
           name="passwordBaru"
           required
           type="password"
@@ -151,7 +151,7 @@ export function FormGantiPassword({
           autoComplete="new-password"
           className="mt-1 w-full rounded-md border border-garis bg-latar px-3 py-2 text-teks"
           id={`${id}-konfirmasi-password`}
-          minLength={8}
+          minLength={10}
           name="konfirmasiPassword"
           required
           type="password"
