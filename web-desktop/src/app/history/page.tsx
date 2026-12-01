@@ -23,13 +23,12 @@ import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 import { formatDisplayDate } from "@/lib/utils/date-display";
-import { nadaStat } from "@/lib/utils/stat-card";
 import {
-  getActiveHistoryDatePreset,
-  getHistoryDateRange,
+  getDateRangeForPreset,
   getOperationalToday,
-  type HistoryDatePreset,
-} from "./date-presets";
+  resolveActiveDatePreset,
+} from "@/lib/utils/date-presets";
+import { nadaStat } from "@/lib/utils/stat-card";
 
 // Satu halaman untuk KEDUA tab. Angka ini soal berapa baris yang dibawa satu
 // balasan, bukan selera tampilan: rekap harian bertambah satu baris per
@@ -41,6 +40,14 @@ const BARIS_PER_HALAMAN = 500;
 // batas ini memastikan sebuah bug di sisi lain tidak berubah menjadi lingkaran
 // tak berujung yang membekukan antarmuka.
 const MAKS_HALAMAN_EKSPOR = 200;
+
+type HistoryDatePreset = "today" | "last7Days" | "thisMonth";
+
+const HISTORY_DATE_PRESETS: readonly HistoryDatePreset[] = [
+  "today",
+  "last7Days",
+  "thisMonth",
+];
 
 const DATE_PRESET_OPTIONS: readonly { id: HistoryDatePreset; label: string }[] =
   [
@@ -105,15 +112,16 @@ export default function HistoryPage() {
   const [tanggalSelesai, setTanggalSelesai] = useState(() =>
     getOperationalToday(),
   );
-  const activeDatePreset = getActiveHistoryDatePreset(
+  const activeDatePreset = resolveActiveDatePreset(
+    HISTORY_DATE_PRESETS,
     tanggalMulai,
     tanggalSelesai,
     getOperationalToday(),
   );
   const applyDatePreset = (preset: HistoryDatePreset) => {
-    const range = getHistoryDateRange(preset, getOperationalToday());
-    setTanggalMulai(range.tanggalMulai);
-    setTanggalSelesai(range.tanggalSelesai);
+    const range = getDateRangeForPreset(preset, getOperationalToday());
+    setTanggalMulai(range.start);
+    setTanggalSelesai(range.end);
     setPage(0);
   };
   const [search, setSearch] = useState("");

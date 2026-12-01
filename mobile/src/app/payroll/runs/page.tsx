@@ -19,6 +19,11 @@ import {
 } from "@/lib/gateways/payroll";
 import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
 import { drainTelegramGateway } from "@/lib/gateways/telegram";
+import {
+  getMonthRange,
+  getOperationalToday,
+  resolveActiveDatePreset,
+} from "@/lib/utils/date-presets";
 
 /*
  * Daftar batch payroll + pembuatan batch baru untuk Mobile — padanan
@@ -47,15 +52,10 @@ const STATUS_FILTERS = [
   { value: "REJECTED", label: "Ditolak" },
 ];
 
-function localDate(date: Date) {
-  return date.toLocaleDateString("en-CA");
-}
+const RUN_MONTH_PRESETS = ["thisMonth", "lastMonth"] as const;
 
 function monthRange(offset: number) {
-  const now = new Date();
-  const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-  const last = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
-  return { start: localDate(first), end: localDate(last) };
+  return getMonthRange(getOperationalToday(), offset);
 }
 
 export default function MobilePayrollRunsPage() {
@@ -75,6 +75,12 @@ export default function MobilePayrollRunsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [periodStart, setPeriodStart] = useState(() => monthRange(0).start);
   const [periodEnd, setPeriodEnd] = useState(() => monthRange(0).end);
+  const activePeriodPreset = resolveActiveDatePreset(
+    RUN_MONTH_PRESETS,
+    periodStart,
+    periodEnd,
+    getOperationalToday(),
+  );
   const [estimate, setEstimate] = useState<{
     employees: number;
     net: number;
@@ -373,15 +379,25 @@ export default function MobilePayrollRunsPage() {
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              aria-pressed={activePeriodPreset === "thisMonth"}
               onClick={() => applyPreset(0)}
-              className="min-h-10 rounded-xl border border-white/10 bg-white/5 font-bold text-slate-300 transition active:scale-95"
+              className={`min-h-10 rounded-xl border font-bold transition active:scale-95 ${
+                activePeriodPreset === "thisMonth"
+                  ? "border-sky-600 bg-sky-700 text-on-accent"
+                  : "border-white/10 bg-white/5 text-slate-300"
+              }`}
             >
               Bulan ini
             </button>
             <button
               type="button"
+              aria-pressed={activePeriodPreset === "lastMonth"}
               onClick={() => applyPreset(-1)}
-              className="min-h-10 rounded-xl border border-white/10 bg-white/5 font-bold text-slate-300 transition active:scale-95"
+              className={`min-h-10 rounded-xl border font-bold transition active:scale-95 ${
+                activePeriodPreset === "lastMonth"
+                  ? "border-sky-600 bg-sky-700 text-on-accent"
+                  : "border-white/10 bg-white/5 text-slate-300"
+              }`}
             >
               Bulan lalu
             </button>

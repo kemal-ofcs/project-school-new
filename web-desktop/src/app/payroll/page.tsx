@@ -11,7 +11,6 @@ import { MemuatHalaman } from "@/components/ui/MemuatHalaman";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QuickActionGrid } from "@/components/ui/QuickActionGrid";
-import { formatTanggalOperasional } from "@/lib/attendance/time-policy";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { useAuth } from "@/lib/context/AuthContext";
 import {
@@ -23,6 +22,11 @@ import { syncNow } from "@/lib/gateways/sync-status";
 import { drainTelegramGateway } from "@/lib/gateways/telegram";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
+import {
+  type DateRangePreset,
+  getDateRangeForPreset,
+  getOperationalToday,
+} from "@/lib/utils/date-presets";
 import { nadaStat } from "@/lib/utils/stat-card";
 import { bolehLapor } from "@/lib/validations/lapor-pajak";
 
@@ -32,20 +36,16 @@ const IDR = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
 });
 
-// Tanggal kalender dihitung dari tanggal WIB sebagai teks. `toISOString()` pada
-// tanggal lokal memakai UTC, sehingga "awal bulan" jatuh di hari terakhir
-// bulan sebelumnya dan periode gaji membayar hari itu dua kali.
-function geserTanggal(tanggal: string, hari: number): string {
-  const d = new Date(`${tanggal}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + hari);
-  return d.toISOString().slice(0, 10);
-}
-
-function awalBulan(tanggal: string, geserBulan = 0): string {
-  const d = new Date(`${tanggal.slice(0, 7)}-01T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + geserBulan);
-  return d.toISOString().slice(0, 10);
-}
+const PAYROLL_PRESET_MAP: Record<
+  "today" | "week" | "thisMonth" | "lastMonth" | "last30",
+  DateRangePreset
+> = {
+  today: "today",
+  week: "thisWeek",
+  thisMonth: "thisMonth",
+  lastMonth: "lastMonth",
+  last30: "last30Days",
+};
 
 export default function PayrollDashboardPage() {
   // Penjaga anti klik ganda (Aturan 5). `useState` tidak cukup: pembaruannya
@@ -58,11 +58,11 @@ export default function PayrollDashboardPage() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
-  const [periodStart, setPeriodStart] = useState(() =>
-    awalBulan(formatTanggalOperasional(Date.now())),
+  const [periodStart, setPeriodStart] = useState(
+    () => getDateRangeForPreset("thisMonth", getOperationalToday()).start,
   );
-  const [periodEnd, setPeriodEnd] = useState(() =>
-    formatTanggalOperasional(Date.now()),
+  const [periodEnd, setPeriodEnd] = useState(
+    () => getDateRangeForPreset("thisMonth", getOperationalToday()).end,
   );
   const [activePreset, setActivePreset] = useState<
     "today" | "week" | "thisMonth" | "lastMonth" | "last30" | null
@@ -156,25 +156,12 @@ export default function PayrollDashboardPage() {
     preset: "today" | "week" | "thisMonth" | "lastMonth" | "last30",
   ) => {
     setActivePreset(preset);
-    const todayStr = formatTanggalOperasional(Date.now());
-
-    if (preset === "today") {
-      setPeriodStart(todayStr);
-      setPeriodEnd(todayStr);
-    } else if (preset === "week") {
-      const day = new Date(`${todayStr}T00:00:00Z`).getUTCDay();
-      setPeriodStart(geserTanggal(todayStr, day === 0 ? -6 : 1 - day));
-      setPeriodEnd(todayStr);
-    } else if (preset === "thisMonth") {
-      setPeriodStart(awalBulan(todayStr));
-      setPeriodEnd(todayStr);
-    } else if (preset === "lastMonth") {
-      setPeriodStart(awalBulan(todayStr, -1));
-      setPeriodEnd(geserTanggal(awalBulan(todayStr), -1));
-    } else if (preset === "last30") {
-      setPeriodStart(geserTanggal(todayStr, -30));
-      setPeriodEnd(todayStr);
-    }
+    const range = getDateRangeForPreset(
+      PAYROLL_PRESET_MAP[preset],
+      getOperationalToday(),
+    );
+    setPeriodStart(range.start);
+    setPeriodEnd(range.end);
   };
 
   const totalTakeHome = data.reduce(
@@ -309,6 +296,7 @@ export default function PayrollDashboardPage() {
               <button
                 key={key}
                 type="button"
+                aria-pressed={activePreset === key}
                 onClick={() => setPresetRange(key)}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
                   activePreset === key

@@ -15,6 +15,7 @@ import {
   purgeAttendancePhotoEntries,
 } from "@/lib/gateways/attendance-photo";
 import { ambilFotoPersonil } from "@/lib/gateways/personnel-photo";
+import { getOperationalToday, shiftIsoDate } from "@/lib/utils/date-presets";
 import { FACE_VERDICTS, type FaceVerdict } from "@/lib/validations/face-match";
 
 const VERDICT_STYLE: Record<FaceVerdict, string> = {
@@ -48,9 +49,7 @@ const RANGES = [
 ] as const;
 
 function isoDaysAgo(days: number) {
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  return date.toISOString().slice(0, 10);
+  return shiftIsoDate(getOperationalToday(), -days);
 }
 
 /**

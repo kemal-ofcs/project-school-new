@@ -29,7 +29,29 @@ import {
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { useCompanyName } from "@/lib/hooks/useCompanyName";
 import { useHydrated } from "@/lib/hooks/useHydrated";
+import {
+  getDateRangeForPreset,
+  getOperationalToday,
+  resolveActiveDatePreset,
+} from "@/lib/utils/date-presets";
 import { nadaStat } from "@/lib/utils/stat-card";
+
+type DashboardDatePreset = "today" | "last7Days" | "thisMonth";
+
+const DASHBOARD_DATE_PRESETS: readonly DashboardDatePreset[] = [
+  "today",
+  "last7Days",
+  "thisMonth",
+];
+
+const DASHBOARD_PRESET_OPTIONS: readonly {
+  id: DashboardDatePreset;
+  label: string;
+}[] = [
+  { id: "today", label: "Hari Ini" },
+  { id: "last7Days", label: "7 Hari" },
+  { id: "thisMonth", label: "Bulan Ini" },
+];
 
 export default function DashboardPage() {
   const isHydrated = useHydrated();
@@ -41,12 +63,10 @@ export default function DashboardPage() {
     "harian",
   );
   const [filterMode, setFilterMode] = useState<"single" | "range">("single");
-  const [startDate, setStartDate] = useState<string>(
-    new Date().toLocaleDateString("en-CA"),
+  const [startDate, setStartDate] = useState<string>(() =>
+    getOperationalToday(),
   );
-  const [endDate, setEndDate] = useState<string>(
-    new Date().toLocaleDateString("en-CA"),
-  );
+  const [endDate, setEndDate] = useState<string>(() => getOperationalToday());
   const [rekapHarianList, setRekapHarianList] = useState<
     Record<string, unknown>[]
   >([]);
@@ -67,6 +87,21 @@ export default function DashboardPage() {
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [rowsPerPage, setRowsPerPage] = useState<number>(15);
+
+  const activeDatePreset = resolveActiveDatePreset(
+    DASHBOARD_DATE_PRESETS,
+    startDate,
+    filterMode === "single" ? startDate : endDate,
+    getOperationalToday(),
+  );
+
+  const applyDatePreset = (preset: DashboardDatePreset) => {
+    const range = getDateRangeForPreset(preset, getOperationalToday());
+    setStartDate(range.start);
+    setEndDate(range.end);
+    setFilterMode(preset === "today" ? "single" : "range");
+    setCurrentPage(1);
+  };
 
   // ── Overview data: metrics, leaderboard ──────────────────────────────────
   useEffect(() => {
@@ -586,7 +621,11 @@ export default function DashboardPage() {
               <div className="app-segment-track inline-flex rounded-xl border border-white/10 bg-slate-950/60 p-0.5 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => setFilterMode("single")}
+                  onClick={() => {
+                    setFilterMode("single");
+                    setEndDate(startDate);
+                    setCurrentPage(1);
+                  }}
                   className={`px-2.5 py-1 rounded-lg font-bold transition ${
                     filterMode === "single"
                       ? "bg-sky-700 text-on-accent shadow-sm"
@@ -597,7 +636,10 @@ export default function DashboardPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFilterMode("range")}
+                  onClick={() => {
+                    setFilterMode("range");
+                    setCurrentPage(1);
+                  }}
                   className={`px-2.5 py-1 rounded-lg font-bold transition ${
                     filterMode === "range"
                       ? "bg-sky-700 text-on-accent shadow-sm"
@@ -616,6 +658,7 @@ export default function DashboardPage() {
                   onChange={(e) => {
                     setStartDate(e.target.value);
                     setEndDate(e.target.value);
+                    setCurrentPage(1);
                   }}
                   className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs text-white outline-none focus:border-sky-500"
                 />
@@ -625,7 +668,10 @@ export default function DashboardPage() {
                     aria-label="Tanggal mulai rentang"
                     type="date"
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => {
+                      setStartDate(e.target.value);
+                      setCurrentPage(1);
+                    }}
                     className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1 text-white outline-none focus:border-sky-500"
                   />
                   <span className="text-slate-400 text-xs font-sans">s/d</span>
@@ -633,58 +679,32 @@ export default function DashboardPage() {
                     aria-label="Tanggal selesai rentang"
                     type="date"
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={(e) => {
+                      setEndDate(e.target.value);
+                      setCurrentPage(1);
+                    }}
                     className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1 text-white outline-none focus:border-sky-500"
                   />
                 </div>
               )}
 
               {/* Quick Presets */}
-              <div className="hidden sm:flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const today = new Date().toLocaleDateString("en-CA");
-                    setStartDate(today);
-                    setEndDate(today);
-                    setFilterMode("single");
-                  }}
-                  className="px-2 py-1 text-[10px] font-bold rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
-                >
-                  Hari Ini
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const now = new Date();
-                    const past = new Date(
-                      now.getTime() - 6 * 24 * 60 * 60 * 1000,
-                    );
-                    setStartDate(past.toLocaleDateString("en-CA"));
-                    setEndDate(now.toLocaleDateString("en-CA"));
-                    setFilterMode("range");
-                  }}
-                  className="px-2 py-1 text-[10px] font-bold rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
-                >
-                  7 Hari
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const now = new Date();
-                    const firstDay = new Date(
-                      now.getFullYear(),
-                      now.getMonth(),
-                      1,
-                    ).toLocaleDateString("en-CA");
-                    setStartDate(firstDay);
-                    setEndDate(now.toLocaleDateString("en-CA"));
-                    setFilterMode("range");
-                  }}
-                  className="px-2 py-1 text-[10px] font-bold rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
-                >
-                  Bulan Ini
-                </button>
+              <div className="flex flex-wrap items-center gap-1">
+                {DASHBOARD_PRESET_OPTIONS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={activeDatePreset === preset.id}
+                    onClick={() => applyDatePreset(preset.id)}
+                    className={`px-2 py-1 text-[10px] font-bold rounded-lg border transition ${
+                      activeDatePreset === preset.id
+                        ? "border-sky-600 bg-sky-700 text-on-accent shadow-sm"
+                        : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
               </div>
             </div>
           ) : null}
