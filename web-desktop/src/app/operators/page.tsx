@@ -36,6 +36,7 @@ import { useHydrated } from "@/lib/hooks/useHydrated";
 import type { OperatorDraft, OperatorRecord } from "@/lib/operators/types";
 import {
   PERMISSION_CATALOG,
+  PERMISSION_HINTS,
   type PermissionKey,
   SUPERADMIN_ONLY_PERMISSIONS,
 } from "@/lib/rbac/catalog";
@@ -931,26 +932,36 @@ function RoleFormModal({
                       {group}
                     </p>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      {groupPermissions.map((permission) => (
-                        <label
-                          key={permission.key}
-                          className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs text-slate-200"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={permissions.has(permission.key)}
-                            onChange={(event) => {
-                              const next = new Set(permissions);
-                              if (event.target.checked)
-                                next.add(permission.key);
-                              else next.delete(permission.key);
-                              onPermissionsChange(next);
-                            }}
-                            className="size-4 accent-sky-400"
-                          />
-                          {permission.name}
-                        </label>
-                      ))}
+                      {groupPermissions.map((permission) => {
+                        const hint = PERMISSION_HINTS[permission.key];
+                        return (
+                          <label
+                            key={permission.key}
+                            className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-slate-200"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={permissions.has(permission.key)}
+                              onChange={(event) => {
+                                const next = new Set(permissions);
+                                if (event.target.checked)
+                                  next.add(permission.key);
+                                else next.delete(permission.key);
+                                onPermissionsChange(next);
+                              }}
+                              className="mt-0.5 size-4 shrink-0 accent-sky-400"
+                            />
+                            <span className="leading-5">
+                              <span className="block">{permission.name}</span>
+                              {hint ? (
+                                <span className="block text-[11px] leading-4 text-slate-400">
+                                  {hint}
+                                </span>
+                              ) : null}
+                            </span>
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
                 ),

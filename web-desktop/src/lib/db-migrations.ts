@@ -112,6 +112,7 @@ const KINERJA_REIMBURSE_MIGRATION_VERSION = 75;
 const PERANGKAT_MIGRATION_VERSION = 76;
 const TOTP_LANGKAH_MIGRATION_VERSION = 77;
 const PAYROLL_BASIS_PERSONIL_MIGRATION_VERSION = 78;
+const TEACHING_JOURNAL_SCOPE_MIGRATION_VERSION = 79;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -3265,6 +3266,12 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'payroll-basis-persen-dan-urutan-personil', ?);`,
     args: [PAYROLL_BASIS_PERSONIL_MIGRATION_VERSION, now],
+  });
+  // v79: izin `teaching_journal.manage_all` di `app_permission` (T-63).
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'teaching-journal-manage-all', ?);`,
+    args: [TEACHING_JOURNAL_SCOPE_MIGRATION_VERSION, now],
   });
   // v62: sumber jurnal `Inventaris`, lalu v65: `Cicilan`. Cermin `ensure_journal_source_values` di
   // `storage.rs`/`turso.rs`. Indeks dan trigger cloud dipasang ulang dari

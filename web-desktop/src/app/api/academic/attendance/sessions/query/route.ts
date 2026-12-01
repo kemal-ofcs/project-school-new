@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import { requireAnyWebPermission } from "@/lib/server/auth/authorize";
 import { ensureServerDatabaseInitialized } from "@/lib/server/db";
 import {
   noStoreJson,
@@ -17,7 +17,10 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "class_attendance.view");
+    await requireAnyWebPermission(request, [
+      "class_attendance.view",
+      "teaching_journal.view",
+    ]);
     await ensureServerDatabaseInitialized();
     const body = await readJsonBody<Record<string, unknown>>(request).catch(
       () => ({}),

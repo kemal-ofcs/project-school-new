@@ -2,6 +2,7 @@ import "server-only";
 
 import { db, ensureDbInitialized } from "@/lib/db";
 import { ApiRequestError } from "@/lib/server/http/api-response";
+import { PESAN_JURNAL_SESI_TIDAK_COCOK } from "@/lib/validations/cakupan-guru";
 import {
   type BarisSesiGabungan,
   pilihSesiGabungan,
@@ -199,6 +200,18 @@ export async function saveTeachingJournal(
     throw new ApiRequestError("Sesi presensi pelajaran tidak ditemukan.", 404);
   }
 
+  const draftId = draft.id_jurnal?.trim() || "";
+  if (draftId) {
+    const cekPemilikJurnal = await db.execute({
+      sql: "SELECT id_presensi_mapel FROM jurnal_mengajar WHERE id_jurnal = ? LIMIT 1;",
+      args: [draftId],
+    });
+    const baris = cekPemilikJurnal.rows[0];
+    if (baris && String(baris.id_presensi_mapel ?? "") !== idPresensi) {
+      throw new ApiRequestError(PESAN_JURNAL_SESI_TIDAK_COCOK, 409);
+    }
+  }
+
   const existingRes = await db.execute({
     sql: "SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel = ? LIMIT 1;",
     args: [idPresensi],
@@ -209,9 +222,7 @@ export async function saveTeachingJournal(
     : null;
 
   const id =
-    draft.id_jurnal?.trim() ||
-    existingId ||
-    `jrn_${crypto.randomUUID().replace(/-/g, "")}`;
+    draftId || existingId || `jrn_${crypto.randomUUID().replace(/-/g, "")}`;
 
   const sqlSimpan = `
       INSERT INTO jurnal_mengajar (

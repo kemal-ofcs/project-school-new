@@ -32,7 +32,9 @@ export default function MobileJurnalMengajarPage() {
   const router = useRouter();
 
   const canManage = hasPermission(user, "teaching_journal.manage");
+  const canManageAll = hasPermission(user, "teaching_journal.manage_all");
   const canDelete = hasPermission(user, "teaching_journal.delete");
+  const idGuruAkun = (user?.idKaryawan ?? "").trim();
 
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -48,6 +50,7 @@ export default function MobileJurnalMengajarPage() {
   const [selectedRombel, setSelectedRombel] = useState<string>("");
   const [selectedMapel, setSelectedMapel] = useState<string>("");
   const [selectedGuru, setSelectedGuru] = useState<string>("");
+  const guruDefaultDiaturRef = useRef(false);
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
 
@@ -87,13 +90,21 @@ export default function MobileJurnalMengajarPage() {
     }
   }, [authLoading, isAuthenticated, isHydrated, user, router]);
 
+  useEffect(() => {
+    if (guruDefaultDiaturRef.current || !user) return;
+    guruDefaultDiaturRef.current = true;
+    if (!canManageAll && idGuruAkun) {
+      setSelectedGuru(idGuruAkun);
+    }
+  }, [user, canManageAll, idGuruAkun]);
+
   // Load master data filter
   const loadMasterData = useCallback(async () => {
     try {
       const [rData, mData, gData] = await Promise.all([
         getDaftarRombel(),
         getDaftarMapel(),
-        getDaftarGuru(),
+        getDaftarGuru({ ringkas: true }),
       ]);
       setRombelList(rData || []);
       setMapelList(mData || []);
@@ -205,7 +216,12 @@ export default function MobileJurnalMengajarPage() {
     setKendala(existing?.kendala || "");
     setTindakLanjut(existing?.tindak_lanjut || "");
     setParafNama(
-      existing?.paraf_nama || session.nama_guru || user?.nama_operator || "",
+      !canManageAll
+        ? session.nama_guru || user?.nama_operator || ""
+        : existing?.paraf_nama ||
+            session.nama_guru ||
+            user?.nama_operator ||
+            "",
     );
     setActiveModal("create_or_edit");
   };
@@ -286,6 +302,13 @@ export default function MobileJurnalMengajarPage() {
             type={feedback.type}
             message={feedback.message}
             onClose={() => setFeedback(null)}
+          />
+        ) : null}
+
+        {canManage && !canManageAll && !idGuruAkun ? (
+          <FeedbackBanner
+            type="warning"
+            message="Akun ini belum tertaut ke data guru. Mintalah admin menautkannya di halaman Operator, atau memberi izin Isi Jurnal Mengajar untuk Semua Guru."
           />
         ) : null}
 
@@ -419,6 +442,12 @@ export default function MobileJurnalMengajarPage() {
             {sessions.map((session) => {
               const journal = journalMap.get(session.id_presensi_mapel);
               const isFilled = Boolean(journal);
+              const sesiMilikSendiri =
+                Boolean(idGuruAkun) && session.id_guru === idGuruAkun;
+              const bisaKelolaSesi =
+                canManage && (canManageAll || sesiMilikSendiri);
+              const bisaHapusSesi =
+                canDelete && (canManageAll || sesiMilikSendiri);
 
               return (
                 <div
@@ -527,7 +556,7 @@ export default function MobileJurnalMengajarPage() {
 
                   {/* Actions */}
                   <div className="flex items-center justify-end gap-2 pt-1">
-                    {canManage ? (
+                    {bisaKelolaSesi ? (
                       <button
                         type="button"
                         onClick={() => handleOpenForm(session, journal)}
@@ -537,7 +566,7 @@ export default function MobileJurnalMengajarPage() {
                       </button>
                     ) : null}
 
-                    {isFilled && canDelete ? (
+                    {isFilled && bisaHapusSesi ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -667,10 +696,20 @@ export default function MobileJurnalMengajarPage() {
                     id="mobile-paraf-nama"
                     type="text"
                     value={parafNama}
-                    onChange={(e) => setParafNama(e.target.value)}
+                    readOnly={!canManageAll}
+                    onChange={(e) => {
+                      if (canManageAll) setParafNama(e.target.value);
+                    }}
                     placeholder="Nama lengkap guru penandatangan"
-                    className="w-full text-xs rounded-xl px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    className={`w-full text-xs rounded-xl px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 ${
+                      !canManageAll ? "cursor-not-allowed opacity-80" : ""
+                    }`}
                   />
+                  {!canManageAll ? (
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Nama penandatangan otomatis mengikuti guru pemilik sesi.
+                    </p>
+                  ) : null}
                 </div>
               </div>
 

@@ -13,6 +13,7 @@ import {
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import {
   idGuruPresensi,
+  periksaSuntingPresensi,
   periksaTanggalPresensi,
 } from "@/lib/services/cakupan-guru";
 import {
@@ -39,12 +40,16 @@ export async function POST(request: NextRequest) {
       throw new ApiRequestError("Data presensi tidak lengkap.", 400);
     }
 
-    // T-32: tanpa izin semua guru, presensi dicatat atas nama akun sendiri,
-    // dan T-36: hanya untuk hari ini sampai 7 hari lalu.
-    await periksaTanggalPresensi(getServerDatabase(), actor, draft.tanggal);
+    // T-32/T-36/T-62: tanpa izin semua guru, presensi dicatat atas nama akun
+    // sendiri (hari ini s.d. 7 hari lalu), dan penyuntingan sesi lama hanya
+    // boleh atas sesi milik sendiri yang masih dalam jendela 7 hari.
+    const client = getServerDatabase();
+    const idGuru = idGuruPresensi(actor, draft.id_guru);
+    await periksaSuntingPresensi(client, actor, draft.id_presensi_mapel);
+    await periksaTanggalPresensi(client, actor, draft.tanggal);
     const result = await saveClassAttendance({
       ...draft,
-      id_guru: idGuruPresensi(actor, draft.id_guru),
+      id_guru: idGuru,
     });
     return noStoreJson(result);
   } catch (error) {

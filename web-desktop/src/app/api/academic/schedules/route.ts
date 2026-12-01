@@ -1,5 +1,8 @@
 import type { NextRequest } from "next/server";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import {
+  requireAnyWebPermission,
+  requireWebPermission,
+} from "@/lib/server/auth/authorize";
 import { ensureServerDatabaseInitialized } from "@/lib/server/db";
 import {
   ApiRequestError,
@@ -65,7 +68,11 @@ export async function POST(request: NextRequest) {
       return noStoreJson(await saveTeachingSchedule(body.draft));
     }
 
-    await requireWebPermission(request, "academic.view");
+    await requireAnyWebPermission(request, [
+      "academic.view",
+      "class_attendance.view",
+      "teaching_journal.view",
+    ]);
     return noStoreJson({ data: await getTeachingSchedules(body.filter) });
   } catch (error) {
     return toApiErrorResponse(error);

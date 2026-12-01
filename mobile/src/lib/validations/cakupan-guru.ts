@@ -13,12 +13,23 @@
  */
 
 export const IZIN_PRESENSI_SEMUA_GURU = "class_attendance.manage_all";
+export const IZIN_JURNAL_SEMUA_GURU = "teaching_journal.manage_all";
 export const IZIN_NILAI_SEMUA_GURU = "grades.manage_all";
 
 export const PESAN_GURU_BELUM_TERTAUT =
   "Akun ini belum tertaut ke data guru. Mintalah admin menautkannya, atau memberi izin mengisi untuk semua guru.";
 export const PESAN_ATAS_NAMA_SENDIRI =
   "Presensi dan nilai hanya bisa dicatat atas nama Anda sendiri.";
+export const PESAN_SUNTING_PRESENSI_SENDIRI =
+  "Sesi presensi hanya bisa disunting oleh guru pemilik sesi atau pemegang izin untuk semua guru.";
+export const PESAN_HAPUS_PRESENSI_SENDIRI =
+  "Sesi presensi hanya bisa dihapus oleh guru pemilik sesi atau pemegang izin untuk semua guru.";
+export const PESAN_JURNAL_SENDIRI =
+  "Jurnal mengajar hanya bisa diisi atau diubah oleh guru pemilik sesi.";
+export const PESAN_HAPUS_JURNAL_SENDIRI =
+  "Jurnal mengajar hanya bisa dihapus oleh guru pemilik sesi atau pemegang izin untuk semua guru.";
+export const PESAN_JURNAL_SESI_TIDAK_COCOK =
+  "ID jurnal sudah tertaut ke sesi presensi lain dan tidak dapat dipindahkan.";
 export const PESAN_NILAI_DI_LUAR_TUGAS =
   "Nilai hanya bisa diisi untuk mapel dan rombel yang ditugaskan kepada Anda.";
 
@@ -56,6 +67,10 @@ export const PESAN_TANGGAL_MASA_DEPAN =
   "Presensi tidak bisa dicatat untuk tanggal yang belum tiba.";
 export const PESAN_TANGGAL_TERLALU_LAMA =
   "Presensi lebih dari 7 hari lalu hanya bisa dicatat pemegang izin untuk semua guru.";
+export const PESAN_TANGGAL_JURNAL_MASA_DEPAN =
+  "Jurnal mengajar tidak bisa diisi untuk tanggal sesi yang belum tiba.";
+export const PESAN_TANGGAL_JURNAL_TERLALU_LAMA =
+  "Jurnal mengajar untuk sesi lebih dari 7 hari lalu hanya bisa diisi pemegang izin untuk semua guru.";
 
 /**
  * Tanpa izin semua guru, tanggal presensi tidak boleh di masa depan dan tidak
@@ -74,6 +89,63 @@ export function tanggalPresensiDitolak(input: {
   if (tanggal > input.hariIni) return PESAN_TANGGAL_MASA_DEPAN;
   if (tanggal < input.batasAwal) return PESAN_TANGGAL_TERLALU_LAMA;
   return null;
+}
+
+/**
+ * Tanpa izin semua guru, jurnal mengajar hanya bisa diisi untuk sesi hari ini
+ * s.d. 7 hari lalu (T-63). Cermin `tanggal_jurnal_ditolak` di
+ * `class_attendance.rs`, vektor sama.
+ */
+export function tanggalJurnalDitolak(input: {
+  tanggal: string;
+  semuaGuru: boolean;
+  hariIni: string;
+  batasAwal: string;
+}): string | null {
+  if (input.semuaGuru) return null;
+  const tanggal = input.tanggal.trim();
+  if (tanggal > input.hariIni) return PESAN_TANGGAL_JURNAL_MASA_DEPAN;
+  if (tanggal < input.batasAwal) return PESAN_TANGGAL_JURNAL_TERLALU_LAMA;
+  return null;
+}
+
+/**
+ * Pemeriksaan kepemilikan sesi/jurnal yang sudah tersimpan (T-62, T-63, T-64).
+ * Cermin `pemilik_sesi_ditolak` di `class_attendance.rs`, vektor sama.
+ */
+export function pemilikSesiDitolak(input: {
+  idGuruPemilik: string;
+  semuaGuru: boolean;
+  idKaryawanSesi: string | null;
+  pesanBukanPemilik: string;
+}): string | null {
+  if (input.semuaGuru) return null;
+  const sesi = (input.idKaryawanSesi ?? "").trim();
+  if (!sesi) return PESAN_GURU_BELUM_TERTAUT;
+  if (input.idGuruPemilik.trim() !== sesi) return input.pesanBukanPemilik;
+  return null;
+}
+
+/**
+ * Nama penandatangan jurnal efektif (T-63). Pemegang izin semua guru bebas
+ * mengisi nama penandatangan; tanpa izin itu dikunci ke nama guru pemilik sesi
+ * (cadangan nama operator sesi). Cermin `paraf_nama_efektif` di
+ * `class_attendance.rs`, vektor sama.
+ */
+export function parafNamaEfektif(input: {
+  isian: string | null | undefined;
+  semuaGuru: boolean;
+  namaGuruSesi: string | null | undefined;
+  namaOperatorSesi: string | null | undefined;
+}): string | null {
+  if (input.semuaGuru) {
+    const bersih = (input.isian ?? "").trim();
+    return bersih || null;
+  }
+  const namaGuru = (input.namaGuruSesi ?? "").trim();
+  if (namaGuru) return namaGuru;
+  const namaOp = (input.namaOperatorSesi ?? "").trim();
+  return namaOp || null;
 }
 
 export type HasilIdGuru =

@@ -1,5 +1,8 @@
 import type { NextRequest } from "next/server";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import {
+  requireAnyWebPermission,
+  requireWebPermission,
+} from "@/lib/server/auth/authorize";
 import {
   ensureServerDatabaseInitialized,
   getServerDatabase,
@@ -29,9 +32,13 @@ function unitDari(raw: unknown): string | null {
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    // Cukup sesi: layar presensi perlu tahu berapa jam pelajaran yang tersedia
-    // sebelum gurunya menyimpan.
-    await requireWebPermission(request, "home.view");
+    // Layar presensi & jurnal perlu tahu jumlah jam pelajaran yang tersedia
+    // termasuk pada role kustom yang tidak memegang `home.view`.
+    await requireAnyWebPermission(request, [
+      "home.view",
+      "class_attendance.view",
+      "teaching_journal.view",
+    ]);
     await ensureServerDatabaseInitialized();
 
     const body = await readJsonBody<{ idUnit?: unknown }>(request);

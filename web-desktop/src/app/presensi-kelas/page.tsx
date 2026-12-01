@@ -71,8 +71,23 @@ type UsulanSesi = TeachingScheduleRow & { menggantikan?: string };
 export default function PresensiKelasPage() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const canManage = hasPermission(user, "class_attendance.manage");
+  const canManageAll = hasPermission(user, "class_attendance.manage_all");
   const canDelete = hasPermission(user, "class_attendance.delete");
   const canEditTemplate = hasPermission(user, "notification.template");
+  const idGuruAkun = (user?.idKaryawan ?? "").trim();
+
+  const bisaKelolaSesi = useCallback(
+    (session: ClassAttendanceSession) =>
+      canManage &&
+      (canManageAll || (Boolean(idGuruAkun) && session.id_guru === idGuruAkun)),
+    [canManage, canManageAll, idGuruAkun],
+  );
+  const bisaHapusSesi = useCallback(
+    (session: ClassAttendanceSession) =>
+      canDelete &&
+      (canManageAll || (Boolean(idGuruAkun) && session.id_guru === idGuruAkun)),
+    [canDelete, canManageAll, idGuruAkun],
+  );
 
   const [activeTab, setActiveTab] = useState<TabKey>("input");
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
@@ -153,6 +168,7 @@ export default function PresensiKelasPage() {
   const [materiPokok, setMateriPokok] = useState<string>("");
   const [catatanSesi, setCatatanSesi] = useState<string>("");
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [editingReadOnly, setEditingReadOnly] = useState<boolean>(false);
 
   // Roster items for active input session
   const [rosterItems, setRosterItems] = useState<StudentAttendanceDetailItem[]>(
@@ -240,7 +256,17 @@ export default function PresensiKelasPage() {
   const [historyList, setHistoryList] = useState<ClassAttendanceSession[]>([]);
   const [historyFilterDate, setHistoryFilterDate] = useState<string>("");
   const [historyFilterRombel, setHistoryFilterRombel] = useState<string>("");
+  const [historyFilterGuru, setHistoryFilterGuru] = useState<string>("");
+  const historyGuruDefaultRef = useRef(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
+
+  useEffect(() => {
+    if (historyGuruDefaultRef.current || !user) return;
+    historyGuruDefaultRef.current = true;
+    if (!canManageAll && idGuruAkun) {
+      setHistoryFilterGuru(idGuruAkun);
+    }
+  }, [user, canManageAll, idGuruAkun]);
 
   // Modal delete state
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
@@ -254,7 +280,7 @@ export default function PresensiKelasPage() {
           getDaftarTahunAjaran(),
           getDaftarRombel(),
           getDaftarMapel(),
-          getDaftarGuru(),
+          getDaftarGuru({ ringkas: true }),
           getJpSettings(),
           getLessonPeriods(),
         ]);
@@ -283,20 +309,21 @@ export default function PresensiKelasPage() {
         setSelectedMapel(String(mapelData[0]?.id_mapel));
       }
 
-      // Guru yang login: tautan akun ke personil (A-2) lebih dulu; tebakan
-      // lama lewat id/kode operator hanya untuk akun yang belum ditautkan.
-      if (user?.id) {
-        const tautan = (user.idKaryawan ?? "").trim();
-        const matchingGuru =
-          (tautan ? guruData.find((g) => g.id_guru === tautan) : undefined) ??
-          guruData.find(
-            (g) => g.id_guru === user.id || g.id_guru === user.kode_operator,
-          );
-        if (matchingGuru) {
+      // Guru yang login: hanya pakai tautan resmi `user.idKaryawan` agar
+      // selaras dengan penjaga backend (`idGuruEfektif`). Tanpa izin semua
+      // guru, pilihan guru dikunci ke akun sendiri (tidak jatuh ke guru lain).
+      const tautan = (user?.idKaryawan ?? "").trim();
+      const matchingGuru = tautan
+        ? guruData.find((g) => String(g.id_guru) === tautan)
+        : undefined;
+      if (tautan) {
+        setGuruSaya(tautan);
+      }
+      if (!canManageAll) {
+        setSelectedGuru(tautan);
+      } else if (matchingGuru) {
+        if (!selectedGuruRef.current) {
           setSelectedGuru(String(matchingGuru.id_guru));
-          setGuruSaya(String(matchingGuru.id_guru));
-        } else if (guruData.length > 0 && !selectedGuruRef.current) {
-          setSelectedGuru(String(guruData[0]?.id_guru));
         }
       } else if (guruData.length > 0 && !selectedGuruRef.current) {
         setSelectedGuru(String(guruData[0]?.id_guru));
@@ -307,7 +334,7 @@ export default function PresensiKelasPage() {
         message: "Gagal memuat data master akademik.",
       });
     }
-  }, [user]);
+  }, [user, canManageAll]);
 
   useEffect(() => {
     if (!guruSaya || lessonPeriods.length === 0) return;
@@ -440,6 +467,10 @@ export default function PresensiKelasPage() {
       setRosterItems(roster);
       setJadwalHariIni(jadwal.filter((row) => row.is_aktif === 1));
       setEditingSessionId(null);
+      setEditingReadOnly(false);
+      if (!canManageAll) {
+        setSelectedGuru(idGuruAkun);
+      }
       if (roster.length === 0) {
         setFeedback({
           tone: "warning",
@@ -465,6 +496,8 @@ export default function PresensiKelasPage() {
     konfirmasi,
     editingSessionId,
     rombelDipilih,
+    canManageAll,
+    idGuruAkun,
   ]);
 
   // Load reconciliation anomalies
@@ -500,6 +533,7 @@ export default function PresensiKelasPage() {
       const sessions = await getDaftarSesiPresensi({
         tanggal: historyFilterDate || undefined,
         id_rombel: historyFilterRombel || undefined,
+        id_guru: historyFilterGuru || undefined,
         limit: 100,
       });
       setHistoryList(sessions);
@@ -512,7 +546,7 @@ export default function PresensiKelasPage() {
     } finally {
       setLoadingHistory(false);
     }
-  }, [historyFilterDate, historyFilterRombel]);
+  }, [historyFilterDate, historyFilterRombel, historyFilterGuru]);
 
   // Trigger loads on tab switch
   useEffect(() => {
@@ -710,6 +744,7 @@ export default function PresensiKelasPage() {
         message: "Presensi kelas KBM berhasil disimpan dan disinkronkan.",
       });
       setEditingSessionId(null);
+      setEditingReadOnly(false);
     } catch (err: unknown) {
       setFeedback({
         tone: "error",
@@ -745,7 +780,9 @@ export default function PresensiKelasPage() {
       }
       setMateriPokok(data.session.materi_pokok || "");
       setCatatanSesi(data.session.catatan || "");
+      const bolehSunting = bisaKelolaSesi(data.session);
       setEditingSessionId(data.session.id_presensi_mapel);
+      setEditingReadOnly(!bolehSunting);
       setRombelGabungan([]);
       setRombelSiswa(
         new Map(
@@ -756,7 +793,9 @@ export default function PresensiKelasPage() {
       setActiveTab("input");
       setFeedback({
         tone: "success",
-        message: `Memuat sesi presensi ${data.session.nama_rombel} - ${data.session.nama_mapel} untuk disunting.`,
+        message: bolehSunting
+          ? `Memuat sesi presensi ${data.session.nama_rombel} - ${data.session.nama_mapel} untuk disunting.`
+          : `Menampilkan rincian sesi presensi ${data.session.nama_rombel} - ${data.session.nama_mapel} (hanya baca).`,
       });
     } catch (err: unknown) {
       setFeedback({
@@ -884,6 +923,13 @@ export default function PresensiKelasPage() {
         {/* TAB 1: INPUT PRESENSI KBM */}
         {activeTab === "input" ? (
           <div className="space-y-6">
+            {canManage && !canManageAll && !idGuruAkun ? (
+              <FeedbackBanner tone="warning">
+                Akun ini belum tertaut ke data guru. Mintalah admin menautkannya
+                di halaman Operator, atau memberi izin Catat Presensi Mapel
+                untuk Semua Guru agar Anda dapat menyimpan presensi.
+              </FeedbackBanner>
+            ) : null}
             {usulan && !editingSessionId ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4">
                 {/* `text-sky-200` dibalik tema terang di globals.css; sky-100 tidak. */}
@@ -935,7 +981,9 @@ export default function PresensiKelasPage() {
                   <span>Header Sesi Pembelajaran</span>
                   {editingSessionId ? (
                     <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                      Mode Sunting ({editingSessionId})
+                      {editingReadOnly
+                        ? `Rincian Sesi (${editingSessionId})`
+                        : `Mode Sunting (${editingSessionId})`}
                     </span>
                   ) : null}
                 </h3>
@@ -1125,9 +1173,28 @@ export default function PresensiKelasPage() {
                   <PilihCari
                     id="input-guru"
                     value={selectedGuru}
-                    onChange={(e) => setSelectedGuru(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500"
+                    disabled={!canManageAll || editingReadOnly}
+                    onChange={(e) => {
+                      if (canManageAll && !editingReadOnly) {
+                        setSelectedGuru(e.target.value);
+                      }
+                    }}
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500 disabled:cursor-not-allowed disabled:opacity-70"
                   >
+                    {!selectedGuru ? (
+                      <option value="" className="bg-slate-900 text-slate-400">
+                        Belum tertaut ke data guru
+                      </option>
+                    ) : !guruList.some(
+                        (g) => String(g.id_guru) === selectedGuru,
+                      ) ? (
+                      <option
+                        value={selectedGuru}
+                        className="bg-slate-900 text-white"
+                      >
+                        {user?.nama_operator || selectedGuru}
+                      </option>
+                    ) : null}
                     {guruList.map((g) => (
                       <option
                         key={String(g.id_guru)}
@@ -1138,6 +1205,11 @@ export default function PresensiKelasPage() {
                       </option>
                     ))}
                   </PilihCari>
+                  {!canManageAll ? (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Terkunci ke guru yang tertaut pada akun Anda.
+                    </p>
+                  ) : null}
                 </div>
 
                 {/* Tanggal */}
@@ -1234,7 +1306,9 @@ export default function PresensiKelasPage() {
                           type="button"
                           onClick={() => {
                             setSelectedMapel(row.id_mapel);
-                            setSelectedGuru(row.id_guru);
+                            if (canManageAll) {
+                              setSelectedGuru(row.id_guru);
+                            }
                             if (rentang) {
                               setJamKeDari(rentang.awal);
                               setJamKeSampai(rentang.akhir);
@@ -1271,11 +1345,15 @@ export default function PresensiKelasPage() {
                       type="button"
                       onClick={() => {
                         setEditingSessionId(null);
+                        setEditingReadOnly(false);
                         setRosterItems([]);
+                        if (!canManageAll) {
+                          setSelectedGuru(idGuruAkun);
+                        }
                       }}
                       className="rounded-xl border border-white/10 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700"
                     >
-                      Batal Sunting
+                      {editingReadOnly ? "Tutup Rincian" : "Batal Sunting"}
                     </button>
                   ) : null}
 
@@ -1324,15 +1402,17 @@ export default function PresensiKelasPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleMarkAllHadir}
-                      className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20"
-                    >
-                      Tandai Semua Hadir
-                    </button>
-                  </div>
+                  {canManage && !editingReadOnly ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleMarkAllHadir}
+                        className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20"
+                      >
+                        Tandai Semua Hadir
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Students Table */}
@@ -1427,6 +1507,7 @@ export default function PresensiKelasPage() {
                                         opt.key,
                                       )
                                     }
+                                    disabled={editingReadOnly || !canManage}
                                     aria-pressed={isActive}
                                     aria-label={opt.key}
                                     title={opt.key}
@@ -1457,6 +1538,7 @@ export default function PresensiKelasPage() {
                               aria-label="Keterangan kehadiran siswa"
                               type="text"
                               value={item.catatan || ""}
+                              disabled={editingReadOnly || !canManage}
                               onChange={(e) =>
                                 updateStudentCatatan(
                                   item.id_siswa,
@@ -1464,7 +1546,7 @@ export default function PresensiKelasPage() {
                                 )
                               }
                               placeholder="Keterangan..."
-                              className="w-full rounded-lg border border-white/5 bg-slate-950 px-2.5 py-1 text-[11px] text-white placeholder-slate-600 outline-none focus:border-sky-500"
+                              className="w-full rounded-lg border border-white/5 bg-slate-950 px-2.5 py-1 text-[11px] text-white placeholder-slate-600 outline-none focus:border-sky-500 disabled:opacity-60"
                             />
                           </td>
                         </tr>
@@ -1475,7 +1557,7 @@ export default function PresensiKelasPage() {
 
                 {/* Satu-satunya tombol simpan, menempel di bawah layar supaya
                     tetap terjangkau pada roster panjang (kelas gabungan). */}
-                {canManage ? (
+                {canManage && !editingReadOnly ? (
                   <div className="sticky bottom-0 z-10 flex items-center justify-between rounded-2xl border border-white/10 bg-slate-900/95 p-4 backdrop-blur">
                     <p className="text-xs text-slate-400">
                       Pastikan seluruh kehadiran siswa terisi dengan akurat
@@ -1484,7 +1566,9 @@ export default function PresensiKelasPage() {
                     <button
                       type="button"
                       onClick={handleSaveAttendance}
-                      disabled={savingAttendance}
+                      disabled={
+                        savingAttendance || (!canManageAll && !idGuruAkun)
+                      }
                       className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-6 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-emerald-950 transition hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50"
                     >
                       <Icon name="check" className="size-4" />
@@ -1783,6 +1867,32 @@ export default function PresensiKelasPage() {
                   </PilihCari>
                 </div>
 
+                <div>
+                  <label
+                    htmlFor="history-guru"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1"
+                  >
+                    Guru Pengajar
+                  </label>
+                  <PilihCari
+                    id="history-guru"
+                    value={historyFilterGuru}
+                    onChange={(e) => setHistoryFilterGuru(e.target.value)}
+                    className="rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500"
+                  >
+                    <option value="">Semua Guru</option>
+                    {guruList.map((g) => (
+                      <option
+                        key={String(g.id_guru)}
+                        value={String(g.id_guru)}
+                        className="bg-slate-900 text-white"
+                      >
+                        {String(g.nama || g.nama_lengkap || g.id_guru)}
+                      </option>
+                    ))}
+                  </PilihCari>
+                </div>
+
                 <div className="pt-4">
                   <button
                     type="button"
@@ -1896,9 +2006,11 @@ export default function PresensiKelasPage() {
                               onClick={() => void handleEditSession(session)}
                               className="rounded-lg border border-white/10 bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-200 transition hover:bg-slate-700"
                             >
-                              Sunting
+                              {bisaKelolaSesi(session)
+                                ? "Sunting"
+                                : "Lihat Rincian"}
                             </button>
-                            {canDelete ? (
+                            {bisaHapusSesi(session) ? (
                               <button
                                 type="button"
                                 onClick={() =>

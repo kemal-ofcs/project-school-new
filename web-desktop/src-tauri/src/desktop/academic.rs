@@ -1621,6 +1621,35 @@ pub fn delete_teaching_schedule(state: &DesktopState, id: &str) -> Result<Value,
 
 // ── 6. Guru (PTK) ───────────────────────────────────────────────────────────
 
+/// Daftar guru ringkas (hanya id, nama, status aktif) untuk dropdown Presensi
+/// KBM dan Jurnal Mengajar, tanpa `token_absensi`, `qr_code`, atau kontak.
+/// Cermin `getTeacherOptions` di `services/academic/personnel.ts`.
+pub fn list_teacher_options(state: &DesktopState) -> Result<Value, CommandError> {
+    let conn = storage::database(&state.data_dir)?;
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT g.id_guru, m.nama, m.status_aktif
+            FROM guru_data g
+            JOIN master_data m ON m.id_unik = g.id_guru
+            ORDER BY m.nama ASC;
+            "#,
+        )
+        .map_err(|_| CommandError::internal())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(json!({
+                "id_guru": row.get::<_, String>(0)?,
+                "nama": row.get::<_, String>(1)?,
+                "status_aktif": row.get::<_, Option<String>>(2)?,
+            }))
+        })
+        .map_err(|_| CommandError::internal())?
+        .filter_map(Result::ok)
+        .collect::<Vec<_>>();
+    Ok(json!(rows))
+}
+
 pub fn list_teachers(state: &DesktopState) -> Result<Value, CommandError> {
     let conn = storage::database(&state.data_dir)?;
     let sql = r#"

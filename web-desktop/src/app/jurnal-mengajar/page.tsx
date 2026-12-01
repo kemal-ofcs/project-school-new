@@ -28,7 +28,9 @@ import { normalizeJamKe } from "@/lib/validations/class-attendance";
 export default function JurnalMengajarPage() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const canManage = hasPermission(user, "teaching_journal.manage");
+  const canManageAll = hasPermission(user, "teaching_journal.manage_all");
   const canDelete = hasPermission(user, "teaching_journal.delete");
+  const idGuruAkun = (user?.idKaryawan ?? "").trim();
 
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -44,6 +46,7 @@ export default function JurnalMengajarPage() {
   const [selectedRombel, setSelectedRombel] = useState<string>("");
   const [selectedMapel, setSelectedMapel] = useState<string>("");
   const [selectedGuru, setSelectedGuru] = useState<string>("");
+  const guruDefaultDiaturRef = useRef(false);
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
 
@@ -78,13 +81,23 @@ export default function JurnalMengajarPage() {
     redirect("/forbidden");
   }
 
+  // Arahkan filter awal ke sesi milik guru sendiri bila tidak memegang izin
+  // semua guru; pengguna tetap bebas memilih "Semua Guru" untuk melihat riwayat.
+  useEffect(() => {
+    if (guruDefaultDiaturRef.current || !user) return;
+    guruDefaultDiaturRef.current = true;
+    if (!canManageAll && idGuruAkun) {
+      setSelectedGuru(idGuruAkun);
+    }
+  }, [user, canManageAll, idGuruAkun]);
+
   // Load master filter options
   const loadMasterData = useCallback(async () => {
     try {
       const [rData, mData, gData] = await Promise.all([
         getDaftarRombel(),
         getDaftarMapel(),
-        getDaftarGuru(),
+        getDaftarGuru({ ringkas: true }),
       ]);
       setRombelList(rData || []);
       setMapelList(mData || []);
@@ -195,7 +208,12 @@ export default function JurnalMengajarPage() {
     setKendala(existing?.kendala || "");
     setTindakLanjut(existing?.tindak_lanjut || "");
     setParafNama(
-      existing?.paraf_nama || session.nama_guru || user?.nama_operator || "",
+      !canManageAll
+        ? session.nama_guru || user?.nama_operator || ""
+        : existing?.paraf_nama ||
+            session.nama_guru ||
+            user?.nama_operator ||
+            "",
     );
     setActiveModal("create_or_edit");
   };
@@ -287,6 +305,15 @@ export default function JurnalMengajarPage() {
             {feedback.message}
           </FeedbackBanner>
         )}
+
+        {canManage && !canManageAll && !idGuruAkun ? (
+          <FeedbackBanner tone="warning">
+            Akun ini belum tertaut ke data guru. Anda tetap dapat melihat daftar
+            jurnal, namun untuk mengisi jurnal mintalah admin menautkan akun di
+            halaman Operator atau memberi izin Isi Jurnal Mengajar untuk Semua
+            Guru.
+          </FeedbackBanner>
+        ) : null}
 
         {/* Filter Bar */}
         <div className="p-4 rounded-xl border border-slate-800 bg-slate-900/60 backdrop-blur-sm space-y-4">
@@ -404,6 +431,12 @@ export default function JurnalMengajarPage() {
             {sessions.map((session) => {
               const journal = journalMap.get(session.id_presensi_mapel);
               const isFilled = Boolean(journal);
+              const sesiMilikSendiri =
+                Boolean(idGuruAkun) && session.id_guru === idGuruAkun;
+              const bisaKelolaSesi =
+                canManage && (canManageAll || sesiMilikSendiri);
+              const bisaHapusSesi =
+                canDelete && (canManageAll || sesiMilikSendiri);
 
               return (
                 <div
@@ -445,7 +478,7 @@ export default function JurnalMengajarPage() {
                         </span>
                       )}
 
-                      {canManage && (
+                      {bisaKelolaSesi && (
                         <button
                           type="button"
                           onClick={() => handleOpenForm(session, journal)}
@@ -455,7 +488,7 @@ export default function JurnalMengajarPage() {
                         </button>
                       )}
 
-                      {isFilled && canDelete && (
+                      {isFilled && bisaHapusSesi && (
                         <button
                           type="button"
                           onClick={() => {
@@ -635,10 +668,18 @@ export default function JurnalMengajarPage() {
                   id="paraf-nama"
                   type="text"
                   value={parafNama}
-                  onChange={(e) => setParafNama(e.target.value)}
-                  className="w-full text-sm rounded-lg px-3 py-2 bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  readOnly={!canManageAll}
+                  onChange={(e) => {
+                    if (canManageAll) setParafNama(e.target.value);
+                  }}
+                  className={`w-full text-sm rounded-lg px-3 py-2 bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 ${
+                    !canManageAll ? "cursor-not-allowed opacity-80" : ""
+                  }`}
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
+                  {!canManageAll
+                    ? "Nama penandatangan otomatis mengikuti guru pemilik sesi. "
+                    : ""}
                   Identitas akun login Anda (<strong>{user?.username}</strong>)
                   akan otomatis dikunci ke jejak audit database sebagai penjamin
                   non-repudiasi.

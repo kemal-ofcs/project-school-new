@@ -226,6 +226,12 @@ export const PERMISSION_CATALOG = [
     group: "Akademik",
   },
   {
+    // Tanpa izin ini jurnal hanya bisa diisi untuk sesi milik akun sendiri (T-63).
+    key: "teaching_journal.manage_all",
+    name: "Isi Jurnal Mengajar untuk Semua Guru",
+    group: "Akademik",
+  },
+  {
     key: "teaching_journal.delete",
     name: "Hapus Jurnal Mengajar",
     group: "Akademik",
@@ -698,6 +704,10 @@ export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
   // yang sedang berdiri di depan layar. Peninjaunya WAJIB sadar memikul itu,
   // jadi tidak ikut paket bawaan Admin.
   "password_reset.approve",
+  // Mencatat/menyunting presensi atau jurnal untuk guru mana pun memengaruhi
+  // hitungan honor JP guru, jadi harus diberikan sadar lewat Role & Akses.
+  "class_attendance.manage_all",
+  "teaching_journal.manage_all",
   // Menghapus sesi presensi memusnahkan seluruh rekam jejak kehadiran kelas jam
   // tersebut beserta seluruh detail siswa.
   "class_attendance.delete",
@@ -960,6 +970,21 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     "hr.reimburse.submit",
   ],
   "guru-piket": ["home.view", "sync.view", "hr.substitute.manage"],
+};
+
+export const PERMISSION_HINTS: Partial<Record<PermissionKey, string>> = {
+  "class_attendance.manage":
+    "Tanpa izin 'Semua Guru', hanya bisa mencatat dan menyunting presensi atas nama guru yang tertaut pada akun (maks. 7 hari lalu).",
+  "class_attendance.manage_all":
+    "Mencatat, menyunting, dan mengoreksi presensi KBM atas nama guru mana pun tanpa batas 7 hari.",
+  "teaching_journal.manage":
+    "Tanpa izin 'Semua Guru', hanya bisa mengisi dan memaraf jurnal untuk sesi milik guru yang tertaut pada akun (maks. 7 hari lalu).",
+  "teaching_journal.manage_all":
+    "Mengisi, menyunting, dan memaraf jurnal mengajar untuk sesi milik guru mana pun tanpa batas 7 hari.",
+  "grades.manage":
+    "Tanpa izin 'Semua Guru', hanya bisa mengisi nilai untuk mapel dan rombel yang ditugaskan.",
+  "grades.manage_all":
+    "Mengisi nilai untuk mapel dan rombel milik guru mana pun, termasuk pada semester terkunci.",
 };
 
 export function normalizeRoleKey(value: string) {

@@ -50,6 +50,22 @@ export async function getTeachers() {
   return res.rows;
 }
 
+/**
+ * Daftar guru ringkas (hanya id, nama, status aktif) untuk dropdown filter/form
+ * Presensi KBM dan Jurnal Mengajar, tanpa `token_absensi`, `qr_code`, atau
+ * kontak pribadi. Cermin `list_teacher_options` di `academic.rs`.
+ */
+export async function getTeacherOptions() {
+  await ensureDbInitialized();
+  const res = await db.execute(`
+    SELECT g.id_guru, m.nama, m.status_aktif
+    FROM guru_data g
+    JOIN master_data m ON m.id_unik = g.id_guru
+    ORDER BY m.nama ASC;
+  `);
+  return res.rows;
+}
+
 export async function saveTeacher(draft: {
   id_guru?: string;
   nama: string;

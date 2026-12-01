@@ -1,0 +1,215 @@
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { type Client, createClient } from "@libsql/client";
+import type { OperatorUser } from "@/lib/auth/operator-user";
+import {
+  PESAN_GURU_BELUM_TERTAUT,
+  PESAN_HAPUS_JURNAL_SENDIRI,
+  PESAN_HAPUS_PRESENSI_SENDIRI,
+  PESAN_JURNAL_SENDIRI,
+  PESAN_JURNAL_SESI_TIDAK_COCOK,
+  PESAN_SUNTING_PRESENSI_SENDIRI,
+  PESAN_TANGGAL_JURNAL_TERLALU_LAMA,
+  PESAN_TANGGAL_TERLALU_LAMA,
+} from "@/lib/validations/cakupan-guru";
+
+mock.module("server-only", () => ({}));
+
+const {
+  periksaHapusJurnal,
+  periksaHapusPresensi,
+  periksaSimpanJurnal,
+  periksaSuntingPresensi,
+} = await import("@/lib/services/cakupan-guru");
+
+function aktor(overrides: Partial<OperatorUser> = {}): OperatorUser {
+  return {
+    id: 10,
+    kode_operator: "OP010",
+    nama_operator: "Guru Andi",
+    username: "andi",
+    role: "Guru",
+    roleId: 5,
+    roleKey: "guru",
+    isSuperadmin: false,
+    permissions: [
+      "class_attendance.view",
+      "class_attendance.manage",
+      "class_attendance.delete",
+      "teaching_journal.view",
+      "teaching_journal.manage",
+      "teaching_journal.delete",
+    ],
+    permissionRevision: 1,
+    idKaryawan: "guru_andi",
+    ...overrides,
+  };
+}
+
+let client: Client;
+let hariIni: string;
+let sepuluhHariLalu: string;
+
+beforeAll(async () => {
+  client = createClient({ url: "file::memory:" });
+  await client.executeMultiple(`
+    CREATE TABLE master_data (
+      id_unik TEXT PRIMARY KEY,
+      nama TEXT NOT NULL
+    );
+    CREATE TABLE presensi_mapel (
+      id_presensi_mapel TEXT PRIMARY KEY,
+      id_guru TEXT NOT NULL,
+      tanggal TEXT NOT NULL
+    );
+    CREATE TABLE jurnal_mengajar (
+      id_jurnal TEXT PRIMARY KEY,
+      id_presensi_mapel TEXT NOT NULL
+    );
+  `);
+  const tgl = await client.execute(
+    "SELECT date('now', '+7 hours') AS kini, date('now', '+7 hours', '-10 days') AS lama;",
+  );
+  hariIni = String(tgl.rows[0]?.kini);
+  sepuluhHariLalu = String(tgl.rows[0]?.lama);
+
+  await client.batch(
+    [
+      {
+        sql: "INSERT INTO master_data VALUES ('guru_andi', 'Andi Pratama'), ('guru_budi', 'Budi Santoso');",
+        args: [],
+      },
+      {
+        sql: "INSERT INTO presensi_mapel VALUES ('pm_andi_kini', 'guru_andi', ?), ('pm_andi_lama', 'guru_andi', ?), ('pm_budi_kini', 'guru_budi', ?);",
+        args: [hariIni, sepuluhHariLalu, hariIni],
+      },
+      {
+        sql: "INSERT INTO jurnal_mengajar VALUES ('jrn_andi', 'pm_andi_kini'), ('jrn_budi', 'pm_budi_kini');",
+        args: [],
+      },
+    ],
+    "write",
+  );
+});
+
+afterAll(() => client.close());
+
+describe("cakupan guru untuk sunting/hapus presensi & jurnal (T-62, T-63, T-64)", () => {
+  test("menolak pembajakan sesi milik guru lain dan sesi >7 hari saat sunting", async () => {
+    const andi = aktor();
+    await expect(
+      periksaSuntingPresensi(client, andi, "pm_andi_kini"),
+    ).resolves.toBeUndefined();
+    await expect(
+      periksaSuntingPresensi(client, andi, "pm_budi_kini"),
+    ).rejects.toThrow(PESAN_SUNTING_PRESENSI_SENDIRI);
+    await expect(
+      periksaSuntingPresensi(client, andi, "pm_andi_lama"),
+    ).rejects.toThrow(PESAN_TANGGAL_TERLALU_LAMA);
+
+    const wakasek = aktor({
+      permissions: ["class_attendance.manage", "class_attendance.manage_all"],
+      idKaryawan: null,
+    });
+    await expect(
+      periksaSuntingPresensi(client, wakasek, "pm_budi_kini"),
+    ).resolves.toBeUndefined();
+    await expect(
+      periksaSuntingPresensi(client, wakasek, "pm_andi_lama"),
+    ).resolves.toBeUndefined();
+  });
+
+  test("menolak hapus presensi & jurnal milik guru lain tanpa izin semua guru", async () => {
+    const andi = aktor();
+    await expect(
+      periksaHapusPresensi(client, andi, "pm_andi_kini"),
+    ).resolves.toBeUndefined();
+    await expect(
+      periksaHapusPresensi(client, andi, "pm_budi_kini"),
+    ).rejects.toThrow(PESAN_HAPUS_PRESENSI_SENDIRI);
+    await expect(
+      periksaHapusJurnal(client, andi, "jrn_andi"),
+    ).resolves.toBeUndefined();
+    await expect(periksaHapusJurnal(client, andi, "jrn_budi")).rejects.toThrow(
+      PESAN_HAPUS_JURNAL_SENDIRI,
+    );
+
+    const takTertaut = aktor({ idKaryawan: null });
+    await expect(
+      periksaHapusPresensi(client, takTertaut, "pm_andi_kini"),
+    ).rejects.toThrow(PESAN_GURU_BELUM_TERTAUT);
+    await expect(
+      periksaHapusJurnal(client, takTertaut, "jrn_andi"),
+    ).rejects.toThrow(PESAN_GURU_BELUM_TERTAUT);
+
+    const wakasek = aktor({
+      permissions: [
+        "class_attendance.delete",
+        "class_attendance.manage_all",
+        "teaching_journal.delete",
+        "teaching_journal.manage_all",
+      ],
+      idKaryawan: null,
+    });
+    await expect(
+      periksaHapusPresensi(client, wakasek, "pm_budi_kini"),
+    ).resolves.toBeUndefined();
+    await expect(
+      periksaHapusJurnal(client, wakasek, "jrn_budi"),
+    ).resolves.toBeUndefined();
+  });
+
+  test("jurnal hanya boleh diisi pemilik sesi <=7 hari, mengunci paraf_nama, dan menolak pindah id_jurnal", async () => {
+    const andi = aktor();
+
+    // Sesi milik sendiri hari ini: lolos, paraf_nama dikunci ke nama guru sesi.
+    const hasilSendiri = await periksaSimpanJurnal(client, andi, {
+      id_presensi_mapel: "pm_andi_kini",
+      paraf_nama: "Nama Palsu",
+    });
+    expect(hasilSendiri.parafNama).toBe("Andi Pratama");
+
+    // Sesi guru lain: ditolak.
+    await expect(
+      periksaSimpanJurnal(client, andi, {
+        id_presensi_mapel: "pm_budi_kini",
+        paraf_nama: "Budi Santoso",
+      }),
+    ).rejects.toThrow(PESAN_JURNAL_SENDIRI);
+
+    // Sesi milik sendiri >7 hari lalu: ditolak tanpa manage_all.
+    await expect(
+      periksaSimpanJurnal(client, andi, {
+        id_presensi_mapel: "pm_andi_lama",
+        paraf_nama: "Andi Pratama",
+      }),
+    ).rejects.toThrow(PESAN_TANGGAL_JURNAL_TERLALU_LAMA);
+
+    // Pemegang teaching_journal.manage_all: boleh isi sesi guru lain & lama,
+    // serta nama penandatangan tetap mengikuti isiannya.
+    const wakasek = aktor({
+      permissions: ["teaching_journal.manage", "teaching_journal.manage_all"],
+      idKaryawan: null,
+    });
+    const hasilSemua = await periksaSimpanJurnal(client, wakasek, {
+      id_presensi_mapel: "pm_budi_kini",
+      paraf_nama: "Wakasek Kurikulum",
+    });
+    expect(hasilSemua.parafNama).toBe("Wakasek Kurikulum");
+    await expect(
+      periksaSimpanJurnal(client, wakasek, {
+        id_presensi_mapel: "pm_andi_lama",
+        paraf_nama: "Wakasek Kurikulum",
+      }),
+    ).resolves.toEqual({ parafNama: "Wakasek Kurikulum" });
+
+    // Rebinding id_jurnal ke sesi lain ditolak untuk SEMUA role termasuk Superadmin.
+    const superadmin = aktor({ isSuperadmin: true });
+    await expect(
+      periksaSimpanJurnal(client, superadmin, {
+        id_jurnal: "jrn_budi",
+        id_presensi_mapel: "pm_andi_kini",
+        paraf_nama: "Superadmin",
+      }),
+    ).rejects.toThrow(PESAN_JURNAL_SESI_TIDAK_COCOK);
+  });
+});

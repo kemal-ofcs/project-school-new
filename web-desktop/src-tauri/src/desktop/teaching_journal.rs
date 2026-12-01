@@ -1,8 +1,16 @@
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
-use super::class_attendance::normalize_jam_ke;
-use super::{config::DesktopState, models::CommandError, storage, sync};
+use super::class_attendance::{
+    normalize_jam_ke, paraf_nama_efektif, pemilik_sesi_ditolak, tanggal_jurnal_ditolak,
+    BATAS_TANGGAL_PRESENSI_SQL, IZIN_JURNAL_SEMUA_GURU, PESAN_GURU_BELUM_TERTAUT,
+    PESAN_HAPUS_JURNAL_SENDIRI, PESAN_JURNAL_SENDIRI, PESAN_JURNAL_SESI_TIDAK_COCOK,
+};
+use super::{
+    config::DesktopState,
+    models::{CommandError, OperatorUser},
+    storage, sync,
+};
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or("").trim()
@@ -161,6 +169,152 @@ pub fn list_teaching_journals(
     Ok(json!(rows))
 }
 
+/// Cakupan simpan/sunting jurnal mengajar (T-63):
+/// 1. `id_jurnal` lama tidak boleh dipindahkan ke `id_presensi_mapel` lain.
+/// 2. Tanpa `teaching_journal.manage_all`, hanya guru pemilik sesi yang boleh
+///    mengisi/menyunting, tanggal sesi maksimal 7 hari lalu, dan `paraf_nama`
+///    dikunci ke nama guru pemilik sesi.
+/// Cermin `periksaSimpanJurnal` di `services/cakupan-guru.ts`.
+pub fn periksa_simpan_jurnal(
+    state: &DesktopState,
+    draft: &mut Value,
+    operator: &OperatorUser,
+) -> Result<(), CommandError> {
+    let conn = storage::database(&state.data_dir)?;
+    let id_presensi = text(draft, "id_presensi_mapel").to_owned();
+    let id_jurnal = text(draft, "id_jurnal").to_owned();
+    if !id_jurnal.is_empty() {
+        let sesi_lama: Option<String> = conn
+            .query_row(
+                "SELECT id_presensi_mapel FROM jurnal_mengajar WHERE id_jurnal = ?1 LIMIT 1;",
+                params![id_jurnal],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| CommandError::internal())?;
+        if let Some(lama) = sesi_lama {
+            if lama != id_presensi {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    PESAN_JURNAL_SESI_TIDAK_COCOK,
+                ));
+            }
+        }
+    }
+
+    let semua_guru = operator.is_superadmin
+        || operator
+            .permissions
+            .iter()
+            .any(|p| p == IZIN_JURNAL_SEMUA_GURU);
+    let sesi_row: Option<(String, String, String)> = conn
+        .query_row(
+            r#"
+            SELECT p.id_guru, p.tanggal, COALESCE(g.nama, '')
+            FROM presensi_mapel p
+            LEFT JOIN master_data g ON g.id_unik = p.id_guru
+            WHERE p.id_presensi_mapel = ?1
+            LIMIT 1;
+            "#,
+            params![id_presensi],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+
+    let Some((id_guru_pemilik, tanggal_sesi, nama_guru_sesi)) = sesi_row else {
+        if !semua_guru && operator.id_karyawan.as_deref().unwrap_or("").trim().is_empty() {
+            return Err(CommandError::new(
+                "DESKTOP_ACCESS_DENIED",
+                PESAN_GURU_BELUM_TERTAUT,
+            ));
+        }
+        return Ok(());
+    };
+
+    if !semua_guru {
+        if let Some(pesan) = pemilik_sesi_ditolak(
+            &id_guru_pemilik,
+            false,
+            operator.id_karyawan.as_deref(),
+            PESAN_JURNAL_SENDIRI,
+        ) {
+            return Err(CommandError::new("DESKTOP_ACCESS_DENIED", pesan));
+        }
+        let (hari_ini, batas_awal): (String, String) = conn
+            .query_row(BATAS_TANGGAL_PRESENSI_SQL, [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .map_err(|_| CommandError::internal())?;
+        if let Some(pesan) = tanggal_jurnal_ditolak(&tanggal_sesi, false, &hari_ini, &batas_awal) {
+            return Err(CommandError::new("VALIDATION_ERROR", pesan));
+        }
+    }
+
+    let isian_paraf = optional_text(draft, "paraf_nama");
+    let paraf_efektif = paraf_nama_efektif(
+        isian_paraf.as_deref(),
+        semua_guru,
+        Some(&nama_guru_sesi),
+        Some(&operator.nama_operator),
+    );
+    if let Some(objek) = draft.as_object_mut() {
+        objek.insert("paraf_nama".to_owned(), json!(paraf_efektif));
+    }
+    Ok(())
+}
+
+/// Cakupan hapus jurnal mengajar (T-63/T-64): tanpa izin semua guru, hanya
+/// jurnal milik sesi sendiri yang boleh dihapus. Cermin `periksaHapusJurnal`.
+pub fn periksa_hapus_jurnal(
+    state: &DesktopState,
+    id_jurnal: &str,
+    operator: &OperatorUser,
+) -> Result<(), CommandError> {
+    let semua_guru = operator.is_superadmin
+        || operator
+            .permissions
+            .iter()
+            .any(|p| p == IZIN_JURNAL_SEMUA_GURU);
+    if semua_guru {
+        return Ok(());
+    }
+    let sesi = operator.id_karyawan.as_deref().unwrap_or("").trim();
+    if sesi.is_empty() {
+        return Err(CommandError::new(
+            "DESKTOP_ACCESS_DENIED",
+            PESAN_GURU_BELUM_TERTAUT,
+        ));
+    }
+    let conn = storage::database(&state.data_dir)?;
+    let pemilik: Option<String> = conn
+        .query_row(
+            r#"
+            SELECT COALESCE(p.id_guru, '')
+            FROM jurnal_mengajar j
+            LEFT JOIN presensi_mapel p ON p.id_presensi_mapel = j.id_presensi_mapel
+            WHERE j.id_jurnal = ?1
+            LIMIT 1;
+            "#,
+            params![id_jurnal.trim()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    let Some(id_guru_pemilik) = pemilik else {
+        return Ok(());
+    };
+    if let Some(pesan) = pemilik_sesi_ditolak(
+        &id_guru_pemilik,
+        false,
+        Some(sesi),
+        PESAN_HAPUS_JURNAL_SENDIRI,
+    ) {
+        return Err(CommandError::new("DESKTOP_ACCESS_DENIED", pesan));
+    }
+    Ok(())
+}
+
 pub fn save_teaching_journal(
     state: &DesktopState,
     session_operator: &str,
@@ -192,6 +346,26 @@ pub fn save_teaching_journal(
         ));
     }
 
+    let draft_id = text(draft, "id_jurnal");
+    if !draft_id.is_empty() {
+        let sesi_lama: Option<String> = tx
+            .query_row(
+                "SELECT id_presensi_mapel FROM jurnal_mengajar WHERE id_jurnal = ?1 LIMIT 1;",
+                params![draft_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| CommandError::internal())?;
+        if let Some(lama) = sesi_lama {
+            if lama != id_presensi_mapel {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    PESAN_JURNAL_SESI_TIDAK_COCOK,
+                ));
+            }
+        }
+    }
+
     let existing_id: Option<String> = tx
         .query_row(
             "SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel = ?1 LIMIT 1;",
@@ -201,7 +375,6 @@ pub fn save_teaching_journal(
         .optional()
         .map_err(|_| CommandError::internal())?;
 
-    let draft_id = text(draft, "id_jurnal");
     let id = match (draft_id.is_empty(), existing_id) {
         (false, _) => draft_id.to_owned(),
         (true, Some(existing)) => existing,
@@ -493,6 +666,130 @@ mod tests {
 
         let after_del = get_teaching_journal(&state, "sesi_01").expect("get journal after delete");
         assert!(after_del.is_null());
+    }
+
+    fn operator_jurnal(
+        id_karyawan: Option<&str>,
+        izin: &[&str],
+        is_superadmin: bool,
+    ) -> OperatorUser {
+        OperatorUser {
+            id: 2,
+            kode_operator: "OP-02".to_owned(),
+            nama_operator: "Operator Guru".to_owned(),
+            username: "op_guru".to_owned(),
+            role: if is_superadmin { "Superadmin" } else { "Guru" }.to_owned(),
+            role_id: if is_superadmin { 1 } else { 2 },
+            role_key: if is_superadmin { "superadmin" } else { "guru" }.to_owned(),
+            is_superadmin,
+            permissions: izin.iter().map(|p| (*p).to_owned()).collect(),
+            permission_revision: 1,
+            require_scan_photo: false,
+            totp_enabled: false,
+            require_scan_ip_allowlist: false,
+            id_karyawan: id_karyawan.map(str::to_owned),
+            login_at: None,
+        }
+    }
+
+    #[test]
+    fn test_cakupan_jurnal_t63_dan_t64() {
+        let (_dir, state) = setup_test_state();
+        let conn = storage::database(&state.data_dir).expect("open db");
+        conn.execute_batch(
+            r#"
+            INSERT INTO master_data (
+                id_unik, kode_karyawan, nama, divisi, status_aktif, tanggal_daftar, id_shift
+            ) VALUES ('guru_02', 'G-02', 'Siti Aminah', 'Tenaga Pengajar', 'Aktif', '2026-01-01', 1);
+
+            INSERT INTO presensi_mapel (
+                id_presensi_mapel, id_tahun_ajaran, id_rombel, id_mapel, id_guru,
+                tanggal, jam_ke, materi_pokok, total_hadir, total_izin,
+                total_sakit, total_alfa, total_dispensasi, created_at, updated_at
+            ) VALUES
+                ('sesi_g1_kini', 'ta_2026_ganjil', 'rombel_10a', 'mapel_mtk', 'guru_01',
+                 date('now', '+7 hours'), '1', 'Hari ini', 35, 0, 0, 0, 0, datetime('now'), datetime('now')),
+                ('sesi_g1_lama', 'ta_2026_ganjil', 'rombel_10a', 'mapel_mtk', 'guru_01',
+                 date('now', '+7 hours', '-10 days'), '2', 'Lama', 35, 0, 0, 0, 0, datetime('now'), datetime('now')),
+                ('sesi_g2_kini', 'ta_2026_ganjil', 'rombel_10a', 'mapel_mtk', 'guru_02',
+                 date('now', '+7 hours'), '3', 'Milik guru 2', 35, 0, 0, 0, 0, datetime('now'), datetime('now'));
+            "#,
+        )
+        .expect("seed sessions");
+        drop(conn);
+
+        let guru_1 = operator_jurnal(Some("guru_01"), &["teaching_journal.manage"], false);
+        let wakasek = operator_jurnal(
+            None,
+            &["teaching_journal.manage", IZIN_JURNAL_SEMUA_GURU],
+            false,
+        );
+        let superadmin = operator_jurnal(None, &[], true);
+
+        // Guru 1 tidak boleh mengisi jurnal sesi milik Guru 2.
+        let mut draft_bajak = json!({
+            "id_presensi_mapel": "sesi_g2_kini",
+            "materi_disampaikan": "Coba bajak",
+            "paraf_nama": "Nama Palsu",
+        });
+        let err_bajak = periksa_simpan_jurnal(&state, &mut draft_bajak, &guru_1).unwrap_err();
+        assert_eq!(err_bajak.code, "DESKTOP_ACCESS_DENIED");
+        assert_eq!(err_bajak.message, PESAN_JURNAL_SENDIRI);
+
+        // Guru 1 tidak boleh mengisi jurnal sesi > 7 hari lalu.
+        let mut draft_lama = json!({
+            "id_presensi_mapel": "sesi_g1_lama",
+            "materi_disampaikan": "Terlambat isi",
+        });
+        let err_lama = periksa_simpan_jurnal(&state, &mut draft_lama, &guru_1).unwrap_err();
+        assert_eq!(err_lama.code, "VALIDATION_ERROR");
+
+        // Guru 1 mengisi jurnal sendiri hari ini: paraf_nama dipaksa ke nama guru sesi.
+        let mut draft_sendiri = json!({
+            "id_presensi_mapel": "sesi_g1_kini",
+            "materi_disampaikan": "Materi sah",
+            "paraf_nama": "Nama Palsu",
+        });
+        periksa_simpan_jurnal(&state, &mut draft_sendiri, &guru_1).expect("allow own journal");
+        assert_eq!(draft_sendiri["paraf_nama"], "Budi Santoso");
+
+        let saved = save_teaching_journal(&state, "op_guru", &draft_sendiri).expect("save journal");
+        let id_jurnal_g1 = saved["id_jurnal"].as_str().expect("id_jurnal").to_owned();
+
+        // Memindahkan id_jurnal yang sudah ada ke sesi lain ditolak untuk SEMUA role termasuk Superadmin.
+        let mut draft_rebind = json!({
+            "id_jurnal": id_jurnal_g1,
+            "id_presensi_mapel": "sesi_g2_kini",
+            "materi_disampaikan": "Pindah sesi",
+        });
+        let err_rebind =
+            periksa_simpan_jurnal(&state, &mut draft_rebind, &superadmin).unwrap_err();
+        assert_eq!(err_rebind.code, "VALIDATION_ERROR");
+        assert_eq!(err_rebind.message, PESAN_JURNAL_SESI_TIDAK_COCOK);
+
+        // Defense-in-depth di save_teaching_journal sendiri juga menolak rebinding.
+        let err_save_rebind = save_teaching_journal(&state, "admin", &draft_rebind).unwrap_err();
+        assert_eq!(err_save_rebind.code, "VALIDATION_ERROR");
+        assert_eq!(err_save_rebind.message, PESAN_JURNAL_SESI_TIDAK_COCOK);
+
+        // Wakasek dengan teaching_journal.manage_all boleh mengisi jurnal guru lain & paraf bebas.
+        let mut draft_wakasek = json!({
+            "id_presensi_mapel": "sesi_g2_kini",
+            "materi_disampaikan": "Diisi Wakasek",
+            "paraf_nama": "Wakasek Kurikulum",
+        });
+        periksa_simpan_jurnal(&state, &mut draft_wakasek, &wakasek).expect("allow manage_all");
+        assert_eq!(draft_wakasek["paraf_nama"], "Wakasek Kurikulum");
+        let saved_g2 =
+            save_teaching_journal(&state, "wakasek", &draft_wakasek).expect("save g2 journal");
+        let id_jurnal_g2 = saved_g2["id_jurnal"].as_str().expect("id_jurnal g2").to_owned();
+
+        // Guru 1 tidak boleh menghapus jurnal milik Guru 2, boleh menghapus miliknya sendiri.
+        let err_hapus = periksa_hapus_jurnal(&state, &id_jurnal_g2, &guru_1).unwrap_err();
+        assert_eq!(err_hapus.code, "DESKTOP_ACCESS_DENIED");
+        assert_eq!(err_hapus.message, PESAN_HAPUS_JURNAL_SENDIRI);
+        assert!(periksa_hapus_jurnal(&state, &id_jurnal_g1, &guru_1).is_ok());
+        assert!(periksa_hapus_jurnal(&state, &id_jurnal_g2, &wakasek).is_ok());
     }
 }
 

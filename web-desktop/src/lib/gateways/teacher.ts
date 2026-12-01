@@ -30,13 +30,22 @@ export interface GuruInput {
   is_edit?: boolean;
 }
 
-export async function getDaftarGuru() {
+/**
+ * `ringkas: true` hanya mengembalikan `{ id_guru, nama, status_aktif }` tanpa
+ * `token_absensi`, `qr_code`, atau kontak pribadi, sehingga aman dipakai role
+ * yang hanya memegang izin Presensi KBM atau Jurnal Mengajar.
+ */
+export async function getDaftarGuru(options?: { ringkas?: boolean }) {
+  const ringkas = options?.ringkas === true;
   if (isDesktopRuntime()) {
-    return invokeDesktop<Record<string, unknown>[]>("desktop_get_teachers");
+    return invokeDesktop<Record<string, unknown>[]>(
+      "desktop_get_teachers",
+      ringkas ? { ringkas: true } : undefined,
+    );
   }
   const response = await requestWebApi<{
     teachers: Record<string, unknown>[];
-  }>("/api/teachers/query", "POST");
+  }>("/api/teachers/query", "POST", ringkas ? { ringkas: true } : undefined);
   return response.teachers;
 }
 

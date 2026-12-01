@@ -215,6 +215,8 @@ describe("dynamic RBAC migration", () => {
       77,
       // v78 — basis persentase komponen payroll & `master_data.created_at`.
       78,
+      // v79 — izin `teaching_journal.manage_all` untuk cakupan jurnal mengajar.
+      79,
     ]);
 
     const sessionColumns = await client.execute(

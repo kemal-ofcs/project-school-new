@@ -2503,7 +2503,15 @@ fn tolak_bukan_superadmin(operator: &OperatorUser) -> Result<(), CommandError> {
 
 #[tauri::command]
 pub fn desktop_get_academic_years(state: State<'_, MobileState>) -> Result<Value, CommandError> {
-    require_permission(&state, "academic.view")?;
+    require_any_permission(
+        &state,
+        &[
+            "academic.view",
+            "class_attendance.view",
+            "teaching_journal.view",
+            "grades.view",
+        ],
+    )?;
     academic::list_academic_years(&state)
 }
 
@@ -2594,7 +2602,15 @@ pub fn desktop_get_academic_classes(
     state: State<'_, MobileState>,
     id_tahun_ajaran: Option<String>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "academic.view")?;
+    require_any_permission(
+        &state,
+        &[
+            "academic.view",
+            "class_attendance.view",
+            "teaching_journal.view",
+            "grades.view",
+        ],
+    )?;
     academic::list_academic_classes(&state, id_tahun_ajaran.as_deref())
 }
 
@@ -2620,7 +2636,15 @@ pub fn desktop_delete_academic_class(
 pub fn desktop_get_academic_subjects(
     state: State<'_, MobileState>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "academic.view")?;
+    require_any_permission(
+        &state,
+        &[
+            "academic.view",
+            "class_attendance.view",
+            "teaching_journal.view",
+            "grades.view",
+        ],
+    )?;
     academic::list_academic_subjects(&state)
 }
 
@@ -2649,7 +2673,14 @@ pub fn desktop_get_teaching_schedules(
     state: State<'_, MobileState>,
     filter: Option<Value>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "academic.view")?;
+    require_any_permission(
+        &state,
+        &[
+            "academic.view",
+            "class_attendance.view",
+            "teaching_journal.view",
+        ],
+    )?;
     academic::list_teaching_schedules(&state, &filter.unwrap_or(Value::Null))
 }
 
@@ -2703,7 +2734,21 @@ pub fn desktop_delete_academic_assignment(
 }
 
 #[tauri::command]
-pub fn desktop_get_teachers(state: State<'_, MobileState>) -> Result<Value, CommandError> {
+pub fn desktop_get_teachers(
+    state: State<'_, MobileState>,
+    ringkas: Option<bool>,
+) -> Result<Value, CommandError> {
+    if ringkas == Some(true) {
+        require_any_permission(
+            &state,
+            &[
+                "teachers.view",
+                "class_attendance.view",
+                "teaching_journal.view",
+            ],
+        )?;
+        return academic::list_teacher_options(&state);
+    }
     require_permission(&state, "teachers.view")?;
     academic::list_teachers(&state)
 }
@@ -2809,7 +2854,7 @@ pub fn desktop_get_class_attendance_sessions(
     state: State<'_, MobileState>,
     params: Option<Value>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "class_attendance.view")?;
+    require_any_permission(&state, &["class_attendance.view", "teaching_journal.view"])?;
     class_attendance::list_class_attendance_sessions(&state, &params.unwrap_or(Value::Null))
 }
 
@@ -2843,6 +2888,7 @@ pub fn desktop_save_class_attendance(
         &operator,
         class_attendance::IZIN_PRESENSI_SEMUA_GURU,
     )?;
+    class_attendance::periksa_sunting_presensi(&state, &draft, &operator)?;
     class_attendance::periksa_tanggal_presensi(&state, &draft, &operator)?;
     class_attendance::save_class_attendance(&state, &draft)
 }
@@ -2865,10 +2911,17 @@ pub fn desktop_save_class_attendance_gabungan(
     class_attendance::save_class_attendance_gabungan(&state, &drafts)
 }
 
-/// Jadwal bel sekolah. Dibaca layar presensi, jadi cukup butuh SESI.
+/// Jadwal bel sekolah. Dibaca layar presensi dan jurnal, termasuk role kustom.
 #[tauri::command]
 pub fn desktop_get_lesson_periods(state: State<'_, MobileState>) -> Result<Value, CommandError> {
-    require_permission(&state, "home.view")?;
+    require_any_permission(
+        &state,
+        &[
+            "home.view",
+            "class_attendance.view",
+            "teaching_journal.view",
+        ],
+    )?;
     class_attendance::list_lesson_periods(&state)
 }
 
@@ -2894,14 +2947,20 @@ pub async fn desktop_delete_lesson_period(
     Ok(hasil)
 }
 
-/// Pengaturan jam pelajaran. Dibaca layar presensi, jadi cukup butuh SESI —
-/// gurunya harus tahu berapa jam pelajaran yang tersedia sebelum menyimpan.
+/// Pengaturan jam pelajaran. Dibaca layar presensi dan jurnal, termasuk role kustom.
 #[tauri::command]
 pub fn desktop_get_jp_settings(
     state: State<'_, MobileState>,
     id_unit: Option<String>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "home.view")?;
+    require_any_permission(
+        &state,
+        &[
+            "home.view",
+            "class_attendance.view",
+            "teaching_journal.view",
+        ],
+    )?;
     class_attendance::get_jp_settings(&state, id_unit.as_deref())
 }
 
@@ -2924,7 +2983,8 @@ pub fn desktop_delete_class_attendance(
     state: State<'_, MobileState>,
     id_presensi_mapel: String,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "class_attendance.delete")?;
+    let operator = require_permission(&state, "class_attendance.delete")?;
+    class_attendance::periksa_hapus_presensi(&state, &id_presensi_mapel, &operator)?;
     class_attendance::delete_class_attendance(&state, &id_presensi_mapel)
 }
 
@@ -2973,9 +3033,10 @@ pub fn desktop_list_teaching_journals(
 #[tauri::command]
 pub fn desktop_save_teaching_journal(
     state: State<'_, MobileState>,
-    draft: Value,
+    mut draft: Value,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "teaching_journal.manage")?;
+    teaching_journal::periksa_simpan_jurnal(&state, &mut draft, &operator)?;
     teaching_journal::save_teaching_journal(&state, &operator.username, &draft)
 }
 
@@ -2984,7 +3045,8 @@ pub fn desktop_delete_teaching_journal(
     state: State<'_, MobileState>,
     id_jurnal: String,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "teaching_journal.delete")?;
+    let operator = require_permission(&state, "teaching_journal.delete")?;
+    teaching_journal::periksa_hapus_jurnal(&state, &id_jurnal, &operator)?;
     teaching_journal::delete_teaching_journal(&state, &id_jurnal)
 }
 

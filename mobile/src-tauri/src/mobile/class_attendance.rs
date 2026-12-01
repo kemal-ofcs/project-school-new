@@ -1142,8 +1142,16 @@ pub fn get_roster_for_attendance(
 /// Izin mencatat presensi atas nama guru mana pun. Kembar
 /// `IZIN_PRESENSI_SEMUA_GURU` di `validations/cakupan-guru.ts`.
 pub const IZIN_PRESENSI_SEMUA_GURU: &str = "class_attendance.manage_all";
+/// Izin mengisi/menyunting jurnal untuk sesi guru mana pun. Kembar
+/// `IZIN_JURNAL_SEMUA_GURU` di `validations/cakupan-guru.ts`.
+pub const IZIN_JURNAL_SEMUA_GURU: &str = "teaching_journal.manage_all";
 pub const PESAN_GURU_BELUM_TERTAUT: &str = "Akun ini belum tertaut ke data guru. Mintalah admin menautkannya, atau memberi izin mengisi untuk semua guru.";
 pub const PESAN_ATAS_NAMA_SENDIRI: &str = "Presensi dan nilai hanya bisa dicatat atas nama Anda sendiri.";
+pub const PESAN_SUNTING_PRESENSI_SENDIRI: &str = "Sesi presensi hanya bisa disunting oleh guru pemilik sesi atau pemegang izin untuk semua guru.";
+pub const PESAN_HAPUS_PRESENSI_SENDIRI: &str = "Sesi presensi hanya bisa dihapus oleh guru pemilik sesi atau pemegang izin untuk semua guru.";
+pub const PESAN_JURNAL_SENDIRI: &str = "Jurnal mengajar hanya bisa diisi atau diubah oleh guru pemilik sesi.";
+pub const PESAN_HAPUS_JURNAL_SENDIRI: &str = "Jurnal mengajar hanya bisa dihapus oleh guru pemilik sesi atau pemegang izin untuk semua guru.";
+pub const PESAN_JURNAL_SESI_TIDAK_COCOK: &str = "ID jurnal sudah tertaut ke sesi presensi lain dan tidak dapat dipindahkan.";
 
 /// `id_guru` yang dipakai menyimpan. Pemegang izin semua guru memakai isian
 /// apa adanya; selain itu isian harus kosong atau sama dengan akun sendiri.
@@ -1171,9 +1179,11 @@ pub fn id_guru_efektif(
 
 /// Hari ini dan batas paling lama (7 hari lalu), WIB. Kembar
 /// `BATAS_TANGGAL_PRESENSI_SQL` di `validations/cakupan-guru.ts`.
-const BATAS_TANGGAL_PRESENSI_SQL: &str = "SELECT date('now', '+7 hours') AS hari_ini, date('now', '+7 hours', '-7 days') AS batas_awal;";
+pub(crate) const BATAS_TANGGAL_PRESENSI_SQL: &str = "SELECT date('now', '+7 hours') AS hari_ini, date('now', '+7 hours', '-7 days') AS batas_awal;";
 pub const PESAN_TANGGAL_MASA_DEPAN: &str = "Presensi tidak bisa dicatat untuk tanggal yang belum tiba.";
 pub const PESAN_TANGGAL_TERLALU_LAMA: &str = "Presensi lebih dari 7 hari lalu hanya bisa dicatat pemegang izin untuk semua guru.";
+pub const PESAN_TANGGAL_JURNAL_MASA_DEPAN: &str = "Jurnal mengajar tidak bisa diisi untuk tanggal sesi yang belum tiba.";
+pub const PESAN_TANGGAL_JURNAL_TERLALU_LAMA: &str = "Jurnal mengajar untuk sesi lebih dari 7 hari lalu hanya bisa diisi pemegang izin untuk semua guru.";
 
 /// Tanpa izin semua guru, tanggal presensi tidak boleh di masa depan dan tidak
 /// lebih lama dari 7 hari (T-36): sesi fiktif tanggal lampau tetap memberi
@@ -1195,6 +1205,71 @@ pub fn tanggal_presensi_ditolak(
         return Some(PESAN_TANGGAL_TERLALU_LAMA);
     }
     None
+}
+
+/// Tanpa izin semua guru, jurnal mengajar hanya bisa diisi untuk sesi hari ini
+/// s.d. 7 hari lalu (T-63). Cermin `tanggalJurnalDitolak`, vektor sama.
+pub fn tanggal_jurnal_ditolak(
+    tanggal: &str,
+    semua_guru: bool,
+    hari_ini: &str,
+    batas_awal: &str,
+) -> Option<&'static str> {
+    if semua_guru {
+        return None;
+    }
+    let tanggal = tanggal.trim();
+    if tanggal > hari_ini {
+        return Some(PESAN_TANGGAL_JURNAL_MASA_DEPAN);
+    }
+    if tanggal < batas_awal {
+        return Some(PESAN_TANGGAL_JURNAL_TERLALU_LAMA);
+    }
+    None
+}
+
+/// Pemeriksaan kepemilikan sesi/jurnal yang sudah tersimpan (T-62, T-63, T-64).
+/// Cermin `pemilikSesiDitolak`, vektor sama.
+pub fn pemilik_sesi_ditolak(
+    id_guru_pemilik: &str,
+    semua_guru: bool,
+    id_karyawan_sesi: Option<&str>,
+    pesan_bukan_pemilik: &'static str,
+) -> Option<&'static str> {
+    if semua_guru {
+        return None;
+    }
+    let sesi = id_karyawan_sesi.unwrap_or("").trim();
+    if sesi.is_empty() {
+        return Some(PESAN_GURU_BELUM_TERTAUT);
+    }
+    if id_guru_pemilik.trim() != sesi {
+        return Some(pesan_bukan_pemilik);
+    }
+    None
+}
+
+/// Nama penandatangan jurnal efektif (T-63). Cermin `parafNamaEfektif`,
+/// vektor sama.
+pub fn paraf_nama_efektif(
+    isian: Option<&str>,
+    semua_guru: bool,
+    nama_guru_sesi: Option<&str>,
+    nama_operator_sesi: Option<&str>,
+) -> Option<String> {
+    if semua_guru {
+        return isian
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+    }
+    if let Some(nama) = nama_guru_sesi.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(nama.to_owned());
+    }
+    nama_operator_sesi
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 /// Terapkan `tanggal_presensi_ditolak` dengan jam database lokal. Di
@@ -1231,6 +1306,100 @@ pub fn cakupkan_draft(
         .map_err(|pesan| CommandError::new("VALIDATION_ERROR", pesan))?;
     if let Some(objek) = draft.as_object_mut() {
         objek.insert("id_guru".to_owned(), json!(id_guru));
+    }
+    Ok(())
+}
+
+/// Cakupan sunting sesi presensi lama (T-62): tanpa izin semua guru, sesi yang
+/// sudah tersimpan hanya bisa disunting pemilik aslinya dan selama tanggal
+/// aslinya masih dalam jendela 7 hari. Cermin `periksaSuntingPresensi` TS.
+pub fn periksa_sunting_presensi(
+    state: &MobileState,
+    draft: &Value,
+    operator: &super::models::OperatorUser,
+) -> Result<(), CommandError> {
+    let semua = operator.is_superadmin
+        || operator
+            .permissions
+            .iter()
+            .any(|p| p == IZIN_PRESENSI_SEMUA_GURU);
+    if semua {
+        return Ok(());
+    }
+    let id = text(draft, "id_presensi_mapel");
+    if id.is_empty() {
+        return Ok(());
+    }
+    let conn = storage::database(&state.data_dir)?;
+    let lama: Option<(String, String)> = conn
+        .query_row(
+            "SELECT id_guru, tanggal FROM presensi_mapel WHERE id_presensi_mapel = ?1 LIMIT 1;",
+            params![id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    let Some((id_guru_lama, tanggal_lama)) = lama else {
+        return Ok(());
+    };
+    if let Some(pesan) = pemilik_sesi_ditolak(
+        &id_guru_lama,
+        false,
+        operator.id_karyawan.as_deref(),
+        PESAN_SUNTING_PRESENSI_SENDIRI,
+    ) {
+        return Err(CommandError::new("DESKTOP_ACCESS_DENIED", pesan));
+    }
+    let (hari_ini, batas_awal): (String, String) = conn
+        .query_row(BATAS_TANGGAL_PRESENSI_SQL, [], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|_| CommandError::internal())?;
+    if let Some(pesan) = tanggal_presensi_ditolak(&tanggal_lama, false, &hari_ini, &batas_awal) {
+        return Err(CommandError::new("VALIDATION_ERROR", pesan));
+    }
+    Ok(())
+}
+
+/// Cakupan hapus sesi presensi (T-64): tanpa izin semua guru, hanya sesi milik
+/// sendiri yang boleh dihapus. Cermin `periksaHapusPresensi` TS.
+pub fn periksa_hapus_presensi(
+    state: &MobileState,
+    id_presensi_mapel: &str,
+    operator: &super::models::OperatorUser,
+) -> Result<(), CommandError> {
+    let semua = operator.is_superadmin
+        || operator
+            .permissions
+            .iter()
+            .any(|p| p == IZIN_PRESENSI_SEMUA_GURU);
+    if semua {
+        return Ok(());
+    }
+    let sesi = operator.id_karyawan.as_deref().unwrap_or("").trim();
+    if sesi.is_empty() {
+        return Err(CommandError::new(
+            "DESKTOP_ACCESS_DENIED",
+            PESAN_GURU_BELUM_TERTAUT,
+        ));
+    }
+    let conn = storage::database(&state.data_dir)?;
+    let lama: Option<String> = conn
+        .query_row(
+            "SELECT id_guru FROM presensi_mapel WHERE id_presensi_mapel = ?1 LIMIT 1;",
+            params![id_presensi_mapel.trim()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    let Some(id_guru_lama) = lama else {
+        return Ok(());
+    };
+    if let Some(pesan) = pemilik_sesi_ditolak(
+        &id_guru_lama,
+        false,
+        Some(sesi),
+        PESAN_HAPUS_PRESENSI_SENDIRI,
+    ) {
+        return Err(CommandError::new("DESKTOP_ACCESS_DENIED", pesan));
     }
     Ok(())
 }
@@ -2764,5 +2933,228 @@ mod tests_presensi_gabungan {
             Some(format!("Presensi gabungan paling banyak {MAKS_ROMBEL_GABUNGAN} rombel."))
         );
         assert_eq!(periksa_presensi_gabungan(&lebih[..MAKS_ROMBEL_GABUNGAN]), None);
+    }
+}
+
+#[cfg(test)]
+mod tests_cakupan_guru_t62 {
+    use super::super::models::OperatorUser;
+    use super::{
+        paraf_nama_efektif, pemilik_sesi_ditolak, periksa_hapus_presensi, periksa_sunting_presensi,
+        storage, tanggal_jurnal_ditolak, MobileState, IZIN_PRESENSI_SEMUA_GURU,
+        PESAN_GURU_BELUM_TERTAUT, PESAN_HAPUS_PRESENSI_SENDIRI, PESAN_JURNAL_SENDIRI,
+        PESAN_SUNTING_PRESENSI_SENDIRI, PESAN_TANGGAL_JURNAL_MASA_DEPAN,
+        PESAN_TANGGAL_JURNAL_TERLALU_LAMA, PESAN_TANGGAL_TERLALU_LAMA,
+    };
+    use serde_json::json;
+    use tempfile::tempdir;
+
+    fn operator_uji(
+        id_karyawan: Option<&str>,
+        izin: &[&str],
+        is_superadmin: bool,
+    ) -> OperatorUser {
+        OperatorUser {
+            id: 1,
+            kode_operator: "OP-01".to_owned(),
+            nama_operator: "Operator Uji".to_owned(),
+            username: "uji".to_owned(),
+            role: if is_superadmin { "Superadmin" } else { "Guru" }.to_owned(),
+            role_id: if is_superadmin { 1 } else { 2 },
+            role_key: if is_superadmin { "superadmin" } else { "guru" }.to_owned(),
+            is_superadmin,
+            permissions: izin.iter().map(|p| (*p).to_owned()).collect(),
+            permission_revision: 1,
+            require_scan_photo: false,
+            totp_enabled: false,
+            require_scan_ip_allowlist: false,
+            id_karyawan: id_karyawan.map(str::to_owned),
+            login_at: None,
+        }
+    }
+
+    fn state_uji() -> (tempfile::TempDir, MobileState) {
+        let dir = tempdir().expect("create tempdir");
+        storage::initialize(dir.path()).expect("init db");
+        let state = MobileState {
+            server_origin: std::sync::RwLock::new("http://localhost:3000".to_owned()),
+            offline_max_age_hours: 24,
+            data_dir: dir.path().to_path_buf(),
+            http: reqwest::Client::new(),
+            turso_config: std::sync::RwLock::new(None),
+            session: std::sync::Mutex::new(None),
+            vault_lock: std::sync::Mutex::new(()),
+        };
+        let conn = storage::database(&state.data_dir).expect("open db");
+        conn.execute_batch(
+            r#"
+            INSERT INTO akademik_tahun_ajaran (
+                id_tahun_ajaran, nama_tahun, semester, tanggal_mulai, tanggal_selesai, is_aktif, created_at, updated_at
+            ) VALUES ('ta_1', '2026/2027', 'Ganjil', '2026-07-01', '2026-12-31', 1, '2026-07-01', '2026-07-01');
+            INSERT INTO akademik_rombel (
+                id_rombel, id_tahun_ajaran, tingkat, nama_rombel, kapasitas, is_aktif
+            ) VALUES ('rom_1', 'ta_1', 10, 'X-A', 36, 1);
+            INSERT INTO akademik_mapel (
+                id_mapel, kode_mapel, nama_mapel, beban_jam, kkm, is_aktif
+            ) VALUES ('map_1', 'MTK', 'Matematika', 4, 75, 1);
+            INSERT INTO master_data (
+                id_unik, kode_karyawan, nama, divisi, status_aktif, tanggal_daftar, id_shift
+            ) VALUES
+                ('G1', 'G-01', 'Guru Satu', 'Guru', 'Aktif', '2026-01-01', 1),
+                ('G2', 'G-02', 'Guru Dua', 'Guru', 'Aktif', '2026-01-01', 1);
+            INSERT INTO presensi_mapel (
+                id_presensi_mapel, id_tahun_ajaran, id_rombel, id_mapel, id_guru,
+                tanggal, jam_ke, total_hadir, total_izin, total_sakit, total_alfa, total_dispensasi,
+                created_at, updated_at
+            ) VALUES
+                ('sesi_g1_baru', 'ta_1', 'rom_1', 'map_1', 'G1', date('now', '+7 hours'), '1', 1, 0, 0, 0, 0, datetime('now'), datetime('now')),
+                ('sesi_g1_lama', 'ta_1', 'rom_1', 'map_1', 'G1', date('now', '+7 hours', '-10 days'), '2', 1, 0, 0, 0, 0, datetime('now'), datetime('now')),
+                ('sesi_g2_baru', 'ta_1', 'rom_1', 'map_1', 'G2', date('now', '+7 hours'), '3', 1, 0, 0, 0, 0, datetime('now'), datetime('now'));
+            "#,
+        )
+        .expect("seed presensi_mapel");
+        (dir, state)
+    }
+
+    /// Vektor kembar `pemilikSesiDitolak` di `validations/cakupan-guru.test.ts`.
+    #[test]
+    fn pemilik_sesi_ditolak_kembar() {
+        let kasus = [
+            ("G2", true, Some("G1"), None),
+            ("G2", true, None, None),
+            ("G1", false, Some("G1"), None),
+            (" G1 ", false, Some("G1 "), None),
+            ("G2", false, Some("G1"), Some(PESAN_JURNAL_SENDIRI)),
+            ("G1", false, None, Some(PESAN_GURU_BELUM_TERTAUT)),
+            ("G1", false, Some("   "), Some(PESAN_GURU_BELUM_TERTAUT)),
+        ];
+        for (pemilik, semua, sesi, hasil) in kasus {
+            assert_eq!(
+                pemilik_sesi_ditolak(pemilik, semua, sesi, PESAN_JURNAL_SENDIRI),
+                hasil,
+                "{pemilik:?}/{semua}/{sesi:?}"
+            );
+        }
+    }
+
+    /// Vektor kembar `tanggalJurnalDitolak` di `validations/cakupan-guru.test.ts`.
+    #[test]
+    fn tanggal_jurnal_ditolak_kembar() {
+        let (h, b) = ("2026-11-29", "2026-11-22");
+        let kasus = [
+            (h, false, None),
+            (b, false, None),
+            (" 2026-11-25 ", false, None),
+            ("2026-11-30", false, Some(PESAN_TANGGAL_JURNAL_MASA_DEPAN)),
+            ("2026-11-21", false, Some(PESAN_TANGGAL_JURNAL_TERLALU_LAMA)),
+            ("2026-01-01", true, None),
+            ("2027-01-01", true, None),
+        ];
+        for (tanggal, semua, hasil) in kasus {
+            assert_eq!(
+                tanggal_jurnal_ditolak(tanggal, semua, h, b),
+                hasil,
+                "{tanggal}/{semua}"
+            );
+        }
+    }
+
+    /// Vektor kembar `parafNamaEfektif` di `validations/cakupan-guru.test.ts`.
+    #[test]
+    fn paraf_nama_efektif_kembar() {
+        let kasus = [
+            (Some("Nama Bebas"), true, Some("Budi"), Some("Admin"), Some("Nama Bebas")),
+            (Some("  "), true, Some("Budi"), Some("Admin"), None),
+            (
+                Some("Nama Palsu"),
+                false,
+                Some("Budi Santoso"),
+                Some("Operator Budi"),
+                Some("Budi Santoso"),
+            ),
+            (
+                Some("Nama Palsu"),
+                false,
+                Some("  "),
+                Some("Operator Budi"),
+                Some("Operator Budi"),
+            ),
+            (Some("Nama Palsu"), false, None, None, None),
+        ];
+        for (isian, semua, nama_guru, nama_op, hasil) in kasus {
+            assert_eq!(
+                paraf_nama_efektif(isian, semua, nama_guru, nama_op).as_deref(),
+                hasil,
+                "{isian:?}/{semua}/{nama_guru:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn periksa_sunting_dan_hapus_presensi_menolak_pembajakan() {
+        let (_dir, state) = state_uji();
+        let guru_1 = operator_uji(Some("G1"), &["class_attendance.manage"], false);
+        let tak_tertaut = operator_uji(None, &["class_attendance.manage"], false);
+        let wakasek = operator_uji(
+            None,
+            &["class_attendance.manage", IZIN_PRESENSI_SEMUA_GURU],
+            false,
+        );
+
+        // Sunting sesi milik sendiri hari ini: boleh.
+        assert!(periksa_sunting_presensi(
+            &state,
+            &json!({ "id_presensi_mapel": "sesi_g1_baru" }),
+            &guru_1
+        )
+        .is_ok());
+
+        // Bajak sesi guru lain (T-62): ditolak.
+        let err = periksa_sunting_presensi(
+            &state,
+            &json!({ "id_presensi_mapel": "sesi_g2_baru" }),
+            &guru_1,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "DESKTOP_ACCESS_DENIED");
+        assert_eq!(err.message, PESAN_SUNTING_PRESENSI_SENDIRI);
+
+        // Sunting sesi sendiri yang lebih dari 7 hari lalu: ditolak.
+        let err_lama = periksa_sunting_presensi(
+            &state,
+            &json!({ "id_presensi_mapel": "sesi_g1_lama" }),
+            &guru_1,
+        )
+        .unwrap_err();
+        assert_eq!(err_lama.code, "VALIDATION_ERROR");
+        assert_eq!(err_lama.message, PESAN_TANGGAL_TERLALU_LAMA);
+
+        // Pemegang class_attendance.manage_all bebas menyunting sesi lama & guru lain.
+        assert!(periksa_sunting_presensi(
+            &state,
+            &json!({ "id_presensi_mapel": "sesi_g2_baru" }),
+            &wakasek
+        )
+        .is_ok());
+        assert!(periksa_sunting_presensi(
+            &state,
+            &json!({ "id_presensi_mapel": "sesi_g1_lama" }),
+            &wakasek
+        )
+        .is_ok());
+
+        // Hapus sesi guru lain (T-64): ditolak.
+        let err_hapus = periksa_hapus_presensi(&state, "sesi_g2_baru", &guru_1).unwrap_err();
+        assert_eq!(err_hapus.code, "DESKTOP_ACCESS_DENIED");
+        assert_eq!(err_hapus.message, PESAN_HAPUS_PRESENSI_SENDIRI);
+
+        // Akun tak tertaut tanpa manage_all ditolak saat hapus.
+        let err_taut = periksa_hapus_presensi(&state, "sesi_g1_baru", &tak_tertaut).unwrap_err();
+        assert_eq!(err_taut.code, "DESKTOP_ACCESS_DENIED");
+        assert_eq!(err_taut.message, PESAN_GURU_BELUM_TERTAUT);
+
+        // Hapus sesi sendiri & hapus oleh pemegang manage_all: boleh.
+        assert!(periksa_hapus_presensi(&state, "sesi_g1_baru", &guru_1).is_ok());
+        assert!(periksa_hapus_presensi(&state, "sesi_g2_baru", &wakasek).is_ok());
     }
 }
