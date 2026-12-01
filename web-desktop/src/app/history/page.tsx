@@ -24,6 +24,12 @@ import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 import { formatDisplayDate } from "@/lib/utils/date-display";
 import { nadaStat } from "@/lib/utils/stat-card";
+import {
+  getActiveHistoryDatePreset,
+  getHistoryDateRange,
+  getOperationalToday,
+  type HistoryDatePreset,
+} from "./date-presets";
 
 // Satu halaman untuk KEDUA tab. Angka ini soal berapa baris yang dibawa satu
 // balasan, bukan selera tampilan: rekap harian bertambah satu baris per
@@ -36,20 +42,12 @@ const BARIS_PER_HALAMAN = 500;
 // tak berujung yang membekukan antarmuka.
 const MAKS_HALAMAN_EKSPOR = 200;
 
-function today() {
-  return new Date().toLocaleDateString("en-CA");
-}
-
-function getRelativeDate(offsetDays: number) {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return d.toLocaleDateString("en-CA");
-}
-
-function getFirstDayOfMonth() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
-}
+const DATE_PRESET_OPTIONS: readonly { id: HistoryDatePreset; label: string }[] =
+  [
+    { id: "today", label: "Hari Ini" },
+    { id: "last7Days", label: "7 Hari Terakhir" },
+    { id: "thisMonth", label: "Bulan Ini" },
+  ];
 
 function formatDisplayDateTime(dtStr: unknown): string {
   if (!dtStr || typeof dtStr !== "string") return "-";
@@ -103,8 +101,21 @@ export default function HistoryPage() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [tab, setTab] = useState<"scan" | "daily">("scan");
-  const [tanggalMulai, setTanggalMulai] = useState(today);
-  const [tanggalSelesai, setTanggalSelesai] = useState(today);
+  const [tanggalMulai, setTanggalMulai] = useState(() => getOperationalToday());
+  const [tanggalSelesai, setTanggalSelesai] = useState(() =>
+    getOperationalToday(),
+  );
+  const activeDatePreset = getActiveHistoryDatePreset(
+    tanggalMulai,
+    tanggalSelesai,
+    getOperationalToday(),
+  );
+  const applyDatePreset = (preset: HistoryDatePreset) => {
+    const range = getHistoryDateRange(preset, getOperationalToday());
+    setTanggalMulai(range.tanggalMulai);
+    setTanggalSelesai(range.tanggalSelesai);
+    setPage(0);
+  };
   const [search, setSearch] = useState("");
   // Debounce search 300 ms agar filteredRows tidak dikalkulasi ulang setiap keystroke
   const debouncedSearch = useDebounce(search, 300);
@@ -852,53 +863,21 @@ export default function HistoryPage() {
 
           {/* Quick Date Presets */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setTanggalMulai(today());
-                setTanggalSelesai(today());
-                setPage(0);
-              }}
-              className={`px-3 py-1.5 rounded-lg border font-semibold transition ${
-                tanggalMulai === today() && tanggalSelesai === today()
-                  ? "bg-sky-700 text-on-accent border-sky-600"
-                  : "bg-slate-950 text-slate-400 border-slate-800 hover:bg-slate-800"
-              }`}
-            >
-              Hari Ini
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTanggalMulai(getRelativeDate(-6));
-                setTanggalSelesai(today());
-                setPage(0);
-              }}
-              className={`px-3 py-1.5 rounded-lg border font-semibold transition ${
-                tanggalMulai === getRelativeDate(-6) &&
-                tanggalSelesai === today()
-                  ? "bg-sky-700 text-on-accent border-sky-600"
-                  : "bg-slate-950 text-slate-400 border-slate-800 hover:bg-slate-800"
-              }`}
-            >
-              7 Hari Terakhir
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTanggalMulai(getFirstDayOfMonth());
-                setTanggalSelesai(today());
-                setPage(0);
-              }}
-              className={`px-3 py-1.5 rounded-lg border font-semibold transition ${
-                tanggalMulai === getFirstDayOfMonth() &&
-                tanggalSelesai === today()
-                  ? "bg-sky-700 text-on-accent border-sky-600"
-                  : "bg-slate-950 text-slate-400 border-slate-800 hover:bg-slate-800"
-              }`}
-            >
-              Bulan Ini
-            </button>
+            {DATE_PRESET_OPTIONS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={activeDatePreset === preset.id}
+                onClick={() => applyDatePreset(preset.id)}
+                className={`px-3 py-1.5 rounded-lg border font-semibold transition ${
+                  activeDatePreset === preset.id
+                    ? "bg-sky-700 text-on-accent border-sky-600"
+                    : "bg-slate-950 text-slate-400 border-slate-800 hover:bg-slate-800"
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
         </div>
 
