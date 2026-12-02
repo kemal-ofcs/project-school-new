@@ -5,8 +5,10 @@ import {
   komponenPersen,
   komponenRapel,
   labelRapel,
+  pilihIdRapel,
   type SlipBeku,
   statusRapel,
+  tunjanganNonPersen,
   validateAlasanBatal,
   validateRentang,
 } from "./payroll-rapel";
@@ -60,28 +62,64 @@ describe("hitungRapel", () => {
   test("tarif sama = nol", () => {
     expect(hitungRapel(SLIP_A, 20_000, 20_000).jumlah).toBe(0);
   });
+
+  test("komponen persen basis GROSS dihitung 3 tahap (A2-47)", () => {
+    const slipGross: SlipBeku = {
+      regular_hours: 100,
+      overtime_index: 0,
+      holiday_overtime_index: 0,
+      bruto_tetap: 500_000,
+      komponen_persen: [
+        { category: "ALLOWANCE", rate: 10, basis_persen: "GROSS" },
+        { category: "DEDUCTION", rate: 5, basis_persen: "GROSS" },
+      ],
+    };
+    // Rate 10_000 -> pokok 1_000_000, brutoSementara 1_500_000, tunj 150_000, brutoAkhir 1_650_000, pot 82_500, komp = 67_500
+    // Rate 12_000 -> pokok 1_200_000, brutoSementara 1_700_000, tunj 170_000, brutoAkhir 1_870_000, pot 93_500, komp = 76_500
+    // Selisih pokok = 200_000, selisih komponen = 9_000, jumlah = 209_000
+    expect(hitungRapel(slipGross, 10_000, 12_000)).toEqual({
+      selisih_pokok: 200_000,
+      selisih_lembur: 0,
+      selisih_komponen: 9_000,
+      jumlah: 209_000,
+    });
+  });
 });
 
 describe("komponenPersen", () => {
-  test("hanya PERCENTAGE yang terbaca", () => {
+  test("hanya PERCENTAGE yang terbaca beserta basis_persen", () => {
     const snapshot = JSON.stringify({
       components: [
         { category: "ALLOWANCE", calc_type: "PERCENTAGE", rate: 10 },
-        { category: "ALLOWANCE", calc_type: "FIXED", rate: 50_000 },
+        {
+          category: "ALLOWANCE",
+          calc_type: "PERCENTAGE",
+          rate: 5,
+          basis_persen: "GROSS",
+        },
+        {
+          category: "ALLOWANCE",
+          calc_type: "FIXED",
+          rate: 50_000,
+          nominal: 50_000,
+        },
         { category: "DEDUCTION", calc_type: "PERCENTAGE", rate: 2 },
         { category: "DEDUCTION", calc_type: "KASBON", rate: 0 },
         { category: "ALLOWANCE", calc_type: "PERCENTAGE", rate: "5" },
       ],
     });
     expect(komponenPersen(snapshot)).toEqual([
-      { category: "ALLOWANCE", rate: 10 },
-      { category: "DEDUCTION", rate: 2 },
+      { category: "ALLOWANCE", rate: 10, basis_persen: "BASIC" },
+      { category: "ALLOWANCE", rate: 5, basis_persen: "GROSS" },
+      { category: "DEDUCTION", rate: 2, basis_persen: "BASIC" },
     ]);
+    expect(tunjanganNonPersen(snapshot)).toBe(50_000);
   });
 
   test("snapshot rusak = tanpa komponen", () => {
     expect(komponenPersen("bukan json")).toEqual([]);
     expect(komponenPersen("{}")).toEqual([]);
+    expect(tunjanganNonPersen("bukan json")).toBe(0);
   });
 });
 
@@ -122,8 +160,35 @@ describe("rentang, alasan, label, status, id", () => {
     expect(statusRapel(false, "PAID")).toBe("Dibayar");
   });
 
-  test("id dan entri slip", () => {
+  test("id, pilihIdRapel revisi pasca-batal (A2-47 E1), dan entri slip", () => {
     expect(idRapel("PR-1-K01", 22_000)).toBe("rpl-PR-1-K01-22000");
+    expect(idRapel("PR-1-K01", 22_000, 2)).toBe("rpl-PR-1-K01-22000-r2");
+    expect(pilihIdRapel("PR-1-K01", 22_000, [])).toBe("rpl-PR-1-K01-22000");
+    expect(
+      pilihIdRapel("PR-1-K01", 22_000, [
+        { id_rapel: "rpl-PR-1-K01-22000", dibatalkan_pada: null },
+      ]),
+    ).toBeNull();
+    expect(
+      pilihIdRapel("PR-1-K01", 22_000, [
+        {
+          id_rapel: "rpl-PR-1-K01-22000",
+          dibatalkan_pada: "2026-11-01 10:00:00",
+        },
+      ]),
+    ).toBe("rpl-PR-1-K01-22000-r2");
+    expect(
+      pilihIdRapel("PR-1-K01", 22_000, [
+        {
+          id_rapel: "rpl-PR-1-K01-22000",
+          dibatalkan_pada: "2026-11-01 10:00:00",
+        },
+        {
+          id_rapel: "rpl-PR-1-K01-22000-r2",
+          dibatalkan_pada: "2026-11-02 10:00:00",
+        },
+      ]),
+    ).toBe("rpl-PR-1-K01-22000-r3");
     expect(
       komponenRapel([
         { id_rapel: "rpl-x-1", jumlah: 5_000, period_start: "2026-08-01" },

@@ -235,8 +235,16 @@ export function SlipGajiPrintView({
                       item.ptkp_status,
                     )}
                   </td>
-                  <td className="py-1 text-right font-mono text-rose-600 font-medium">
-                    {IDR.format(item.pph21_amount)}
+                  <td
+                    className={`py-1 text-right font-mono font-medium ${
+                      item.pph21_amount < 0
+                        ? "text-emerald-700"
+                        : "text-rose-600"
+                    }`}
+                  >
+                    {item.pph21_amount < 0
+                      ? `+${IDR.format(Math.abs(item.pph21_amount))}`
+                      : IDR.format(item.pph21_amount)}
                   </td>
                 </tr>
               )}
@@ -259,16 +267,26 @@ export function SlipGajiPrintView({
                 )}
             </tbody>
             <tfoot>
-              <tr className="border-t border-slate-300 font-bold">
-                <td className="pt-2 text-slate-800">Total Potongan</td>
-                <td className="pt-2 text-right font-mono text-rose-700">
-                  {IDR.format(
-                    item.total_deductions +
-                      item.bpjs_employee_total +
-                      item.pph21_amount,
-                  )}
-                </td>
-              </tr>
+              {(() => {
+                const totalPot =
+                  item.total_deductions +
+                  item.bpjs_employee_total +
+                  item.pph21_amount;
+                return (
+                  <tr className="border-t border-slate-300 font-bold">
+                    <td className="pt-2 text-slate-800">Total Potongan</td>
+                    <td
+                      className={`pt-2 text-right font-mono ${
+                        totalPot < 0 ? "text-emerald-700" : "text-rose-700"
+                      }`}
+                    >
+                      {totalPot < 0
+                        ? `+${IDR.format(Math.abs(totalPot))}`
+                        : IDR.format(totalPot)}
+                    </td>
+                  </tr>
+                );
+              })()}
             </tfoot>
           </table>
         </div>

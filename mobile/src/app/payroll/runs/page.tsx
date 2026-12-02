@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MobileAppShell } from "@/components/MobileAppShell";
 import { RunStatusBadge } from "@/components/payroll/RunStatusBadge";
+import { SesiLuarJadwalPanel } from "@/components/payroll/SesiLuarJadwalPanel";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
@@ -474,6 +475,13 @@ export default function MobilePayrollRunsPage() {
             <p className="text-[11px] text-amber-300">
               Rekap periode ini kosong — batch tidak bisa dibuat.
             </p>
+          ) : null}
+
+          {createOpen && periodStart && periodEnd ? (
+            <SesiLuarJadwalPanel
+              periodStart={periodStart}
+              periodEnd={periodEnd}
+            />
           ) : null}
         </div>
       </Modal>

@@ -45,9 +45,43 @@ const NAMA_BULAN: [&str; 12] = [
 // Aturan murni
 
 /// Cermin `idRapel`. Tarif baru ikut di id supaya kenaikan kedua atas slip
-/// yang sama menjadi rapel tersendiri.
+/// yang sama menjadi rapel tersendiri. Bila dibatalkan, revisi berikutnya memakai `-r2` dst.
 pub fn id_rapel(id_item: &str, rate_baru: i64) -> String {
-    format!("rpl-{id_item}-{rate_baru}")
+    id_rapel_revisi(id_item, rate_baru, 1)
+}
+
+pub fn id_rapel_revisi(id_item: &str, rate_baru: i64, revisi: u32) -> String {
+    if revisi <= 1 {
+        format!("rpl-{id_item}-{rate_baru}")
+    } else {
+        format!("rpl-{id_item}-{rate_baru}-r{revisi}")
+    }
+}
+
+/// Cermin `pilihIdRapel` (A2-47 E1).
+pub fn pilih_id_rapel(
+    id_item: &str,
+    rate_baru: i64,
+    riwayat: &[(String, Option<String>)],
+) -> Option<String> {
+    let dasar = id_rapel(id_item, rate_baru);
+    if riwayat.iter().any(|(_, batal)| batal.is_none()) {
+        return None;
+    }
+    let mut maks_revisi = 0u32;
+    let prefix = format!("{dasar}-r");
+    for (id_ada, _) in riwayat {
+        if id_ada == &dasar {
+            maks_revisi = maks_revisi.max(1);
+        } else if let Some(sisa) = id_ada.strip_prefix(&prefix) {
+            if let Ok(angka) = sisa.parse::<u32>() {
+                if angka >= 2 {
+                    maks_revisi = maks_revisi.max(angka);
+                }
+            }
+        }
+    }
+    Some(id_rapel_revisi(id_item, rate_baru, maks_revisi + 1))
 }
 
 fn bulan_ke(periode: &str) -> i64 {
@@ -102,10 +136,11 @@ pub fn validate_alasan_batal(alasan: &str) -> Result<String, String> {
 pub struct KomponenPersen {
     pub category: String,
     pub rate: f64,
+    pub basis_persen: String,
 }
 
 /// Cermin `komponenPersen`: hanya komponen PERSENTASE yang berubah ketika gaji
-/// pokok berubah. Snapshot yang tidak terbaca berarti tidak ada komponen.
+/// pokok/bruto berubah. Snapshot yang tidak terbaca berarti tidak ada komponen.
 pub fn komponen_persen(snapshot: &str) -> Vec<KomponenPersen> {
     let Ok(data) = serde_json::from_str::<Value>(snapshot) else {
         return Vec::new();
@@ -119,12 +154,47 @@ pub fn komponen_persen(snapshot: &str) -> Vec<KomponenPersen> {
         .filter_map(|entri| {
             let category = entri.get("category").and_then(Value::as_str)?;
             let rate = entri.get("rate").filter(|v| v.is_number())?.as_f64()?;
+            let basis_persen = if entri
+                .get("basis_persen")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("GROSS"))
+            {
+                "GROSS".to_owned()
+            } else {
+                "BASIC".to_owned()
+            };
             rate.is_finite().then(|| KomponenPersen {
                 category: category.to_owned(),
                 rate,
+                basis_persen,
             })
         })
         .collect()
+}
+
+/// Cermin `tunjanganNonPersen`.
+pub fn tunjangan_non_persen(snapshot: &str) -> i64 {
+    let Ok(data) = serde_json::from_str::<Value>(snapshot) else {
+        return 0;
+    };
+    let Some(daftar) = data.get("components").and_then(Value::as_array) else {
+        return 0;
+    };
+    let mut total = 0i64;
+    for entri in daftar {
+        let kategori = entri.get("category").and_then(Value::as_str);
+        let jenis = entri.get("calc_type").and_then(Value::as_str);
+        if kategori == Some("ALLOWANCE")
+            && !matches!(jenis, Some("PERCENTAGE") | Some(CALC_TYPE_RAPEL) | Some("KASBON"))
+        {
+            if let Some(nominal) = entri.get("nominal").and_then(Value::as_f64) {
+                if nominal.is_finite() {
+                    total += nominal.round() as i64;
+                }
+            }
+        }
+    }
+    total
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,6 +204,8 @@ pub struct SlipBeku {
     pub overtime_index: f64,
     pub holiday_overtime_index: f64,
     pub komponen_persen: Vec<KomponenPersen>,
+    /// Honor mengajar + tunjangan non-persen yang tidak berubah saat rate/jam berubah.
+    pub bruto_tetap: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,24 +223,50 @@ fn bulat(nilai: Decimal) -> i64 {
         .unwrap_or(0)
 }
 
-/// Upah slip pada satu tarif, dengan rumus pembekuan gaji (`wage_from_minutes`,
-/// indeks lembur × tarif sekali, komponen persen dari pokok).
+/// Upah slip pada satu tarif, cermin 3 tahap `calculate_components` (A2-47).
 fn upah_pada_tarif(slip: &SlipBeku, rate: i64) -> (i64, i64, i64) {
     let menit = (slip.regular_hours * 60.0).round() as i64;
     let pokok = bulat(Decimal::from(menit * rate) / Decimal::from(60));
     let indeks_ratusan =
         ((slip.overtime_index + slip.holiday_overtime_index) * 100.0).round() as i64;
     let lembur = bulat(Decimal::from(indeks_ratusan * rate) / Decimal::from(100));
-    let mut komponen = 0i64;
+
+    let mut tunjangan_tahap1 = 0i64;
+    let mut potongan_tahap1 = 0i64;
     for item in &slip.komponen_persen {
+        if item.basis_persen.eq_ignore_ascii_case("GROSS") {
+            continue;
+        }
         let persen = Decimal::from_f64_retain(item.rate).unwrap_or(Decimal::ZERO);
         let nominal = bulat(Decimal::from(pokok) * (persen / Decimal::from(100)));
-        komponen += if item.category == "ALLOWANCE" {
-            nominal
+        if item.category == "ALLOWANCE" {
+            tunjangan_tahap1 += nominal;
         } else {
-            -nominal
-        };
+            potongan_tahap1 += nominal;
+        }
     }
+
+    let dasar_bruto_tunjangan = (pokok + lembur + slip.bruto_tetap + tunjangan_tahap1).max(0);
+    let mut tunjangan_tahap2 = 0i64;
+    for item in &slip.komponen_persen {
+        if !item.basis_persen.eq_ignore_ascii_case("GROSS") || item.category != "ALLOWANCE" {
+            continue;
+        }
+        let persen = Decimal::from_f64_retain(item.rate).unwrap_or(Decimal::ZERO);
+        tunjangan_tahap2 += bulat(Decimal::from(dasar_bruto_tunjangan) * (persen / Decimal::from(100)));
+    }
+
+    let dasar_bruto_akhir = (dasar_bruto_tunjangan + tunjangan_tahap2).max(0);
+    let mut potongan_tahap3 = 0i64;
+    for item in &slip.komponen_persen {
+        if !item.basis_persen.eq_ignore_ascii_case("GROSS") || item.category == "ALLOWANCE" {
+            continue;
+        }
+        let persen = Decimal::from_f64_retain(item.rate).unwrap_or(Decimal::ZERO);
+        potongan_tahap3 += bulat(Decimal::from(dasar_bruto_akhir) * (persen / Decimal::from(100)));
+    }
+
+    let komponen = (tunjangan_tahap1 + tunjangan_tahap2) - (potongan_tahap1 + potongan_tahap3);
     (pokok, lembur, komponen)
 }
 
@@ -253,7 +351,8 @@ pub const DETEKSI_RENTANG_SQL: &str = "SELECT i.id, i.payroll_run_id, i.id_karya
                  ORDER BY rp.created_at DESC, rp.id_rapel DESC LIMIT 1), i.rate_per_hour) AS rate_terbayar,
        (SELECT sc.rate_per_hour FROM salary_configs sc
          WHERE sc.id_karyawan = i.id_karyawan AND sc.effective_date <= r.period_end
-         ORDER BY sc.effective_date DESC LIMIT 1) AS rate_berlaku
+         ORDER BY sc.effective_date DESC LIMIT 1) AS rate_berlaku,
+       COALESCE(i.teaching_salary, 0) AS teaching_salary
 FROM payroll_items i
 JOIN payroll_runs r ON r.id = i.payroll_run_id
 WHERE r.status = 'PAID' AND substr(r.period_start, 1, 7) BETWEEN ?1 AND ?2
@@ -268,12 +367,17 @@ pub const DETEKSI_ITEM_SQL: &str = "SELECT i.id, i.payroll_run_id, i.id_karyawan
                  ORDER BY rp.created_at DESC, rp.id_rapel DESC LIMIT 1), i.rate_per_hour) AS rate_terbayar,
        (SELECT sc.rate_per_hour FROM salary_configs sc
          WHERE sc.id_karyawan = i.id_karyawan AND sc.effective_date <= r.period_end
-         ORDER BY sc.effective_date DESC LIMIT 1) AS rate_berlaku
+         ORDER BY sc.effective_date DESC LIMIT 1) AS rate_berlaku,
+       COALESCE(i.teaching_salary, 0) AS teaching_salary
 FROM payroll_items i
 JOIN payroll_runs r ON r.id = i.payroll_run_id
 WHERE r.status = 'PAID' AND i.id IN (SELECT value FROM json_each(?1))
 ORDER BY i.nama_karyawan, r.period_start, i.id
 LIMIT 5000;";
+
+pub const RIWAYAT_ID_RAPEL_SQL: &str = "SELECT id_rapel, dibatalkan_pada
+FROM payroll_rapel
+WHERE id_item_asal = ?1 AND rate_baru = ?2;";
 
 /// Rapel yang belum dipegang proses gaji mana pun (selain yang ditolak).
 pub const MENUNGGU_SQL: &str = "SELECT rp.id_karyawan, rp.id_rapel, rp.jumlah, rp.period_start
@@ -365,6 +469,8 @@ fn baca_slip(
     let rows = statement
         .query_map(args, |row| {
             let snapshot: Option<String> = row.get(9)?;
+            let snapshot_str = snapshot.as_deref().unwrap_or("{}");
+            let teaching_salary: i64 = row.get(12)?;
             Ok(BarisSlip {
                 id_item: row.get(0)?,
                 id_run: row.get(1)?,
@@ -376,7 +482,8 @@ fn baca_slip(
                     regular_hours: row.get(6)?,
                     overtime_index: row.get(7)?,
                     holiday_overtime_index: row.get(8)?,
-                    komponen_persen: komponen_persen(snapshot.as_deref().unwrap_or("{}")),
+                    komponen_persen: komponen_persen(snapshot_str),
+                    bruto_tetap: teaching_salary + tunjangan_non_persen(snapshot_str),
                 },
                 rate_terbayar: row.get(10)?,
                 rate_berlaku: row.get(11)?,
@@ -513,7 +620,20 @@ pub fn save(
                 baris.nama
             )));
         }
-        let id = id_rapel(&baris.id_item, rate_baru);
+        let mut riwayat_stmt = transaction
+            .prepare(RIWAYAT_ID_RAPEL_SQL)
+            .map_err(db_error)?;
+        let riwayat: Vec<(String, Option<String>)> = riwayat_stmt
+            .query_map(params![baris.id_item, rate_baru], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        drop(riwayat_stmt);
+        let Some(id) = pilih_id_rapel(&baris.id_item, rate_baru, &riwayat) else {
+            continue;
+        };
         let ditulis = transaction
             .execute(
                 INSERT_RAPEL_SQL,
@@ -751,12 +871,15 @@ mod tests {
                 KomponenPersen {
                     category: "ALLOWANCE".into(),
                     rate: 10.0,
+                    basis_persen: "BASIC".into(),
                 },
                 KomponenPersen {
                     category: "DEDUCTION".into(),
                     rate: 2.0,
+                    basis_persen: "BASIC".into(),
                 },
             ],
+            bruto_tetap: 0,
         }
     }
 
@@ -782,7 +905,9 @@ mod tests {
             komponen_persen: vec![KomponenPersen {
                 category: "ALLOWANCE".into(),
                 rate: 12.5,
+                basis_persen: "BASIC".into(),
             }],
+            bruto_tetap: 0,
         };
         assert_eq!(
             hitung_rapel(&slip, 18_750, 18_751),
@@ -807,7 +932,7 @@ mod tests {
             "components": [
                 { "category": "ALLOWANCE", "calc_type": "PERCENTAGE", "rate": 10 },
                 { "category": "ALLOWANCE", "calc_type": "FIXED", "rate": 50_000 },
-                { "category": "DEDUCTION", "calc_type": "PERCENTAGE", "rate": 2 },
+                { "category": "DEDUCTION", "calc_type": "PERCENTAGE", "rate": 2, "basis_persen": "GROSS" },
                 { "category": "DEDUCTION", "calc_type": "KASBON", "rate": 0 },
                 { "category": "ALLOWANCE", "calc_type": "PERCENTAGE", "rate": "5" },
             ]
@@ -818,16 +943,81 @@ mod tests {
             vec![
                 KomponenPersen {
                     category: "ALLOWANCE".into(),
-                    rate: 10.0
+                    rate: 10.0,
+                    basis_persen: "BASIC".into(),
                 },
                 KomponenPersen {
                     category: "DEDUCTION".into(),
-                    rate: 2.0
+                    rate: 2.0,
+                    basis_persen: "GROSS".into(),
                 },
             ]
         );
         assert!(komponen_persen("bukan json").is_empty());
         assert!(komponen_persen("{}").is_empty());
+    }
+
+    #[test]
+    fn hitung_rapel_basis_gross_dan_revisi_id() {
+        // A2-47: komponen basis GROSS dihitung dari pokok + lembur + bruto tetap + tunjangan tahap 1.
+        let slip = SlipBeku {
+            regular_hours: 100.0,
+            overtime_index: 10.0,
+            holiday_overtime_index: 0.0,
+            komponen_persen: vec![
+                KomponenPersen {
+                    category: "ALLOWANCE".into(),
+                    rate: 10.0,
+                    basis_persen: "GROSS".into(),
+                },
+                KomponenPersen {
+                    category: "DEDUCTION".into(),
+                    rate: 5.0,
+                    basis_persen: "GROSS".into(),
+                },
+            ],
+            bruto_tetap: 500_000,
+        };
+        // rate 10_000 -> pokok 1_000_000, lembur 100_000, dasar = 1_600_000 -> tunj 160_000, pot 5%*(1_760_000)=88_000 -> komp 72_000
+        // rate 12_000 -> pokok 1_200_000, lembur 120_000, dasar = 1_820_000 -> tunj 182_000, pot 5%*(2_002_000)=100_100 -> komp 81_900
+        // selisih: pokok +200_000, lembur +20_000, komp +9_900, jumlah +229_900
+        assert_eq!(
+            hitung_rapel(&slip, 10_000, 12_000),
+            RincianRapel {
+                selisih_pokok: 200_000,
+                selisih_lembur: 20_000,
+                selisih_komponen: 9_900,
+                jumlah: 229_900,
+            }
+        );
+
+        assert_eq!(
+            pilih_id_rapel("pi-1", 50_000, &[]),
+            Some("rpl-pi-1-50000".to_owned())
+        );
+        assert_eq!(
+            pilih_id_rapel("pi-1", 50_000, &[("rpl-pi-1-50000".into(), None)]),
+            None
+        );
+        assert_eq!(
+            pilih_id_rapel(
+                "pi-1",
+                50_000,
+                &[("rpl-pi-1-50000".into(), Some("2026-08-01".into()))]
+            ),
+            Some("rpl-pi-1-50000-r2".to_owned())
+        );
+        assert_eq!(
+            pilih_id_rapel(
+                "pi-1",
+                50_000,
+                &[
+                    ("rpl-pi-1-50000".into(), Some("2026-08-01".into())),
+                    ("rpl-pi-1-50000-r2".into(), Some("2026-08-02".into())),
+                ]
+            ),
+            Some("rpl-pi-1-50000-r3".to_owned())
+        );
     }
 
     #[test]

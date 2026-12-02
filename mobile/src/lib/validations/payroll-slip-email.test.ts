@@ -149,4 +149,23 @@ describe("payroll-slip-email: vektor bersama TS ↔ Rust", () => {
       expect(out.html).not.toContain(frag);
     }
   });
+
+  test("sanitasi baris tunggal membersihkan CR/LF di subjek (A2-57) dan scrubber menyaring token/IP (A2-64)", () => {
+    const out = S.renderSlipEmail({
+      ...vektor.render.bahan,
+      namaKaryawan: "Siti\r\nBcc: jahat@contoh.com",
+      companyName: "SMP\nNusantara",
+    });
+    expect(out.subject).not.toContain("\r");
+    expect(out.subject).not.toContain("\n");
+    expect(out.subject).toContain("Siti Bcc: jahat@contoh.com");
+
+    const disaring = S.bersihkanDetailGalatEmail(
+      "Authorization: Bearer rahasia123 key=re_AbCdEf1234567890 xkeysib-abcdef1234567890 dari 192.168.10.25",
+    );
+    expect(disaring).not.toContain("rahasia123");
+    expect(disaring).not.toContain("re_AbCdEf1234567890");
+    expect(disaring).not.toContain("xkeysib-abcdef1234567890");
+    expect(disaring).not.toContain("192.168.10.25");
+  });
 });

@@ -55,6 +55,7 @@ export default function JpRatesPage() {
   const [guruList, setGuruList] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [draft, setDraft] = useState<Partial<JpRateRow>>({});
 
@@ -138,6 +139,7 @@ export default function JpRatesPage() {
     e.preventDefault();
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
+    setSaving(true);
     try {
       await saveJpRate(draft);
       setModalOpen(false);
@@ -154,6 +156,7 @@ export default function JpRatesPage() {
       });
     } finally {
       isSubmittingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -190,6 +193,9 @@ export default function JpRatesPage() {
 
   if (!isHydrated || authLoading) {
     return <MemuatHalaman />;
+  }
+  if (!isAuthenticated || !hasPermission(user, "payroll.config.manage")) {
+    return null;
   }
 
   return (
@@ -469,9 +475,10 @@ export default function JpRatesPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold disabled:opacity-50"
                 >
-                  Simpan Tarif
+                  {saving ? "Menyimpan..." : "Simpan Tarif"}
                 </button>
               </div>
             </form>

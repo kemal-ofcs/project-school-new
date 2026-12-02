@@ -210,6 +210,9 @@ export default function TaxRulesPage() {
   if (!isHydrated || authLoading) {
     return <MemuatHalaman />;
   }
+  if (!isAuthenticated || !hasPermission(user, "payroll.config.manage")) {
+    return null;
+  }
 
   const currentCategoryRules = rules.filter((r) => r.category === activeTab);
 

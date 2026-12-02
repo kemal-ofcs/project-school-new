@@ -85,6 +85,7 @@ export default function PayrollConfigPage() {
     formatTanggalOperasional(Date.now()),
   );
   const [savingBulk, setSavingBulk] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [draftSalary, setDraftSalary] = useState<Partial<SalaryConfigRow>>({
     id_karyawan: "",
     rate_per_hour: 25000,
@@ -129,10 +130,18 @@ export default function PayrollConfigPage() {
   // yang sudah tersimpan tetap tampil lewat labelnya.
   const [jenisTugas, setJenisTugas] = useState<JenisTugas[]>([]);
   useEffect(() => {
+    if (
+      !isHydrated ||
+      authLoading ||
+      !isAuthenticated ||
+      !hasPermission(user, "payroll.config.manage")
+    ) {
+      return;
+    }
     muatOrgKepegawaian()
       .then((org) => setJenisTugas(org.jenis_tugas))
       .catch(() => setJenisTugas([]));
-  }, []);
+  }, [isHydrated, authLoading, isAuthenticated, user]);
   const namaTugas = (id: string) =>
     jenisTugas.find((j) => j.id_jenis === id)?.nama ?? id;
 
@@ -265,6 +274,7 @@ export default function PayrollConfigPage() {
     e.preventDefault();
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
+    setSaving(true);
     try {
       await saveSalaryConfig(draftSalary);
       setModalSalaryOpen(false);
@@ -281,6 +291,7 @@ export default function PayrollConfigPage() {
       });
     } finally {
       isSubmittingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -361,6 +372,7 @@ export default function PayrollConfigPage() {
     e.preventDefault();
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
+    setSaving(true);
     try {
       await savePayrollComponent(draftComp);
       setModalCompOpen(false);
@@ -377,6 +389,7 @@ export default function PayrollConfigPage() {
       });
     } finally {
       isSubmittingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -410,6 +423,9 @@ export default function PayrollConfigPage() {
 
   if (!isHydrated || authLoading) {
     return <MemuatHalaman />;
+  }
+  if (!isAuthenticated || !hasPermission(user, "payroll.config.manage")) {
+    return null;
   }
 
   return (
@@ -952,9 +968,10 @@ export default function PayrollConfigPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold disabled:opacity-50"
                 >
-                  Simpan Rate
+                  {saving ? "Menyimpan..." : "Simpan Rate"}
                 </button>
               </div>
             </form>
@@ -1383,9 +1400,10 @@ export default function PayrollConfigPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold disabled:opacity-50"
                 >
-                  Simpan Komponen
+                  {saving ? "Menyimpan..." : "Simpan Komponen"}
                 </button>
               </div>
             </form>

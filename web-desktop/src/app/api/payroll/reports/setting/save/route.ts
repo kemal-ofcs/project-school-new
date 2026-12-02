@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    const actor = await requireWebPermission(request, IZIN_PEMOTONG);
+    const actor = await requireWebPermission(request, IZIN_PEMOTONG, true);
     await ensureServerDatabaseInitialized();
     const parsed = pemotongSchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {

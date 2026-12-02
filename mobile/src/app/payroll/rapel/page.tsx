@@ -26,6 +26,10 @@ export default function MobileRapelPage() {
     }
   }, [isLoading, isAuthenticated, isHydrated, allowed, router]);
 
+  if (!isHydrated || isLoading || !isAuthenticated || !allowed) {
+    return <div className="min-h-dvh bg-slate-950" />;
+  }
+
   return (
     <MobileAppShell>
       <div className="space-y-4 pb-16">

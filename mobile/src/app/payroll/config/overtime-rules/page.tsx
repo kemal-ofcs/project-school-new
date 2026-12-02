@@ -259,8 +259,8 @@ export default function MobileOvertimeRulesPage() {
       );
       return;
     }
-    if (!Number.isFinite(multiplier) || multiplier <= 0) {
-      setFormError("Pengali harus angka lebih dari 0.");
+    if (!Number.isFinite(multiplier) || multiplier < 1) {
+      setFormError("Pengali (multiplier) minimal 1.0.");
       return;
     }
 

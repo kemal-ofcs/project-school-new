@@ -71,6 +71,9 @@ export default function PayrollRunsListPage() {
   if (!isHydrated || authLoading) {
     return <MemuatHalaman />;
   }
+  if (!isAuthenticated || !canAccessArea(user, "payroll")) {
+    return null;
+  }
 
   return (
     <AppShell>

@@ -10,6 +10,10 @@ import {
   type MailConfigDraft,
   type MailProvider,
 } from "@/lib/mail/mail-config";
+import {
+  bersihkanDetailGalatEmail,
+  sanitasiBarisTunggal,
+} from "@/lib/validations/payroll-slip-email";
 
 const CONFIG_ID = "default";
 
@@ -144,6 +148,7 @@ export async function sendMail(
   text: string,
   html: string,
   replyTo?: string,
+  idempotencyKey?: string,
 ): Promise<MailDeliveryResult> {
   const config = await readStoredMailConfig(client);
   if (!config?.isActive || !config.apiKey.trim() || !config.senderEmail) {
@@ -156,21 +161,32 @@ export async function sendMail(
     };
   }
 
-  const senderName = config.senderName || BRANDING.appDisplayName;
-  const cleanReplyTo = (replyTo ?? "").trim();
+  // A2-57: sanitasi karakter kontrol (\r/\n) pada nama pengirim dan subjek.
+  const senderName =
+    sanitasiBarisTunggal(config.senderName || BRANDING.appDisplayName) ||
+    BRANDING.appDisplayName;
+  const cleanSubject = sanitasiBarisTunggal(subject);
+  const cleanReplyTo = sanitasiBarisTunggal(replyTo ?? "");
+  const cleanIdempotencyKey = sanitasiBarisTunggal(idempotencyKey ?? "");
+  // A2-58: timeout 20 detik agar fetch tidak menggantung melampaui klaim 5 menit.
+  const timeoutSignal = AbortSignal.timeout(20_000);
   try {
     const response =
       config.provider === "resend"
         ? await fetch("https://api.resend.com/emails", {
             method: "POST",
+            signal: timeoutSignal,
             headers: {
               Authorization: `Bearer ${config.apiKey.trim()}`,
               "Content-Type": "application/json",
+              ...(cleanIdempotencyKey
+                ? { "Idempotency-Key": cleanIdempotencyKey }
+                : {}),
             },
             body: JSON.stringify({
               from: `${senderName} <${config.senderEmail}>`,
               to: [to],
-              subject,
+              subject: cleanSubject,
               text,
               html,
               ...(cleanReplyTo ? { reply_to: cleanReplyTo } : {}),
@@ -178,6 +194,7 @@ export async function sendMail(
           })
         : await fetch("https://api.brevo.com/v3/smtp/email", {
             method: "POST",
+            signal: timeoutSignal,
             headers: {
               "api-key": config.apiKey.trim(),
               "Content-Type": "application/json",
@@ -186,7 +203,7 @@ export async function sendMail(
             body: JSON.stringify({
               sender: { name: senderName, email: config.senderEmail },
               to: [{ email: to }],
-              subject,
+              subject: cleanSubject,
               textContent: text,
               htmlContent: html,
               ...(cleanReplyTo ? { replyTo: { email: cleanReplyTo } } : {}),
@@ -199,18 +216,22 @@ export async function sendMail(
         delivered: false,
         statusCode: response.status,
         message: `Penyedia email menolak pengiriman (HTTP ${response.status}).`,
-        detail: `HTTP ${response.status} dari ${config.provider}: ${body
-          .replace(/\s+/g, " ")
-          .slice(0, 400)}`,
+        detail: bersihkanDetailGalatEmail(
+          `HTTP ${response.status} dari ${config.provider}: ${body
+            .replace(/\s+/g, " ")
+            .slice(0, 400)}`,
+        ),
       };
     }
     return { delivered: true, message: "Email terkirim.", detail: "" };
   } catch (error) {
     return {
       delivered: false,
-      detail: `Permintaan ke ${config.provider} gagal: ${
-        error instanceof Error ? error.message : "penyebab tidak diketahui"
-      }`,
+      detail: bersihkanDetailGalatEmail(
+        `Permintaan ke ${config.provider} gagal: ${
+          error instanceof Error ? error.message : "penyebab tidak diketahui"
+        }`,
+      ),
       message:
         "Email gagal dikirim karena jaringan tidak tersedia. Coba lagi setelah perangkat terhubung internet.",
     };

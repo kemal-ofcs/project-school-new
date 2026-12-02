@@ -95,6 +95,9 @@ const filesToCopy = [
   "components/keuangan/KasbonWorkspace.tsx",
   // Rapel gaji (v51): satu UI untuk Web/Desktop dan Mobile.
   "components/payroll/RapelWorkspace.tsx",
+  // Tinjauan sesi mengajar di luar jadwal & berkas transfer gaji bank (A2-63).
+  "components/payroll/SesiLuarJadwalPanel.tsx",
+  "components/payroll/DialogBerkasTransfer.tsx",
   // Konstanta PPh 21 dan catatan batas JP (v67), identik di kedua build.
   "components/payroll/KonstantaPajak.tsx",
   // HRIS Fase 1a: pilihan bagian, jabatan, dan atasan di form Karyawan dan Guru.

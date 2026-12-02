@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
 import type { PayrollRecapRow } from "@/lib/gateways/payroll";
+import { labelPph } from "@/lib/validations/pajak";
 
 interface PayrollRecapTableProps {
   data: PayrollRecapRow[];
@@ -572,10 +573,22 @@ export function PayrollRecapTable({
               {selectedRow.est_pph21 !== 0 && (
                 <div className="flex justify-between py-1 border-b border-white/5">
                   <span className="text-slate-300">
-                    Pajak PPh 21 (TER {selectedRow.ptkp_status})
+                    {labelPph(
+                      selectedRow.pajak,
+                      selectedRow.est_pph21,
+                      selectedRow.ptkp_status,
+                    )}
                   </span>
-                  <span className="font-mono text-rose-400">
-                    {IDR.format(selectedRow.est_pph21)}
+                  <span
+                    className={`font-mono ${
+                      selectedRow.est_pph21 < 0
+                        ? "text-emerald-400"
+                        : "text-rose-400"
+                    }`}
+                  >
+                    {selectedRow.est_pph21 < 0
+                      ? `+${IDR.format(Math.abs(selectedRow.est_pph21))}`
+                      : IDR.format(selectedRow.est_pph21)}
                   </span>
                 </div>
               )}

@@ -81,7 +81,7 @@ export const PESAN_KURUNG_TIDAK_TUTUP =
 
 // SQL kembar (dibandingkan harfiah terhadap `desktop/payroll_slip_email.rs`).
 export const SLIP_EMAIL_BACA_SETTING_SQL =
-  "SELECT kunci, nilai, COALESCE(diubah_oleh, '') AS diubah_oleh, updated_at FROM app_payroll_slip_setting ORDER BY kunci LIMIT 20;";
+  "SELECT kunci, nilai, COALESCE(diubah_oleh, '') AS diubah_oleh, datetime(updated_at, '+7 hours') AS updated_at FROM app_payroll_slip_setting ORDER BY kunci LIMIT 20;";
 
 export const SLIP_EMAIL_UPSERT_SETTING_SQL =
   "INSERT INTO app_payroll_slip_setting (kunci, nilai, diubah_oleh, updated_at) VALUES (?1, ?2, ?3, datetime('now')) ON CONFLICT(kunci) DO UPDATE SET nilai = excluded.nilai, diubah_oleh = excluded.diubah_oleh, updated_at = datetime('now');";
@@ -90,31 +90,31 @@ export const SLIP_EMAIL_SET_AKTIF_SEJAK_SQL =
   "INSERT INTO app_payroll_slip_setting (kunci, nilai, diubah_oleh, updated_at) VALUES ('aktif_sejak', datetime('now'), ?1, datetime('now')) ON CONFLICT(kunci) DO UPDATE SET nilai = datetime('now'), diubah_oleh = excluded.diubah_oleh, updated_at = datetime('now');";
 
 export const SLIP_EMAIL_DETEKSI_PAID_SQL =
-  "SELECT i.id AS payroll_item_id, i.payroll_run_id, i.id_karyawan, i.nama_karyawan, COALESCE(m.email, '') AS email FROM payroll_runs r JOIN payroll_items i ON i.payroll_run_id = r.id LEFT JOIN master_data m ON m.id_unik = i.id_karyawan WHERE r.status = 'PAID' AND EXISTS (SELECT 1 FROM payroll_audit_logs a WHERE a.payroll_run_id = r.id AND a.action = 'TRANSITION_STATUS' AND a.new_status = 'PAID' AND datetime(a.created_at) >= datetime(?1) AND datetime(a.created_at) >= datetime('now', '-7 days')) AND NOT EXISTS (SELECT 1 FROM payroll_slip_email s WHERE s.id_kirim = 'auto:' || i.id) ORDER BY r.period_start ASC, i.nama_karyawan ASC, i.id ASC LIMIT 200;";
+  "SELECT i.id AS payroll_item_id, i.payroll_run_id, i.id_karyawan, i.nama_karyawan, COALESCE(m.email, '') AS email FROM payroll_runs r JOIN payroll_items i ON i.payroll_run_id = r.id LEFT JOIN master_data m ON m.id_unik = i.id_karyawan WHERE r.status = 'PAID' AND EXISTS (SELECT 1 FROM payroll_audit_logs a WHERE a.payroll_run_id = r.id AND a.action = 'TRANSITION_STATUS' AND a.new_status = 'PAID' AND datetime(a.created_at) >= datetime(?1, '-5 minutes') AND datetime(a.created_at) >= datetime('now', '-7 days')) AND NOT EXISTS (SELECT 1 FROM payroll_slip_email s WHERE s.id_kirim = 'auto:' || i.id) ORDER BY r.period_start ASC, i.nama_karyawan ASC, i.id ASC LIMIT 200;";
 
 export const SLIP_EMAIL_INSERT_ANTREAN_SQL =
   "INSERT OR IGNORE INTO payroll_slip_email (id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, status, last_error, dipicu_oleh, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'), datetime('now'));";
 
 export const SLIP_EMAIL_AMBIL_MENUNGGU_SQL =
-  "SELECT id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, attempt_count FROM payroll_slip_email WHERE status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now')) ORDER BY created_at ASC, id_kirim ASC LIMIT ?1;";
+  "SELECT id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, attempt_count FROM payroll_slip_email WHERE status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now')) AND NOT EXISTS (SELECT 1 FROM payroll_slip_email g WHERE g.status = 'Menunggu' AND g.klaim_oleh = 'tunda-global' AND g.klaim_sampai >= datetime('now')) ORDER BY created_at ASC, id_kirim ASC LIMIT ?1;";
 
 export const SLIP_EMAIL_KLAIM_SQL =
   "UPDATE payroll_slip_email SET klaim_oleh = ?1, klaim_sampai = datetime('now', '+5 minutes'), updated_at = datetime('now') WHERE id_kirim = ?2 AND status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now'));";
 
 export const SLIP_EMAIL_LEPAS_TUNDA_GLOBAL_SQL =
-  "UPDATE payroll_slip_email SET klaim_oleh = NULL, klaim_sampai = NULL, updated_at = datetime('now') WHERE status = 'Menunggu' AND klaim_oleh = 'tunda-global';";
+  "UPDATE payroll_slip_email SET klaim_oleh = NULL, klaim_sampai = NULL, updated_at = datetime('now') WHERE status = 'Menunggu' AND klaim_oleh IN ('tunda-global', 'tunda-coba-lagi');";
 
 export const SLIP_EMAIL_TANDAI_TERKIRIM_SQL =
   "UPDATE payroll_slip_email SET status = 'Terkirim', last_error = NULL, sent_at = datetime('now', '+7 hours'), updated_at = datetime('now'), klaim_oleh = NULL, klaim_sampai = NULL WHERE id_kirim = ?1 AND klaim_oleh = ?2;";
 
 export const SLIP_EMAIL_TANDAI_GAGAL_SQL =
-  "UPDATE payroll_slip_email SET status = ?1, attempt_count = ?2, last_error = ?3, updated_at = datetime('now'), klaim_oleh = NULL, klaim_sampai = NULL WHERE id_kirim = ?4 AND klaim_oleh = ?5;";
+  "UPDATE payroll_slip_email SET status = ?1, attempt_count = attempt_count + 1, last_error = ?2, updated_at = datetime('now'), klaim_oleh = CASE WHEN ?1 = 'Menunggu' THEN 'tunda-coba-lagi' ELSE NULL END, klaim_sampai = CASE WHEN ?1 = 'Menunggu' THEN datetime('now', '+2 minutes') ELSE NULL END WHERE id_kirim = ?3 AND klaim_oleh = ?4;";
 
 export const SLIP_EMAIL_TANDAI_TUNDA_GLOBAL_SQL =
   "UPDATE payroll_slip_email SET last_error = ?1, updated_at = datetime('now'), klaim_oleh = 'tunda-global', klaim_sampai = datetime('now', '+15 minutes') WHERE id_kirim = ?2 AND klaim_oleh = ?3;";
 
 export const SLIP_EMAIL_BATAL_SQL =
-  "UPDATE payroll_slip_email SET status = 'Dibatalkan', last_error = ?1, updated_at = datetime('now'), klaim_oleh = NULL, klaim_sampai = NULL WHERE id_kirim = ?2 AND status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now') OR klaim_oleh = 'tunda-global');";
+  "UPDATE payroll_slip_email SET status = 'Dibatalkan', last_error = ?1, updated_at = datetime('now'), klaim_oleh = NULL, klaim_sampai = NULL WHERE id_kirim = ?2 AND status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now') OR klaim_oleh IN ('tunda-global', 'tunda-coba-lagi'));";
 
 export const SLIP_EMAIL_BAHAN_SLIP_SQL =
   "SELECT i.id, i.payroll_run_id, i.id_karyawan, i.nama_karyawan, i.divisi, i.ptkp_status, i.total_regular_hours, i.total_overtime_hours, i.total_overtime_index, i.total_holiday_hours, i.total_holiday_overtime_index, i.total_teaching_jp, i.teaching_salary, i.rate_per_hour, i.basic_salary, i.overtime_salary, i.gross_salary, i.total_allowances, i.total_deductions, i.bpjs_employee_total, i.bpjs_company_total, i.pph21_amount, i.net_salary, i.breakdown_snapshot, r.period_start, r.period_end, r.status AS run_status, r.created_by FROM payroll_items i JOIN payroll_runs r ON r.id = i.payroll_run_id WHERE i.id = ?1 LIMIT 1;";
@@ -123,7 +123,7 @@ export const SLIP_EMAIL_KOP_SQL =
   "SELECT company_name, COALESCE(branch_name, '') AS branch_name, COALESCE(address, '') AS address, COALESCE(phone, '') AS phone FROM company_profile WHERE id = 'default_company' LIMIT 1;";
 
 export const SLIP_EMAIL_RIWAYAT_RUN_SQL =
-  "SELECT id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, status, attempt_count, COALESCE(last_error, '') AS last_error, COALESCE(dipicu_oleh, '') AS dipicu_oleh, datetime(created_at, '+7 hours') AS dibuat, COALESCE(sent_at, '') AS terkirim FROM payroll_slip_email WHERE payroll_run_id = ?1 ORDER BY datetime(created_at) DESC, id_kirim DESC LIMIT 500;";
+  "SELECT id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, status, attempt_count, COALESCE(last_error, '') AS last_error, COALESCE(dipicu_oleh, '') AS dipicu_oleh, datetime(created_at, '+7 hours') AS dibuat, COALESCE(sent_at, '') AS terkirim FROM payroll_slip_email WHERE payroll_run_id = ?1 ORDER BY datetime(created_at) DESC, id_kirim DESC LIMIT 5000;";
 
 export const SLIP_EMAIL_ITEM_RUN_SQL =
   "SELECT i.id AS payroll_item_id, i.id_karyawan, i.nama_karyawan, COALESCE(m.email, '') AS email FROM payroll_items i LEFT JOIN master_data m ON m.id_unik = i.id_karyawan WHERE i.payroll_run_id = ?1 ORDER BY i.nama_karyawan ASC, i.id ASC LIMIT 1000;";
@@ -398,6 +398,30 @@ export function pilihTemplateSlip(
   return cek.ok && cek.nilai ? cek.nilai : bawaan;
 }
 
+/** Menghapus karakter kontrol (\r, \n, dsb.) agar header/subjek email satu baris (A2-57). */
+export function sanitasiBarisTunggal(value: string): string {
+  let out = "";
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    out += code < 0x20 || code === 0x7f ? " " : ch;
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Menyensor pola kredensial API key, Bearer token, dan alamat IP dari detail
+ * galat sebelum disimpan atau ditampilkan ke pengguna non-Superadmin (A2-64).
+ */
+export function bersihkanDetailGalatEmail(detail: string): string {
+  return detail
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [disensor]")
+    .replace(/\bre_[A-Za-z0-9_]{6,}\b/g, "[api-key-disensor]")
+    .replace(/\bxkeysib-[A-Za-z0-9-]{6,}\b/gi, "[api-key-disensor]")
+    .replace(/\b(api[_-]?key|token)\s*[:=]\s*\S+/gi, "$1=[disensor]")
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g, "[ip-disensor]")
+    .trim();
+}
+
 /** Klasifikasi galat pengiriman HTTP untuk memutuskan henti batch, gagal permanen, atau coba lagi. */
 export function klasifikasiGalatEmail(
   statusCode: number | null,
@@ -415,6 +439,19 @@ export function klasifikasiGalatEmail(
     return "hentikan_batch";
   }
   if (statusCode === 400 || statusCode === 422) {
+    // A2-58: galat konfigurasi pengirim/domain/akun pada HTTP 400/422 hentikan batch,
+    // bukan memvonis seluruh karyawan Gagal permanen.
+    if (
+      lower.includes("sender") ||
+      lower.includes("from") ||
+      lower.includes("domain") ||
+      lower.includes("not verified") ||
+      lower.includes("unverified") ||
+      lower.includes("api key") ||
+      lower.includes("unauthorized")
+    ) {
+      return "hentikan_batch";
+    }
     return "gagal_permanen";
   }
   return "coba_lagi";
@@ -602,7 +639,7 @@ export function renderSlipEmail(bahan: BahanSlipEmail): HasilRenderSlipEmail {
     true,
   );
 
-  const subject = renderTemplateSlip(subjekTpl, vars);
+  const subject = sanitasiBarisTunggal(renderTemplateSlip(subjekTpl, vars));
   const pembuka = renderTemplateSlip(pembukaTpl, vars);
   const penutup = renderTemplateSlip(penutupTpl, vars);
 

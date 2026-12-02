@@ -3306,10 +3306,23 @@ export async function runDatabaseMigrations(client: Client) {
         sent_at TEXT
     );
   `);
+  await client.execute(
+    `UPDATE payroll_slip_email
+     SET status = 'Dibatalkan',
+         last_error = 'Duplikat antrean dibersihkan migrasi',
+         updated_at = datetime('now')
+     WHERE status = 'Menunggu'
+       AND id_kirim NOT IN (
+         SELECT MIN(id_kirim) FROM payroll_slip_email
+         WHERE status = 'Menunggu'
+         GROUP BY payroll_item_id
+       );`,
+  );
   for (const sql of [
     "CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_run ON payroll_slip_email(payroll_run_id, created_at DESC);",
     "CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_status ON payroll_slip_email(status, created_at ASC);",
     "CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_item ON payroll_slip_email(payroll_item_id, created_at DESC);",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_slip_email_menunggu_unik ON payroll_slip_email(payroll_item_id) WHERE status = 'Menunggu';",
   ]) {
     await client.execute(sql);
   }
@@ -4756,6 +4769,44 @@ const WEB_JEJAK_SPECS: readonly (readonly [
       "dibayar_dicatat_oleh",
       "dibayar_dicatat_at",
       "pembayaran_batal_catatan",
+    ],
+    [],
+  ],
+  [
+    "payroll_audit_logs",
+    "id",
+    [
+      "id",
+      "payroll_run_id",
+      "action",
+      "old_status",
+      "new_status",
+      "performed_by",
+      "notes",
+      "created_at",
+    ],
+    [],
+  ],
+  [
+    "app_payroll_slip_setting",
+    "kunci",
+    ["kunci", "nilai", "diubah_oleh", "updated_at"],
+    [],
+  ],
+  [
+    "payroll_slip_email",
+    "id_kirim",
+    [
+      "id_kirim",
+      "payroll_run_id",
+      "payroll_item_id",
+      "id_karyawan",
+      "email_tujuan",
+      "jenis",
+      "status",
+      "attempt_count",
+      "dipicu_oleh",
+      "sent_at",
     ],
     [],
   ],

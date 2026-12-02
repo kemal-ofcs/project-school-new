@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { type Client, createClient } from "@libsql/client";
+import { hasPermission } from "@/lib/auth/access";
 import {
   hashPassword,
   hashVerifiedPasswordForUpgrade,
@@ -243,6 +244,31 @@ describe("dynamic RBAC migration", () => {
         ),
       ).toBe(false);
     }
+    // A2-51: approve & disburse masuk izin sensitif dan tidak masuk default Admin.
+    expect(SENSITIVE_MUTATION_PERMISSIONS.has("payroll.run.approve")).toBe(
+      true,
+    );
+    expect(SENSITIVE_MUTATION_PERMISSIONS.has("payroll.run.disburse")).toBe(
+      true,
+    );
+    expect(DEFAULT_ROLE_PERMISSIONS.admin).not.toContain("payroll.run.approve");
+    expect(DEFAULT_ROLE_PERMISSIONS.admin).not.toContain(
+      "payroll.run.disburse",
+    );
+
+    // A2-54: hasPermission menolak permission khusus Superadmin untuk non-Superadmin meski ada di array.
+    const adminPalsu = {
+      isSuperadmin: false,
+      permissions: ["payroll.config.manage", "payroll.view"] as const,
+    };
+    expect(hasPermission(adminPalsu, "payroll.config.manage")).toBe(false);
+    expect(hasPermission(adminPalsu, "payroll.view")).toBe(true);
+    expect(
+      hasPermission(
+        { isSuperadmin: true, permissions: [] },
+        "payroll.config.manage",
+      ),
+    ).toBe(true);
   });
 
   // Seed Admin di `turso.rs` dulu memberi semua izin kecuali dua, termasuk

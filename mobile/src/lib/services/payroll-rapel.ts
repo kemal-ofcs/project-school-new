@@ -4,13 +4,14 @@ import type { Client, Row, Transaction } from "@libsql/client";
 import { ApiRequestError } from "@/lib/server/http/api-response";
 import {
   hitungRapel,
-  idRapel,
   komponenPersen,
   labelRapel,
   MAKS_SIMPAN_RAPEL,
+  pilihIdRapel,
   type RapelMenunggu,
   type RincianRapel,
   statusRapel,
+  tunjanganNonPersen,
   validateAlasanBatal,
   validateRentang,
 } from "@/lib/validations/payroll-rapel";
@@ -35,7 +36,8 @@ const DETEKSI_RENTANG_SQL = `SELECT i.id, i.payroll_run_id, i.id_karyawan, i.nam
                  ORDER BY rp.created_at DESC, rp.id_rapel DESC LIMIT 1), i.rate_per_hour) AS rate_terbayar,
        (SELECT sc.rate_per_hour FROM salary_configs sc
          WHERE sc.id_karyawan = i.id_karyawan AND sc.effective_date <= r.period_end
-         ORDER BY sc.effective_date DESC LIMIT 1) AS rate_berlaku
+         ORDER BY sc.effective_date DESC LIMIT 1) AS rate_berlaku,
+       COALESCE(i.teaching_salary, 0) AS teaching_salary
 FROM payroll_items i
 JOIN payroll_runs r ON r.id = i.payroll_run_id
 WHERE r.status = 'PAID' AND substr(r.period_start, 1, 7) BETWEEN ?1 AND ?2
@@ -49,12 +51,17 @@ const DETEKSI_ITEM_SQL = `SELECT i.id, i.payroll_run_id, i.id_karyawan, i.nama_k
                  ORDER BY rp.created_at DESC, rp.id_rapel DESC LIMIT 1), i.rate_per_hour) AS rate_terbayar,
        (SELECT sc.rate_per_hour FROM salary_configs sc
          WHERE sc.id_karyawan = i.id_karyawan AND sc.effective_date <= r.period_end
-         ORDER BY sc.effective_date DESC LIMIT 1) AS rate_berlaku
+         ORDER BY sc.effective_date DESC LIMIT 1) AS rate_berlaku,
+       COALESCE(i.teaching_salary, 0) AS teaching_salary
 FROM payroll_items i
 JOIN payroll_runs r ON r.id = i.payroll_run_id
 WHERE r.status = 'PAID' AND i.id IN (SELECT value FROM json_each(?1))
 ORDER BY i.nama_karyawan, r.period_start, i.id
 LIMIT 5000;`;
+
+const RIWAYAT_ID_RAPEL_SQL = `SELECT id_rapel, dibatalkan_pada
+FROM payroll_rapel
+WHERE id_item_asal = ?1 AND rate_baru = ?2;`;
 
 const MENUNGGU_SQL = `SELECT rp.id_karyawan, rp.id_rapel, rp.jumlah, rp.period_start
 FROM payroll_rapel rp
@@ -120,6 +127,7 @@ interface BarisSlip {
 }
 
 function keBarisSlip(row: Row): BarisSlip {
+  const snapshot = String(row.breakdown_snapshot ?? "{}");
   return {
     id_item: String(row.id),
     id_run: String(row.payroll_run_id),
@@ -131,7 +139,9 @@ function keBarisSlip(row: Row): BarisSlip {
       regular_hours: Number(row.total_regular_hours ?? 0),
       overtime_index: Number(row.total_overtime_index ?? 0),
       holiday_overtime_index: Number(row.total_holiday_overtime_index ?? 0),
-      komponen_persen: komponenPersen(String(row.breakdown_snapshot ?? "{}")),
+      komponen_persen: komponenPersen(snapshot),
+      bruto_tetap:
+        Number(row.teaching_salary ?? 0) + tunjanganNonPersen(snapshot),
     },
     rate_terbayar: Number(row.rate_terbayar),
     rate_berlaku: row.rate_berlaku === null ? null : Number(row.rate_berlaku),
@@ -218,7 +228,8 @@ export async function saveRapel(
     const slip = new Map(
       result.rows.map(keBarisSlip).map((baris) => [baris.id_item, baris]),
     );
-    const statements = pilihan.map((item) => {
+    let disimpan = 0;
+    for (const item of pilihan) {
       const baris = slip.get(item.idItem);
       if (!baris) {
         throw new ApiRequestError(
@@ -240,10 +251,24 @@ export async function saveRapel(
           400,
         );
       }
-      return {
+      const riwayatRes = await tx.execute({
+        sql: RIWAYAT_ID_RAPEL_SQL,
+        args: [baris.id_item, hasil.rateBaru],
+      });
+      const idBaru = pilihIdRapel(
+        baris.id_item,
+        hasil.rateBaru,
+        riwayatRes.rows.map((r) => ({
+          id_rapel: String(r.id_rapel),
+          dibatalkan_pada:
+            r.dibatalkan_pada === null ? null : String(r.dibatalkan_pada),
+        })),
+      );
+      if (!idBaru) continue;
+      const res = await tx.execute({
         sql: INSERT_RAPEL_SQL,
         args: [
-          idRapel(baris.id_item, hasil.rateBaru),
+          idBaru,
           baris.id_karyawan,
           baris.nama,
           baris.id_item,
@@ -258,13 +283,13 @@ export async function saveRapel(
           hasil.rincian.jumlah,
           operator,
         ],
-      };
-    });
-    const hasilTulis = await tx.batch(statements);
+      });
+      disimpan += res.rowsAffected;
+    }
     await tx.commit();
     return {
       sukses: true,
-      disimpan: hasilTulis.reduce((n, r) => n + r.rowsAffected, 0),
+      disimpan,
     };
   } finally {
     tx.close();

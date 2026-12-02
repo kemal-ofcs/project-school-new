@@ -11,6 +11,7 @@ import {
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import { isValidDate } from "@/lib/validations/accounting";
 
 export const runtime = "nodejs";
 
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    await requireWebPermission(request, "payroll.config.manage");
+    await requireWebPermission(request, "payroll.config.manage", true);
     assertSameOriginMutation(request);
     await ensureServerDatabaseInitialized();
     const client = getServerDatabase();
@@ -62,9 +63,15 @@ export async function PUT(request: NextRequest) {
         400,
       );
     }
-    if (!Number.isFinite(ratePerJp) || ratePerJp < 0) {
+    if (!isValidDate(effectiveDate)) {
       throw new ApiRequestError(
-        "Tarif per jam pelajaran tidak boleh kurang dari nol.",
+        "Tanggal berlaku harus berupa tanggal YYYY-MM-DD.",
+        400,
+      );
+    }
+    if (!Number.isSafeInteger(ratePerJp) || ratePerJp < 0) {
+      throw new ApiRequestError(
+        "Tarif per jam pelajaran harus bilangan bulat, nol atau lebih.",
         400,
       );
     }
@@ -99,7 +106,9 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    const id = String(draft.id ?? "").trim() || `tjp-${Date.now()}`;
+    const id =
+      String(draft.id ?? "").trim() ||
+      `tjp-${crypto.randomUUID().slice(0, 12)}`;
     // Stempel waktu dihitung SQLite, bukan `new Date()`: satu baris bisa
     // dibuat Rust dan dibaca TypeScript, dan pemilihan tarif memakai
     // `updated_at` sebagai pemutus seri.
@@ -127,19 +136,20 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    await requireWebPermission(request, "payroll.config.manage");
+    await requireWebPermission(request, "payroll.config.manage", true);
     assertSameOriginMutation(request);
     await ensureServerDatabaseInitialized();
     const client = getServerDatabase();
 
     const body = await readJsonBody<{ id?: string }>(request);
-    if (!body.id) {
+    const id = typeof body.id === "string" ? body.id.trim() : "";
+    if (!id) {
       throw new ApiRequestError("id wajib diisi.", 400);
     }
 
     await client.execute({
       sql: "DELETE FROM tarif_jp WHERE id = ?;",
-      args: [body.id],
+      args: [id],
     });
 
     return noStoreJson({ sukses: true });

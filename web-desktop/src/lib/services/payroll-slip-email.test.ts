@@ -213,6 +213,19 @@ describe("services/payroll-slip-email (integrasi LibSQL)", () => {
     expect(st.ringkasan.menunggu).toBe(2);
     expect(st.ringkasan.gagal).toBe(0);
 
+    // A2-48: drain non-manual kedua TIDAK boleh menembak baris ke-2 selama tunda-global aktif.
+    let dipanggilLagi = 0;
+    const tahan = await drainSlipEmailQueue(client, {
+      actor: "bendahara",
+      jedaMs: 0,
+      pengirim: async () => {
+        dipanggilLagi++;
+        return { delivered: true, message: "ok", detail: "" };
+      },
+    });
+    expect(dipanggilLagi).toBe(0);
+    expect(tahan.terkirim).toBe(0);
+
     // Batalkan salah satu baris yang sedang tunda-global.
     const satuMenunggu = st.riwayat.find((r) => r.status === "Menunggu");
     if (!satuMenunggu) throw new Error("Seharusnya ada baris Menunggu.");
@@ -226,5 +239,76 @@ describe("services/payroll-slip-email (integrasi LibSQL)", () => {
       pengirim: async () => ({ delivered: true, message: "ok", detail: "" }),
     });
     expect(lanjut.terkirim).toBe(1);
+  });
+
+  test("A2-49 backoff coba-lagi, A2-50 partial unique index, dan A2-64 sanitasi error", async () => {
+    const enq = await enqueueManualSlipEmails(
+      client,
+      { runId: "RUN-NEW", payrollItemId: "I-N1" },
+      "bendahara",
+    );
+    expect(enq.diantre).toBe(1);
+
+    // A2-50: partial unique index menolak baris Menunggu ganda untuk payroll_item_id yang sama.
+    await expect(
+      client.execute({
+        sql: `INSERT INTO payroll_slip_email (id_kirim, payroll_run_id, payroll_item_id, id_karyawan, email_tujuan, status, jenis, dipicu_oleh)
+              VALUES ('dup-menunggu', 'RUN-NEW', 'I-N1', 'E1', 'siti@sekolah.id', 'Menunggu', 'Manual', 'bendahara');`,
+        args: [],
+      }),
+    ).rejects.toThrow();
+
+    // A2-49 & A2-64: HTTP 500 menandai tunda-coba-lagi (bukan Gagal permanen) & menyaring token di last_error.
+    let dipanggil = 0;
+    const coba1 = await drainSlipEmailQueue(client, {
+      actor: "bendahara",
+      jedaMs: 0,
+      pengirim: async () => {
+        dipanggil++;
+        return {
+          delivered: false,
+          statusCode: 500,
+          message: "Server error",
+          detail:
+            "HTTP 500 Bearer rahasia999 re_SecretKey12345678 dari 10.0.0.5",
+        };
+      },
+    });
+    expect(dipanggil).toBe(1);
+    expect(coba1.gagal).toBe(0);
+    expect(coba1.terkirim).toBe(0);
+
+    const rowSetelah = await client.execute({
+      sql: "SELECT status, attempt_count, klaim_oleh, last_error FROM payroll_slip_email WHERE payroll_item_id = 'I-N1' LIMIT 1;",
+      args: [],
+    });
+    expect(String(rowSetelah.rows[0]?.status)).toBe("Menunggu");
+    expect(Number(rowSetelah.rows[0]?.attempt_count)).toBe(1);
+    expect(String(rowSetelah.rows[0]?.klaim_oleh)).toBe("tunda-coba-lagi");
+    const lastErr = String(rowSetelah.rows[0]?.last_error ?? "");
+    expect(lastErr).not.toContain("rahasia999");
+    expect(lastErr).not.toContain("re_SecretKey12345678");
+    expect(lastErr).not.toContain("10.0.0.5");
+
+    // Drain non-manual segera tidak membakar percobaan ke-2 selama backoff aktif.
+    let dipanggil2 = 0;
+    await drainSlipEmailQueue(client, {
+      actor: "bendahara",
+      jedaMs: 0,
+      pengirim: async () => {
+        dipanggil2++;
+        return { delivered: true, message: "ok", detail: "" };
+      },
+    });
+    expect(dipanggil2).toBe(0);
+
+    // Manual trigger melepas tunda-coba-lagi dan berhasil mengirim.
+    const manual = await drainSlipEmailQueue(client, {
+      manualTrigger: true,
+      actor: "bendahara",
+      jedaMs: 0,
+      pengirim: async () => ({ delivered: true, message: "ok", detail: "" }),
+    });
+    expect(manual.terkirim).toBe(1);
   });
 });

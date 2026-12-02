@@ -7,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { hariIniWib, INPUT, LABEL } from "@/components/inventory/gaya";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
+import { MemuatHalaman } from "@/components/ui/MemuatHalaman";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { TabBar } from "@/components/ui/TabBar";
 import { canAccessArea } from "@/lib/auth/access";
@@ -89,10 +90,16 @@ export default function PelaporanPage() {
   const [proses, setProses] = useState(false);
   const isSubmittingRef = useRef(false);
 
-  if (!isLoading && isAuthenticated && !canAccessArea(user, "payroll")) {
+  if (isLoading) {
+    return <MemuatHalaman />;
+  }
+  if (!isAuthenticated) {
+    redirect("/login");
+  }
+  if (!canAccessArea(user, "payroll")) {
     redirect("/forbidden");
   }
-  if (!isLoading && isAuthenticated && !bolehLapor(user)) {
+  if (!bolehLapor(user)) {
     redirect("/payroll");
   }
 

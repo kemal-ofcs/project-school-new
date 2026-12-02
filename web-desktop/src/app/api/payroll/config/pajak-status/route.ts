@@ -28,7 +28,7 @@ const bodySchema = z
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "payroll.config.manage");
+    await requireWebPermission(request, "payroll.config.manage", true);
     await ensureServerDatabaseInitialized();
     const parsed = bodySchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {

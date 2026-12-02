@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { LicenseHolderLabel } from "@/components/license/LicenseNotice";
 import { MobileAppShell } from "@/components/MobileAppShell";
@@ -42,6 +42,8 @@ interface BreakdownSnapshot {
   regular_hours?: number;
   overtime_hours?: number;
   overtime_index?: number;
+  holiday_hours?: number;
+  holiday_overtime_index?: number;
   basic_salary?: number;
   overtime_salary?: number;
   components?: ComponentItem[];
@@ -63,11 +65,70 @@ const IDR = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
 });
 
+function formatPotongan(nominal: number): string {
+  if (nominal < 0) return `+${IDR.format(Math.abs(nominal))}`;
+  if (nominal > 0) return `-${IDR.format(nominal)}`;
+  return IDR.format(0);
+}
+
+function infoStatusRun(status?: string): {
+  badge: string;
+  shareLabel: string;
+  footer: string;
+  badgeClass: string;
+} {
+  switch ((status || "").toUpperCase()) {
+    case "PAID":
+      return {
+        badge: "LUNAS",
+        shareLabel: "LUNAS / DIBAYAR",
+        footer: "Telah dibayarkan ke rekening karyawan terdaftar",
+        badgeClass:
+          "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30",
+      };
+    case "APPROVED":
+      return {
+        badge: "DISETUJUI",
+        shareLabel: "DISETUJUI (MENUNGGU PEMBAYARAN)",
+        footer: "Batch disetujui, menunggu pencairan pembayaran",
+        badgeClass: "bg-sky-500/10 text-sky-400 border border-sky-500/30",
+      };
+    case "REVIEWED":
+      return {
+        badge: "DITINJAU",
+        shareLabel: "DITINJAU",
+        footer: "Batch sedang ditinjau sebelum persetujuan",
+        badgeClass: "bg-indigo-500/10 text-indigo-300 border border-indigo-500/30",
+      };
+    case "SUBMITTED":
+      return {
+        badge: "DIAJUKAN",
+        shareLabel: "DIAJUKAN",
+        footer: "Batch telah diajukan untuk peninjauan",
+        badgeClass: "bg-amber-500/10 text-amber-300 border border-amber-500/30",
+      };
+    case "REJECTED":
+      return {
+        badge: "DITOLAK",
+        shareLabel: "DITOLAK",
+        footer: "Batch ditolak dan tidak dibayarkan",
+        badgeClass: "bg-rose-500/10 text-rose-400 border border-rose-500/30",
+      };
+    default:
+      return {
+        badge: "DRAF",
+        shareLabel: "DRAF (BELUM DIBAYAR)",
+        footer: "Masih berupa draf, belum dicairkan",
+        badgeClass: "bg-slate-700/60 text-slate-300 border border-slate-600/60",
+      };
+  }
+}
+
 export default function SlipDetailClient() {
   const isHydrated = useHydrated();
   const router = useRouter();
-  const params = useParams();
-  const slipId = String(params?.id || "");
+  const searchParams = useSearchParams();
+  const slipId = (searchParams.get("id") || "").trim();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const companyName = useCompanyName();
 
@@ -80,7 +141,14 @@ export default function SlipDetailClient() {
   } | null>(null);
 
   const loadSlip = useCallback(async () => {
-    if (!slipId) return;
+    if (!slipId) {
+      setLoading(false);
+      setFeedback({
+        type: "error",
+        message: "ID slip gaji tidak ditemukan di tautan.",
+      });
+      return;
+    }
     setLoading(true);
     setFeedback(null);
     try {
@@ -102,14 +170,9 @@ export default function SlipDetailClient() {
   useEffect(() => {
     if (!isHydrated || authLoading) return;
     if (!isAuthenticated) {
-      router.push("/login");
+      router.replace("/login");
       return;
     }
-    // Otorisasi, bukan sekadar autentikasi. Tanpa baris ini setiap operator
-    // dengan sesi yang sah bisa membuka slip gaji beserta datanya.
-    //
-    // Mobile memakai static export dan tidak punya rute `/forbidden`, jadi
-    // pengalihannya ke `/dashboard`.
     if (!canAccessArea(user, "payroll")) {
       router.replace("/dashboard");
       return;
@@ -117,41 +180,15 @@ export default function SlipDetailClient() {
     void loadSlip();
   }, [isHydrated, authLoading, isAuthenticated, user, loadSlip, router]);
 
-  const handleShare = async () => {
-    if (!slip) return;
-    triggerHaptic();
-    setSharing(true);
-    try {
-      const textSummary = `*SLIP GAJI ${companyName.toUpperCase()}*
-Nama: ${slip.nama_karyawan} (${slip.id_karyawan})
-Divisi: ${slip.divisi}
-Periode: ${slip.period_start} s.d. ${slip.period_end}
-----------------------------------------
-Gaji Pokok: ${IDR.format(slip.basic_salary)}
-Upah Lembur: ${IDR.format(slip.overtime_salary)}
-Total Potongan: -${IDR.format(slip.total_deductions + slip.bpjs_employee_total + slip.pph21_amount)}
-----------------------------------------
-*TAKE HOME PAY: ${IDR.format(slip.net_salary)}*
-Status: LUNAS / DIBAYAR`;
-
-      await shareText(
-        textSummary,
-        `Slip_Gaji_${slip.nama_karyawan.replace(/\s+/g, "_")}`,
-      );
-      setFeedback({ type: "success", message: "Slip berhasil dibagikan." });
-    } catch {
-      // User cancelled or share dismissed
-    } finally {
-      setSharing(false);
-    }
-  };
-
   if (!isHydrated || authLoading) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-950 text-slate-400">
         Memuat otorisasi...
       </div>
     );
+  }
+  if (!isAuthenticated || !canAccessArea(user, "payroll")) {
+    return null;
   }
 
   let breakdown: BreakdownSnapshot = {};
@@ -171,6 +208,48 @@ Status: LUNAS / DIBAYAR`;
   const bpjsList: BpjsItem[] = (breakdown.bpjs || []).filter(
     (b) => b.is_employee,
   );
+  const totalPotongan = slip
+    ? slip.total_deductions + slip.bpjs_employee_total + slip.pph21_amount
+    : 0;
+  const holidayHours = slip?.total_holiday_hours ?? breakdown.holiday_hours ?? 0;
+  const holidayIndex =
+    slip?.total_holiday_overtime_index ??
+    breakdown.holiday_overtime_index ??
+    0;
+  const statusInfo = infoStatusRun(slip?.status);
+
+  const handleShare = async () => {
+    if (!slip) return;
+    triggerHaptic();
+    setSharing(true);
+    try {
+      const textSummary = `*SLIP GAJI ${companyName.toUpperCase()}*
+Nama: ${slip.nama_karyawan} (${slip.id_karyawan})
+Divisi: ${slip.divisi}
+Periode: ${slip.period_start} s.d. ${slip.period_end}
+----------------------------------------
+Gaji Pokok: ${IDR.format(slip.basic_salary)}
+Upah Lembur: ${IDR.format(slip.overtime_salary)}${
+        (slip.teaching_salary ?? 0) > 0
+          ? `\nHonor Mengajar (${slip.total_teaching_jp ?? 0} JP): ${IDR.format(slip.teaching_salary ?? 0)}`
+          : ""
+      }
+Total Potongan: ${formatPotongan(totalPotongan)}
+----------------------------------------
+*TAKE HOME PAY: ${IDR.format(slip.net_salary)}*
+Status: ${statusInfo.shareLabel}`;
+
+      await shareText(
+        textSummary,
+        `Slip_Gaji_${slip.nama_karyawan.replace(/\s+/g, "_")}`,
+      );
+      setFeedback({ type: "success", message: "Slip berhasil dibagikan." });
+    } catch {
+      // User cancelled or share dismissed
+    } finally {
+      setSharing(false);
+    }
+  };
 
   return (
     <MobileAppShell>
@@ -208,13 +287,13 @@ Status: LUNAS / DIBAYAR`;
 
         {loading || !slip ? (
           <div className="py-16 text-center text-slate-500 text-sm">
-            Memuat rincian slip...
+            {loading ? "Memuat rincian slip..." : "Slip gaji tidak tersedia."}
           </div>
         ) : (
           <div className="space-y-4">
             {/* Header Info Card */}
             <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl space-y-3">
-              <div className="flex justify-between items-start">
+              <div className="flex justify-between items-start gap-2">
                 <div>
                   <span className="text-[10px] text-sky-400 font-bold uppercase tracking-wider">
                     {companyName} BUKTI GAJI RESMI
@@ -226,8 +305,10 @@ Status: LUNAS / DIBAYAR`;
                     {slip.id_karyawan} • {slip.divisi}
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                  LUNAS
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${statusInfo.badgeClass}`}
+                >
+                  {statusInfo.badge}
                 </span>
               </div>
               <div className="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-xs">
@@ -240,8 +321,12 @@ Status: LUNAS / DIBAYAR`;
                 <div>
                   <span className="text-slate-500">Jam Kerja:</span>
                   <div className="font-mono text-slate-300">
-                    {slip.total_regular_hours}j (Lembur:{" "}
-                    {slip.total_overtime_hours}j)
+                    {Number(slip.total_regular_hours.toFixed(2))}j (Lembur:{" "}
+                    {Number(slip.total_overtime_hours.toFixed(2))}j
+                    {holidayHours > 0
+                      ? `, Libur: ${Number(holidayHours.toFixed(2))}j`
+                      : ""}
+                    )
                   </div>
                 </div>
               </div>
@@ -256,7 +341,8 @@ Status: LUNAS / DIBAYAR`;
               <div className="space-y-2 text-xs divide-y divide-slate-800/80">
                 <div className="flex justify-between items-center pt-1.5">
                   <span className="text-slate-400">
-                    Gaji Pokok ({slip.total_regular_hours} Jam)
+                    Gaji Pokok ({Number(slip.total_regular_hours.toFixed(2))}{" "}
+                    Jam)
                   </span>
                   <span className="font-mono font-semibold text-slate-200">
                     {IDR.format(slip.basic_salary)}
@@ -276,7 +362,12 @@ Status: LUNAS / DIBAYAR`;
                 {slip.overtime_salary > 0 && (
                   <div className="flex justify-between items-center pt-1.5">
                     <span className="text-slate-400">
-                      Upah Lembur ({slip.total_overtime_index} Indeks)
+                      Upah Lembur (
+                      {Number(slip.total_overtime_index.toFixed(2))} idx kerja
+                      {holidayIndex > 0
+                        ? ` + ${Number(holidayIndex.toFixed(2))} idx libur`
+                        : ""}
+                      )
                     </span>
                     <span className="font-mono font-semibold text-amber-400">
                       {IDR.format(slip.overtime_salary)}
@@ -333,6 +424,14 @@ Status: LUNAS / DIBAYAR`;
                     </span>
                   </div>
                 ))}
+                {bpjsList.length === 0 && slip.bpjs_employee_total > 0 && (
+                  <div className="flex justify-between items-center pt-1.5">
+                    <span className="text-slate-400">Iuran BPJS Pekerja</span>
+                    <span className="font-mono font-semibold text-rose-400">
+                      -{IDR.format(slip.bpjs_employee_total)}
+                    </span>
+                  </div>
+                )}
                 {slip.pph21_amount !== 0 && (
                   <div className="flex justify-between items-center pt-1.5">
                     <span className="text-slate-400">
@@ -342,12 +441,10 @@ Status: LUNAS / DIBAYAR`;
                         slip.ptkp_status,
                       )}
                     </span>
-                    {/* Pengembalian PPh masa terakhir menambah gaji bersih. */}
                     <span
                       className={`font-mono font-semibold ${slip.pph21_amount < 0 ? "text-emerald-400" : "text-rose-400"}`}
                     >
-                      {slip.pph21_amount < 0 ? "+" : "-"}
-                      {IDR.format(Math.abs(slip.pph21_amount))}
+                      {formatPotongan(slip.pph21_amount)}
                     </span>
                   </div>
                 )}
@@ -363,6 +460,7 @@ Status: LUNAS / DIBAYAR`;
                   </div>
                 ))}
                 {bpjsList.length === 0 &&
+                  slip.bpjs_employee_total === 0 &&
                   slip.pph21_amount === 0 &&
                   deductions.length === 0 && (
                     <div className="text-slate-500 py-1 text-center italic">
@@ -371,13 +469,10 @@ Status: LUNAS / DIBAYAR`;
                   )}
                 <div className="flex justify-between items-center pt-2 font-bold text-sm">
                   <span className="text-slate-200">Total Pemotongan</span>
-                  <span className="font-mono text-rose-400">
-                    -
-                    {IDR.format(
-                      slip.total_deductions +
-                        slip.bpjs_employee_total +
-                        slip.pph21_amount,
-                    )}
+                  <span
+                    className={`font-mono ${totalPotongan < 0 ? "text-emerald-400" : "text-rose-400"}`}
+                  >
+                    {formatPotongan(totalPotongan)}
                   </span>
                 </div>
               </div>
@@ -392,7 +487,7 @@ Status: LUNAS / DIBAYAR`;
                 {IDR.format(slip.net_salary)}
               </div>
               <p className="text-[11px] text-slate-400 pt-1">
-                Telah ditransfer ke rekening karyawan terdaftar
+                {statusInfo.footer}
               </p>
             </div>
             <LicenseHolderLabel className="block text-center text-[10px] text-slate-500" />

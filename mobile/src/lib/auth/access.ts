@@ -1,4 +1,7 @@
-import type { PermissionKey } from "@/lib/rbac/catalog";
+import {
+  type PermissionKey,
+  SUPERADMIN_ONLY_PERMISSIONS,
+} from "@/lib/rbac/catalog";
 
 export type AppArea =
   | "home"
@@ -96,7 +99,9 @@ export function hasPermission(
   permission: PermissionKey,
 ) {
   if (!subject) return false;
-  return subject.isSuperadmin || subject.permissions.includes(permission);
+  if (subject.isSuperadmin) return true;
+  if (SUPERADMIN_ONLY_PERMISSIONS.has(permission)) return false;
+  return subject.permissions.includes(permission);
 }
 
 export function canAccessArea(

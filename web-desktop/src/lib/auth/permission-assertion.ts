@@ -1,6 +1,9 @@
 import { hasPermission } from "@/lib/auth/access";
 import type { OperatorUser } from "@/lib/auth/operator-user";
-import type { PermissionKey } from "@/lib/rbac/catalog";
+import {
+  type PermissionKey,
+  SUPERADMIN_ONLY_PERMISSIONS,
+} from "@/lib/rbac/catalog";
 
 export class AuthorizationError extends Error {
   constructor(
@@ -40,9 +43,11 @@ export function assertActorPermission(
       401,
     );
   }
+  const wajibSuperadmin =
+    superadminOnly || SUPERADMIN_ONLY_PERMISSIONS.has(permission);
   if (
     !hasPermission(actor, permission) ||
-    (superadminOnly && !actor.isSuperadmin)
+    (wajibSuperadmin && !actor.isSuperadmin)
   ) {
     throw new AuthorizationError("Akses ditolak untuk tindakan ini.", 403);
   }

@@ -48,7 +48,11 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const actor = await requireWebPermission(request, "payroll.config.manage");
+    const actor = await requireWebPermission(
+      request,
+      "payroll.config.manage",
+      true,
+    );
     assertSameOriginMutation(request);
     await ensureServerDatabaseInitialized();
     const client = getServerDatabase();
@@ -90,31 +94,49 @@ export async function PUT(request: NextRequest) {
     const configId =
       typeof draft.id === "string" && draft.id.trim()
         ? draft.id.trim()
-        : `sc-${Date.now()}`;
+        : `sc-${crypto.randomUUID().slice(0, 12)}`;
     const now = new Date().toISOString();
+    const idKaryawan = String(draft.id_karyawan);
+    const effectiveDate = String(draft.effective_date);
 
-    await client.execute({
-      sql: `
-        INSERT INTO salary_configs (
-          id, id_karyawan, rate_per_hour, rate_per_jp, ptkp_status, effective_date, created_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id_karyawan, effective_date) DO UPDATE SET
-          rate_per_hour = excluded.rate_per_hour,
-          rate_per_jp = excluded.rate_per_jp,
-          ptkp_status = excluded.ptkp_status,
-          created_by = excluded.created_by;
-      `,
-      args: [
-        configId,
-        String(draft.id_karyawan),
-        Number(draft.rate_per_hour),
-        Number(ratePerJp),
-        String(ptkpStatus),
-        String(draft.effective_date),
-        actor.username,
-        now,
-      ],
-    });
+    // A2-45: atomik cegah bentrokan `UNIQUE(id_karyawan, effective_date)` dan PK `id`.
+    const tx = await client.transaction("write");
+    try {
+      await tx.execute({
+        sql: "DELETE FROM salary_configs WHERE id_karyawan = ? AND effective_date = ? AND id <> ?;",
+        args: [idKaryawan, effectiveDate, configId],
+      });
+      await tx.execute({
+        sql: `
+          INSERT INTO salary_configs (
+            id, id_karyawan, rate_per_hour, rate_per_jp, ptkp_status, effective_date, created_by, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            id_karyawan = excluded.id_karyawan,
+            rate_per_hour = excluded.rate_per_hour,
+            rate_per_jp = excluded.rate_per_jp,
+            ptkp_status = excluded.ptkp_status,
+            effective_date = excluded.effective_date,
+            created_by = excluded.created_by;
+        `,
+        args: [
+          configId,
+          idKaryawan,
+          Number(draft.rate_per_hour),
+          Number(ratePerJp),
+          String(ptkpStatus),
+          effectiveDate,
+          actor.username,
+          now,
+        ],
+      });
+      await tx.commit();
+    } catch (error) {
+      await tx.rollback();
+      throw error;
+    } finally {
+      tx.close();
+    }
 
     return noStoreJson({ sukses: true });
   } catch (error) {
@@ -124,15 +146,19 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    await requireWebPermission(request, "payroll.config.manage");
+    await requireWebPermission(request, "payroll.config.manage", true);
     assertSameOriginMutation(request);
     await ensureServerDatabaseInitialized();
     const client = getServerDatabase();
 
-    const body = await readJsonBody<{ id: string }>(request);
+    const body = await readJsonBody<{ id?: string }>(request);
+    const id = typeof body.id === "string" ? body.id.trim() : "";
+    if (!id) {
+      throw new ApiRequestError("id wajib diisi.", 400);
+    }
     await client.execute({
       sql: "DELETE FROM salary_configs WHERE id = ?;",
-      args: [body.id],
+      args: [id],
     });
 
     return noStoreJson({ sukses: true });

@@ -9,6 +9,7 @@ import {
 } from "@/lib/server/mail/mail-store";
 import {
   type BahanSlipEmail,
+  bersihkanDetailGalatEmail,
   emailPenerimaValid,
   idAntreanOtomatis,
   klasifikasiGalatEmail,
@@ -73,6 +74,7 @@ export type PengirimEmailSlip = (
   text: string,
   html: string,
   replyTo?: string,
+  idempotencyKey?: string,
 ) => Promise<MailDeliveryResult>;
 
 function idAcak(awalan: string): string {
@@ -212,7 +214,7 @@ function mapRiwayatRow(row: Record<string, unknown>): SlipEmailRow {
     jenis: (teks(row.jenis) as SlipEmailJenis) || "Otomatis",
     status: (teks(row.status) as SlipEmailStatus) || "Menunggu",
     attemptCount: Math.trunc(angka(row.attempt_count)),
-    lastError: teks(row.last_error),
+    lastError: bersihkanDetailGalatEmail(teks(row.last_error)),
     dipicuOleh: teks(row.dipicu_oleh),
     dibuat: teks(row.dibuat),
     terkirim: teks(row.terkirim),
@@ -587,13 +589,7 @@ export async function drainSlipEmailQueue(
     if (!bRow) {
       await client.execute({
         sql: SLIP_EMAIL_TANDAI_GAGAL_SQL,
-        args: [
-          "Gagal",
-          attemptPrev + 1,
-          PESAN_ITEM_TIDAK_DITEMUKAN,
-          idKirim,
-          pengirimId,
-        ],
+        args: ["Gagal", PESAN_ITEM_TIDAK_DITEMUKAN, idKirim, pengirimId],
       });
       gagal++;
       continue;
@@ -601,13 +597,7 @@ export async function drainSlipEmailQueue(
     if (teks(bRow.run_status) !== STATUS_RUN_SLIP_EMAIL) {
       await client.execute({
         sql: SLIP_EMAIL_TANDAI_GAGAL_SQL,
-        args: [
-          "Gagal",
-          attemptPrev + 1,
-          PESAN_RUN_BELUM_PAID,
-          idKirim,
-          pengirimId,
-        ],
+        args: ["Gagal", PESAN_RUN_BELUM_PAID, idKirim, pengirimId],
       });
       gagal++;
       continue;
@@ -659,6 +649,7 @@ export async function drainSlipEmailQueue(
       rendered.text,
       rendered.html,
       setting.replyTo || undefined,
+      idKirim,
     );
 
     if (result.delivered) {
@@ -668,7 +659,7 @@ export async function drainSlipEmailQueue(
       });
       terkirim++;
     } else {
-      const detail = result.detail || result.message;
+      const detail = bersihkanDetailGalatEmail(result.detail || result.message);
       const jenis = klasifikasiGalatEmail(result.statusCode ?? null, detail);
       const next = statusSetelahGagalSlip(attemptPrev, jenis);
       const ringkas = detail.slice(0, 500);
@@ -683,9 +674,12 @@ export async function drainSlipEmailQueue(
       }
       await client.execute({
         sql: SLIP_EMAIL_TANDAI_GAGAL_SQL,
-        args: [next.status, next.percobaan, ringkas, idKirim, pengirimId],
+        args: [next.status, ringkas, idKirim, pengirimId],
       });
-      gagal++;
+      // A2-49: hanya hitung gagal bila status akhir benar-benar 'Gagal', bukan 'Menunggu' (coba lagi).
+      if (next.status === "Gagal") {
+        gagal++;
+      }
     }
   }
 

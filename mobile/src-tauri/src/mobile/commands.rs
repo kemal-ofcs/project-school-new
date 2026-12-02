@@ -123,11 +123,10 @@ pub(crate) fn require_any_permission(
         )
     })?;
     if !session.operator.is_superadmin
-        && !session
-            .operator
-            .permissions
-            .iter()
-            .any(|key| permissions.contains(&key.as_str()))
+        && !session.operator.permissions.iter().any(|key| {
+            permissions.contains(&key.as_str())
+                && !turso::SUPERADMIN_ONLY_PERMISSIONS.contains(&key.as_str())
+        })
     {
         return Err(CommandError::new(
             "DESKTOP_ACCESS_DENIED",
@@ -2556,7 +2555,12 @@ pub async fn desktop_test_turso_connection(
     let config = if provider == Some(turso::DatabaseProvider::LocalFile) {
         // Mode Database Lokal tidak memakai URL jaringan (temuan A2-38):
         // abaikan URL lama yang mungkin masih tertinggal di input formulir.
-        turso::TursoConfig::local_file()
+        turso::TursoConfig::new(
+            state.local_hub_path().to_string_lossy().into_owned(),
+            String::new(),
+            turso::DatabaseProvider::LocalFile,
+            false,
+        )
     } else if let Some(u) = database_url.as_ref().filter(|u| !u.trim().is_empty()) {
         let provider = provider
             .or_else(|| stored.as_ref().map(|config| config.provider))
@@ -2743,13 +2747,13 @@ mod pemulihan_superadmin_tests {
 /// (`requireWebPermission(…, true)`). Izinnya sendiri juga khusus Superadmin
 /// (`SUPERADMIN_ONLY_PERMISSIONS`), tetapi role lama bisa saja sudah memegangnya
 /// lewat Desktop sebelum aturan itu dieja di Rust (temuan T-31).
-fn wajib_superadmin(operator: &OperatorUser) -> Result<(), CommandError> {
+pub(crate) fn wajib_superadmin(operator: &OperatorUser) -> Result<(), CommandError> {
     if operator.is_superadmin {
         return Ok(());
     }
     Err(CommandError::new(
         "DESKTOP_ACCESS_DENIED",
-        "Hanya Superadmin yang dapat mengelola operator dan role.",
+        "Hanya Superadmin yang dapat melakukan tindakan ini.",
     ))
 }
 
@@ -4385,6 +4389,7 @@ pub async fn desktop_transfer_settings_save(
     draft: Value,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, transfer::IZIN_PENGATURAN)?;
+    wajib_superadmin(&operator)?;
     transfer::simpan_pengaturan(&klien_cloud(&state)?, &operator.username, &draft)
         .await
         .map_err(hris_cloud::luring)
@@ -4463,7 +4468,8 @@ pub async fn desktop_report_a1_yearly(
 /// Data pemotong (NPWP, NITKU, penandatangan, nomor BPJS sekolah).
 #[tauri::command]
 pub async fn desktop_report_setting(state: State<'_, MobileState>) -> Result<Value, CommandError> {
-    require_permission(&state, lapor_pajak::IZIN_PEMOTONG)?;
+    let operator = require_permission(&state, lapor_pajak::IZIN_PEMOTONG)?;
+    wajib_superadmin(&operator)?;
     let data = lapor_pajak::data_pemotong(&klien_cloud(&state)?)
         .await
         .map_err(hris_cloud::luring)?;
@@ -4477,6 +4483,7 @@ pub async fn desktop_report_setting_save(
     draft: Value,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, lapor_pajak::IZIN_PEMOTONG)?;
+    wajib_superadmin(&operator)?;
     lapor_pajak::simpan_pemotong(&klien_cloud(&state)?, &operator.username, &draft)
         .await
         .map_err(hris_cloud::luring)
@@ -4487,7 +4494,8 @@ pub async fn desktop_report_setting_save(
 pub async fn desktop_payroll_slip_email_settings(
     state: State<'_, MobileState>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, payroll_slip_email::IZIN_SLIP_EMAIL_PENGATURAN)?;
+    let operator = require_permission(&state, payroll_slip_email::IZIN_SLIP_EMAIL_PENGATURAN)?;
+    wajib_superadmin(&operator)?;
     payroll_slip_email::get_settings(&klien_cloud(&state)?)
         .await
         .map_err(hris_cloud::luring)
@@ -4500,6 +4508,7 @@ pub async fn desktop_payroll_slip_email_settings_save(
     draft: Value,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, payroll_slip_email::IZIN_SLIP_EMAIL_PENGATURAN)?;
+    wajib_superadmin(&operator)?;
     payroll_slip_email::save_settings(&klien_cloud(&state)?, &draft, &operator.username)
         .await
         .map_err(hris_cloud::luring)

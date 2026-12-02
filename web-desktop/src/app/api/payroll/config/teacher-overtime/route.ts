@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    await requireWebPermission(request, "payroll.config.manage");
+    await requireWebPermission(request, "payroll.config.manage", true);
     assertSameOriginMutation(request);
     await ensureServerDatabaseInitialized();
     const client = getServerDatabase();

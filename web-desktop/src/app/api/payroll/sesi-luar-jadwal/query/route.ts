@@ -15,12 +15,15 @@ import {
   SESI_LUAR_JADWAL_SQL,
   type SesiLuarJadwal,
 } from "@/lib/validations/cakupan-guru";
+import {
+  PESAN_PERIODE_PAYROLL_TIDAK_SAH,
+  periodePayrollSah,
+} from "@/lib/validations/payroll-policy";
 
 export const runtime = "nodejs";
 
-const tanggal = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const bodySchema = z
-  .object({ periodStart: tanggal, periodEnd: tanggal })
+  .object({ periodStart: z.string(), periodEnd: z.string() })
   .strict();
 
 /** Sesi mengajar di luar jadwal (T-32). Padanan `desktop_payroll_sesi_luar_jadwal`. */
@@ -30,8 +33,14 @@ export async function POST(request: NextRequest) {
     await requireWebPermission(request, "payroll.view");
     await ensureServerDatabaseInitialized();
     const parsed = bodySchema.safeParse(await readJsonBody(request));
-    if (!parsed.success) {
-      return noStoreJson({ sukses: false, pesan: "Periode tidak valid." }, 400);
+    if (
+      !parsed.success ||
+      !periodePayrollSah(parsed.data.periodStart, parsed.data.periodEnd)
+    ) {
+      return noStoreJson(
+        { sukses: false, pesan: PESAN_PERIODE_PAYROLL_TIDAK_SAH },
+        400,
+      );
     }
     const hasil = await getServerDatabase().execute({
       sql: SESI_LUAR_JADWAL_SQL,

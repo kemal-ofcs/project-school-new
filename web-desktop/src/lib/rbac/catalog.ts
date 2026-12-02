@@ -774,6 +774,10 @@ export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
   // Menghapus akun mengeluarkannya dari bagan akun di semua perangkat, dan
   // tidak bisa dikembalikan dari aplikasi.
   "accounting.account.delete",
+  // Menyetujui dan mencairkan batch gaji mengunci slip secara permanen,
+  // membukukan jurnal, serta memotong angsuran kasbon — wajib pendelegasian sadar (A2-51).
+  "payroll.run.approve",
+  "payroll.run.disburse",
   // Menyetujui rapel berarti mengeluarkan uang sekolah di proses gaji berikutnya.
   "payroll.rapel.manage",
   // Mengirim rincian gaji pribadi ke email luar memakai kuota API dan tidak

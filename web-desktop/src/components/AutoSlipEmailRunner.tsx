@@ -29,14 +29,25 @@ export function AutoSlipEmailRunner() {
 
   useEffect(() => {
     if (!bolehKirim) return;
+    let cancelled = false;
 
     const kuras = async () => {
-      if (isRunningRef.current) return;
+      if (cancelled || isRunningRef.current) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return;
+      }
       isRunningRef.current = true;
       try {
         for (let i = 0; i < MAX_BATCH_PER_SIKLUS; i++) {
+          if (
+            cancelled ||
+            (typeof navigator !== "undefined" && navigator.onLine === false)
+          ) {
+            break;
+          }
           const hasil = await drainSlipEmailGateway(false);
           if (
+            cancelled ||
             hasil.dihentikanGlobal ||
             hasil.terkirim + hasil.gagal < SLIP_EMAIL_BATCH
           ) {
@@ -45,6 +56,7 @@ export function AutoSlipEmailRunner() {
         }
         pesanTerakhirRef.current = "";
       } catch (error) {
+        if (cancelled) return;
         const pesan = error instanceof Error ? error.message : String(error);
         if (pesan !== pesanTerakhirRef.current) {
           pesanTerakhirRef.current = pesan;
@@ -58,6 +70,7 @@ export function AutoSlipEmailRunner() {
     const initialTimer = setTimeout(() => void kuras(), 25_000);
     const intervalTimer = setInterval(() => void kuras(), INTERVAL_MS);
     return () => {
+      cancelled = true;
       clearTimeout(initialTimer);
       clearInterval(intervalTimer);
     };

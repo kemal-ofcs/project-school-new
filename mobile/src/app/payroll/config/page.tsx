@@ -280,10 +280,11 @@ export default function MobilePayrollConfigPage() {
   // Sasaran `TUGAS:` (Q-29). Tanpa izin lihat pegawai daftarnya kosong.
   const [jenisTugas, setJenisTugas] = useState<JenisTugas[]>([]);
   useEffect(() => {
+    if (authLoading || !isAuthenticated || !canManage) return;
     muatOrgKepegawaian()
       .then((org) => setJenisTugas(org.jenis_tugas))
       .catch(() => setJenisTugas([]));
-  }, []);
+  }, [authLoading, isAuthenticated, canManage]);
 
   const employeeNames = useMemo(() => {
     const map = new Map<string, { nama: string; divisi: string }>();
@@ -355,8 +356,8 @@ export default function MobilePayrollConfigPage() {
   const submitBulkSalary = async () => {
     if (!bulkDraft || isSubmittingRef.current) return;
     const rate = Number(bulkDraft.rate);
-    if (!Number.isInteger(rate) || rate <= 0) {
-      setFormError("Rate per jam harus bilangan bulat lebih dari 0.");
+    if (!Number.isInteger(rate) || rate < 0) {
+      setFormError("Rate per jam harus bilangan bulat, minimal 0.");
       return;
     }
     const rateJp = Number(bulkDraft.rateJp || 0);
@@ -427,8 +428,8 @@ export default function MobilePayrollConfigPage() {
     }
     // Rust menyimpan `rate_per_hour` sebagai i64: angka pecahan akan ditolak
     // saat deserialisasi dengan pesan yang tidak bisa dipahami pengguna.
-    if (!Number.isInteger(rate) || rate <= 0) {
-      setFormError("Rate per jam harus bilangan bulat lebih dari 0.");
+    if (!Number.isInteger(rate) || rate < 0) {
+      setFormError("Rate per jam harus bilangan bulat, minimal 0.");
       return;
     }
     const rateJp = Number(salaryDraft.rateJp || 0);

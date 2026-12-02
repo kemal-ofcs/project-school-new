@@ -28,6 +28,7 @@ import {
   getOperationalToday,
   resolveActiveDatePreset,
 } from "@/lib/utils/date-presets";
+import { bacaPajakSnapshot, labelPph } from "@/lib/validations/pajak";
 import {
   isStudentPersonnel,
   normalizePercentBasis,
@@ -63,6 +64,7 @@ interface BreakdownSnapshot {
   teaching_jp?: number;
   teaching_salary?: number;
   basic_salary?: number;
+  cuti_dibayar?: number;
   overtime_salary?: number;
   workday_overtime_salary?: number;
   holiday_salary?: number;
@@ -71,6 +73,9 @@ interface BreakdownSnapshot {
   holiday_dates?: HolidayWorkEntry[];
   components?: ComponentItem[];
   bpjs?: BpjsItem[];
+  est_bpjs_employee?: number;
+  est_rapel?: number;
+  est_kasbon?: number;
   tax?: {
     method?: string;
     category?: string;
@@ -252,6 +257,10 @@ export default function MobilePayrollPortalPage() {
         (detail.total_deductions || 0) +
         (detail.bpjs_employee_total || 0) +
         (detail.pph21_amount || 0);
+      const teksPotongan =
+        totalPotongan < 0
+          ? `+${IDR.format(Math.abs(totalPotongan))} (Restitusi)`
+          : `-${IDR.format(totalPotongan)}`;
 
       const textSummary = `*SLIP GAJI REAL-TIME (${companyName.toUpperCase()})*
 Nama: ${detail.nama_karyawan} (${detail.id_karyawan})
@@ -263,7 +272,7 @@ Jam Lembur: ${(detail.total_overtime_hours || 0).toFixed(1)} Jam (Indeks ${(deta
 Gaji Pokok: ${IDR.format(detail.basic_salary)}
 Upah Lembur: ${IDR.format(detail.overtime_salary)}
 Tunjangan: ${IDR.format(detail.total_allowances)}
-Total Potongan: -${IDR.format(totalPotongan)}
+Total Potongan: ${teksPotongan}
 ----------------------------------------
 *TAKE HOME PAY: ${IDR.format(detail.net_salary)}*
 Status: Estimasi Real-Time ${companyName}`;
@@ -289,6 +298,9 @@ Status: Estimasi Real-Time ${companyName}`;
       </div>
     );
   }
+  if (!isAuthenticated || !canAccessArea(user, "payroll")) {
+    return <div className="min-h-dvh bg-slate-950" />;
+  }
 
   // Parse breakdown snapshot
   let parsedBreakdown: BreakdownSnapshot = {};
@@ -309,6 +321,14 @@ Status: Estimasi Real-Time ${companyName}`;
     (c) => c.category === "DEDUCTION",
   );
   const bpjsList = (parsedBreakdown.bpjs || []).filter((b) => b.is_employee);
+  const pajakSnap = bacaPajakSnapshot(estimateDetail?.breakdown_snapshot ?? "");
+  const cutiDibayar = parsedBreakdown.cuti_dibayar ?? 0;
+  const estRapel = parsedBreakdown.est_rapel ?? 0;
+  const estKasbon = parsedBreakdown.est_kasbon ?? 0;
+  const totalPotonganEstimasi =
+    (estimateDetail?.total_deductions ?? 0) +
+    (estimateDetail?.bpjs_employee_total ?? 0) +
+    (estimateDetail?.pph21_amount ?? 0);
   const holidayHours =
     estimateDetail?.total_holiday_hours ?? parsedBreakdown.holiday_hours ?? 0;
   const holidayIndex =
@@ -703,7 +723,7 @@ Status: Estimasi Real-Time ${companyName}`;
               slips.map((slip) => (
                 <Link
                   key={slip.id}
-                  href={`/payroll/slip/${slip.id}`}
+                  href={`/payroll/slip/detail?id=${encodeURIComponent(slip.id)}`}
                   onClick={() => triggerHaptic()}
                   className="block p-4 bg-slate-900/90 border border-slate-800 hover:border-sky-500/50 rounded-2xl transition space-y-2"
                 >
@@ -857,6 +877,16 @@ Status: Estimasi Real-Time ${companyName}`;
                     {IDR.format(estimateDetail.basic_salary)}
                   </span>
                 </div>
+                {cutiDibayar > 0 ? (
+                  <div className="flex justify-between py-1 border-b border-white/5">
+                    <span className="text-slate-300">
+                      Cuti Dibayar (termasuk Gaji Pokok)
+                    </span>
+                    <span className="font-mono font-medium text-sky-300">
+                      {IDR.format(cutiDibayar)}
+                    </span>
+                  </div>
+                ) : null}
                 {teachingSalary > 0 ? (
                   <div className="flex justify-between py-1 border-b border-white/5">
                     <span className="text-slate-300">
@@ -930,6 +960,14 @@ Status: Estimasi Real-Time ${companyName}`;
                     </div>
                   );
                 })}
+                {estRapel > 0 ? (
+                  <div className="flex justify-between py-1 border-b border-white/5">
+                    <span className="text-slate-300">Rapel Gaji</span>
+                    <span className="font-mono font-medium text-emerald-300">
+                      {IDR.format(estRapel)}
+                    </span>
+                  </div>
+                ) : null}
                 <div className="flex justify-between py-1.5 font-bold text-slate-100 bg-white/[0.03] px-2 rounded-lg">
                   <span>Total Penghasilan Kotor</span>
                   <span className="font-mono text-sky-300">
@@ -943,27 +981,47 @@ Status: Estimasi Real-Time ${companyName}`;
                 <div className="font-bold text-rose-400 uppercase tracking-wider text-[11px] pb-1 border-b border-rose-500/20">
                   II. Pemotongan (BPJS, Pajak & Lainnya)
                 </div>
-                {bpjsList.map((bpjs) => (
-                  <div
-                    key={bpjs.code}
-                    className="flex justify-between py-1 border-b border-white/5"
-                  >
-                    <span className="text-slate-300">
-                      {bpjs.name} ({bpjs.rate}%)
-                    </span>
+                {bpjsList.length > 0 ? (
+                  bpjsList.map((bpjs) => (
+                    <div
+                      key={bpjs.code}
+                      className="flex justify-between py-1 border-b border-white/5"
+                    >
+                      <span className="text-slate-300">
+                        {bpjs.name} ({bpjs.rate}%)
+                      </span>
+                      <span className="font-mono text-rose-400">
+                        {IDR.format(bpjs.nominal)}
+                      </span>
+                    </div>
+                  ))
+                ) : estimateDetail.bpjs_employee_total > 0 ? (
+                  <div className="flex justify-between py-1 border-b border-white/5">
+                    <span className="text-slate-300">Iuran BPJS Pekerja</span>
                     <span className="font-mono text-rose-400">
-                      {IDR.format(bpjs.nominal)}
+                      {IDR.format(estimateDetail.bpjs_employee_total)}
                     </span>
                   </div>
-                ))}
-                {estimateDetail.pph21_amount > 0 && (
+                ) : null}
+                {estimateDetail.pph21_amount !== 0 && (
                   <div className="flex justify-between py-1 border-b border-white/5">
                     <span className="text-slate-300">
-                      PPh 21 TER ({parsedBreakdown.tax?.category || "TER A"} ·{" "}
-                      {parsedBreakdown.tax?.rate_percentage || 0}%)
+                      {labelPph(
+                        pajakSnap,
+                        estimateDetail.pph21_amount,
+                        estimateDetail.ptkp_status,
+                      )}
                     </span>
-                    <span className="font-mono text-rose-400">
-                      {IDR.format(estimateDetail.pph21_amount)}
+                    <span
+                      className={`font-mono ${
+                        estimateDetail.pph21_amount < 0
+                          ? "text-emerald-400"
+                          : "text-rose-400"
+                      }`}
+                    >
+                      {estimateDetail.pph21_amount < 0
+                        ? `+${IDR.format(Math.abs(estimateDetail.pph21_amount))}`
+                        : IDR.format(estimateDetail.pph21_amount)}
                     </span>
                   </div>
                 )}
@@ -998,14 +1056,26 @@ Status: Estimasi Real-Time ${companyName}`;
                     </div>
                   );
                 })}
+                {estKasbon > 0 ? (
+                  <div className="flex justify-between py-1 border-b border-white/5">
+                    <span className="text-slate-300">Cicilan Kasbon</span>
+                    <span className="font-mono text-rose-400">
+                      {IDR.format(estKasbon)}
+                    </span>
+                  </div>
+                ) : null}
                 <div className="flex justify-between py-1.5 font-bold text-slate-100 bg-white/[0.03] px-2 rounded-lg">
                   <span>Total Seluruh Potongan</span>
-                  <span className="font-mono text-rose-400">
-                    {IDR.format(
-                      estimateDetail.total_deductions +
-                        estimateDetail.bpjs_employee_total +
-                        estimateDetail.pph21_amount,
-                    )}
+                  <span
+                    className={`font-mono ${
+                      totalPotonganEstimasi < 0
+                        ? "text-emerald-400"
+                        : "text-rose-400"
+                    }`}
+                  >
+                    {totalPotonganEstimasi < 0
+                      ? `+${IDR.format(Math.abs(totalPotonganEstimasi))}`
+                      : IDR.format(totalPotonganEstimasi)}
                   </span>
                 </div>
               </div>

@@ -75,35 +75,35 @@ pub const PESAN_SUBJEK_BARIS_BARU: &str = "Subjek email tidak boleh memuat baris
 pub const PESAN_KURUNG_TIDAK_TUTUP: &str = "Ada tanda { yang tidak ditutup dengan }.";
 
 // SQL kembar (dibandingkan harfiah oleh `validations/payroll-slip-email.test.ts`).
-pub const SLIP_EMAIL_BACA_SETTING_SQL: &str = "SELECT kunci, nilai, COALESCE(diubah_oleh, '') AS diubah_oleh, updated_at FROM app_payroll_slip_setting ORDER BY kunci LIMIT 20;";
+pub const SLIP_EMAIL_BACA_SETTING_SQL: &str = "SELECT kunci, nilai, COALESCE(diubah_oleh, '') AS diubah_oleh, datetime(updated_at, '+7 hours') AS updated_at FROM app_payroll_slip_setting ORDER BY kunci LIMIT 20;";
 
 pub const SLIP_EMAIL_UPSERT_SETTING_SQL: &str = "INSERT INTO app_payroll_slip_setting (kunci, nilai, diubah_oleh, updated_at) VALUES (?1, ?2, ?3, datetime('now')) ON CONFLICT(kunci) DO UPDATE SET nilai = excluded.nilai, diubah_oleh = excluded.diubah_oleh, updated_at = datetime('now');";
 
 pub const SLIP_EMAIL_SET_AKTIF_SEJAK_SQL: &str = "INSERT INTO app_payroll_slip_setting (kunci, nilai, diubah_oleh, updated_at) VALUES ('aktif_sejak', datetime('now'), ?1, datetime('now')) ON CONFLICT(kunci) DO UPDATE SET nilai = datetime('now'), diubah_oleh = excluded.diubah_oleh, updated_at = datetime('now');";
 
-pub const SLIP_EMAIL_DETEKSI_PAID_SQL: &str = "SELECT i.id AS payroll_item_id, i.payroll_run_id, i.id_karyawan, i.nama_karyawan, COALESCE(m.email, '') AS email FROM payroll_runs r JOIN payroll_items i ON i.payroll_run_id = r.id LEFT JOIN master_data m ON m.id_unik = i.id_karyawan WHERE r.status = 'PAID' AND EXISTS (SELECT 1 FROM payroll_audit_logs a WHERE a.payroll_run_id = r.id AND a.action = 'TRANSITION_STATUS' AND a.new_status = 'PAID' AND datetime(a.created_at) >= datetime(?1) AND datetime(a.created_at) >= datetime('now', '-7 days')) AND NOT EXISTS (SELECT 1 FROM payroll_slip_email s WHERE s.id_kirim = 'auto:' || i.id) ORDER BY r.period_start ASC, i.nama_karyawan ASC, i.id ASC LIMIT 200;";
+pub const SLIP_EMAIL_DETEKSI_PAID_SQL: &str = "SELECT i.id AS payroll_item_id, i.payroll_run_id, i.id_karyawan, i.nama_karyawan, COALESCE(m.email, '') AS email FROM payroll_runs r JOIN payroll_items i ON i.payroll_run_id = r.id LEFT JOIN master_data m ON m.id_unik = i.id_karyawan WHERE r.status = 'PAID' AND EXISTS (SELECT 1 FROM payroll_audit_logs a WHERE a.payroll_run_id = r.id AND a.action = 'TRANSITION_STATUS' AND a.new_status = 'PAID' AND datetime(a.created_at) >= datetime(?1, '-5 minutes') AND datetime(a.created_at) >= datetime('now', '-7 days')) AND NOT EXISTS (SELECT 1 FROM payroll_slip_email s WHERE s.id_kirim = 'auto:' || i.id) ORDER BY r.period_start ASC, i.nama_karyawan ASC, i.id ASC LIMIT 200;";
 
 pub const SLIP_EMAIL_INSERT_ANTREAN_SQL: &str = "INSERT OR IGNORE INTO payroll_slip_email (id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, status, last_error, dipicu_oleh, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'), datetime('now'));";
 
-pub const SLIP_EMAIL_AMBIL_MENUNGGU_SQL: &str = "SELECT id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, attempt_count FROM payroll_slip_email WHERE status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now')) ORDER BY created_at ASC, id_kirim ASC LIMIT ?1;";
+pub const SLIP_EMAIL_AMBIL_MENUNGGU_SQL: &str = "SELECT id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, attempt_count FROM payroll_slip_email WHERE status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now')) AND NOT EXISTS (SELECT 1 FROM payroll_slip_email g WHERE g.status = 'Menunggu' AND g.klaim_oleh = 'tunda-global' AND g.klaim_sampai >= datetime('now')) ORDER BY created_at ASC, id_kirim ASC LIMIT ?1;";
 
 pub const SLIP_EMAIL_KLAIM_SQL: &str = "UPDATE payroll_slip_email SET klaim_oleh = ?1, klaim_sampai = datetime('now', '+5 minutes'), updated_at = datetime('now') WHERE id_kirim = ?2 AND status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now'));";
 
-pub const SLIP_EMAIL_LEPAS_TUNDA_GLOBAL_SQL: &str = "UPDATE payroll_slip_email SET klaim_oleh = NULL, klaim_sampai = NULL, updated_at = datetime('now') WHERE status = 'Menunggu' AND klaim_oleh = 'tunda-global';";
+pub const SLIP_EMAIL_LEPAS_TUNDA_GLOBAL_SQL: &str = "UPDATE payroll_slip_email SET klaim_oleh = NULL, klaim_sampai = NULL, updated_at = datetime('now') WHERE status = 'Menunggu' AND klaim_oleh IN ('tunda-global', 'tunda-coba-lagi');";
 
 pub const SLIP_EMAIL_TANDAI_TERKIRIM_SQL: &str = "UPDATE payroll_slip_email SET status = 'Terkirim', last_error = NULL, sent_at = datetime('now', '+7 hours'), updated_at = datetime('now'), klaim_oleh = NULL, klaim_sampai = NULL WHERE id_kirim = ?1 AND klaim_oleh = ?2;";
 
-pub const SLIP_EMAIL_TANDAI_GAGAL_SQL: &str = "UPDATE payroll_slip_email SET status = ?1, attempt_count = ?2, last_error = ?3, updated_at = datetime('now'), klaim_oleh = NULL, klaim_sampai = NULL WHERE id_kirim = ?4 AND klaim_oleh = ?5;";
+pub const SLIP_EMAIL_TANDAI_GAGAL_SQL: &str = "UPDATE payroll_slip_email SET status = ?1, attempt_count = attempt_count + 1, last_error = ?2, updated_at = datetime('now'), klaim_oleh = CASE WHEN ?1 = 'Menunggu' THEN 'tunda-coba-lagi' ELSE NULL END, klaim_sampai = CASE WHEN ?1 = 'Menunggu' THEN datetime('now', '+2 minutes') ELSE NULL END WHERE id_kirim = ?3 AND klaim_oleh = ?4;";
 
 pub const SLIP_EMAIL_TANDAI_TUNDA_GLOBAL_SQL: &str = "UPDATE payroll_slip_email SET last_error = ?1, updated_at = datetime('now'), klaim_oleh = 'tunda-global', klaim_sampai = datetime('now', '+15 minutes') WHERE id_kirim = ?2 AND klaim_oleh = ?3;";
 
-pub const SLIP_EMAIL_BATAL_SQL: &str = "UPDATE payroll_slip_email SET status = 'Dibatalkan', last_error = ?1, updated_at = datetime('now'), klaim_oleh = NULL, klaim_sampai = NULL WHERE id_kirim = ?2 AND status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now') OR klaim_oleh = 'tunda-global');";
+pub const SLIP_EMAIL_BATAL_SQL: &str = "UPDATE payroll_slip_email SET status = 'Dibatalkan', last_error = ?1, updated_at = datetime('now'), klaim_oleh = NULL, klaim_sampai = NULL WHERE id_kirim = ?2 AND status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now') OR klaim_oleh IN ('tunda-global', 'tunda-coba-lagi'));";
 
 pub const SLIP_EMAIL_BAHAN_SLIP_SQL: &str = "SELECT i.id, i.payroll_run_id, i.id_karyawan, i.nama_karyawan, i.divisi, i.ptkp_status, i.total_regular_hours, i.total_overtime_hours, i.total_overtime_index, i.total_holiday_hours, i.total_holiday_overtime_index, i.total_teaching_jp, i.teaching_salary, i.rate_per_hour, i.basic_salary, i.overtime_salary, i.gross_salary, i.total_allowances, i.total_deductions, i.bpjs_employee_total, i.bpjs_company_total, i.pph21_amount, i.net_salary, i.breakdown_snapshot, r.period_start, r.period_end, r.status AS run_status, r.created_by FROM payroll_items i JOIN payroll_runs r ON r.id = i.payroll_run_id WHERE i.id = ?1 LIMIT 1;";
 
 pub const SLIP_EMAIL_KOP_SQL: &str = "SELECT company_name, COALESCE(branch_name, '') AS branch_name, COALESCE(address, '') AS address, COALESCE(phone, '') AS phone FROM company_profile WHERE id = 'default_company' LIMIT 1;";
 
-pub const SLIP_EMAIL_RIWAYAT_RUN_SQL: &str = "SELECT id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, status, attempt_count, COALESCE(last_error, '') AS last_error, COALESCE(dipicu_oleh, '') AS dipicu_oleh, datetime(created_at, '+7 hours') AS dibuat, COALESCE(sent_at, '') AS terkirim FROM payroll_slip_email WHERE payroll_run_id = ?1 ORDER BY datetime(created_at) DESC, id_kirim DESC LIMIT 500;";
+pub const SLIP_EMAIL_RIWAYAT_RUN_SQL: &str = "SELECT id_kirim, payroll_run_id, payroll_item_id, id_karyawan, nama_karyawan, email_tujuan, jenis, status, attempt_count, COALESCE(last_error, '') AS last_error, COALESCE(dipicu_oleh, '') AS dipicu_oleh, datetime(created_at, '+7 hours') AS dibuat, COALESCE(sent_at, '') AS terkirim FROM payroll_slip_email WHERE payroll_run_id = ?1 ORDER BY datetime(created_at) DESC, id_kirim DESC LIMIT 5000;";
 
 pub const SLIP_EMAIL_ITEM_RUN_SQL: &str = "SELECT i.id AS payroll_item_id, i.id_karyawan, i.nama_karyawan, COALESCE(m.email, '') AS email FROM payroll_items i LEFT JOIN master_data m ON m.id_unik = i.id_karyawan WHERE i.payroll_run_id = ?1 ORDER BY i.nama_karyawan ASC, i.id ASC LIMIT 1000;";
 
@@ -313,6 +313,62 @@ pub fn pilih_template_slip(
     }
 }
 
+/// Menghapus karakter kontrol (\r, \n, dsb.) agar header/subjek email satu baris (A2-57).
+pub fn sanitasi_baris_tunggal(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Menyensor pola kredensial API key, Bearer token, dan alamat IP dari detail galat (A2-64).
+pub fn bersihkan_detail_galat_email(detail: &str) -> String {
+    let mut out = String::with_capacity(detail.len());
+    let mut tokens = detail.split_whitespace().peekable();
+    let mut first = true;
+    while let Some(tok) = tokens.next() {
+        if !first {
+            out.push(' ');
+        }
+        first = false;
+        let lower = tok.to_ascii_lowercase();
+        if lower == "bearer" && tokens.peek().is_some() {
+            let _ = tokens.next();
+            out.push_str("Bearer [disensor]");
+            continue;
+        }
+        let bersih_tepi = tok.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | ')' | '(' | '}'));
+        let lower_tepi = bersih_tepi.to_ascii_lowercase();
+        if (bersih_tepi.starts_with("re_") && bersih_tepi.len() >= 9)
+            || (lower_tepi.starts_with("xkeysib-") && bersih_tepi.len() >= 14)
+        {
+            out.push_str("[api-key-disensor]");
+            continue;
+        }
+        if lower_tepi.starts_with("api_key=")
+            || lower_tepi.starts_with("api-key=")
+            || lower_tepi.starts_with("apikey=")
+            || lower_tepi.starts_with("token=")
+            || lower_tepi.starts_with("api_key:")
+            || lower_tepi.starts_with("api-key:")
+        {
+            out.push_str("[disensor]");
+            continue;
+        }
+        let host = bersih_tepi.split(':').next().unwrap_or("");
+        let octets: Vec<&str> = host.split('.').collect();
+        if octets.len() == 4 && octets.iter().all(|o| !o.is_empty() && o.parse::<u8>().is_ok()) {
+            out.push_str("[ip-disensor]");
+            continue;
+        }
+        out.push_str(tok);
+    }
+    out
+}
+
 pub fn klasifikasi_galat_email(status_code: Option<u16>, detail: &str) -> JenisGalatEmail {
     let lower = detail.to_lowercase();
     if matches!(status_code, Some(401 | 403 | 429))
@@ -323,6 +379,17 @@ pub fn klasifikasi_galat_email(status_code: Option<u16>, detail: &str) -> JenisG
         return JenisGalatEmail::HentikanBatch;
     }
     if matches!(status_code, Some(400 | 422)) {
+        // A2-58: galat konfigurasi pengirim/domain/akun pada HTTP 400/422 hentikan batch.
+        if lower.contains("sender")
+            || lower.contains("from")
+            || lower.contains("domain")
+            || lower.contains("not verified")
+            || lower.contains("unverified")
+            || lower.contains("api key")
+            || lower.contains("unauthorized")
+        {
+            return JenisGalatEmail::HentikanBatch;
+        }
         return JenisGalatEmail::GagalPermanen;
     }
     JenisGalatEmail::CobaLagi
@@ -589,7 +656,7 @@ pub fn render_slip_email(bahan: &BahanSlipEmail) -> HasilRenderSlipEmail {
         true,
     );
 
-    let subject = render_template_slip(&subjek_tpl, &vars);
+    let subject = sanitasi_baris_tunggal(&render_template_slip(&subjek_tpl, &vars));
     let pembuka = render_template_slip(&pembuka_tpl, &vars);
     let penutup = render_template_slip(&penutup_tpl, &vars);
 
@@ -1054,7 +1121,7 @@ fn map_riwayat_row(row: &HashMap<String, Value>) -> Value {
         "jenis": teks_val(row, "jenis"),
         "status": teks_val(row, "status"),
         "attemptCount": i64_val(row, "attempt_count"),
-        "lastError": teks_val(row, "last_error"),
+        "lastError": bersihkan_detail_galat_email(&teks_val(row, "last_error")),
         "dipicuOleh": teks_val(row, "dipicu_oleh"),
         "dibuat": teks_val(row, "dibuat"),
         "terkirim": teks_val(row, "terkirim"),
@@ -1479,7 +1546,6 @@ pub async fn drain_queue(
                     SLIP_EMAIL_TANDAI_GAGAL_SQL,
                     vec![
                         json!("Gagal"),
-                        json!(attempt_prev + 1),
                         json!(PESAN_ITEM_TIDAK_DITEMUKAN),
                         json!(id_kirim),
                         json!(pengirim_id),
@@ -1495,7 +1561,6 @@ pub async fn drain_queue(
                     SLIP_EMAIL_TANDAI_GAGAL_SQL,
                     vec![
                         json!("Gagal"),
-                        json!(attempt_prev + 1),
                         json!(PESAN_RUN_BELUM_PAID),
                         json!(id_kirim),
                         json!(pengirim_id),
@@ -1558,6 +1623,7 @@ pub async fn drain_queue(
                 &rendered.text,
                 Some(&rendered.html),
                 reply,
+                Some(&id_kirim),
             )
             .await
         {
@@ -1571,11 +1637,12 @@ pub async fn drain_queue(
                 terkirim += 1;
             }
             Err(err) => {
-                let detail = if err.detail.is_empty() {
+                let detail_mentah = if err.detail.is_empty() {
                     err.message.clone()
                 } else {
                     err.detail.clone()
                 };
+                let detail = bersihkan_detail_galat_email(&detail_mentah);
                 let jenis = klasifikasi_galat_email(err.status_code, &detail);
                 let next = status_setelah_gagal_slip(attempt_prev, jenis);
                 let ringkas: String = detail.chars().take(500).collect();
@@ -1595,14 +1662,16 @@ pub async fn drain_queue(
                         SLIP_EMAIL_TANDAI_GAGAL_SQL,
                         vec![
                             json!(next.status),
-                            json!(next.percobaan),
                             json!(ringkas),
                             json!(id_kirim),
                             json!(pengirim_id),
                         ],
                     )
                     .await?;
-                gagal += 1;
+                // A2-49: hanya hitung gagal bila status akhir benar-benar 'Gagal'.
+                if next.status == "Gagal" {
+                    gagal += 1;
+                }
             }
         }
     }

@@ -3860,3 +3860,24 @@ html[data-theme="light"] button.stat-card:hover,
 html.light button.stat-card:hover {
   box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08) !important;
 }
+
+/* A2-62: isolasi cetak Slip Gaji Web agar hanya slip yang dicetak tanpa chrome modal/scroll */
+@media print {
+  body:has(.slip-gaji-print-root) * {
+    visibility: hidden !important;
+  }
+  body:has(.slip-gaji-print-root) .slip-gaji-print-root,
+  body:has(.slip-gaji-print-root) .slip-gaji-print-root * {
+    visibility: visible !important;
+  }
+  body:has(.slip-gaji-print-root) .slip-gaji-print-root {
+    position: fixed !important;
+    inset: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}

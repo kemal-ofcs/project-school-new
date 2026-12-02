@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PilihAkunBayar } from "@/components/keuangan/PilihAkunBayar";
 import { MobileAppShell } from "@/components/MobileAppShell";
+import { DialogBerkasTransfer } from "@/components/payroll/DialogBerkasTransfer";
+import { PanelSlipEmailRun } from "@/components/payroll/PanelSlipEmailRun";
 import {
   RunStatusBadge,
   runStatusLabel,
@@ -26,6 +28,7 @@ import { drainTelegramGateway } from "@/lib/gateways/telegram";
 import { catatanPajakRun, keteranganPph } from "@/lib/validations/pajak";
 import { penyetujuSah } from "@/lib/validations/payroll-policy";
 import { IZIN_SLIP_EMAIL_KIRIM } from "@/lib/validations/payroll-slip-email";
+import { bolehUnduh, STATUS_RUN_TRANSFER } from "@/lib/validations/transfer";
 
 /*
  * Detail batch payroll untuk Mobile — padanan
@@ -63,7 +66,7 @@ export default function RunDetailClient() {
 
   const [detail, setDetail] = useState<PayrollRunDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"items" | "audit">("items");
+  const [tab, setTab] = useState<"items" | "email" | "audit">("items");
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -72,6 +75,7 @@ export default function RunDetailClient() {
   const [notes, setNotes] = useState("");
   const [akunBayar, setAkunBayar] = useState("akun-kas");
   const [saving, setSaving] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const isSubmittingRef = useRef(false);
 
   useEffect(() => {
@@ -313,7 +317,9 @@ export default function RunDetailClient() {
           </div>
         ) : null}
 
-        {transitions.length > 0 ? (
+        {transitions.length > 0 ||
+        (bolehUnduh(user) &&
+          (STATUS_RUN_TRANSFER as readonly string[]).includes(status)) ? (
           <div className="flex flex-col gap-2">
             {transitions.map((item) => (
               <button
@@ -326,14 +332,35 @@ export default function RunDetailClient() {
                 {item.label}
               </button>
             ))}
+            {bolehUnduh(user) &&
+            (STATUS_RUN_TRANSFER as readonly string[]).includes(status) ? (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic("light");
+                  setTransferOpen(true);
+                }}
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-slate-800 text-xs font-bold text-slate-200 transition active:scale-95"
+              >
+                <Icon name="download" className="size-4" />
+                Berkas transfer
+              </button>
+            ) : null}
           </div>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-slate-950/80 p-1">
+        <div
+          className={`grid gap-1 rounded-2xl border border-white/10 bg-slate-950/80 p-1 ${
+            status === "PAID" ? "grid-cols-3" : "grid-cols-2"
+          }`}
+        >
           {(
             [
               ["items", `Rincian (${items.length})`],
-              ["audit", `Audit Trail (${auditLogs.length})`],
+              ...(status === "PAID"
+                ? ([["email", "Email Slip"]] as const)
+                : []),
+              ["audit", `Audit (${auditLogs.length})`],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -433,8 +460,16 @@ export default function RunDetailClient() {
                     </div>
                     <div className="rounded-lg bg-white/5 p-1.5">
                       <dt className="text-slate-500">PPh 21</dt>
-                      <dd className="font-mono font-bold text-rose-300">
-                        {IDR.format(item.pph21_amount)}
+                      <dd
+                        className={`font-mono font-bold ${
+                          item.pph21_amount < 0
+                            ? "text-emerald-300"
+                            : "text-rose-300"
+                        }`}
+                      >
+                        {item.pph21_amount < 0
+                          ? `+${IDR.format(Math.abs(item.pph21_amount))}`
+                          : IDR.format(item.pph21_amount)}
                       </dd>
                       <dd className="mt-0.5 text-[10px] text-slate-400">
                         {keteranganPph(
@@ -446,7 +481,7 @@ export default function RunDetailClient() {
                     </div>
                   </dl>
                   <Link
-                    href={`/payroll/slip/${encodeURIComponent(item.id)}`}
+                    href={`/payroll/slip/detail?id=${encodeURIComponent(item.id)}`}
                     onClick={() => triggerHaptic("light")}
                     className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-sky-300/20 bg-sky-300/10 text-xs font-bold text-sky-200 transition active:scale-95"
                   >
@@ -457,6 +492,12 @@ export default function RunDetailClient() {
               ))}
             </ul>
           )
+        ) : tab === "email" ? (
+          <PanelSlipEmailRun
+            runId={runId}
+            runStatus={status}
+            onStatusChanged={() => void loadDetail(true)}
+          />
         ) : auditLogs.length === 0 ? (
           <div className="rounded-2xl border border-white/10 bg-slate-900/40 p-8 text-center text-xs text-slate-500">
             Belum ada riwayat audit.
@@ -471,7 +512,11 @@ export default function RunDetailClient() {
                 <p className="text-xs font-bold text-slate-200">
                   {log.action === "CREATE_RUN"
                     ? "Batch dibuat"
-                    : `Status → ${runStatusLabel(log.new_status)}`}
+                    : log.action === "TRANSFER_EXPORT"
+                      ? "Unduh berkas transfer"
+                      : log.action === "SLIP_EMAIL_ENQUEUE"
+                        ? "Antrekan email slip gaji"
+                        : `Status → ${runStatusLabel(log.new_status)}`}
                 </p>
                 <p className="text-[11px] text-slate-400">
                   oleh {log.performed_by} ·{" "}
@@ -582,6 +627,12 @@ export default function RunDetailClient() {
           </div>
         ) : null}
       </Modal>
+      {transferOpen && run ? (
+        <DialogBerkasTransfer
+          runId={runId}
+          onClose={() => setTransferOpen(false)}
+        />
+      ) : null}
     </MobileAppShell>
   );
 }

@@ -22,7 +22,7 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, IZIN_PEMOTONG);
+    await requireWebPermission(request, IZIN_PEMOTONG, true);
     await ensureServerDatabaseInitialized();
     const parsed = kosongLaporSchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {

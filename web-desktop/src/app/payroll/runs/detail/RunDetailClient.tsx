@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { INPUT, LABEL } from "@/components/inventory/gaya";
 import { PilihAkunBayar } from "@/components/keuangan/PilihAkunBayar";
@@ -66,6 +66,7 @@ export default function RunDetailClient() {
   const [statusNotes, setStatusNotes] = useState<string>("");
   const [akunBayar, setAkunBayar] = useState("akun-kas");
   const [transitioning, setTransitioning] = useState(false);
+  const isTransitioningRef = useRef(false);
   const [transferOpen, setTransferOpen] = useState(false);
 
   const [feedback, setFeedback] = useState<{
@@ -119,7 +120,8 @@ export default function RunDetailClient() {
   };
 
   const handleExecuteTransition = async () => {
-    if (!targetStatus) return;
+    if (!targetStatus || isTransitioningRef.current) return;
+    isTransitioningRef.current = true;
     setTransitioning(true);
     setFeedback(null);
     try {
@@ -156,12 +158,16 @@ export default function RunDetailClient() {
           err instanceof Error ? err.message : "Gagal mengubah status batch.",
       });
     } finally {
+      isTransitioningRef.current = false;
       setTransitioning(false);
     }
   };
 
   if (!isHydrated || authLoading) {
     return <MemuatHalaman />;
+  }
+  if (!isAuthenticated || !canAccessArea(user, "payroll")) {
+    return null;
   }
 
   const run = detail?.run;
@@ -456,8 +462,16 @@ export default function RunDetailClient() {
                           it.total_deductions + it.bpjs_employee_total,
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-rose-400">
-                        {IDR.format(it.pph21_amount)}
+                      <td
+                        className={`py-3 px-4 text-right font-mono ${
+                          it.pph21_amount < 0
+                            ? "text-emerald-400"
+                            : "text-rose-400"
+                        }`}
+                      >
+                        {it.pph21_amount < 0
+                          ? `+${IDR.format(Math.abs(it.pph21_amount))}`
+                          : IDR.format(it.pph21_amount)}
                         <div className="mt-0.5 font-sans text-[11px] text-slate-400">
                           {keteranganPph(
                             it.breakdown_snapshot,
@@ -590,7 +604,7 @@ export default function RunDetailClient() {
           >
             <div className="space-y-4">
               {hasPermission(user, "payroll.export") ? (
-                <div className="flex justify-end gap-2 pb-2">
+                <div className="flex justify-end gap-2 pb-2 print:hidden">
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -601,7 +615,7 @@ export default function RunDetailClient() {
                   </button>
                 </div>
               ) : null}
-              <div className="max-h-[70vh] overflow-y-auto p-2 bg-slate-950/40 rounded-lg border border-slate-800">
+              <div className="slip-gaji-print-root max-h-[70vh] overflow-y-auto p-2 bg-slate-950/40 rounded-lg border border-slate-800 print:max-h-none print:overflow-visible print:border-0 print:bg-white print:p-0">
                 <SlipGajiPrintView
                   run={run}
                   item={selectedSlip}

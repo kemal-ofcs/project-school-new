@@ -767,6 +767,7 @@ export interface MobileSlipSummary {
 export interface MobileSlipDetail {
   id: string;
   payroll_run_id: string;
+  status?: string;
   id_karyawan: string;
   nama_karyawan: string;
   divisi: string;
@@ -879,6 +880,15 @@ export async function getEmployeePayrollEstimate(
       total_hari_libur: row.total_hari_libur ?? 0,
       holiday_dates: row.holiday_dates ?? [],
       components: row.components_breakdown ?? [],
+      // A2-59: sertakan pajak, rapel, kasbon, dan cuti dibayar agar pratinjau Mobile akurat.
+      pajak: row.pajak,
+      est_bpjs_employee: row.est_bpjs_employee,
+      est_rapel: row.est_rapel ?? 0,
+      est_kasbon: row.est_kasbon ?? 0,
+      cuti_dibayar: {
+        hari: row.cuti_dibayar_hari ?? 0,
+        menit: row.cuti_dibayar_menit ?? 0,
+      },
     }),
     created_at: new Date().toISOString(),
   };
@@ -946,6 +956,7 @@ export async function getPayrollSlipDetail(
         return {
           id: item.id,
           payroll_run_id: run.id,
+          status: run.status,
           id_karyawan: item.id_karyawan,
           nama_karyawan: item.nama_karyawan,
           divisi: item.divisi,
@@ -957,6 +968,8 @@ export async function getPayrollSlipDetail(
           total_overtime_index: item.total_overtime_index,
           total_holiday_hours: item.total_holiday_hours,
           total_holiday_overtime_index: item.total_holiday_overtime_index,
+          total_teaching_jp: item.total_teaching_jp,
+          teaching_salary: item.teaching_salary,
           rate_per_hour: item.rate_per_hour,
           basic_salary: item.basic_salary,
           overtime_salary: item.overtime_salary,

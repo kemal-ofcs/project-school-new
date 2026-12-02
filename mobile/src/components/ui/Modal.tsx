@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { useDialogFocus } from "@/lib/hooks/useDialogFocus";
 
 interface ModalProps {
-  isOpen: boolean;
+  isOpen?: boolean;
   onClose: () => void;
   title: string;
   titleId?: string;
@@ -30,7 +30,7 @@ interface ModalProps {
 }
 
 export function Modal({
-  isOpen,
+  isOpen = true,
   onClose,
   title,
   titleId = "modal-title",

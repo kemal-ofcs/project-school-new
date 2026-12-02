@@ -2036,6 +2036,7 @@ pub const APPEND_ONLY_TABLES: &[&str] = &[
     "keu_pembayaran_batal",
     "keu_cicilan_bayar",
     "keu_cicilan_bayar_batal",
+    "payroll_audit_logs",
 ];
 
 /// Batas baris per tabel per siklus pada tarikan inkremental. Bila tercapai,
@@ -4101,7 +4102,7 @@ fn ensure_unsynced_payroll_data_enqueued(state: &MobileState) -> Result<(), Comm
                             "total_overtime_index": row.get::<_, f64>(7)?,
                             "total_holiday_hours": row.get::<_, f64>(8)?,
                             "total_holiday_overtime_index": row.get::<_, f64>(9)?,
-                            "total_teaching_jp": row.get::<_, f64>(10)?,
+                            "total_teaching_jp": row.get::<_, i64>(10)?,
                             "teaching_salary": row.get::<_, i64>(11)?,
                             "rate_per_hour": row.get::<_, i64>(12)?,
                             "basic_salary": row.get::<_, i64>(13)?,

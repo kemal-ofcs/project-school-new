@@ -22,7 +22,7 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    const actor = await requireWebPermission(request, IZIN_PENGATURAN);
+    const actor = await requireWebPermission(request, IZIN_PENGATURAN, true);
     await ensureServerDatabaseInitialized();
     const parsed = pengaturanTransferSchema.safeParse(
       await readJsonBody(request),

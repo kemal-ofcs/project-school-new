@@ -236,6 +236,9 @@ export default function OvertimeRulesPage() {
   if (!isHydrated || authLoading) {
     return <MemuatHalaman />;
   }
+  if (!isAuthenticated || !hasPermission(user, "payroll.config.manage")) {
+    return null;
+  }
 
   return (
     <AppShell>

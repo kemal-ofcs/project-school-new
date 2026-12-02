@@ -18,7 +18,7 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, IZIN_SLIP_EMAIL_PENGATURAN);
+    await requireWebPermission(request, IZIN_SLIP_EMAIL_PENGATURAN, true);
     await ensureServerDatabaseInitialized();
     return noStoreJson(await getSlipEmailSettings(getServerDatabase()));
   } catch (error) {

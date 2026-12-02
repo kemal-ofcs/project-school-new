@@ -35,7 +35,11 @@ const bulkSalaryConfigSchema = z
 
 export async function POST(request: NextRequest) {
   try {
-    const actor = await requireWebPermission(request, "payroll.config.manage");
+    const actor = await requireWebPermission(
+      request,
+      "payroll.config.manage",
+      true,
+    );
     assertSameOriginMutation(request);
     await ensureServerDatabaseInitialized();
     const client = getServerDatabase();

@@ -35,6 +35,7 @@ export async function POST(request: NextRequest) {
     const actor = await requireWebPermission(
       request,
       IZIN_SLIP_EMAIL_PENGATURAN,
+      true,
     );
     await ensureServerDatabaseInitialized();
     const parsed = bodySchema.safeParse(await readJsonBody(request));

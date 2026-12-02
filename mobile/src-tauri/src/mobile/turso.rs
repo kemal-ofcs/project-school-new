@@ -717,6 +717,8 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "billing.cancel",
     "accounting.close",
     "accounting.account.delete",
+    "payroll.run.approve",
+    "payroll.run.disburse",
     "payroll.rapel.manage",
     "payroll.slip.send",
     "installment.cancel",
@@ -3749,7 +3751,7 @@ impl TursoClient {
                 r#"CREATE TABLE IF NOT EXISTS salary_configs (
                     id TEXT PRIMARY KEY,
                     id_karyawan TEXT NOT NULL,
-                    rate_per_hour REAL NOT NULL CHECK (rate_per_hour >= 0),
+                    rate_per_hour INTEGER NOT NULL CHECK (rate_per_hour >= 0),
                     rate_per_jp INTEGER NOT NULL DEFAULT 0 CHECK (rate_per_jp >= 0),
                     ptkp_status TEXT NOT NULL DEFAULT 'TK/0'
                         CHECK (ptkp_status IN ('TK/0','TK/1','TK/2','TK/3','K/0','K/1','K/2','K/3')),
@@ -3794,8 +3796,8 @@ impl TursoClient {
                 r#"CREATE TABLE IF NOT EXISTS tax_rules (
                     id TEXT PRIMARY KEY,
                     category TEXT NOT NULL CHECK (category IN ('TER_A','TER_B','TER_C','PASAL_17')),
-                    bracket_min REAL NOT NULL,
-                    bracket_max REAL,
+                    bracket_min INTEGER NOT NULL,
+                    bracket_max INTEGER,
                     rate_percentage REAL NOT NULL CHECK (rate_percentage >= 0),
                     effective_date TEXT NOT NULL,
                     created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -3808,7 +3810,7 @@ impl TursoClient {
                     component_code TEXT UNIQUE NOT NULL,
                     component_name TEXT NOT NULL,
                     rate_percentage REAL NOT NULL CHECK (rate_percentage >= 0),
-                    wage_cap REAL,
+                    wage_cap INTEGER,
                     effective_date TEXT NOT NULL,
                     created_at TEXT NOT NULL DEFAULT (datetime('now'))
                 );"#,
@@ -5389,6 +5391,20 @@ impl TursoClient {
             Statement::new("CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_run ON payroll_slip_email(payroll_run_id, created_at DESC);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_status ON payroll_slip_email(status, created_at ASC);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_item ON payroll_slip_email(payroll_item_id, created_at DESC);", vec![]),
+            Statement::new(
+                r#"UPDATE payroll_slip_email
+                   SET status = 'Dibatalkan',
+                       last_error = 'Duplikat antrean dibersihkan migrasi',
+                       updated_at = datetime('now')
+                   WHERE status = 'Menunggu'
+                     AND id_kirim NOT IN (
+                       SELECT MIN(id_kirim) FROM payroll_slip_email
+                       WHERE status = 'Menunggu'
+                       GROUP BY payroll_item_id
+                     );"#,
+                vec![],
+            ),
+            Statement::new("CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_slip_email_menunggu_unik ON payroll_slip_email(payroll_item_id) WHERE status = 'Menunggu';", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_karyawan ON hr_reimburse(id_karyawan, tanggal);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_tanggal ON hr_reimburse(tanggal);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_keputusan_klaim ON hr_reimburse_keputusan(id_klaim);", vec![]),
@@ -6310,6 +6326,12 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // A2-50 & A2-61 (-2058): indeks unik parsial antrean slip email & trigger audit payroll.
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2058, 'audit-klaster2-payroll-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -6855,7 +6877,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2057;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2058;",
                 vec![],
             )
             .await
@@ -11943,13 +11965,15 @@ async fn insert_payroll_audit_log(
     if id.is_empty() || payroll_run_id.is_empty() {
         return Ok(());
     }
+    // A2-66: sisipkan audit log hanya jika induk `payroll_runs` ada.
     turso
         .query_one(
             r#"
-            INSERT INTO payroll_audit_logs (
+            INSERT OR IGNORE INTO payroll_audit_logs (
                 id, payroll_run_id, action, old_status, new_status, performed_by, notes, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO NOTHING;
+            )
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?
+            WHERE EXISTS (SELECT 1 FROM payroll_runs WHERE id = ?);
             "#,
             vec![
                 json!(id),
@@ -11963,6 +11987,7 @@ async fn insert_payroll_audit_log(
                     .unwrap_or("")),
                 json!(row.get("notes").and_then(Value::as_str)),
                 json!(row.get("created_at").and_then(Value::as_str).unwrap_or("")),
+                json!(payroll_run_id),
             ],
         )
         .await?;
@@ -14248,22 +14273,37 @@ async fn apply_event_to_turso(
             let row = payload.get("salaryConfig").unwrap_or(payload);
             let id = row.get("id").and_then(Value::as_str).unwrap_or("");
             if !id.is_empty() {
-                let sql = r#"
-                    INSERT INTO salary_configs (
-                        id, id_karyawan, rate_per_hour, rate_per_jp, ptkp_status, effective_date, created_by, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id_karyawan, effective_date) DO UPDATE SET
-                        rate_per_hour = excluded.rate_per_hour,
-                        rate_per_jp = excluded.rate_per_jp,
-                        ptkp_status = excluded.ptkp_status,
-                        created_by = excluded.created_by;
-                "#;
+                let id_karyawan = row.get("id_karyawan").and_then(Value::as_str).unwrap_or("");
+                let effective_date = row
+                    .get("effective_date")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                // A2-45: hapus baris lain yang berbagi pasangan unik `(id_karyawan, effective_date)`
+                // sebelum upsert ber-PK `id`, sehingga ganti `effective_date` maupun
+                // tabrakan ID antar-perangkat luring tidak memicu outbox jam permanen.
                 turso
                     .query_one(
-                        sql,
+                        "DELETE FROM salary_configs WHERE id_karyawan = ?1 AND effective_date = ?2 AND id <> ?3;",
+                        vec![json!(id_karyawan), json!(effective_date), json!(id)],
+                    )
+                    .await?;
+                turso
+                    .query_one(
+                        r#"
+                        INSERT INTO salary_configs (
+                            id, id_karyawan, rate_per_hour, rate_per_jp, ptkp_status, effective_date, created_by, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(id) DO UPDATE SET
+                            id_karyawan = excluded.id_karyawan,
+                            rate_per_hour = excluded.rate_per_hour,
+                            rate_per_jp = excluded.rate_per_jp,
+                            ptkp_status = excluded.ptkp_status,
+                            effective_date = excluded.effective_date,
+                            created_by = excluded.created_by;
+                        "#,
                         vec![
                             json!(id),
-                            json!(row.get("id_karyawan").and_then(Value::as_str).unwrap_or("")),
+                            json!(id_karyawan),
                             json!(row
                                 .get("rate_per_hour")
                                 .and_then(Value::as_i64)
@@ -14275,10 +14315,7 @@ async fn apply_event_to_turso(
                                 .get("ptkp_status")
                                 .and_then(Value::as_str)
                                 .unwrap_or("TK/0")),
-                            json!(row
-                                .get("effective_date")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")),
+                            json!(effective_date),
                             json!(row.get("created_by").and_then(Value::as_str).unwrap_or("")),
                             json!(row.get("created_at").and_then(Value::as_str).unwrap_or("")),
                         ],
@@ -14330,23 +14367,34 @@ async fn apply_event_to_turso(
             let row = payload.get("overtimeRule").unwrap_or(payload);
             let id = row.get("id").and_then(Value::as_str).unwrap_or("");
             if !id.is_empty() {
-                let sql = r#"
-                    INSERT INTO overtime_tier_rules (
-                        id, rule_type, tier_order, hour_start, hour_end, multiplier, is_active
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(rule_type, tier_order) DO UPDATE SET
-                        hour_start = excluded.hour_start,
-                        hour_end = excluded.hour_end,
-                        multiplier = excluded.multiplier,
-                        is_active = excluded.is_active;
-                "#;
+                let rule_type = row.get("rule_type").and_then(Value::as_str).unwrap_or("");
+                let tier_order = row.get("tier_order").and_then(Value::as_i64).unwrap_or(0);
+                // A2-45: cegah bentrokan PK `id` maupun `UNIQUE(rule_type, tier_order)` saat
+                // menyunting jenjang lembur atau push luring dari dua perangkat.
                 turso
                     .query_one(
-                        sql,
+                        "DELETE FROM overtime_tier_rules WHERE rule_type = ?1 AND tier_order = ?2 AND id <> ?3;",
+                        vec![json!(rule_type), json!(tier_order), json!(id)],
+                    )
+                    .await?;
+                turso
+                    .query_one(
+                        r#"
+                        INSERT INTO overtime_tier_rules (
+                            id, rule_type, tier_order, hour_start, hour_end, multiplier, is_active
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(id) DO UPDATE SET
+                            rule_type = excluded.rule_type,
+                            tier_order = excluded.tier_order,
+                            hour_start = excluded.hour_start,
+                            hour_end = excluded.hour_end,
+                            multiplier = excluded.multiplier,
+                            is_active = excluded.is_active;
+                        "#,
                         vec![
                             json!(id),
-                            json!(row.get("rule_type").and_then(Value::as_str).unwrap_or("")),
-                            json!(row.get("tier_order").and_then(Value::as_i64).unwrap_or(0)),
+                            json!(rule_type),
+                            json!(tier_order),
                             json!(row.get("hour_start").and_then(Value::as_f64).unwrap_or(0.0)),
                             json!(row.get("hour_end").and_then(Value::as_f64)),
                             json!(row.get("multiplier").and_then(Value::as_f64).unwrap_or(1.0)),
@@ -14457,25 +14505,33 @@ async fn apply_event_to_turso(
             let row = payload.get("bpjsRule").unwrap_or(payload);
             let id = row.get("id").and_then(Value::as_str).unwrap_or("");
             if !id.is_empty() {
-                let sql = r#"
-                    INSERT INTO bpjs_rules (
-                        id, component_code, component_name, rate_percentage, wage_cap, effective_date
-                    ) VALUES (?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(component_code) DO UPDATE SET
-                        component_name = excluded.component_name,
-                        rate_percentage = excluded.rate_percentage,
-                        wage_cap = excluded.wage_cap,
-                        effective_date = excluded.effective_date;
-                "#;
+                let component_code = row
+                    .get("component_code")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                // A2-45: cegah bentrokan PK `id` maupun `UNIQUE(component_code)` secara atomik.
                 turso
                     .query_one(
-                        sql,
+                        "DELETE FROM bpjs_rules WHERE component_code = ?1 AND id <> ?2;",
+                        vec![json!(component_code), json!(id)],
+                    )
+                    .await?;
+                turso
+                    .query_one(
+                        r#"
+                        INSERT INTO bpjs_rules (
+                            id, component_code, component_name, rate_percentage, wage_cap, effective_date
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(id) DO UPDATE SET
+                            component_code = excluded.component_code,
+                            component_name = excluded.component_name,
+                            rate_percentage = excluded.rate_percentage,
+                            wage_cap = excluded.wage_cap,
+                            effective_date = excluded.effective_date;
+                        "#,
                         vec![
                             json!(id),
-                            json!(row
-                                .get("component_code")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")),
+                            json!(component_code),
                             json!(row
                                 .get("component_name")
                                 .and_then(Value::as_str)
@@ -14506,8 +14562,18 @@ async fn apply_event_to_turso(
             let table = payload.get("table").and_then(Value::as_str).unwrap_or("");
             let id = payload.get("id").and_then(Value::as_str).unwrap_or("");
             if !id.is_empty() && DELETABLE_TABLES.contains(&table) {
-                let sql = format!("DELETE FROM {table} WHERE id = ?;");
-                turso.query_one(&sql, vec![json!(id)]).await?;
+                // A2-60: samakan dengan `desktop_delete_bpjs_rule` yang menerima `id` atau `component_code`.
+                if table == "bpjs_rules" {
+                    turso
+                        .query_one(
+                            "DELETE FROM bpjs_rules WHERE id = ?1 OR component_code = ?1;",
+                            vec![json!(id)],
+                        )
+                        .await?;
+                } else {
+                    let sql = format!("DELETE FROM {table} WHERE id = ?;");
+                    turso.query_one(&sql, vec![json!(id)]).await?;
+                }
             }
         }
         ("payroll", "create-run") => {
@@ -14558,9 +14624,13 @@ async fn apply_event_to_turso(
                 )
                 .await?;
 
+            // A2-66: sisipkan anak `payroll_items` hanya jika baris induk `payroll_runs`
+            // dengan `id = run_id` benar-benar ada (mencegah FK error atau baris yatim
+            // bila `ON CONFLICT DO NOTHING` menolak karena `idempotency_key` sudah
+            // diklaim oleh run ber-ID lain).
             if let Some(items) = payload.get("items").and_then(Value::as_array) {
                 let item_sql = r#"
-                    INSERT INTO payroll_items (
+                    INSERT OR IGNORE INTO payroll_items (
                         id, payroll_run_id, id_karyawan, nama_karyawan, divisi, ptkp_status,
                         total_regular_hours, total_overtime_hours, total_overtime_index,
                         total_holiday_hours, total_holiday_overtime_index,
@@ -14568,8 +14638,9 @@ async fn apply_event_to_turso(
                         rate_per_hour, basic_salary, overtime_salary, gross_salary,
                         total_allowances, total_deductions, bpjs_employee_total, bpjs_company_total,
                         pph21_amount, net_salary, breakdown_snapshot, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT DO NOTHING;
+                    )
+                    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    WHERE EXISTS (SELECT 1 FROM payroll_runs WHERE id = ?);
                 "#;
                 for item in items {
                     let item_id = item.get("id").and_then(Value::as_str).unwrap_or("");
@@ -14622,9 +14693,12 @@ async fn apply_event_to_turso(
                                     .get("total_holiday_overtime_index")
                                     .and_then(Value::as_f64)
                                     .unwrap_or(0.0)),
+                                // A2-46: terima integer langsung atau float bulat dari outbox klien lama.
                                 json!(item
                                     .get("total_teaching_jp")
-                                    .and_then(Value::as_i64)
+                                    .and_then(|v| {
+                                        v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64))
+                                    })
                                     .unwrap_or(0)),
                                 json!(item
                                     .get("teaching_salary")
@@ -14672,6 +14746,7 @@ async fn apply_event_to_turso(
                                     .and_then(Value::as_str)
                                     .unwrap_or("{}")),
                                 json!(item.get("created_at").and_then(Value::as_str).unwrap_or("")),
+                                json!(run_id),
                             ],
                         )
                         .await?;
@@ -18142,12 +18217,12 @@ impl TursoClient {
         subject: &str,
         body_text: &str,
     ) -> Result<(), MailFailure> {
-        self.deliver_mail_rich(to, subject, body_text, None, None)
+        self.deliver_mail_rich(to, subject, body_text, None, None, None)
             .await
     }
 
-    /// Mengirim email teks + HTML (opsional) dan `reply_to` (opsional) lewat
-    /// HTTP API penyedia (`resend` / `brevo`). Cermin `sendMail` di `mail-store.ts`.
+    /// Mengirim email teks + HTML (opsional), `reply_to` (opsional), dan `idempotency_key`
+    /// (opsional, untuk Resend) lewat HTTP API penyedia. Cermin `sendMail` di `mail-store.ts`.
     pub(crate) async fn deliver_mail_rich(
         &self,
         to: &str,
@@ -18155,6 +18230,7 @@ impl TursoClient {
         body_text: &str,
         body_html: Option<&str>,
         reply_to: Option<&str>,
+        idempotency_key: Option<&str>,
     ) -> Result<(), MailFailure> {
         let row = self
             .query_one(
@@ -18189,41 +18265,51 @@ impl TursoClient {
                 status_code: None,
             });
         }
-        let sender_name = if text("sender_name").is_empty() {
+        // A2-57: sanitasi karakter kontrol pada `sender_name` dan `subject`.
+        let sender_name_clean = super::payroll_slip_email::sanitasi_baris_tunggal(&text("sender_name"));
+        let sender_name = if sender_name_clean.is_empty() {
             "Manajemen Sekolah".to_string()
         } else {
-            text("sender_name")
+            sender_name_clean
         };
+        let clean_subject = super::payroll_slip_email::sanitasi_baris_tunggal(subject);
+        let clean_reply = reply_to.map(super::payroll_slip_email::sanitasi_baris_tunggal);
+        let clean_reply_ref = clean_reply.as_deref().filter(|s| !s.is_empty());
         let provider = text("provider");
         let payload = build_mail_provider_payload(
             &provider,
             &sender_name,
             &sender_email,
             to,
-            subject,
+            &clean_subject,
             body_text,
             body_html,
-            reply_to,
+            clean_reply_ref,
         );
 
         let request = if provider == "brevo" {
             self.http
                 .post("https://api.brevo.com/v3/smtp/email")
                 .header("api-key", api_key.trim())
+                .timeout(std::time::Duration::from_secs(20))
                 .json(&payload)
         } else {
-            self.http
+            let mut req = self
+                .http
                 .post("https://api.resend.com/emails")
                 .bearer_auth(api_key.trim())
-                .json(&payload)
+                .timeout(std::time::Duration::from_secs(20));
+            if let Some(key) = idempotency_key.map(str::trim).filter(|s| !s.is_empty()) {
+                req = req.header("Idempotency-Key", key);
+            }
+            req.json(&payload)
         };
 
         let response = request.send().await.map_err(|error| MailFailure {
             message: "Email gagal dikirim karena jaringan tidak tersedia. Coba lagi setelah perangkat terhubung internet.".to_string(),
-            // Penyebab teknisnya disimpan terpisah: "tidak ada internet" yang
-            // muncul padahal internet menyala hampir selalu berarti DNS, TLS,
-            // atau proxy — bukan kabel terputus.
-            detail: format!("Permintaan ke {provider} gagal: {error}"),
+            detail: super::payroll_slip_email::bersihkan_detail_galat_email(&format!(
+                "Permintaan ke {provider} gagal: {error}"
+            )),
             status_code: None,
         })?;
         let status = response.status();
@@ -18234,7 +18320,7 @@ impl TursoClient {
                     "Penyedia email menolak pengiriman (HTTP {}).",
                     status.as_u16()
                 ),
-                detail: format!(
+                detail: super::payroll_slip_email::bersihkan_detail_galat_email(&format!(
                     "HTTP {} dari {provider}: {}",
                     status.as_u16(),
                     body.split_whitespace()
@@ -18243,7 +18329,7 @@ impl TursoClient {
                         .chars()
                         .take(400)
                         .collect::<String>()
-                ),
+                )),
                 status_code: Some(status.as_u16()),
             });
         }
@@ -18540,6 +18626,7 @@ const TABEL_JEJAK_MUTASI: &[&str] = &[
     "nilai_siswa",
     "payroll_runs",
     "payroll_items",
+    "payroll_audit_logs",
     "payroll_rapel",
     "salary_configs",
     "overtime_tier_rules",
@@ -18746,6 +18833,30 @@ const JEJAK_LUAR_SNAPSHOT: &[(&str, &str, &[&str], &[&str])] = &[
             "dibayar_dicatat_oleh",
             "dibayar_dicatat_at",
             "pembayaran_batal_catatan",
+        ],
+        &[],
+    ),
+    // A2-61: pengaturan & riwayat pengiriman slip gaji email (cloud-only).
+    (
+        "app_payroll_slip_setting",
+        "kunci",
+        &["kunci", "nilai", "diubah_oleh", "updated_at"],
+        &[],
+    ),
+    (
+        "payroll_slip_email",
+        "id_kirim",
+        &[
+            "id_kirim",
+            "payroll_run_id",
+            "payroll_item_id",
+            "id_karyawan",
+            "email_tujuan",
+            "jenis",
+            "status",
+            "attempt_count",
+            "dipicu_oleh",
+            "sent_at",
         ],
         &[],
     ),
@@ -20612,7 +20723,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE riwayat_identitas_karyawan;
-                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database lama");
 
@@ -20648,7 +20759,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE inventory_unit;
-                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database lama");
 
@@ -20685,7 +20796,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE personil_wajah;
                      ALTER TABLE absensi_foto DROP COLUMN wajah_vonis;
-                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database lama");
 
@@ -20724,7 +20835,7 @@ mod tests {
                     "DROP TABLE keu_akun;
                      DROP TABLE keu_jurnal;
                      DROP TABLE keu_jurnal_baris;
-                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database lama");
 
@@ -20937,7 +21048,7 @@ mod tests {
                     "DROP TABLE keu_pinjaman;
                      DROP TABLE keu_pinjaman_mutasi;
                      DROP TABLE keu_pinjaman_tunda;
-                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database lama");
 
@@ -20974,7 +21085,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE keu_tagihan;
                      DROP TABLE keu_tagihan_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21012,7 +21123,7 @@ mod tests {
                      DROP TABLE keu_pembayaran;
                      DROP TABLE keu_pembayaran_alokasi;
                      DROP TABLE keu_pembayaran_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21050,7 +21161,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_del;
                      ALTER TABLE nilai_penilaian DROP COLUMN id_jenis;
-                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21099,7 +21210,7 @@ mod tests {
                      INSERT INTO payroll_components (id, name, category, calc_type, default_value, applies_to) VALUES ('c1', 'Tunjangan TU', 'ALLOWANCE', 'FIXED', 100000, 'DIVISI:Tata Usaha');
                      INSERT INTO hari_libur_whitelist (id, scope_type, scope_value) VALUES ('w1', 'DIVISI', 'Tata Usaha');
                      DELETE FROM hr_bagian; DELETE FROM hr_bagian_nama; DELETE FROM hr_jabatan;
-                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database v67");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21329,7 +21440,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_del;
                      ALTER TABLE payroll_components DROP COLUMN dasar_bpjs;
-                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database lama");
 
@@ -21991,7 +22102,7 @@ mod tests {
                     "DROP TABLE payroll_slip_email;
                      DROP TABLE app_payroll_slip_setting;
                      DELETE FROM app_permission WHERE permission_key = 'payroll.slip.send';
-                     DELETE FROM schema_migration WHERE version IN (80, -2056, -2057);",
+                     DELETE FROM schema_migration WHERE version IN (80, -2056, -2057, -2058);",
                 )
                 .expect("siapkan database v79");
             client.ensure_schema_current().await.expect("skema mutakhir");

@@ -51,7 +51,11 @@ export function AuditTrailTimeline({ logs }: AuditTrailTimelineProps) {
                       <p className="text-sm font-medium text-slate-200">
                         {log.action === "CREATE_RUN"
                           ? "Batch dibuat"
-                          : `Status diubah menjadi ${log.new_status}`}
+                          : log.action === "TRANSFER_EXPORT"
+                            ? "Berkas transfer bank diunduh"
+                            : log.action === "SLIP_EMAIL_ENQUEUE"
+                              ? "Pengiriman email slip diantrekan"
+                              : `Status diubah menjadi ${log.new_status}`}
                         <span className="font-normal text-slate-400 ml-1">
                           oleh{" "}
                           <strong className="text-slate-300">

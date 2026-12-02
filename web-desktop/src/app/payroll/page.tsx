@@ -183,6 +183,9 @@ export default function PayrollDashboardPage() {
   if (!isHydrated || authLoading) {
     return <MemuatHalaman />;
   }
+  if (!isAuthenticated || !canAccessArea(user, "payroll")) {
+    return null;
+  }
 
   return (
     <AppShell>

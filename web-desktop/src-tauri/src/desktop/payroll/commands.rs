@@ -25,13 +25,106 @@ use crate::desktop::sync;
 // Gerbang izin yang SAMA dengan seluruh command lain. Dulu modul ini memegang
 // salinannya sendiri, sehingga aturan apa pun yang ditambahkan ke gerbang utama
 // — mode baca-saja lisensi misalnya — tidak pernah sampai ke command payroll.
-use crate::desktop::commands::require_permission;
+use crate::desktop::commands::{require_permission, wajib_superadmin};
 
 fn iso_now_tx(tx: &rusqlite::Transaction<'_>) -> String {
     tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now');", [], |r| {
         r.get(0)
     })
     .unwrap_or_else(|_| format!("epoch-{}", storage::now_epoch_seconds()))
+}
+
+/// Tanggal hari ini WIB (`YYYY-MM-DD`) tanpa byte slicing (A2-53, Aturan 39).
+fn today_wib_tx(tx: &rusqlite::Transaction<'_>) -> String {
+    tx.query_row("SELECT date('now', '+7 hours');", [], |r| r.get(0))
+        .unwrap_or_else(|_| "1970-01-01".to_string())
+}
+
+const PESAN_BATCH_KOSONG: &str =
+    "Tidak ada pegawai yang memenuhi syarat penggajian untuk periode ini.";
+
+const OVERTIME_RULE_TYPES: &[&str] = &["HARI_KERJA", "HARI_LIBUR"];
+const TAX_CATEGORIES: &[&str] = &["TER_A", "TER_B", "TER_C", "PASAL_17"];
+
+fn persen_dua_desimal_sah(rate: f64) -> bool {
+    rate.is_finite() && (0.0..=100.0).contains(&rate) && ((rate * 100.0) - (rate * 100.0).round()).abs() < 1e-6
+}
+
+fn require_non_empty_id(id: &str) -> Result<String, CommandError> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return Err(CommandError::new("VALIDATION_ERROR", "id wajib diisi."));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Cerminan `pesanAturanLemburTidakSah` di `payroll-policy.ts` (A2-53).
+fn pesan_aturan_lembur_tidak_sah(rule: &OvertimeTierRule) -> Option<&'static str> {
+    if !OVERTIME_RULE_TYPES.contains(&rule.rule_type.trim()) {
+        return Some("Jenis aturan lembur harus HARI_KERJA atau HARI_LIBUR.");
+    }
+    if rule.tier_order < 1 {
+        return Some("Urutan jenjang lembur harus bilangan bulat minimal 1.");
+    }
+    if !rule.hour_start.is_finite() || rule.hour_start < 0.0 {
+        return Some("Jam mulai lembur harus nol atau lebih.");
+    }
+    if let Some(end) = rule.hour_end {
+        if !end.is_finite() || end <= rule.hour_start {
+            return Some("Jam selesai lembur harus lebih besar dari jam mulai.");
+        }
+    }
+    if !rule.multiplier.is_finite() || rule.multiplier < 1.0 {
+        return Some("Pengali lembur (multiplier) minimal 1.0.");
+    }
+    if rule.is_active != 0 && rule.is_active != 1 {
+        return Some("Status aktif hanya boleh 0 atau 1.");
+    }
+    None
+}
+
+/// Cerminan `pesanAturanPajakTidakSah` di `payroll-policy.ts` (A2-53).
+fn pesan_aturan_pajak_tidak_sah(rule: &TaxRule, effective_date: &str) -> Option<&'static str> {
+    if !TAX_CATEGORIES.contains(&rule.category.trim()) {
+        return Some("Kategori pajak harus TER_A, TER_B, TER_C, atau PASAL_17.");
+    }
+    if rule.bracket_min < 0 {
+        return Some("Batas bawah penghasilan harus bilangan bulat nol atau lebih.");
+    }
+    if let Some(max) = rule.bracket_max {
+        if max <= rule.bracket_min {
+            return Some("Batas atas penghasilan harus bilangan bulat lebih besar dari batas bawah.");
+        }
+    }
+    if !persen_dua_desimal_sah(rule.rate_percentage) {
+        return Some("Tarif pajak harus antara 0% sampai 100% dengan maksimal 2 angka desimal.");
+    }
+    if !crate::desktop::inventory::is_valid_date(effective_date) {
+        return Some("Tanggal berlaku harus berupa tanggal YYYY-MM-DD.");
+    }
+    None
+}
+
+/// Cerminan `pesanAturanBpjsTidakSah` di `payroll-policy.ts` (A2-53).
+fn pesan_aturan_bpjs_tidak_sah(rule: &BpjsRule, effective_date: &str) -> Option<&'static str> {
+    if rule.component_code.trim().is_empty() {
+        return Some("Kode komponen BPJS wajib diisi.");
+    }
+    if rule.component_name.trim().is_empty() {
+        return Some("Nama komponen BPJS wajib diisi.");
+    }
+    if !persen_dua_desimal_sah(rule.rate_percentage) {
+        return Some("Tarif BPJS harus antara 0% sampai 100% dengan maksimal 2 angka desimal.");
+    }
+    if let Some(cap) = rule.wage_cap {
+        if cap < 0 {
+            return Some("Batas upah BPJS harus bilangan bulat nol atau lebih.");
+        }
+    }
+    if !crate::desktop::inventory::is_valid_date(effective_date) {
+        return Some("Tanggal berlaku harus berupa tanggal YYYY-MM-DD.");
+    }
+    None
 }
 
 /// Id baris BPJS yang sudah memakai `component_code` ini, atau id baru.
@@ -283,6 +376,7 @@ pub async fn desktop_save_salary_config(
     draft: SalaryConfig,
 ) -> Result<bool, CommandError> {
     let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
     if let Some(pesan) = pesan_konfigurasi_gaji_tidak_sah(&draft) {
         return Err(CommandError::new("VALIDATION_ERROR", pesan));
     }
@@ -313,19 +407,28 @@ pub async fn desktop_save_salary_config(
         .map_err(|_| CommandError::internal())?
         .unwrap_or_else(|| new_payroll_id("sc"))
     } else {
-        draft.id.clone()
+        draft.id.trim().to_string()
     };
     let now = iso_now_tx(&tx);
+
+    // A2-45: cegah bentrokan `UNIQUE(id_karyawan, effective_date)` saat ganti tanggal berlaku.
+    tx.execute(
+        "DELETE FROM salary_configs WHERE id_karyawan = ?1 AND effective_date = ?2 AND id <> ?3;",
+        params![draft.id_karyawan, draft.effective_date, config_id],
+    )
+    .map_err(|_| CommandError::new("SAVE_FAILED", "Gagal menyimpan konfigurasi gaji karyawan."))?;
 
     tx.execute(
         r#"
         INSERT INTO salary_configs (
             id, id_karyawan, rate_per_hour, rate_per_jp, ptkp_status, effective_date, created_by, created_at
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-        ON CONFLICT(id_karyawan, effective_date) DO UPDATE SET
+        ON CONFLICT(id) DO UPDATE SET
+            id_karyawan = excluded.id_karyawan,
             rate_per_hour = excluded.rate_per_hour,
             rate_per_jp = excluded.rate_per_jp,
             ptkp_status = excluded.ptkp_status,
+            effective_date = excluded.effective_date,
             created_by = excluded.created_by;
         "#,
         params![
@@ -502,6 +605,7 @@ pub async fn desktop_save_salary_configs_bulk(
     draft: BulkSalaryConfigDraft,
 ) -> Result<BulkSalaryConfigResult, CommandError> {
     let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
     simpan_konfigurasi_gaji_massal(&state, &operator.username, &draft)
 }
 
@@ -510,7 +614,9 @@ pub async fn desktop_delete_salary_config(
     state: State<'_, DesktopState>,
     id: String,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
+    let id = require_non_empty_id(&id)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -582,15 +688,25 @@ pub async fn desktop_save_overtime_rule(
     state: State<'_, DesktopState>,
     draft: OvertimeTierRule,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
+    if let Some(pesan) = pesan_aturan_lembur_tidak_sah(&draft) {
+        return Err(CommandError::new("VALIDATION_ERROR", pesan));
+    }
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
     let rule_id = if draft.id.trim().is_empty() {
         new_payroll_id(&format!("ot-{}", draft.rule_type.to_lowercase()))
     } else {
-        draft.id.clone()
+        draft.id.trim().to_string()
     };
+
+    tx.execute(
+        "DELETE FROM overtime_tier_rules WHERE rule_type = ?1 AND tier_order = ?2 AND id <> ?3;",
+        params![draft.rule_type, draft.tier_order, rule_id],
+    )
+    .map_err(|_| CommandError::new("SAVE_FAILED", "Gagal menyimpan jenjang lembur."))?;
 
     tx.execute(
         r#"
@@ -645,7 +761,9 @@ pub async fn desktop_delete_overtime_rule(
     state: State<'_, DesktopState>,
     id: String,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
+    let id = require_non_empty_id(&id)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -675,7 +793,13 @@ pub async fn desktop_save_overtime_rules(
     state: State<'_, DesktopState>,
     rules: Vec<OvertimeTierRule>,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
+    for rule in &rules {
+        if let Some(pesan) = pesan_aturan_lembur_tidak_sah(rule) {
+            return Err(CommandError::new("VALIDATION_ERROR", pesan));
+        }
+    }
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
     let client_id = sync::ensure_client_id(&state)?;
@@ -684,8 +808,14 @@ pub async fn desktop_save_overtime_rules(
         let rule_id = if rule.id.trim().is_empty() {
             new_payroll_id(&format!("ot-{}", rule.rule_type.to_lowercase()))
         } else {
-            rule.id.clone()
+            rule.id.trim().to_string()
         };
+
+        tx.execute(
+            "DELETE FROM overtime_tier_rules WHERE rule_type = ?1 AND tier_order = ?2 AND id <> ?3;",
+            params![rule.rule_type, rule.tier_order, rule_id],
+        )
+        .map_err(|_| CommandError::new("SAVE_FAILED", "Gagal memperbarui jenjang lembur."))?;
 
         tx.execute(
             r#"
@@ -844,7 +974,8 @@ pub async fn desktop_save_teacher_overtime_policy(
     state: State<'_, DesktopState>,
     enabled: bool,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
     let client_id = sync::ensure_client_id(&state)?;
     let value = if enabled { "true" } else { "false" };
 
@@ -931,7 +1062,8 @@ pub async fn desktop_save_jp_rate(
     state: State<'_, DesktopState>,
     draft: Value,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
 
     let text = |key: &str| -> String {
         draft
@@ -967,10 +1099,16 @@ pub async fn desktop_save_jp_rate(
             "Mata pelajaran dan tanggal berlaku wajib diisi.",
         ));
     }
+    if !crate::desktop::inventory::is_valid_date(&effective_date) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Tanggal berlaku harus berupa tanggal YYYY-MM-DD.",
+        ));
+    }
     if rate_per_jp < 0 {
         return Err(CommandError::new(
             "VALIDATION_ERROR",
-            "Tarif per jam pelajaran tidak boleh kurang dari nol.",
+            "Tarif per jam pelajaran harus bilangan bulat, nol atau lebih.",
         ));
     }
     if !(0..=1).contains(&status_aktif) {
@@ -1090,7 +1228,9 @@ pub async fn desktop_delete_jp_rate(
     state: State<'_, DesktopState>,
     id: String,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
+    let id = require_non_empty_id(&id)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -1160,7 +1300,8 @@ pub async fn desktop_save_payroll_component(
     state: State<'_, DesktopState>,
     draft: PayrollComponent,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -1330,7 +1471,9 @@ pub async fn desktop_delete_payroll_component(
     state: State<'_, DesktopState>,
     id: String,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
+    let id = require_non_empty_id(&id)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -1396,19 +1539,24 @@ pub async fn desktop_save_tax_rule(
     state: State<'_, DesktopState>,
     draft: TaxRule,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
+
+    let eff_date = if draft.effective_date.trim().is_empty() {
+        today_wib_tx(&tx)
+    } else {
+        draft.effective_date.trim().to_string()
+    };
+    if let Some(pesan) = pesan_aturan_pajak_tidak_sah(&draft, &eff_date) {
+        return Err(CommandError::new("VALIDATION_ERROR", pesan));
+    }
 
     let rule_id = if draft.id.trim().is_empty() {
         new_payroll_id(&format!("tax-{}", draft.category.to_lowercase()))
     } else {
-        draft.id.clone()
-    };
-    let eff_date = if draft.effective_date.trim().is_empty() {
-        iso_now_tx(&tx)[..10].to_string()
-    } else {
-        draft.effective_date
+        draft.id.trim().to_string()
     };
 
     tx.execute(
@@ -1461,7 +1609,9 @@ pub async fn desktop_delete_tax_rule(
     state: State<'_, DesktopState>,
     id: String,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
+    let id = require_non_empty_id(&id)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -1488,21 +1638,26 @@ pub async fn desktop_save_tax_rules(
     state: State<'_, DesktopState>,
     rules: Vec<TaxRule>,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
     let client_id = sync::ensure_client_id(&state)?;
+    let default_date = today_wib_tx(&tx);
 
     for rule in rules {
+        let eff_date = if rule.effective_date.trim().is_empty() {
+            default_date.clone()
+        } else {
+            rule.effective_date.trim().to_string()
+        };
+        if let Some(pesan) = pesan_aturan_pajak_tidak_sah(&rule, &eff_date) {
+            return Err(CommandError::new("VALIDATION_ERROR", pesan));
+        }
         let rule_id = if rule.id.trim().is_empty() {
             new_payroll_id(&format!("tax-{}", rule.category.to_lowercase()))
         } else {
-            rule.id.clone()
-        };
-        let eff_date = if rule.effective_date.trim().is_empty() {
-            iso_now_tx(&tx)[..10].to_string()
-        } else {
-            rule.effective_date.clone()
+            rule.id.trim().to_string()
         };
 
         tx.execute(
@@ -1555,23 +1710,37 @@ pub async fn desktop_save_bpjs_rule(
     state: State<'_, DesktopState>,
     draft: BpjsRule,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
-    let rule_id = bpjs_rule_id(&tx, &draft.id, &draft.component_code)?;
     let eff_date = if draft.effective_date.trim().is_empty() {
-        iso_now_tx(&tx)[..10].to_string()
+        today_wib_tx(&tx)
     } else {
-        draft.effective_date
+        draft.effective_date.trim().to_string()
     };
+    if let Some(pesan) = pesan_aturan_bpjs_tidak_sah(&draft, &eff_date) {
+        return Err(CommandError::new("VALIDATION_ERROR", pesan));
+    }
+
+    let component_code = draft.component_code.trim().to_string();
+    let component_name = draft.component_name.trim().to_string();
+    let rule_id = bpjs_rule_id(&tx, &draft.id, &component_code)?;
+
+    tx.execute(
+        "DELETE FROM bpjs_rules WHERE component_code = ?1 AND id <> ?2;",
+        params![component_code, rule_id],
+    )
+    .map_err(|_| CommandError::new("SAVE_FAILED", "Gagal menyimpan aturan BPJS."))?;
 
     tx.execute(
         r#"
         INSERT INTO bpjs_rules (
             id, component_code, component_name, rate_percentage, wage_cap, effective_date
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-        ON CONFLICT(component_code) DO UPDATE SET
+        ON CONFLICT(id) DO UPDATE SET
+            component_code = excluded.component_code,
             component_name = excluded.component_name,
             rate_percentage = excluded.rate_percentage,
             wage_cap = excluded.wage_cap,
@@ -1579,8 +1748,8 @@ pub async fn desktop_save_bpjs_rule(
         "#,
         params![
             rule_id,
-            draft.component_code,
-            draft.component_name,
+            component_code,
+            component_name,
             draft.rate_percentage,
             draft.wage_cap,
             eff_date
@@ -1597,8 +1766,8 @@ pub async fn desktop_save_bpjs_rule(
         &rule_id,
         &json!({
             "id": rule_id,
-            "component_code": draft.component_code.clone(),
-            "component_name": draft.component_name.clone(),
+            "component_code": component_code,
+            "component_name": component_name,
             "rate_percentage": draft.rate_percentage,
             "wage_cap": draft.wage_cap,
             "effective_date": eff_date.clone(),
@@ -1615,7 +1784,9 @@ pub async fn desktop_delete_bpjs_rule(
     state: State<'_, DesktopState>,
     id: String,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
+    let id = require_non_empty_id(&id)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -1684,25 +1855,39 @@ pub async fn desktop_save_bpjs_rules(
     state: State<'_, DesktopState>,
     rules: Vec<BpjsRule>,
 ) -> Result<bool, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
     let client_id = sync::ensure_client_id(&state)?;
+    let default_date = today_wib_tx(&tx);
 
     for rule in rules {
-        let rule_id = bpjs_rule_id(&tx, &rule.id, &rule.component_code)?;
         let eff_date = if rule.effective_date.trim().is_empty() {
-            iso_now_tx(&tx)[..10].to_string()
+            default_date.clone()
         } else {
-            rule.effective_date.clone()
+            rule.effective_date.trim().to_string()
         };
+        if let Some(pesan) = pesan_aturan_bpjs_tidak_sah(&rule, &eff_date) {
+            return Err(CommandError::new("VALIDATION_ERROR", pesan));
+        }
+        let component_code = rule.component_code.trim().to_string();
+        let component_name = rule.component_name.trim().to_string();
+        let rule_id = bpjs_rule_id(&tx, &rule.id, &component_code)?;
+
+        tx.execute(
+            "DELETE FROM bpjs_rules WHERE component_code = ?1 AND id <> ?2;",
+            params![component_code, rule_id],
+        )
+        .map_err(|_| CommandError::new("SAVE_FAILED", "Gagal memperbarui aturan BPJS."))?;
 
         tx.execute(
             r#"
             INSERT INTO bpjs_rules (
                 id, component_code, component_name, rate_percentage, wage_cap, effective_date
             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-            ON CONFLICT(component_code) DO UPDATE SET
+            ON CONFLICT(id) DO UPDATE SET
+                component_code = excluded.component_code,
                 component_name = excluded.component_name,
                 rate_percentage = excluded.rate_percentage,
                 wage_cap = excluded.wage_cap,
@@ -1710,8 +1895,8 @@ pub async fn desktop_save_bpjs_rules(
             "#,
             params![
                 rule_id,
-                rule.component_code,
-                rule.component_name,
+                component_code,
+                component_name,
                 rule.rate_percentage,
                 rule.wage_cap,
                 eff_date
@@ -1727,8 +1912,8 @@ pub async fn desktop_save_bpjs_rules(
             &rule_id,
             &json!({
                 "id": rule_id,
-                "component_code": rule.component_code.clone(),
-                "component_name": rule.component_name.clone(),
+                "component_code": component_code,
+                "component_name": component_name,
                 "rate_percentage": rule.rate_percentage,
                 "wage_cap": rule.wage_cap,
                 "effective_date": eff_date.clone(),
@@ -1746,7 +1931,7 @@ pub async fn desktop_save_bpjs_rules(
 /// T-32), jatuh pada hari libur, atau gurunya tidak punya scan masuk hari itu
 /// (T-36). Tidak ditolak otomatis: pengganti dadakan dan kelas gabungan sah.
 /// Kembar `SESI_LUAR_JADWAL_SQL` di `validations/cakupan-guru.ts`.
-const SESI_LUAR_JADWAL_SQL: &str = "SELECT pm.id_presensi_mapel, pm.id_guru, COALESCE(m.nama, pm.id_guru) AS nama_guru, pm.tanggal, pm.jam_ke, COALESCE(r.nama_rombel, pm.id_rombel) AS nama_rombel, COALESCE(mp.nama_mapel, pm.id_mapel) AS nama_mapel, CASE WHEN NOT EXISTS (SELECT 1 FROM jadwal_mengajar jd WHERE jd.id_guru = pm.id_guru AND jd.id_rombel = pm.id_rombel AND jd.id_mapel = pm.id_mapel AND jd.jam_ke = pm.jam_ke AND jd.id_tahun_ajaran = pm.id_tahun_ajaran AND jd.hari = (CASE WHEN strftime('%w', pm.tanggal) = '0' THEN 7 ELSE CAST(strftime('%w', pm.tanggal) AS INTEGER) END)) AND NOT EXISTS (SELECT 1 FROM hr_jp_penanganan h WHERE h.tanggal = pm.tanggal AND h.id_guru_pengganti = pm.id_guru AND h.jam_ke = pm.jam_ke AND COALESCE(h.id_rombel, pm.id_rombel) = pm.id_rombel) THEN 1 ELSE 0 END AS luar_jadwal, CASE WHEN EXISTS (SELECT 1 FROM tbl_hari_libur hl WHERE hl.tanggal = pm.tanggal AND COALESCE(hl.status_aktif, 1) = 1) THEN 1 ELSE 0 END AS hari_libur, CASE WHEN NOT EXISTS (SELECT 1 FROM absensi_harian ah WHERE ah.id_karyawan = pm.id_guru AND ah.tanggal = pm.tanggal AND COALESCE(TRIM(ah.jam_masuk), '') <> '') THEN 1 ELSE 0 END AS tanpa_scan_masuk FROM presensi_mapel pm LEFT JOIN master_data m ON m.id_unik = pm.id_guru LEFT JOIN akademik_rombel r ON r.id_rombel = pm.id_rombel LEFT JOIN akademik_mapel mp ON mp.id_mapel = pm.id_mapel WHERE pm.tanggal >= ? AND pm.tanggal <= ? AND EXISTS (SELECT 1 FROM jurnal_mengajar j WHERE j.id_presensi_mapel = pm.id_presensi_mapel AND j.paraf_at IS NOT NULL AND TRIM(j.paraf_at) <> '') AND ((NOT EXISTS (SELECT 1 FROM jadwal_mengajar jd WHERE jd.id_guru = pm.id_guru AND jd.id_rombel = pm.id_rombel AND jd.id_mapel = pm.id_mapel AND jd.jam_ke = pm.jam_ke AND jd.id_tahun_ajaran = pm.id_tahun_ajaran AND jd.hari = (CASE WHEN strftime('%w', pm.tanggal) = '0' THEN 7 ELSE CAST(strftime('%w', pm.tanggal) AS INTEGER) END)) AND NOT EXISTS (SELECT 1 FROM hr_jp_penanganan h WHERE h.tanggal = pm.tanggal AND h.id_guru_pengganti = pm.id_guru AND h.jam_ke = pm.jam_ke AND COALESCE(h.id_rombel, pm.id_rombel) = pm.id_rombel)) OR EXISTS (SELECT 1 FROM tbl_hari_libur hl WHERE hl.tanggal = pm.tanggal AND COALESCE(hl.status_aktif, 1) = 1) OR NOT EXISTS (SELECT 1 FROM absensi_harian ah WHERE ah.id_karyawan = pm.id_guru AND ah.tanggal = pm.tanggal AND COALESCE(TRIM(ah.jam_masuk), '') <> '')) ORDER BY pm.tanggal, nama_guru, CAST(pm.jam_ke AS INTEGER) ASC, pm.jam_ke ASC LIMIT 1000;";
+const SESI_LUAR_JADWAL_SQL: &str = "SELECT pm.id_presensi_mapel, pm.id_guru, COALESCE(m.nama, pm.id_guru) AS nama_guru, pm.tanggal, pm.jam_ke, COALESCE(r.nama_rombel, pm.id_rombel) AS nama_rombel, COALESCE(mp.nama_mapel, pm.id_mapel) AS nama_mapel, CASE WHEN NOT EXISTS (SELECT 1 FROM jadwal_mengajar jd WHERE COALESCE(jd.is_aktif, 1) = 1 AND jd.id_guru = pm.id_guru AND jd.id_rombel = pm.id_rombel AND jd.id_mapel = pm.id_mapel AND jd.id_tahun_ajaran = pm.id_tahun_ajaran AND jd.hari = (CASE WHEN strftime('%w', pm.tanggal) = '0' THEN 7 ELSE CAST(strftime('%w', pm.tanggal) AS INTEGER) END) AND (TRIM(jd.jam_ke) = TRIM(pm.jam_ke) OR (CAST(TRIM(jd.jam_ke) AS INTEGER) > 0 AND CAST(TRIM(pm.jam_ke) AS INTEGER) > 0 AND CAST(TRIM(jd.jam_ke) AS INTEGER) <= (CASE WHEN INSTR(TRIM(pm.jam_ke), '-') > 0 THEN CAST(SUBSTR(TRIM(pm.jam_ke), INSTR(TRIM(pm.jam_ke), '-') + 1) AS INTEGER) ELSE CAST(TRIM(pm.jam_ke) AS INTEGER) END) AND CAST(TRIM(pm.jam_ke) AS INTEGER) <= (CASE WHEN INSTR(TRIM(jd.jam_ke), '-') > 0 THEN CAST(SUBSTR(TRIM(jd.jam_ke), INSTR(TRIM(jd.jam_ke), '-') + 1) AS INTEGER) ELSE CAST(TRIM(jd.jam_ke) AS INTEGER) END)))) AND NOT EXISTS (SELECT 1 FROM hr_jp_penanganan h WHERE h.tanggal = pm.tanggal AND h.id_guru_pengganti = pm.id_guru AND h.status IN ('Diganti', 'Digabung') AND COALESCE(h.id_rombel, pm.id_rombel) = pm.id_rombel AND COALESCE(h.id_mapel, pm.id_mapel) = pm.id_mapel AND NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = h.id_pengajuan AND k.jenis IN ('Batal', 'Tolak')) AND (h.jam_ke IS NULL OR TRIM(h.jam_ke) = '' OR TRIM(h.jam_ke) = TRIM(pm.jam_ke) OR (CAST(TRIM(h.jam_ke) AS INTEGER) > 0 AND CAST(TRIM(pm.jam_ke) AS INTEGER) > 0 AND CAST(TRIM(h.jam_ke) AS INTEGER) <= (CASE WHEN INSTR(TRIM(pm.jam_ke), '-') > 0 THEN CAST(SUBSTR(TRIM(pm.jam_ke), INSTR(TRIM(pm.jam_ke), '-') + 1) AS INTEGER) ELSE CAST(TRIM(pm.jam_ke) AS INTEGER) END) AND CAST(TRIM(pm.jam_ke) AS INTEGER) <= (CASE WHEN INSTR(TRIM(h.jam_ke), '-') > 0 THEN CAST(SUBSTR(TRIM(h.jam_ke), INSTR(TRIM(h.jam_ke), '-') + 1) AS INTEGER) ELSE CAST(TRIM(h.jam_ke) AS INTEGER) END)))) THEN 1 ELSE 0 END AS luar_jadwal, CASE WHEN EXISTS (SELECT 1 FROM tbl_hari_libur hl WHERE hl.tanggal = pm.tanggal AND COALESCE(hl.status_aktif, 1) = 1) THEN 1 ELSE 0 END AS hari_libur, CASE WHEN NOT EXISTS (SELECT 1 FROM absensi_harian ah WHERE ah.id_karyawan = pm.id_guru AND ah.tanggal = pm.tanggal AND COALESCE(TRIM(ah.jam_masuk), '') <> '') THEN 1 ELSE 0 END AS tanpa_scan_masuk FROM presensi_mapel pm LEFT JOIN master_data m ON m.id_unik = pm.id_guru LEFT JOIN akademik_rombel r ON r.id_rombel = pm.id_rombel LEFT JOIN akademik_mapel mp ON mp.id_mapel = pm.id_mapel WHERE pm.tanggal >= ? AND pm.tanggal <= ? AND EXISTS (SELECT 1 FROM jurnal_mengajar j WHERE j.id_presensi_mapel = pm.id_presensi_mapel AND j.paraf_at IS NOT NULL AND TRIM(j.paraf_at) <> '') AND ((NOT EXISTS (SELECT 1 FROM jadwal_mengajar jd WHERE COALESCE(jd.is_aktif, 1) = 1 AND jd.id_guru = pm.id_guru AND jd.id_rombel = pm.id_rombel AND jd.id_mapel = pm.id_mapel AND jd.id_tahun_ajaran = pm.id_tahun_ajaran AND jd.hari = (CASE WHEN strftime('%w', pm.tanggal) = '0' THEN 7 ELSE CAST(strftime('%w', pm.tanggal) AS INTEGER) END) AND (TRIM(jd.jam_ke) = TRIM(pm.jam_ke) OR (CAST(TRIM(jd.jam_ke) AS INTEGER) > 0 AND CAST(TRIM(pm.jam_ke) AS INTEGER) > 0 AND CAST(TRIM(jd.jam_ke) AS INTEGER) <= (CASE WHEN INSTR(TRIM(pm.jam_ke), '-') > 0 THEN CAST(SUBSTR(TRIM(pm.jam_ke), INSTR(TRIM(pm.jam_ke), '-') + 1) AS INTEGER) ELSE CAST(TRIM(pm.jam_ke) AS INTEGER) END) AND CAST(TRIM(pm.jam_ke) AS INTEGER) <= (CASE WHEN INSTR(TRIM(jd.jam_ke), '-') > 0 THEN CAST(SUBSTR(TRIM(jd.jam_ke), INSTR(TRIM(jd.jam_ke), '-') + 1) AS INTEGER) ELSE CAST(TRIM(jd.jam_ke) AS INTEGER) END)))) AND NOT EXISTS (SELECT 1 FROM hr_jp_penanganan h WHERE h.tanggal = pm.tanggal AND h.id_guru_pengganti = pm.id_guru AND h.status IN ('Diganti', 'Digabung') AND COALESCE(h.id_rombel, pm.id_rombel) = pm.id_rombel AND COALESCE(h.id_mapel, pm.id_mapel) = pm.id_mapel AND NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = h.id_pengajuan AND k.jenis IN ('Batal', 'Tolak')) AND (h.jam_ke IS NULL OR TRIM(h.jam_ke) = '' OR TRIM(h.jam_ke) = TRIM(pm.jam_ke) OR (CAST(TRIM(h.jam_ke) AS INTEGER) > 0 AND CAST(TRIM(pm.jam_ke) AS INTEGER) > 0 AND CAST(TRIM(h.jam_ke) AS INTEGER) <= (CASE WHEN INSTR(TRIM(pm.jam_ke), '-') > 0 THEN CAST(SUBSTR(TRIM(pm.jam_ke), INSTR(TRIM(pm.jam_ke), '-') + 1) AS INTEGER) ELSE CAST(TRIM(pm.jam_ke) AS INTEGER) END) AND CAST(TRIM(pm.jam_ke) AS INTEGER) <= (CASE WHEN INSTR(TRIM(h.jam_ke), '-') > 0 THEN CAST(SUBSTR(TRIM(h.jam_ke), INSTR(TRIM(h.jam_ke), '-') + 1) AS INTEGER) ELSE CAST(TRIM(h.jam_ke) AS INTEGER) END))))) OR EXISTS (SELECT 1 FROM tbl_hari_libur hl WHERE hl.tanggal = pm.tanggal AND COALESCE(hl.status_aktif, 1) = 1) OR NOT EXISTS (SELECT 1 FROM absensi_harian ah WHERE ah.id_karyawan = pm.id_guru AND ah.tanggal = pm.tanggal AND COALESCE(TRIM(ah.jam_masuk), '') <> '')) ORDER BY pm.tanggal, nama_guru, CAST(pm.jam_ke AS INTEGER) ASC, pm.jam_ke ASC LIMIT 1000;";
 
 /// Laporan sesi mengajar di luar jadwal untuk satu periode payroll.
 #[tauri::command]
@@ -1765,6 +1950,7 @@ pub(crate) fn sesi_luar_jadwal(
     period_start: &str,
     period_end: &str,
 ) -> Result<Value, CommandError> {
+    validasi_periode_payroll(period_start, period_end)?;
     let mut stmt = conn
         .prepare(SESI_LUAR_JADWAL_SQL)
         .map_err(|_| CommandError::internal())?;
@@ -2207,7 +2393,63 @@ pub async fn desktop_create_payroll_run(
         return Ok(existing);
     }
     validasi_periode_payroll(&period_start, &period_end)?;
-    if let Some((id, start, end)) = conn
+
+    // Kalkulasi data payroll memakai helper internal agar cukup `payroll.run.create`
+    // tanpa menuntut `payroll.view` tambahan, selaras `PUT /api/payroll/runs`.
+    let recap = rekap_gaji(&state, period_start.clone(), period_end.clone())?;
+    if recap.is_empty() {
+        return Err(CommandError::new("VALIDATION_ERROR", PESAN_BATCH_KOSONG));
+    }
+
+    let overtime_tiers = load_overtime_tiers(&conn, "HARI_KERJA")?;
+    let holiday_tiers = load_overtime_tiers(&conn, "HARI_LIBUR")?;
+    let components = load_payroll_components(&conn)?;
+    let tax_rules = load_tax_rules(&conn, &period_end)?;
+    let bpjs_rules = load_bpjs_rules(&conn, &period_end)?;
+    let kasbon_aktif =
+        loan::pinjaman_aktif(&conn, &period_start.chars().take(7).collect::<String>())?;
+    let rapel_menunggu = rapel::rapel_menunggu(&conn)?;
+    let tidak_tetap = load_status_tidak_tetap(&conn)?;
+    let pembanding_per_orang = load_pembanding(&conn, &period_start)?;
+    let masa_run = pajak::masa(&period_start);
+
+    // A2-55: kunci transaksi tulis IMMEDIATE sebelum cek idempotensi & irisan periode
+    // agar dua panggilan paralel tidak membuat batch ganda/beririsan.
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|_| CommandError::internal())?;
+    if let Some(existing) = tx
+        .query_row(
+            r#"
+            SELECT id, idempotency_key, period_start, period_end, status,
+                   total_gross_payout, total_net_payout, total_employees,
+                   created_by, created_at, updated_at
+            FROM payroll_runs
+            WHERE idempotency_key = ?1;
+            "#,
+            params![idempotency_key],
+            |row| {
+                Ok(PayrollRun {
+                    id: row.get(0)?,
+                    idempotency_key: row.get(1)?,
+                    period_start: row.get(2)?,
+                    period_end: row.get(3)?,
+                    status: row.get(4)?,
+                    total_gross_payout: row.get(5)?,
+                    total_net_payout: row.get(6)?,
+                    total_employees: row.get(7)?,
+                    created_by: row.get(8)?,
+                    created_at: row.get(9)?,
+                    updated_at: row.get(10)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?
+    {
+        return Ok(existing);
+    }
+    if let Some((id, start, end)) = tx
         .query_row(
             RUN_BERIRISAN_SQL,
             params![period_start, period_end],
@@ -2227,24 +2469,6 @@ pub async fn desktop_create_payroll_run(
             pesan_run_beririsan(&id, &start, &end),
         ));
     }
-
-    // Kalkulasi data payroll memakai helper internal agar cukup `payroll.run.create`
-    // tanpa menuntut `payroll.view` tambahan, selaras `PUT /api/payroll/runs`.
-    let recap = rekap_gaji(&state, period_start.clone(), period_end.clone())?;
-
-    let overtime_tiers = load_overtime_tiers(&conn, "HARI_KERJA")?;
-    let holiday_tiers = load_overtime_tiers(&conn, "HARI_LIBUR")?;
-    let components = load_payroll_components(&conn)?;
-    let tax_rules = load_tax_rules(&conn, &period_end)?;
-    let bpjs_rules = load_bpjs_rules(&conn, &period_end)?;
-    let kasbon_aktif =
-        loan::pinjaman_aktif(&conn, &period_start.chars().take(7).collect::<String>())?;
-    let rapel_menunggu = rapel::rapel_menunggu(&conn)?;
-    let tidak_tetap = load_status_tidak_tetap(&conn)?;
-    let pembanding_per_orang = load_pembanding(&conn, &period_start)?;
-    let masa_run = pajak::masa(&period_start);
-
-    let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
     let run_id = new_payroll_id(&format!("PR-{}", period_start.replace('-', "")));
     let now = iso_now_tx(&tx);
@@ -2869,8 +3093,12 @@ pub async fn desktop_transition_payroll_status(
 
     // Akun pembayaran diperiksa SEBELUM status berubah: proses gaji yang
     // tercatat PAID tanpa jurnal tidak bisa diulang, karena PAID adalah status
-    // akhir.
-    let akun_bayar = id_akun_bayar.as_deref().unwrap_or(loan::AKUN_KAS);
+    // akhir. A2-65: normalkan string kosong menjadi `AKUN_KAS`, sama seperti Web.
+    let akun_bayar = id_akun_bayar
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(loan::AKUN_KAS);
     if target == PayrollStatus::Paid {
         crate::desktop::accounting::assert_akun_bayar(&conn, akun_bayar)?;
     }
@@ -3031,7 +3259,8 @@ pub fn desktop_save_pajak_status_tidak_tetap(
     state: State<'_, DesktopState>,
     daftar: Vec<String>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "payroll.config.manage")?;
+    let operator = require_permission(&state, "payroll.config.manage")?;
+    wajib_superadmin(&operator)?;
     let nilai = pajak::validasi_status_tidak_tetap(&daftar)
         .map_err(|pesan| CommandError::new("VALIDATION_ERROR", pesan))?;
     let client_id = sync::ensure_client_id(&state)?;

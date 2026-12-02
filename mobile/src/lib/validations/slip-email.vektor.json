@@ -131,6 +131,16 @@
       "hentikanBatch": false
     },
     {
+      "nama": "422 pengirim atau domain belum verifikasi hentikan batch",
+      "statusCode": 422,
+      "detail": "HTTP 422 dari resend: invalid from sender domain not verified",
+      "percobaanSebelumnya": 0,
+      "jenis": "hentikan_batch",
+      "status": "Menunggu",
+      "percobaan": 0,
+      "hentikanBatch": true
+    },
+    {
       "nama": "jaringan putus percobaan 1 tetap menunggu",
       "statusCode": null,
       "detail": "Permintaan ke brevo gagal: timeout",

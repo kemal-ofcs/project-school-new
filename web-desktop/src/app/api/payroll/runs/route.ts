@@ -22,6 +22,7 @@ import {
 import { computePayrollRecap } from "@/lib/services/payroll-recap";
 import { AKUN_KAS } from "@/lib/validations/loan";
 import {
+  PESAN_BATCH_KOSONG,
   PESAN_PENYETUJU_SAMA,
   PESAN_PERIODE_PAYROLL_TIDAK_SAH,
   penyetujuSah,
@@ -121,21 +122,6 @@ export async function PUT(request: NextRequest) {
     if (!periodePayrollSah(body.periodStart, body.periodEnd)) {
       throw new ApiRequestError(PESAN_PERIODE_PAYROLL_TIDAK_SAH, 400);
     }
-    const beririsan = await client.execute({
-      sql: RUN_BERIRISAN_SQL,
-      args: [body.periodStart, body.periodEnd],
-    });
-    const runLain = beririsan.rows[0];
-    if (runLain) {
-      throw new ApiRequestError(
-        pesanRunBeririsan(
-          String(runLain.id),
-          String(runLain.period_start),
-          String(runLain.period_end),
-        ),
-        409,
-      );
-    }
 
     // Awalan `est_` pada baris rekap berarti "estimasi" HANYA selama ia
     // ditampilkan sebagai pratinjau. Begitu sampai di sini, nilainya DIBEKUKAN
@@ -149,6 +135,9 @@ export async function PUT(request: NextRequest) {
       body.periodStart,
       body.periodEnd,
     );
+    if (recap.length === 0) {
+      throw new ApiRequestError(PESAN_BATCH_KOSONG, 400);
+    }
 
     const runId = newPayrollId(`PR-${body.periodStart.replace(/-/g, "")}`);
     const now = new Date().toISOString();
@@ -203,8 +192,36 @@ export async function PUT(request: NextRequest) {
 
     const auditId = newPayrollId("audit");
 
-    await client.batch(
-      [
+    // A2-55: cek `idempotency_key` dan `RUN_BERIRISAN_SQL` di DALAM transaksi tulis
+    // agar dua permintaan paralel dengan `idempotencyKey` berbeda tidak lolos bersama
+    // dan membuat dua batch beririsan.
+    const tx = await client.transaction("write");
+    try {
+      const existingInTx = await tx.execute({
+        sql: "SELECT * FROM payroll_runs WHERE idempotency_key = ? LIMIT 1;",
+        args: [body.idempotencyKey],
+      });
+      if (existingInTx.rows.length > 0) {
+        await tx.rollback();
+        return noStoreJson({ data: existingInTx.rows[0] });
+      }
+      const beririsan = await tx.execute({
+        sql: RUN_BERIRISAN_SQL,
+        args: [body.periodStart, body.periodEnd],
+      });
+      const runLain = beririsan.rows[0];
+      if (runLain) {
+        throw new ApiRequestError(
+          pesanRunBeririsan(
+            String(runLain.id),
+            String(runLain.period_start),
+            String(runLain.period_end),
+          ),
+          409,
+        );
+      }
+
+      await tx.batch([
         {
           sql: `
             INSERT INTO payroll_runs (
@@ -235,16 +252,19 @@ export async function PUT(request: NextRequest) {
           `,
           args: [auditId, runId, actor.username, now],
         },
-      ],
-      "write",
-    );
-
-    const runResult = await client.execute({
-      sql: "SELECT * FROM payroll_runs WHERE id = ? LIMIT 1;",
-      args: [runId],
-    });
-
-    return noStoreJson({ data: runResult.rows[0] });
+      ]);
+      const runResult = await tx.execute({
+        sql: "SELECT * FROM payroll_runs WHERE id = ? LIMIT 1;",
+        args: [runId],
+      });
+      await tx.commit();
+      return noStoreJson({ data: runResult.rows[0] });
+    } catch (error) {
+      await tx.rollback();
+      throw error;
+    } finally {
+      tx.close();
+    }
   } catch (error) {
     return toApiErrorResponse(error);
   }

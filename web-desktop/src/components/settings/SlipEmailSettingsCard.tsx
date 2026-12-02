@@ -375,7 +375,7 @@ export function SlipEmailSettingsCard() {
           </button>
           {settings?.diubahPada ? (
             <span className="text-xs text-slate-400">
-              Terakhir disimpan {settings.diubahPada} oleh{" "}
+              Terakhir disimpan {settings.diubahPada} WIB oleh{" "}
               {settings.diubahOleh || "sistem"}.
             </span>
           ) : null}

@@ -342,3 +342,145 @@ export const PENERIMA_GAJI_SQL =
 
 export const PESAN_PENERIMA_GAJI_TIDAK_ADA =
   "Karyawan tidak ditemukan atau berstatus siswa.";
+
+export const PESAN_BATCH_KOSONG =
+  "Tidak ada pegawai yang memenuhi syarat penggajian untuk periode ini.";
+
+const OVERTIME_RULE_TYPES = ["HARI_KERJA", "HARI_LIBUR"] as const;
+const TAX_CATEGORIES = ["TER_A", "TER_B", "TER_C", "PASAL_17"] as const;
+
+function persenDuaDesimalSah(rate: unknown): boolean {
+  if (typeof rate !== "number" || !Number.isFinite(rate)) return false;
+  if (rate < 0 || rate > 100) return false;
+  return Math.abs(rate * 100 - Math.round(rate * 100)) < 1e-6;
+}
+
+/** Cerminan `pesan_aturan_lembur_tidak_sah` di `payroll/commands.rs` (A2-53). */
+export function pesanAturanLemburTidakSah(rule: {
+  rule_type: unknown;
+  tier_order: unknown;
+  hour_start: unknown;
+  hour_end: unknown;
+  multiplier: unknown;
+  is_active: unknown;
+}): string | null {
+  if (
+    !OVERTIME_RULE_TYPES.includes(
+      String(rule.rule_type) as (typeof OVERTIME_RULE_TYPES)[number],
+    )
+  ) {
+    return "Jenis aturan lembur harus HARI_KERJA atau HARI_LIBUR.";
+  }
+  if (
+    typeof rule.tier_order !== "number" ||
+    !Number.isSafeInteger(rule.tier_order) ||
+    rule.tier_order < 1
+  ) {
+    return "Urutan jenjang lembur harus bilangan bulat minimal 1.";
+  }
+  if (
+    typeof rule.hour_start !== "number" ||
+    !Number.isFinite(rule.hour_start) ||
+    rule.hour_start < 0
+  ) {
+    return "Jam mulai lembur harus nol atau lebih.";
+  }
+  if (rule.hour_end !== null && rule.hour_end !== undefined) {
+    if (
+      typeof rule.hour_end !== "number" ||
+      !Number.isFinite(rule.hour_end) ||
+      rule.hour_end <= rule.hour_start
+    ) {
+      return "Jam selesai lembur harus lebih besar dari jam mulai.";
+    }
+  }
+  if (
+    typeof rule.multiplier !== "number" ||
+    !Number.isFinite(rule.multiplier) ||
+    rule.multiplier < 1
+  ) {
+    return "Pengali lembur (multiplier) minimal 1.0.";
+  }
+  if (rule.is_active !== 0 && rule.is_active !== 1) {
+    return "Status aktif hanya boleh 0 atau 1.";
+  }
+  return null;
+}
+
+/** Cerminan `pesan_aturan_pajak_tidak_sah` di `payroll/commands.rs` (A2-53). */
+export function pesanAturanPajakTidakSah(rule: {
+  category: unknown;
+  bracket_min: unknown;
+  bracket_max: unknown;
+  rate_percentage: unknown;
+  effective_date: unknown;
+}): string | null {
+  if (
+    !TAX_CATEGORIES.includes(
+      String(rule.category) as (typeof TAX_CATEGORIES)[number],
+    )
+  ) {
+    return "Kategori pajak harus TER_A, TER_B, TER_C, atau PASAL_17.";
+  }
+  if (
+    typeof rule.bracket_min !== "number" ||
+    !Number.isSafeInteger(rule.bracket_min) ||
+    rule.bracket_min < 0
+  ) {
+    return "Batas bawah penghasilan harus bilangan bulat nol atau lebih.";
+  }
+  if (rule.bracket_max !== null && rule.bracket_max !== undefined) {
+    if (
+      typeof rule.bracket_max !== "number" ||
+      !Number.isSafeInteger(rule.bracket_max) ||
+      rule.bracket_max <= rule.bracket_min
+    ) {
+      return "Batas atas penghasilan harus bilangan bulat lebih besar dari batas bawah.";
+    }
+  }
+  if (!persenDuaDesimalSah(rule.rate_percentage)) {
+    return "Tarif pajak harus antara 0% sampai 100% dengan maksimal 2 angka desimal.";
+  }
+  if (!isValidDate(String(rule.effective_date ?? ""))) {
+    return "Tanggal berlaku harus berupa tanggal YYYY-MM-DD.";
+  }
+  return null;
+}
+
+/** Cerminan `pesan_aturan_bpjs_tidak_sah` di `payroll/commands.rs` (A2-53). */
+export function pesanAturanBpjsTidakSah(rule: {
+  component_code: unknown;
+  component_name: unknown;
+  rate_percentage: unknown;
+  wage_cap: unknown;
+  effective_date: unknown;
+}): string | null {
+  if (
+    typeof rule.component_code !== "string" ||
+    rule.component_code.trim() === ""
+  ) {
+    return "Kode komponen BPJS wajib diisi.";
+  }
+  if (
+    typeof rule.component_name !== "string" ||
+    rule.component_name.trim() === ""
+  ) {
+    return "Nama komponen BPJS wajib diisi.";
+  }
+  if (!persenDuaDesimalSah(rule.rate_percentage)) {
+    return "Tarif BPJS harus antara 0% sampai 100% dengan maksimal 2 angka desimal.";
+  }
+  if (rule.wage_cap !== null && rule.wage_cap !== undefined) {
+    if (
+      typeof rule.wage_cap !== "number" ||
+      !Number.isSafeInteger(rule.wage_cap) ||
+      rule.wage_cap < 0
+    ) {
+      return "Batas upah BPJS harus bilangan bulat nol atau lebih.";
+    }
+  }
+  if (!isValidDate(String(rule.effective_date ?? ""))) {
+    return "Tanggal berlaku harus berupa tanggal YYYY-MM-DD.";
+  }
+  return null;
+}
