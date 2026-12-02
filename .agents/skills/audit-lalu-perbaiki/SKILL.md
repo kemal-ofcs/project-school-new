@@ -80,10 +80,14 @@ Fakta yang menentukan hampir setiap temuan dan setiap perbaikan:
    `prd-audit-keamanan/temuan.md`. Keputusan yang sudah `Diterima` di register tidak ditawarkan
    ulang; temuan baru diberi nomor T-berikutnya (atau `A2-XX` di `rencana-audit-2/temuan.md` bila
    sesi menjalankan klaster dari `rencana-audit-2.md`). Untuk sesi klaster `rencana-audit-2.md`,
-   jaga konteks minimal: baca hanya induk + satu berkas `klaster-N-*.md` + register dan batasi
-   penelusuran pada daftar berkas klaster tersebut; untuk klaster besar, akhiri sesi di Fase C
-   agar Fase D dijalankan di sesi baru yang segar. Uji aktif (curl, skrip, emulator) HANYA ke
-   `localhost`/emulator dengan data seed.
+   jaga konteks minimal: baca hanya induk + satu berkas `klaster-N-*.md` + `rencana-audit-2/temuan.md`
+   aktif (**jangan** baca utuh `temuan-arsip-0-4.md` atau `prd-audit-keamanan/temuan.md` — cukup
+   `git grep` bila perlu detail `T-XX`), batasi penelusuran pada daftar berkas klaster tersebut,
+   **wajib** `git grep` + baca potongan baris spesifik untuk berkas >100 KB dan `references/*.md`
+   besar (dilarang baca utuh), dan **delegasikan** penelusuran baca-only ke subagent `research` agar
+   isi mentah tidak menumpuk di konteks utama; untuk klaster besar, akhiri sesi di Fase C agar Fase D
+   dijalankan di sesi baru yang segar (gunakan `/compact` bila sesi memanjang). Uji aktif (curl, skrip,
+   emulator) HANYA ke `localhost`/emulator dengan data seed.
 8. Untuk audit fungsional, uji jalur bolak-balik: template → isi → import, dan export → sunting →
    import ulang. Periksa apa yang hilang, apa yang diam-diam dilewati, dan apa yang tersimpan salah
    tanpa pesan.
