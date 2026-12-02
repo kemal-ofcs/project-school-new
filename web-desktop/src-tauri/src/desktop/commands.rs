@@ -3408,14 +3408,22 @@ pub fn desktop_accounting_close_decide(
     catatan: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "accounting.close")?;
-    tutup_buku::decide(&state, &operator.username, &id_tutup, &keputusan, &catatan)
+    tutup_buku::decide(
+        &state,
+        &operator.username,
+        &id_tutup,
+        &keputusan,
+        &catatan,
+        operator.is_superadmin,
+    )
 }
 
-/// Pemberitahuan WhatsApp tutup buku ke pemegang izin Tutup Buku, dipanggil
+/// Pemberitahuan Telegram tutup buku ke pemegang izin Tutup Buku, dipanggil
 /// komponen latar. Penerimanya dibaca dari cloud.
 #[tauri::command]
 pub async fn desktop_accounting_close_notify(state: State<'_, DesktopState>) -> Result<Value, CommandError> {
     require_permission(&state, "accounting.view")?;
+    enforce_session_license_write(&state, "accounting.close")?;
     tutup_buku::notify(&state).await
 }
 
@@ -3449,6 +3457,7 @@ pub fn desktop_accounting_reverse_journal(
     alasan: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "accounting.reverse")?;
+    billing::tolak_batal_sendiri(&state, &operator, billing::PENCATAT_JURNAL_SQL, &id_jurnal)?;
     accounting::reverse_journal(&state, &operator.username, &id_jurnal, &alasan)
 }
 
@@ -3548,21 +3557,11 @@ pub fn desktop_loan_decide(
     id_akun_kas: Option<String>,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "loan.approve")?;
-    if let Some((diajukan_oleh, id_karyawan)) = loan::pencatat_dan_peminjam(&state, &id_pinjaman)? {
-        if let Some(alasan) = loan::pemutus_kasbon_ditolak(
-            &aksi,
-            &operator.username,
-            operator.id_karyawan.as_deref(),
-            operator.is_superadmin,
-            &diajukan_oleh,
-            &id_karyawan,
-        ) {
-            return Err(CommandError::new("VALIDATION_ERROR", alasan));
-        }
-    }
     loan::decide_loan(
         &state,
         &operator.username,
+        operator.id_karyawan.as_deref(),
+        operator.is_superadmin,
         &id_pinjaman,
         &aksi,
         id_akun_kas.as_deref(),
@@ -3580,6 +3579,8 @@ pub fn desktop_loan_pay_off(
     loan::pay_off_loan(
         &state,
         &operator.username,
+        operator.id_karyawan.as_deref(),
+        operator.is_superadmin,
         &id_pinjaman,
         jumlah,
         id_akun_kas.as_deref(),
@@ -3597,6 +3598,8 @@ pub fn desktop_loan_defer(
     loan::defer_loan(
         &state,
         &operator.username,
+        operator.id_karyawan.as_deref(),
+        operator.is_superadmin,
         &id_pinjaman,
         &periode,
         alasan.as_deref(),
@@ -3608,8 +3611,13 @@ pub fn desktop_loan_undefer(
     state: State<'_, DesktopState>,
     id_tunda: String,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "loan.manage")?;
-    loan::undefer_loan(&state, &id_tunda)
+    let operator = require_permission(&state, "loan.manage")?;
+    loan::undefer_loan(
+        &state,
+        operator.id_karyawan.as_deref(),
+        operator.is_superadmin,
+        &id_tunda,
+    )
 }
 
 /// Rapel gaji yang sudah disetujui beserta statusnya (menunggu, diproses,

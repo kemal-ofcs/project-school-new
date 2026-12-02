@@ -35,8 +35,13 @@ import {
   tundaCicilan,
 } from "@/lib/gateways/loan";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
-import { formatRupiah } from "@/lib/validations/accounting";
-import { AKUN_KAS, type AksiKeputusan } from "@/lib/validations/loan";
+import { formatRupiah, parseNominalRupiah } from "@/lib/validations/accounting";
+import {
+  AKUN_KAS,
+  type AksiKeputusan,
+  pelakuKasbonSendiriDitolak,
+  pemutusKasbonDitolak,
+} from "@/lib/validations/loan";
 
 /**
  * Seluruh UI kasbon karyawan, dipakai apa adanya oleh halaman Web/Desktop dan
@@ -69,8 +74,7 @@ function bulanIni(): string {
 }
 
 function bacaNominal(teks: string): number {
-  const digit = teks.replace(/\D/g, "");
-  return digit ? Number(digit) : 0;
+  return parseNominalRupiah(teks);
 }
 
 const GALAT_KOTAK =
@@ -450,8 +454,8 @@ function DialogDetail({
   onUbah: (item: PinjamanItem) => void;
   onSelesai: (pesan: string) => Promise<void>;
 }) {
+  const { user } = useAuth();
   const [detail, setDetail] = useState<DetailPinjaman | null>(null);
-  const [ringkas, setRingkas] = useState<PinjamanItem | null>(null);
   const [galatMuat, setGalatMuat] = useState<string | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
   const [akunKas, setAkunKas] = useState(AKUN_KAS);
@@ -464,14 +468,7 @@ function DialogDetail({
 
   const muat = useCallback(async () => {
     try {
-      const [hasil, daftar] = await Promise.all([
-        getPinjaman(idPinjaman),
-        daftarPinjaman(),
-      ]);
-      setDetail(hasil);
-      setRingkas(
-        daftar.items.find((item) => item.id_pinjaman === idPinjaman) ?? null,
-      );
+      setDetail(await getPinjaman(idPinjaman));
     } catch (error) {
       setGalatMuat(pesanGalat(error, "Kasbon tidak bisa dimuat."));
     }
@@ -498,6 +495,26 @@ function DialogDetail({
   }
 
   const pinjaman = detail?.pinjaman;
+  const ringkas: PinjamanItem | null =
+    detail && pinjaman
+      ? {
+          id_pinjaman: pinjaman.id_pinjaman,
+          id_karyawan: pinjaman.id_karyawan,
+          nama_karyawan: pinjaman.nama_karyawan,
+          pokok: pinjaman.pokok,
+          cicilan: pinjaman.cicilan,
+          mulai_potong: pinjaman.mulai_potong,
+          keterangan: pinjaman.keterangan,
+          status: pinjaman.status,
+          tanggal_pengajuan: pinjaman.tanggal_pengajuan,
+          tanggal_cair: pinjaman.tanggal_cair,
+          terbayar: detail.ringkas.terbayar,
+          sisa: detail.ringkas.sisa,
+          potongan_tertunda: detail.ringkas.potongan_tertunda,
+          lebih_potong: detail.ringkas.lebih_potong,
+          tunda: detail.tunda.map((t) => t.periode),
+        }
+      : null;
   const adaAngsuran = (detail?.mutasi ?? []).some(
     (item) =>
       item.jenis === "Angsuran Gaji" || item.jenis === "Pelunasan Tunai",
@@ -505,6 +522,35 @@ function DialogDetail({
   const sisaBisaDilunasi = ringkas
     ? Math.max(0, ringkas.sisa - ringkas.potongan_tertunda)
     : 0;
+  const ditolakSetujui = pinjaman
+    ? pemutusKasbonDitolak({
+        aksi: "setujui",
+        pemutus: user?.username ?? "",
+        pemutusIdKaryawan: user?.idKaryawan ?? null,
+        superadmin: Boolean(user?.isSuperadmin),
+        diajukanOleh: pinjaman.diajukan_oleh,
+        idKaryawanPinjaman: pinjaman.id_karyawan,
+      })
+    : null;
+  const ditolakBatal = pinjaman
+    ? pemutusKasbonDitolak({
+        aksi: "batalkan",
+        pemutus: user?.username ?? "",
+        pemutusIdKaryawan: user?.idKaryawan ?? null,
+        superadmin: Boolean(user?.isSuperadmin),
+        diajukanOleh: pinjaman.diajukan_oleh,
+        idKaryawanPinjaman: pinjaman.id_karyawan,
+        diputuskanOleh: pinjaman.diputuskan_oleh,
+      })
+    : null;
+  const ditolakKelolaSendiri = pinjaman
+    ? pelakuKasbonSendiriDitolak({
+        pelakuIdKaryawan: user?.idKaryawan ?? null,
+        superadmin: Boolean(user?.isSuperadmin),
+        idKaryawanPinjaman: pinjaman.id_karyawan,
+      })
+    : null;
+  const bolehKelolaIni = bolehKelola && ditolakKelolaSendiri === null;
 
   return (
     <Modal
@@ -534,6 +580,12 @@ function DialogDetail({
                 <dt className="text-xs text-slate-400">Sisa</dt>
                 <dd className="text-slate-100 tabular-nums">
                   {formatRupiah(Math.max(0, ringkas?.sisa ?? 0))}
+                  {ringkas && ringkas.potongan_tertunda > 0 ? (
+                    <span className="block text-xs text-amber-300">
+                      {formatRupiah(ringkas.potongan_tertunda)} sedang dipotong
+                      di draf gaji
+                    </span>
+                  ) : null}
                 </dd>
               </div>
             ) : null}
@@ -618,7 +670,7 @@ function DialogDetail({
                         </span>
                       ) : null}
                     </span>
-                    {bolehKelola ? (
+                    {bolehKelolaIni ? (
                       <button
                         type="button"
                         className={TOMBOL_KEDUA}
@@ -648,7 +700,7 @@ function DialogDetail({
 
           {pinjaman.status === "Diajukan" && (bolehKelola || bolehPutus) ? (
             <section className="space-y-3 p-3 rounded-lg border border-slate-800">
-              {bolehPutus ? (
+              {bolehPutus && ditolakSetujui === null ? (
                 <PilihAkunBayar
                   id="kasbon-akun-cair"
                   label="Dicairkan dari akun"
@@ -656,8 +708,11 @@ function DialogDetail({
                   onChange={setAkunKas}
                 />
               ) : null}
+              {bolehPutus && ditolakSetujui ? (
+                <p className="text-xs text-amber-300">{ditolakSetujui}</p>
+              ) : null}
               <div className="flex flex-wrap gap-2">
-                {bolehPutus ? (
+                {bolehPutus && ditolakSetujui === null ? (
                   <button
                     type="button"
                     className={TOMBOL_UTAMA}
@@ -711,7 +766,7 @@ function DialogDetail({
           ) : null}
 
           {pinjaman.status === "Disetujui" &&
-          bolehKelola &&
+          bolehKelolaIni &&
           sisaBisaDilunasi > 0 ? (
             <form
               className="space-y-3 p-3 rounded-lg border border-slate-800"
@@ -762,7 +817,7 @@ function DialogDetail({
           ) : null}
 
           {pinjaman.status === "Disetujui" &&
-          bolehKelola &&
+          bolehKelolaIni &&
           sisaBisaDilunasi > 0 ? (
             <form
               className="space-y-3 p-3 rounded-lg border border-slate-800"
@@ -814,7 +869,11 @@ function DialogDetail({
             </form>
           ) : null}
 
-          {pinjaman.status === "Disetujui" && bolehPutus && !adaAngsuran ? (
+          {pinjaman.status === "Disetujui" &&
+          bolehPutus &&
+          !adaAngsuran &&
+          (ringkas?.potongan_tertunda ?? 0) === 0 &&
+          ditolakBatal === null ? (
             <div className="flex flex-wrap items-center gap-2">
               {konfirmasi === "batalkan" ? (
                 <button

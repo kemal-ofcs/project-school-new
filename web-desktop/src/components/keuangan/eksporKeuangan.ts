@@ -186,12 +186,18 @@ export async function buatTabelPdf(t: TabelLaporan): Promise<ArrayBuffer> {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   doc.setFont("helvetica", "bold");
   doc.setFontSize(14);
-  doc.text(t.judul, 14, 16);
+  const judulBaris = doc.splitTextToSize(t.judul, 180) as string[];
+  doc.text(judulBaris, 14, 16);
+  let y = 16 + judulBaris.length * 6;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text(doc.splitTextToSize(t.periode, 180) as string[], 14, 22);
+  const periodeBaris = doc.splitTextToSize(t.periode, 180) as string[];
+  doc.text(periodeBaris, 14, y);
+  y += periodeBaris.length * 4.5 + 1.5;
   if (t.keterangan) {
-    doc.text(doc.splitTextToSize(t.keterangan, 180) as string[], 14, 27);
+    const ketBaris = doc.splitTextToSize(t.keterangan, 180) as string[];
+    doc.text(ketBaris, 14, y);
+    y += ketBaris.length * 4.5 + 1.5;
   }
   autoTable(doc, {
     head: [["Keterangan", "Kode", "Jumlah"]],
@@ -200,7 +206,7 @@ export async function buatTabelPdf(t: TabelLaporan): Promise<ArrayBuffer> {
       b.kode ?? "",
       b.jumlah === undefined ? "" : formatRupiah(b.jumlah),
     ]),
-    startY: t.keterangan ? 34 : 30,
+    startY: Math.max(y + 1, 28),
     theme: "plain",
     styles: { fontSize: 9, cellPadding: 1.4 },
     headStyles: { fontStyle: "bold", lineWidth: { bottom: 0.3 } },

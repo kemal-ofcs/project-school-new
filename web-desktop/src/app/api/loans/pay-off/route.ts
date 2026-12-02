@@ -42,6 +42,10 @@ export async function POST(request: NextRequest) {
         parsed.data.idPinjaman,
         parsed.data.jumlah,
         parsed.data.idAkunKas ?? null,
+        {
+          idKaryawan: actor.idKaryawan ?? null,
+          isSuperadmin: actor.isSuperadmin,
+        },
       ),
     );
   } catch (error) {

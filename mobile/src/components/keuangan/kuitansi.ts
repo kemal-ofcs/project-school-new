@@ -196,11 +196,13 @@ export async function buatKuitansiPdf(
   let y = 45;
   if (p.status === "Dibatalkan") {
     doc.setFont("times", "bold");
-    doc.text(`DIBATALKAN: ${p.alasan_batal ?? ""}`, lebar / 2, y, {
-      align: "center",
-    });
+    const batalBaris = doc.splitTextToSize(
+      `DIBATALKAN: ${p.alasan_batal ?? ""}`,
+      lebar - 24,
+    ) as string[];
+    doc.text(batalBaris, lebar / 2, y, { align: "center" });
     doc.setFont("times", "normal");
-    y += 6;
+    y += batalBaris.length * 4.5 + 2;
   }
   const data: Array<[string, string]> = [
     ["Untuk siswa", `${p.nama_siswa}${p.kelas ? ` (${p.kelas})` : ""}`],
@@ -210,10 +212,15 @@ export async function buatKuitansiPdf(
       ? ([["Keterangan", p.keterangan]] as Array<[string, string]>)
       : []),
   ];
+  const lebarNilai = lebar - 52;
   for (const [label, nilai] of data) {
+    const nilaiBaris = doc.splitTextToSize(
+      `: ${nilai}`,
+      lebarNilai,
+    ) as string[];
     doc.text(label, 12, y);
-    doc.text(`: ${nilai}`, 40, y);
-    y += 5;
+    doc.text(nilaiBaris, 40, y);
+    y += Math.max(1, nilaiBaris.length) * 4.5 + 0.5;
   }
   autoTable(doc, {
     head: [["Untuk pembayaran", "Jumlah"]],

@@ -53,7 +53,7 @@ import {
   terbitkanTagihan,
 } from "@/lib/gateways/billing";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
-import { formatRupiah } from "@/lib/validations/accounting";
+import { formatRupiah, parseNominalRupiah } from "@/lib/validations/accounting";
 import {
   AKUN_PENDAPATAN_SPP,
   BATAS_DAFTAR_TAGIHAN,
@@ -104,8 +104,7 @@ const GALAT_KOTAK =
   "p-3 rounded-lg border border-rose-500/30 bg-rose-500/20 text-sm text-rose-100";
 
 function bacaNominal(teks: string): number {
-  const digit = teks.replace(/\D/g, "");
-  return digit ? Number(digit) : 0;
+  return parseNominalRupiah(teks);
 }
 
 function Rp({ nilai }: { nilai: number }) {

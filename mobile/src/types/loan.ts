@@ -62,6 +62,13 @@ export interface DetailPinjaman {
     alasan: string | null;
     dibuat_oleh: string;
   }>;
+  /** Ringkasan langsung dari DB (tidak bergantung pada LIMIT 1000 daftar). */
+  ringkas: {
+    terbayar: number;
+    sisa: number;
+    potongan_tertunda: number;
+    lebih_potong: boolean;
+  };
 }
 
 export interface OrangPeminjam {

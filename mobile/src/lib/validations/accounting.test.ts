@@ -13,6 +13,7 @@ import {
   type JurnalDraft,
   jurnalDraftSchema,
   kolomNeracaSaldo,
+  parseNominalRupiah,
   saldoAkun,
   saldoBerjalan,
   saldoNormalBawaan,
@@ -90,8 +91,10 @@ describe("bagan akun bawaan", () => {
   test("28 akun, akun sistem ditandai, saldo normal sesuai kelompok", () => {
     expect(AKUN_BAWAAN.length).toBe(28);
     expect(AKUN_SISTEM_IDS.has("akun-kas")).toBe(true);
+    expect(AKUN_SISTEM_IDS.has("akun-pendapatan-lain")).toBe(true);
+    expect(AKUN_SISTEM_IDS.has("akun-beban-reimburse")).toBe(true);
     expect(AKUN_SISTEM_IDS.has("akun-peralatan")).toBe(false);
-    expect(AKUN_SISTEM_IDS.size).toBe(11);
+    expect(AKUN_SISTEM_IDS.size).toBe(13);
     for (const akun of AKUN_BAWAAN) {
       expect(akun.saldo_normal).toBe(saldoNormalBawaan(akun.kelompok));
     }
@@ -422,6 +425,63 @@ describe("laporan ISAK 35", () => {
     expect(arus.total_masuk).toBe(600_000);
     expect(arus.total_keluar).toBe(300_000);
     expect(arus.saldo_akhir).toBe(400_000);
+  });
+
+  test("A2-67: akun kontra di Posisi Keuangan dan Aktivitas bertanda negatif agar neraca tetap seimbang", () => {
+    const a = (
+      id: string,
+      kelompok: string,
+      saldo_normal: string,
+      debit: number,
+      kredit: number,
+    ) => ({
+      id_akun: id,
+      kode: id,
+      nama: id,
+      kelompok,
+      saldo_normal,
+      debit,
+      kredit,
+    });
+    // Peralatan Rp10.000.000 (Debit), Akum. Penyusutan Rp2.000.000 (Aset, Kredit),
+    // Modal/Aset Neto Rp10.000.000 (Kredit), Beban Penyusutan Rp2.000.000 (Debit).
+    const akun = [
+      a("peralatan", "Aset", "Debit", 10_000_000, 0),
+      a("akum-penyusutan", "Aset", "Kredit", 0, 2_000_000),
+      a("aset-neto", "Aset Neto", "Kredit", 0, 10_000_000),
+      a("beban-penyusutan", "Beban", "Debit", 2_000_000, 0),
+    ];
+    const posisi = susunPosisiKeuangan(akun);
+    expect(posisi.total_aset).toBe(8_000_000);
+    expect(posisi.total_aset_neto).toBe(8_000_000);
+    expect(posisi.selisih).toBe(0);
+    expect(
+      posisi.aset.find((i) => i.id_akun === "akum-penyusutan")?.saldo,
+    ).toBe(-2_000_000);
+
+    // Retur/Potongan Pendapatan (Pendapatan, Debit) mengurangi total pendapatan.
+    const aktivitas = susunAktivitas([
+      a("spp", "Pendapatan", "Kredit", 0, 1_000_000),
+      a("potongan-spp", "Pendapatan", "Debit", 100_000, 0),
+      a("gaji", "Beban", "Debit", 400_000, 0),
+    ]);
+    expect(aktivitas.total_pendapatan).toBe(900_000);
+    expect(aktivitas.surplus).toBe(500_000);
+  });
+
+  test("A2-78 & A2-87: susunPembalik tolak baris < 2 dan parseNominalRupiah tolak minus/pecahan/luapan", () => {
+    const gagal = susunPembalik(
+      { id_jurnal: "j1", nomor: "JRN-1", sumber: "Manual", baris: [] },
+      "Salah",
+    );
+    expect(gagal.ok).toBe(false);
+    expect(parseNominalRupiah("1500000")).toBe(1_500_000);
+    expect(parseNominalRupiah("1.500.000")).toBe(1_500_000);
+    expect(parseNominalRupiah("Rp 2.500.000")).toBe(2_500_000);
+    expect(parseNominalRupiah("-500000")).toBe(0);
+    expect(parseNominalRupiah("1500.5")).toBe(0);
+    expect(parseNominalRupiah("1500,50")).toBe(0);
+    expect(parseNominalRupiah("9999999999999999")).toBe(0);
   });
 });
 

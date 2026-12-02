@@ -24,6 +24,10 @@ export default function MobileKasbonPage() {
     }
   }, [isLoading, isAuthenticated, isHydrated, allowed, router]);
 
+  if (!isHydrated || isLoading || !isAuthenticated || !allowed) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="space-y-4 pb-16">
@@ -33,7 +37,7 @@ export default function MobileKasbonPage() {
             Pinjaman karyawan yang dicicil lewat potong gaji.
           </p>
         </div>
-        {isAuthenticated && allowed ? <KasbonWorkspace /> : null}
+        <KasbonWorkspace />
       </div>
     </MobileAppShell>
   );

@@ -42,6 +42,7 @@ export async function POST(request: NextRequest) {
         parsed.data.idTutup,
         parsed.data.keputusan,
         parsed.data.catatan,
+        actor.isSuperadmin,
       ),
     );
   } catch (error) {

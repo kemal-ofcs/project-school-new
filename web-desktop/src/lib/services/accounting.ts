@@ -173,15 +173,25 @@ export async function saveAccount(
       if (!row) throw new Error("Akun tidak ditemukan.");
       if (Number(row.dihapus) === 1) throw new Error("Akun ini sudah dihapus.");
       const dipakai = await tx.execute({
-        sql: "SELECT EXISTS(SELECT 1 FROM keu_jurnal_baris WHERE id_akun = ?) AS ada;",
+        sql: `SELECT
+                (EXISTS(SELECT 1 FROM keu_jurnal_baris WHERE id_akun = ?1)
+                 OR EXISTS(SELECT 1 FROM keu_jenis_tagihan WHERE id_akun_pendapatan = ?1)
+                 OR EXISTS(SELECT 1 FROM keu_cicilan WHERE ?1 IN (id_akun_utang, id_akun_bunga, id_akun_denda))) AS terkunci,
+                (EXISTS(SELECT 1 FROM keu_jenis_tagihan WHERE id_akun_pendapatan = ?1 AND is_aktif = 1)
+                 OR EXISTS(SELECT 1 FROM keu_cicilan WHERE ?1 IN (id_akun_utang, id_akun_bunga, id_akun_denda) AND ditutup_pada IS NULL)) AS dirujuk_aktif;`,
         args: [idAkun],
       });
+      if (!valid.is_aktif && Number(dipakai.rows[0]?.dirujuk_aktif) === 1) {
+        throw new Error(
+          "Akun masih dipakai jenis tagihan atau kontrak cicilan aktif, tidak bisa dinonaktifkan.",
+        );
+      }
       const aturan = aturanUbahAkun(
         {
           kelompok: String(row.kelompok),
           saldo_normal: String(row.saldo_normal),
           sistem: AKUN_SISTEM_IDS.has(idAkun),
-          punya_jurnal: Number(dipakai.rows[0]?.ada) === 1,
+          punya_jurnal: Number(dipakai.rows[0]?.terkunci) === 1,
         },
         valid,
       );
@@ -361,7 +371,20 @@ export async function balikJurnalTx(
   idJurnal: string,
   keterangan: string,
   dibuatOleh: string,
+  wajib = false,
 ): Promise<void> {
+  const headerAda = await tx.execute({
+    sql: "SELECT EXISTS(SELECT 1 FROM keu_jurnal WHERE id_jurnal = ?) AS ada;",
+    args: [idJurnal],
+  });
+  if (Number(headerAda.rows[0]?.ada) !== 1) {
+    if (wajib) {
+      throw new Error(
+        "Data jurnal asal belum tersedia di perangkat ini. Sinkronkan dulu lalu ulangi.",
+      );
+    }
+    return;
+  }
   const barisAsal = await tx.execute({
     sql: `SELECT id_baris, id_akun, debit, kredit, keterangan, urutan
           FROM keu_jurnal_baris WHERE id_jurnal = ?
@@ -369,7 +392,11 @@ export async function balikJurnalTx(
           LIMIT 100;`,
     args: [idJurnal],
   });
-  if (barisAsal.rows.length === 0) return;
+  if (barisAsal.rows.length < 2) {
+    throw new Error(
+      "Data baris jurnal belum lengkap di perangkat ini. Sinkronkan dulu lalu ulangi.",
+    );
+  }
   const hari = await tx.execute("SELECT date('now', '+7 hours') AS hari;");
   await tulisJurnalTx(
     tx,
@@ -696,7 +723,7 @@ export async function ledger(
 
 /** Cermin `trial_balance`. Baris tanpa header (belum tersinkron) tidak dihitung. */
 export async function trialBalance(
-  client: Client,
+  client: Executor,
   sampai: string,
 ): Promise<NeracaSaldo> {
   if (!isValidDate(sampai)) throw new Error("Tanggal tidak valid.");
@@ -824,12 +851,17 @@ export async function reportCashflow(
   const namaAkun: LaporanArusKas["akun_kas"] = [];
   for (const id of akun) {
     const baris = await client.execute({
-      sql: "SELECT kode, nama, kelompok FROM keu_akun WHERE id_akun = ?;",
+      sql: "SELECT kode, nama, kelompok, saldo_normal FROM keu_akun WHERE id_akun = ?;",
       args: [id],
     });
     const row = baris.rows[0];
     if (!row || String(row.kelompok) !== "Aset") {
       throw new Error("Akun kas harus akun aset.");
+    }
+    if (String(row.saldo_normal) !== "Debit") {
+      throw new Error(
+        "Akun kas harus bersaldo normal debit (bukan akun kontra).",
+      );
     }
     namaAkun.push({
       id_akun: id,

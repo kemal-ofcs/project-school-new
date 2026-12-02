@@ -2,13 +2,14 @@ import "server-only";
 
 import { randomBytes } from "node:crypto";
 import type { Client, Transaction } from "@libsql/client";
+import { AuthorizationError } from "@/lib/auth/permission-assertion";
 import {
   assertAkunBayar,
   type BarisTulis,
   balikJurnalTx,
   tulisJurnalTx,
 } from "@/lib/services/accounting";
-import { idPembalik } from "@/lib/validations/accounting";
+import { formatRupiah, idPembalik } from "@/lib/validations/accounting";
 import {
   AKUN_KAS,
   AKUN_PIUTANG_KARYAWAN,
@@ -23,6 +24,8 @@ import {
   isValidPeriode,
   MAKS_KETERANGAN_PINJAMAN,
   type PinjamanAktif,
+  pelakuKasbonSendiriDitolak,
+  pemutusKasbonDitolak,
   pinjamanDraftSchema,
   type StatusPinjaman,
   susunJurnalPayroll,
@@ -74,7 +77,7 @@ const PENDING_SQL = `COALESCE((
         SELECT SUM(CAST(json_extract(k.value, '$.jumlah') AS INTEGER))
         FROM payroll_items i
         JOIN payroll_runs r ON r.id = i.payroll_run_id,
-             json_each(i.breakdown_snapshot, '$.kasbon') k
+             json_each(CASE WHEN json_valid(i.breakdown_snapshot) THEN i.breakdown_snapshot ELSE '{}' END, '$.kasbon') k
         WHERE r.status NOT IN ('PAID', 'REJECTED')
           AND json_extract(k.value, '$.id_pinjaman') = p.id_pinjaman
     ), 0)`;
@@ -84,6 +87,11 @@ const BAYAR_SQL = `COALESCE((
         WHERE m.id_pinjaman = p.id_pinjaman
           AND m.jenis IN ('Angsuran Gaji', 'Pelunasan Tunai')
     ), 0)`;
+
+export interface KonteksPelakuKasbon {
+  idKaryawan?: string | null;
+  isSuperadmin?: boolean;
+}
 
 // ── Pembacaan ───────────────────────────────────────────────────────────────
 
@@ -116,7 +124,9 @@ export async function listLoans(
         cicilan: Number(row.cicilan),
         mulai_potong: String(row.mulai_potong),
         keterangan: text(row.keterangan),
-        lebih_potong: status === "Disetujui" && sisa < 0,
+        lebih_potong:
+          (status === "Disetujui" && sisa < 0) ||
+          (status === "Dibatalkan" && bayar > 0),
         status,
         tanggal_pengajuan: String(row.tanggal_pengajuan),
         tanggal_cair: text(row.tanggal_cair),
@@ -134,10 +144,12 @@ export async function loanDetail(
   idPinjaman: string,
 ): Promise<DetailPinjaman> {
   const pinjaman = await client.execute({
-    sql: `SELECT id_pinjaman, id_karyawan, nama_karyawan, pokok, cicilan, mulai_potong,
-                 keterangan, status, tanggal_pengajuan, diajukan_oleh, diputuskan_oleh,
-                 tanggal_cair, id_akun_kas, created_at, updated_at
-          FROM keu_pinjaman WHERE id_pinjaman = ?;`,
+    sql: `SELECT p.id_pinjaman, p.id_karyawan, p.nama_karyawan, p.pokok, p.cicilan, p.mulai_potong,
+                 p.keterangan, p.status, p.tanggal_pengajuan, p.diajukan_oleh, p.diputuskan_oleh,
+                 p.tanggal_cair, p.id_akun_kas, p.created_at, p.updated_at,
+                 ${BAYAR_SQL} AS bayar,
+                 ${PENDING_SQL} AS pending
+          FROM keu_pinjaman p WHERE p.id_pinjaman = ?;`,
     args: [idPinjaman],
   });
   const row = pinjaman.rows[0];
@@ -154,16 +166,21 @@ export async function loanDetail(
           WHERE id_pinjaman = ? ORDER BY periode LIMIT 200;`,
     args: [idPinjaman],
   });
+  const pokok = Number(row.pokok);
+  const bayar = Number(row.bayar);
+  const pending = Number(row.pending);
+  const status = String(row.status) as StatusPinjaman;
+  const sisa = pokok - bayar;
   return {
     pinjaman: {
       id_pinjaman: String(row.id_pinjaman),
       id_karyawan: String(row.id_karyawan),
       nama_karyawan: String(row.nama_karyawan),
-      pokok: Number(row.pokok),
+      pokok,
       cicilan: Number(row.cicilan),
       mulai_potong: String(row.mulai_potong),
       keterangan: text(row.keterangan),
-      status: String(row.status) as StatusPinjaman,
+      status,
       tanggal_pengajuan: String(row.tanggal_pengajuan),
       diajukan_oleh: String(row.diajukan_oleh),
       diputuskan_oleh: text(row.diputuskan_oleh),
@@ -188,6 +205,14 @@ export async function loanDetail(
       alasan: text(item.alasan),
       dibuat_oleh: String(item.dibuat_oleh),
     })),
+    ringkas: {
+      terbayar: bayar,
+      sisa,
+      potongan_tertunda: pending,
+      lebih_potong:
+        (status === "Disetujui" && sisa < 0) ||
+        (status === "Dibatalkan" && bayar > 0),
+    },
   };
 }
 
@@ -228,10 +253,16 @@ export async function saveLoan(
 
   return withTransaction(client, async (tx) => {
     const orang = await tx.execute({
-      sql: `SELECT nama FROM master_data WHERE id_unik = ? AND ${BUKAN_SISWA_SQL};`,
+      sql: `SELECT nama, COALESCE(status_aktif, 'Aktif') AS status_aktif FROM master_data
+            WHERE id_unik = ? AND ${BUKAN_SISWA_SQL};`,
       args: [valid.id_karyawan],
     });
     if (!orang.rows[0]) throw new Error("Karyawan tidak ditemukan.");
+    if (String(orang.rows[0].status_aktif) !== "Aktif") {
+      throw new Error(
+        "Karyawan sudah nonaktif; tidak dapat mengajukan kasbon.",
+      );
+    }
     let idPinjaman = parsed.data.id_pinjaman?.trim() ?? "";
     if (idPinjaman) {
       const lama = await tx.execute({
@@ -257,6 +288,7 @@ export async function saveLoan(
               cicilan = excluded.cicilan,
               mulai_potong = excluded.mulai_potong,
               keterangan = excluded.keterangan,
+              diajukan_oleh = excluded.diajukan_oleh,
               updated_at = excluded.updated_at;`,
       args: [
         idPinjaman,
@@ -347,14 +379,27 @@ export async function decideLoan(
   idPinjaman: string,
   aksi: string,
   idAkunKas: string | null,
+  pelaku: KonteksPelakuKasbon = {},
 ): Promise<{ sukses: true; status: StatusPinjaman }> {
   return withTransaction(client, async (tx) => {
     const lama = await tx.execute({
-      sql: "SELECT status, pokok, nama_karyawan FROM keu_pinjaman WHERE id_pinjaman = ?;",
+      sql: `SELECT status, pokok, id_karyawan, nama_karyawan, diajukan_oleh, diputuskan_oleh
+            FROM keu_pinjaman WHERE id_pinjaman = ?;`,
       args: [idPinjaman],
     });
     const row = lama.rows[0];
     if (!row) throw new Error("Pinjaman tidak ditemukan.");
+    const ditolak = pemutusKasbonDitolak({
+      aksi,
+      pemutus: operator,
+      pemutusIdKaryawan: pelaku.idKaryawan ?? null,
+      superadmin: Boolean(pelaku.isSuperadmin),
+      diajukanOleh: String(row.diajukan_oleh ?? ""),
+      idKaryawanPinjaman: String(row.id_karyawan ?? ""),
+      diputuskanOleh: text(row.diputuskan_oleh),
+    });
+    if (ditolak) throw new AuthorizationError(ditolak, 403);
+    const statusLama = String(row.status);
     const angsuran = await tx.execute({
       sql: `SELECT EXISTS(SELECT 1 FROM keu_pinjaman_mutasi
                           WHERE id_pinjaman = ? AND jenis IN ('Angsuran Gaji', 'Pelunasan Tunai')) AS ada;`,
@@ -365,7 +410,7 @@ export async function decideLoan(
       args: [idPinjaman],
     });
     const keputusan = aturanKeputusan(
-      String(row.status),
+      statusLama,
       aksi,
       Number(angsuran.rows[0]?.ada) === 1,
       Number(potongan.rows[0]?.ada) === 1,
@@ -374,17 +419,36 @@ export async function decideLoan(
     const statusBaru = keputusan.value;
     const pokok = Number(row.pokok);
     const nama = String(row.nama_karyawan);
+    const idKaryawan = String(row.id_karyawan);
     const tanggal = await hariIni(tx);
 
     if (aksi === "setujui") {
-      const akun = idAkunKas || AKUN_KAS;
+      const aktif = await tx.execute({
+        sql: `SELECT EXISTS(
+                SELECT 1 FROM master_data
+                WHERE id_unik = ? AND COALESCE(status_aktif, 'Aktif') = 'Aktif'
+                  AND ${BUKAN_SISWA_SQL}
+              ) AS ok;`,
+        args: [idKaryawan],
+      });
+      if (Number(aktif.rows[0]?.ok) !== 1) {
+        throw new Error(
+          "Karyawan sudah nonaktif; kasbon tidak dapat dicairkan.",
+        );
+      }
+      const akun = idAkunKas?.trim() || AKUN_KAS;
       await assertAkunBayar(tx, akun);
-      await tx.execute({
+      const updated = await tx.execute({
         sql: `UPDATE keu_pinjaman SET status = ?, diputuskan_oleh = ?, tanggal_cair = ?,
                      id_akun_kas = ?, updated_at = datetime('now')
-              WHERE id_pinjaman = ?;`,
-        args: [statusBaru, operator, tanggal, akun, idPinjaman],
+              WHERE id_pinjaman = ? AND status = ?;`,
+        args: [statusBaru, operator, tanggal, akun, idPinjaman, statusLama],
       });
+      if (updated.rowsAffected !== 1) {
+        throw new Error(
+          "Status pinjaman baru saja berubah. Muat ulang lalu ulangi.",
+        );
+      }
       const idJurnal = idJurnalPencairan(idPinjaman);
       await tulisJurnalTx(
         tx,
@@ -410,19 +474,35 @@ export async function decideLoan(
         dicatat_oleh: operator,
       });
     } else if (aksi === "tolak") {
-      await tx.execute({
+      const updated = await tx.execute({
         sql: `UPDATE keu_pinjaman SET status = ?, diputuskan_oleh = ?, updated_at = datetime('now')
-              WHERE id_pinjaman = ?;`,
-        args: [statusBaru, operator, idPinjaman],
+              WHERE id_pinjaman = ? AND status = ?;`,
+        args: [statusBaru, operator, idPinjaman, statusLama],
       });
+      if (updated.rowsAffected !== 1) {
+        throw new Error(
+          "Status pinjaman baru saja berubah. Muat ulang lalu ulangi.",
+        );
+      }
     } else {
-      await tx.execute({
+      const updated = await tx.execute({
         sql: `UPDATE keu_pinjaman SET status = ?, updated_at = datetime('now')
-              WHERE id_pinjaman = ?;`,
-        args: [statusBaru, idPinjaman],
+              WHERE id_pinjaman = ? AND status = ?;`,
+        args: [statusBaru, idPinjaman, statusLama],
       });
+      if (updated.rowsAffected !== 1) {
+        throw new Error(
+          "Status pinjaman baru saja berubah. Muat ulang lalu ulangi.",
+        );
+      }
       const idJurnal = idJurnalPencairan(idPinjaman);
-      await balikJurnalTx(tx, idJurnal, `Pembatalan kasbon ${nama}`, operator);
+      await balikJurnalTx(
+        tx,
+        idJurnal,
+        `Pembatalan kasbon ${nama}`,
+        operator,
+        true,
+      );
       await catatMutasiTx(tx, {
         id_mutasi: idPembatalanPinjaman(idPinjaman),
         id_pinjaman: idPinjaman,
@@ -444,14 +524,21 @@ export async function payOffLoan(
   idPinjaman: string,
   jumlah: number,
   idAkunKas: string | null,
+  pelaku: KonteksPelakuKasbon = {},
 ): Promise<{ sukses: true; id_mutasi: string }> {
   return withTransaction(client, async (tx) => {
     const lama = await tx.execute({
-      sql: "SELECT status, nama_karyawan FROM keu_pinjaman WHERE id_pinjaman = ?;",
+      sql: "SELECT status, id_karyawan, nama_karyawan FROM keu_pinjaman WHERE id_pinjaman = ?;",
       args: [idPinjaman],
     });
     const row = lama.rows[0];
     if (!row) throw new Error("Pinjaman tidak ditemukan.");
+    const ditolak = pelakuKasbonSendiriDitolak({
+      pelakuIdKaryawan: pelaku.idKaryawan ?? null,
+      superadmin: Boolean(pelaku.isSuperadmin),
+      idKaryawanPinjaman: String(row.id_karyawan ?? ""),
+    });
+    if (ditolak) throw new AuthorizationError(ditolak, 403);
     if (String(row.status) !== "Disetujui") {
       throw new Error(
         "Hanya pinjaman yang sudah disetujui yang bisa dilunasi.",
@@ -459,7 +546,7 @@ export async function payOffLoan(
     }
     const cek = validatePelunasan(jumlah, await sisaEfektif(tx, idPinjaman));
     if (!cek.ok) throw new Error(cek.error);
-    const akun = idAkunKas || AKUN_KAS;
+    const akun = idAkunKas?.trim() || AKUN_KAS;
     await assertAkunBayar(tx, akun);
 
     const tanggal = await hariIni(tx);
@@ -498,6 +585,7 @@ export async function deferLoan(
   idPinjaman: string,
   periode: string,
   alasanMentah: string | null,
+  pelaku: KonteksPelakuKasbon = {},
 ): Promise<{ sukses: true; id_tunda: string }> {
   if (!isValidPeriode(periode)) {
     throw new Error("Bulan penundaan tidak valid.");
@@ -506,31 +594,105 @@ export async function deferLoan(
   if (alasan && Array.from(alasan).length > MAKS_KETERANGAN_PINJAMAN) {
     throw new Error("Alasan penundaan maksimal 100 karakter.");
   }
-  const status = await client.execute({
-    sql: "SELECT status FROM keu_pinjaman WHERE id_pinjaman = ?;",
-    args: [idPinjaman],
+  return withTransaction(client, async (tx) => {
+    const info = await tx.execute({
+      sql: `SELECT p.status, p.id_karyawan, p.mulai_potong, p.pokok - ${BAYAR_SQL} AS sisa
+            FROM keu_pinjaman p WHERE p.id_pinjaman = ?;`,
+      args: [idPinjaman],
+    });
+    const row = info.rows[0];
+    if (!row || String(row.status) !== "Disetujui") {
+      throw new Error("Hanya pinjaman yang sudah disetujui yang bisa ditunda.");
+    }
+    const idKaryawan = String(row.id_karyawan);
+    const ditolak = pelakuKasbonSendiriDitolak({
+      pelakuIdKaryawan: pelaku.idKaryawan ?? null,
+      superadmin: Boolean(pelaku.isSuperadmin),
+      idKaryawanPinjaman: idKaryawan,
+    });
+    if (ditolak) throw new AuthorizationError(ditolak, 403);
+    if (Number(row.sisa) <= 0) {
+      throw new Error("Pinjaman sudah lunas; tidak perlu ditunda.");
+    }
+    if (periode < String(row.mulai_potong)) {
+      throw new Error(
+        "Bulan penundaan tidak boleh sebelum bulan mulai potong.",
+      );
+    }
+    const adaPayroll = await tx.execute({
+      sql: `SELECT EXISTS(
+              SELECT 1 FROM payroll_runs r
+              JOIN payroll_items i ON i.payroll_run_id = r.id
+              WHERE r.status <> 'REJECTED'
+                AND substr(r.period_start, 1, 7) = ?
+                AND i.id_karyawan = ?
+            ) AS ada;`,
+      args: [periode, idKaryawan],
+    });
+    if (Number(adaPayroll.rows[0]?.ada) === 1) {
+      throw new Error(
+        "Proses gaji bulan ini sudah dibuat atau dibayar; tidak bisa menunda cicilan bulan ini.",
+      );
+    }
+    const id = idTunda(idPinjaman, periode);
+    const inserted = await tx.execute({
+      sql: `INSERT OR IGNORE INTO keu_pinjaman_tunda (id_tunda, id_pinjaman, periode, alasan, dibuat_oleh, created_at)
+            VALUES (?, ?, ?, ?, ?, datetime('now'));`,
+      args: [id, idPinjaman, periode, alasan, operator],
+    });
+    if (inserted.rowsAffected === 0) {
+      throw new Error("Cicilan bulan ini sudah ditunda.");
+    }
+    return { sukses: true as const, id_tunda: id };
   });
-  if (String(status.rows[0]?.status ?? "") !== "Disetujui") {
-    throw new Error("Hanya pinjaman yang sudah disetujui yang bisa ditunda.");
-  }
-  const id = idTunda(idPinjaman, periode);
-  await client.execute({
-    sql: `INSERT OR IGNORE INTO keu_pinjaman_tunda (id_tunda, id_pinjaman, periode, alasan, dibuat_oleh, created_at)
-          VALUES (?, ?, ?, ?, ?, datetime('now'));`,
-    args: [id, idPinjaman, periode, alasan, operator],
-  });
-  return { sukses: true as const, id_tunda: id };
 }
 
 export async function undeferLoan(
   client: Client,
   idTundaHapus: string,
+  pelaku: KonteksPelakuKasbon = {},
 ): Promise<{ sukses: true }> {
-  await client.execute({
-    sql: "DELETE FROM keu_pinjaman_tunda WHERE id_tunda = ?;",
-    args: [idTundaHapus],
+  return withTransaction(client, async (tx) => {
+    const info = await tx.execute({
+      sql: `SELECT t.periode, p.status, p.id_karyawan
+            FROM keu_pinjaman_tunda t
+            JOIN keu_pinjaman p ON p.id_pinjaman = t.id_pinjaman
+            WHERE t.id_tunda = ?;`,
+      args: [idTundaHapus],
+    });
+    const row = info.rows[0];
+    if (!row) throw new Error("Data penundaan tidak ditemukan.");
+    const idKaryawan = String(row.id_karyawan);
+    const ditolak = pelakuKasbonSendiriDitolak({
+      pelakuIdKaryawan: pelaku.idKaryawan ?? null,
+      superadmin: Boolean(pelaku.isSuperadmin),
+      idKaryawanPinjaman: idKaryawan,
+    });
+    if (ditolak) throw new AuthorizationError(ditolak, 403);
+    if (String(row.status) !== "Disetujui") {
+      throw new Error("Hanya penundaan pada pinjaman aktif yang bisa dicabut.");
+    }
+    const sudahDibayar = await tx.execute({
+      sql: `SELECT EXISTS(
+              SELECT 1 FROM payroll_runs r
+              JOIN payroll_items i ON i.payroll_run_id = r.id
+              WHERE r.status = 'PAID'
+                AND substr(r.period_start, 1, 7) = ?
+                AND i.id_karyawan = ?
+            ) AS ada;`,
+      args: [String(row.periode), idKaryawan],
+    });
+    if (Number(sudahDibayar.rows[0]?.ada) === 1) {
+      throw new Error(
+        "Gaji bulan ini sudah dibayar; penundaan tidak bisa dicabut.",
+      );
+    }
+    await tx.execute({
+      sql: "DELETE FROM keu_pinjaman_tunda WHERE id_tunda = ?;",
+      args: [idTundaHapus],
+    });
+    return { sukses: true as const };
   });
-  return { sukses: true as const };
 }
 
 // ── Integrasi payroll ───────────────────────────────────────────────────────
@@ -612,16 +774,41 @@ export async function catatPembayaranPayrollTx(
       kasbon = [];
     }
     for (const entri of kasbon) {
-      await catatMutasiTx(tx, {
-        id_mutasi: idAngsuranGaji(idItem, entri.id_pinjaman),
-        id_pinjaman: entri.id_pinjaman,
-        jenis: "Angsuran Gaji",
-        jumlah: entri.jumlah,
-        tanggal,
-        id_ref: idItem,
-        id_jurnal: idJurnal,
-        dicatat_oleh: operator,
+      const idMutasi = idAngsuranGaji(idItem, entri.id_pinjaman);
+      const sudahAda = await tx.execute({
+        sql: "SELECT EXISTS(SELECT 1 FROM keu_pinjaman_mutasi WHERE id_mutasi = ?) AS ada;",
+        args: [idMutasi],
       });
+      if (Number(sudahAda.rows[0]?.ada) !== 1) {
+        const cekPinjaman = await tx.execute({
+          sql: `SELECT p.status, p.nama_karyawan, p.pokok - ${BAYAR_SQL} AS sisa
+                FROM keu_pinjaman p WHERE p.id_pinjaman = ?;`,
+          args: [entri.id_pinjaman],
+        });
+        const p = cekPinjaman.rows[0];
+        if (!p || String(p.status) !== "Disetujui") {
+          const label = p ? String(p.nama_karyawan) : entri.id_pinjaman;
+          throw new Error(
+            `Kasbon ${label} sudah dibatalkan atau tidak aktif. Tolak batch gaji ini lalu buat ulang.`,
+          );
+        }
+        const sisaAktual = Number(p.sisa);
+        if (sisaAktual < entri.jumlah) {
+          throw new Error(
+            `Sisa kasbon ${String(p.nama_karyawan)} (${formatRupiah(Math.max(0, sisaAktual))}) lebih kecil daripada potongan gaji (${formatRupiah(entri.jumlah)}). Tolak batch gaji ini lalu buat ulang.`,
+          );
+        }
+        await catatMutasiTx(tx, {
+          id_mutasi: idMutasi,
+          id_pinjaman: entri.id_pinjaman,
+          jenis: "Angsuran Gaji",
+          jumlah: entri.jumlah,
+          tanggal,
+          id_ref: idItem,
+          id_jurnal: idJurnal,
+          dicatat_oleh: operator,
+        });
+      }
     }
     items.push({
       gross: Number(row.gross_salary),

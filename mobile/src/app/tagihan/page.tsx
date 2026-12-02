@@ -24,6 +24,10 @@ export default function MobileTagihanPage() {
     }
   }, [isLoading, isAuthenticated, isHydrated, allowed, router]);
 
+  if (!isHydrated || isLoading || !isAuthenticated || !allowed) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="space-y-4 pb-16">
@@ -33,7 +37,7 @@ export default function MobileTagihanPage() {
             SPP dan tagihan lain per siswa. Bisa diterbitkan tanpa jaringan.
           </p>
         </div>
-        {isAuthenticated && allowed ? <TagihanWorkspace /> : null}
+        <TagihanWorkspace />
       </div>
     </MobileAppShell>
   );

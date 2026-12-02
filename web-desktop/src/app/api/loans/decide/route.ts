@@ -12,7 +12,6 @@ import {
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import { decideLoan } from "@/lib/services/loan";
-import { pemutusKasbonDitolak } from "@/lib/validations/loan";
 
 export const runtime = "nodejs";
 
@@ -36,22 +35,6 @@ export async function POST(request: NextRequest) {
         400,
       );
     }
-    const pinjaman = await getServerDatabase().execute({
-      sql: "SELECT diajukan_oleh, id_karyawan FROM keu_pinjaman WHERE id_pinjaman = ?;",
-      args: [parsed.data.idPinjaman],
-    });
-    const baris = pinjaman.rows[0];
-    const ditolak = baris
-      ? pemutusKasbonDitolak({
-          aksi: parsed.data.aksi,
-          pemutus: actor.username,
-          pemutusIdKaryawan: actor.idKaryawan ?? null,
-          superadmin: actor.isSuperadmin,
-          diajukanOleh: String(baris.diajukan_oleh ?? ""),
-          idKaryawanPinjaman: String(baris.id_karyawan ?? ""),
-        })
-      : null;
-    if (ditolak) return noStoreJson({ sukses: false, pesan: ditolak }, 403);
     return noStoreJson(
       await decideLoan(
         getServerDatabase(),
@@ -59,6 +42,10 @@ export async function POST(request: NextRequest) {
         parsed.data.idPinjaman,
         parsed.data.aksi,
         parsed.data.idAkunKas ?? null,
+        {
+          idKaryawan: actor.idKaryawan ?? null,
+          isSuperadmin: actor.isSuperadmin,
+        },
       ),
     );
   } catch (error) {

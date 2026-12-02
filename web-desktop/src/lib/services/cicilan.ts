@@ -200,7 +200,13 @@ export async function aktifkanTx(
     sql: `UPDATE keu_cicilan SET kreditur = ?, nomor_kontrak = ?, uang_muka = ?, pola = ?,
                  setiap = ?, satuan = ?, sidik_syarat = ?,
                  diaktifkan_pada = datetime('now', '+7 hours'), updated_at = datetime('now')
-          WHERE id_cicilan = ?;`,
+          WHERE id_cicilan = ?
+            AND ditutup_pada IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM keu_cicilan_bayar y
+              WHERE y.id_cicilan = keu_cicilan.id_cicilan
+                AND NOT EXISTS (SELECT 1 FROM keu_cicilan_bayar_batal x WHERE x.id_bayar = y.id_bayar)
+            );`,
     args: [
       syarat.kreditur,
       syarat.nomor_kontrak,
@@ -214,7 +220,7 @@ export async function aktifkanTx(
   });
   if (hasil.rowsAffected === 0) {
     throw new Error(
-      "Kontrak cicilan pengajuan ini tidak ditemukan. Muat ulang daftarnya.",
+      "Kontrak cicilan tidak ditemukan, sudah ditutup, atau sudah memiliki pembayaran.",
     );
   }
   await tulisJadwal(tx, id, syarat.jadwal);
@@ -564,6 +570,25 @@ export async function reapproveCicilan(
       superadmin,
     );
     if (!pemutus.ok) throw new Error(pemutus.error);
+    const penerimaan = await tx.execute({
+      sql: `SELECT dicatat_oleh FROM inventory_penerimaan
+            WHERE id_pengajuan = ?
+            ORDER BY created_at DESC, id_penerimaan DESC
+            LIMIT 1;`,
+      args: [kontrak.id_pengajuan],
+    });
+    const penerima = penerimaan.rows[0]
+      ? String(penerimaan.rows[0].dicatat_oleh ?? "")
+      : "";
+    if (
+      penerima &&
+      !superadmin &&
+      penerima.trim().toLowerCase() === operator.trim().toLowerCase()
+    ) {
+      throw new Error(
+        "Syarat final yang Anda catat saat penerimaan harus di-ACC ulang oleh orang lain.",
+      );
+    }
     await tx.execute({
       sql: `UPDATE keu_cicilan SET disetujui_ulang_pada = datetime('now', '+7 hours'),
                    disetujui_ulang_oleh = ?, sidik_disetujui_ulang = sidik_syarat,
@@ -644,6 +669,9 @@ export async function catatBayarCicilan(
     const bayar = valid.value;
     const idAkunBayar = draft.id_akun_bayar.trim();
     await assertAkunBayar(tx, idAkunBayar);
+    await assertAkun(tx, kontrak.id_akun_utang, "Kewajiban", "Akun utang");
+    await assertAkun(tx, kontrak.id_akun_bunga, "Beban", "Akun beban bunga");
+    await assertAkun(tx, kontrak.id_akun_denda, "Beban", "Akun beban denda");
 
     const idBayar = newHexId("cby-");
     await tx.execute({
@@ -721,14 +749,22 @@ export async function batalBayarCicilan(
   return withTransaction(client, async (tx) => {
     const result = await tx.execute({
       sql: `SELECT y.id_cicilan, y.jenis,
+                   c.ditutup_pada IS NOT NULL AS ditutup,
                    EXISTS (SELECT 1 FROM keu_cicilan_bayar_batal x WHERE x.id_bayar = y.id_bayar) AS batal
-            FROM keu_cicilan_bayar y WHERE y.id_bayar = ?;`,
+            FROM keu_cicilan_bayar y
+            JOIN keu_cicilan c ON c.id_cicilan = y.id_cicilan
+            WHERE y.id_bayar = ?;`,
       args: [id],
     });
     const row = result.rows[0];
     if (!row) throw new Error("Pembayaran tidak ditemukan.");
     if (Number(row.batal) === 1) {
       throw new Error("Pembayaran ini sudah dibatalkan.");
+    }
+    if (Number(row.ditutup) === 1) {
+      throw new Error(
+        "Kontrak sudah ditutup; pembayaran tidak bisa dibatalkan.",
+      );
     }
     if (String(row.jenis) === "Bayar") {
       const terakhir = await tx.execute({
@@ -756,6 +792,7 @@ export async function batalBayarCicilan(
         .slice(0, MAKS_KETERANGAN)
         .join(""),
       operator,
+      true,
     );
     return { sukses: true as const };
   });

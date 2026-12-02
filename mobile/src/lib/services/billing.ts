@@ -285,6 +285,13 @@ export async function saveTarif(
   if (!hasil.ok) throw new Error(hasil.error);
   const valid = hasil.value;
   return withTransaction(client, async (tx) => {
+    const jenisAda = await tx.execute({
+      sql: "SELECT EXISTS(SELECT 1 FROM keu_jenis_tagihan WHERE id_jenis_tagihan = ?) AS ada;",
+      args: [valid.id_jenis_tagihan],
+    });
+    if (Number(jenisAda.rows[0]?.ada) !== 1) {
+      throw new Error("Jenis tagihan tidak ditemukan.");
+    }
     const id = parsed.data.id_tarif?.trim() || newId("trf-");
     const lain = await tx.execute({
       sql: `SELECT nama_unit, tingkat FROM keu_tarif_tagihan
@@ -377,6 +384,23 @@ export async function saveKeringanan(
     });
     if (Number(siswa.rows[0]?.ada) !== 1)
       throw new Error("Siswa tidak ditemukan.");
+    const jenisRow = await tx.execute({
+      sql: "SELECT periodik FROM keu_jenis_tagihan WHERE id_jenis_tagihan = ?;",
+      args: [valid.id_jenis_tagihan],
+    });
+    if (!jenisRow.rows[0]) throw new Error("Jenis tagihan tidak ditemukan.");
+    const periodik = String(jenisRow.rows[0].periodik);
+    if (valid.periode_mulai !== null) {
+      const cekMulai = validatePeriodeTagihan(periodik, valid.periode_mulai);
+      if (!cekMulai.ok) throw new Error(cekMulai.error);
+    }
+    if (valid.periode_selesai !== null) {
+      const cekSelesai = validatePeriodeTagihan(
+        periodik,
+        valid.periode_selesai,
+      );
+      if (!cekSelesai.ok) throw new Error(cekSelesai.error);
+    }
     const id = parsed.data.id_keringanan?.trim() || newId("krg-");
     await tx.execute({
       sql: `INSERT INTO keu_keringanan (
@@ -607,6 +631,13 @@ export async function issue(
       unit,
       idRombel,
     );
+    const akunPendapatan = await tx.execute({
+      sql: "SELECT EXISTS(SELECT 1 FROM keu_akun WHERE id_akun = ? AND kelompok = 'Pendapatan' AND is_aktif = 1) AS sah;",
+      args: [jenis.id_akun_pendapatan],
+    });
+    if (Number(akunPendapatan.rows[0]?.sah) !== 1) {
+      throw new Error("Akun pendapatan harus akun Pendapatan yang aktif.");
+    }
     const tanggal = await hariIni(tx);
     // Cermin gerbang `tulis_jurnal_tx`: jalur massal ini menulis jurnal lewat
     // `statementJurnal` tanpa melewati `tulisJurnalTx`.
@@ -695,7 +726,7 @@ export async function cancel(
   }
   return withTransaction(client, async (tx) => {
     const tagihan = await tx.execute({
-      sql: "SELECT nama_siswa, nama_tagihan, periode FROM keu_tagihan WHERE id_tagihan = ?;",
+      sql: "SELECT nama_siswa, nama_tagihan, periode, nominal, potongan FROM keu_tagihan WHERE id_tagihan = ?;",
       args: [id],
     });
     const row = tagihan.rows[0];
@@ -716,11 +747,13 @@ export async function cancel(
     });
     if (ditulis.rowsAffected === 0)
       throw new Error("Tagihan ini sudah dibatalkan.");
+    const bersih = Number(row.nominal) - Number(row.potongan);
     await balikJurnalTx(
       tx,
       idJurnalTagihan(id),
       `Pembatalan ${String(row.nama_tagihan)} ${String(row.periode)} ${String(row.nama_siswa)}: ${alasan}`,
       operator,
+      bersih > 0,
     );
     return { sukses: true as const };
   });
@@ -911,39 +944,39 @@ async function antrePengingatTx(
 ): Promise<number> {
   if (siswa.length === 0) return 0;
   const tanda = siswa.map(() => "?").join(", ");
-  const [tunggakan, wali, sudah] = await Promise.all([
-    tx.execute({
-      sql: `SELECT t.id_siswa, t.nama_tagihan, t.periode, t.jatuh_tempo,
-                   t.nominal - t.potongan - COALESCE(d.dibayar, 0) AS sisa
-            FROM keu_tagihan t
-            LEFT JOIN keu_tagihan_batal b ON b.id_tagihan = t.id_tagihan
-            LEFT JOIN (${DIBAYAR_SQL}) d ON d.id_tagihan = t.id_tagihan
-            WHERE t.id_siswa IN (${tanda}) AND b.id_tagihan IS NULL
-              AND t.nominal - t.potongan > COALESCE(d.dibayar, 0)
-            ORDER BY t.id_siswa, t.jatuh_tempo, t.periode, t.id_tagihan
-            -- batas: paling banyak MAKS_SISWA_PENGINGAT siswa dari langkah pertama
-            LIMIT 250000;`,
-      args: siswa,
-    }),
-    tx.execute({
-      sql: `SELECT m.id_unik,
-                   COALESCE(s.no_whatsapp_wali, m.no_hp, '') AS no_wa,
-                   COALESCE(s.nama_lengkap, m.nama, '') AS nama,
-                   COALESCE(r.nama_rombel, m.divisi, '') AS rombel
-            FROM master_data m
-            LEFT JOIN siswa_data s ON s.id_siswa = m.id_unik
-            LEFT JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
-            WHERE m.id_unik IN (${tanda})
-              AND (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa'
-                   OR s.id_siswa IS NOT NULL);`,
-      args: siswa,
-    }),
-    tx.execute({
-      // `LIMIT 500` = `MAKS_SISWA_PENGINGAT`: satu kunci per siswa.
-      sql: `SELECT dedupe_key FROM notifikasi_wa WHERE dedupe_key IN (${tanda}) LIMIT 500;`,
-      args: siswa.map((id) => `tagihan:${id}:${hari}`),
-    }),
-  ]);
+  // Eksekusi berurutan di dalam transaksi libSQL: Promise.all pada satu tx
+  // memicu error stream/konflik pada driver remote LibSQL (A2-77).
+  const tunggakan = await tx.execute({
+    sql: `SELECT t.id_siswa, t.nama_tagihan, t.periode, t.jatuh_tempo,
+                 t.nominal - t.potongan - COALESCE(d.dibayar, 0) AS sisa
+          FROM keu_tagihan t
+          LEFT JOIN keu_tagihan_batal b ON b.id_tagihan = t.id_tagihan
+          LEFT JOIN (${DIBAYAR_SQL}) d ON d.id_tagihan = t.id_tagihan
+          WHERE t.id_siswa IN (${tanda}) AND b.id_tagihan IS NULL
+            AND t.nominal - t.potongan > COALESCE(d.dibayar, 0)
+          ORDER BY t.id_siswa, t.jatuh_tempo, t.periode, t.id_tagihan
+          -- batas: paling banyak MAKS_SISWA_PENGINGAT siswa dari langkah pertama
+          LIMIT 250000;`,
+    args: siswa,
+  });
+  const wali = await tx.execute({
+    sql: `SELECT m.id_unik,
+                 COALESCE(s.no_whatsapp_wali, m.no_hp, '') AS no_wa,
+                 COALESCE(s.nama_lengkap, m.nama, '') AS nama,
+                 COALESCE(r.nama_rombel, m.divisi, '') AS rombel
+          FROM master_data m
+          LEFT JOIN siswa_data s ON s.id_siswa = m.id_unik
+          LEFT JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
+          WHERE m.id_unik IN (${tanda})
+            AND (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa'
+                 OR s.id_siswa IS NOT NULL);`,
+    args: siswa,
+  });
+  const sudah = await tx.execute({
+    // `LIMIT 500` = `MAKS_SISWA_PENGINGAT`: satu kunci per siswa.
+    sql: `SELECT dedupe_key FROM notifikasi_wa WHERE dedupe_key IN (${tanda}) LIMIT 500;`,
+    args: siswa.map((id) => `tagihan:${id}:${hari}`),
+  });
 
   const perSiswa = new Map<string, TagihanPengingat[]>();
   for (const row of tunggakan.rows) {
@@ -1211,6 +1244,15 @@ async function catatPembayaranTx(
       periode: item.periode,
       sisa: item.sisa,
     }));
+  if (
+    valid.metode !== "Titipan" &&
+    valid.id_tagihan.length > 0 &&
+    terbuka.length === 0
+  ) {
+    throw new Error(
+      "Tagihan yang dipilih sudah lunas, dibatalkan, atau tidak cocok. Muat ulang data siswa lalu ulangi.",
+    );
+  }
   const { alokasi, titipan: keTitipan } = alokasiPembayaran(
     terbuka,
     valid.total,
@@ -1356,6 +1398,7 @@ async function batalPembayaranTx(
     idJurnalPembayaran(id),
     `Pembatalan ${String(row.nomor)} ${String(row.nama_siswa)}: ${alasan}`,
     operator,
+    true,
   );
   return row;
 }
@@ -1366,15 +1409,22 @@ export const PESAN_TITIPAN_TERPAKAI =
 /** Cermin `assert_titipan_utuh`: kelebihan yang sudah terpakai tidak boleh hilang. */
 async function assertTitipanUtuh(tx: Transaction, id: string) {
   const result = await tx.execute({
-    sql: `SELECT p.id_siswa, COALESCE(SUM(CASE WHEN a.id_tagihan IS NULL THEN a.nominal END), 0) AS masuk
+    sql: `SELECT p.id_siswa,
+                 pb.id_pembayaran IS NOT NULL AS batal,
+                 COALESCE(SUM(CASE WHEN a.id_tagihan IS NULL THEN a.nominal END), 0) AS masuk
           FROM keu_pembayaran p
+          LEFT JOIN keu_pembayaran_batal pb ON pb.id_pembayaran = p.id_pembayaran
           LEFT JOIN keu_pembayaran_alokasi a ON a.id_pembayaran = p.id_pembayaran
           WHERE p.id_pembayaran = ?;`,
     args: [id],
   });
   const idSiswa = text(result.rows[0]?.id_siswa);
+  if (!idSiswa) return;
+  if (Number(result.rows[0]?.batal) === 1) {
+    throw new Error("Kuitansi ini sudah dibatalkan.");
+  }
   const masuk = Number(result.rows[0]?.masuk ?? 0);
-  if (idSiswa && masuk > 0 && masuk > (await saldoTitipan(tx, idSiswa))) {
+  if (masuk > 0 && masuk > (await saldoTitipan(tx, idSiswa))) {
     throw new Error(PESAN_TITIPAN_TERPAKAI);
   }
 }

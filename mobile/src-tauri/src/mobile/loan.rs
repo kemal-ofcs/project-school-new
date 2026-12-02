@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -172,13 +172,20 @@ pub const PESAN_BATAL_DIPOTONG_GAJI: &str =
 pub const PESAN_KASBON_SENDIRI: &str =
     "Kasbon milik atau catatan Anda sendiri harus disetujui orang lain.";
 
+pub const PESAN_BATAL_KASBON_SENDIRI: &str =
+    "Pembatalan pencairan kasbon milik, catatan, atau yang Anda setujui sendiri harus dilakukan orang lain.";
+
+pub const PESAN_KELOLA_KASBON_SENDIRI: &str =
+    "Kasbon milik Anda sendiri harus dikelola (pelunasan/penundaan) oleh orang lain.";
+
 fn sama_orang(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
-/// Persetujuan kasbon ditolak bila pemutusnya peminjam atau pencatat kasbon
-/// itu, kecuali Superadmin (temuan T-33). Hanya `setujui` yang diperiksa.
-/// Cermin `pemutusKasbonDitolak` di `validations/loan.ts`, vektor sama.
+/// Persetujuan atau pembatalan pencairan kasbon ditolak bila pemutusnya
+/// peminjam, pencatat, atau penyetuju kasbon itu sendiri, kecuali Superadmin
+/// (temuan T-33 & A2-69). Cermin `pemutusKasbonDitolak` di `validations/loan.ts`.
+#[allow(clippy::too_many_arguments)]
 pub fn pemutus_kasbon_ditolak(
     aksi: &str,
     pemutus: &str,
@@ -186,30 +193,42 @@ pub fn pemutus_kasbon_ditolak(
     superadmin: bool,
     diajukan_oleh: &str,
     id_karyawan_pinjaman: &str,
+    diputuskan_oleh: Option<&str>,
 ) -> Option<&'static str> {
-    if aksi != "setujui" || superadmin {
+    if superadmin {
         return None;
     }
     let peminjam = pemutus_id_karyawan
         .filter(|id| !id.trim().is_empty())
         .is_some_and(|id| sama_orang(id, id_karyawan_pinjaman));
     let pencatat = sama_orang(pemutus, diajukan_oleh);
-    (peminjam || pencatat).then_some(PESAN_KASBON_SENDIRI)
+    match aksi {
+        "setujui" => (peminjam || pencatat).then_some(PESAN_KASBON_SENDIRI),
+        "batalkan" => {
+            let penyetuju = diputuskan_oleh
+                .filter(|id| !id.trim().is_empty())
+                .is_some_and(|id| sama_orang(pemutus, id));
+            (peminjam || pencatat || penyetuju).then_some(PESAN_BATAL_KASBON_SENDIRI)
+        }
+        _ => None,
+    }
 }
 
-/// Pencatat dan peminjam sebuah kasbon, untuk `pemutus_kasbon_ditolak`.
-pub fn pencatat_dan_peminjam(
-    state: &MobileState,
-    id_pinjaman: &str,
-) -> Result<Option<(String, String)>, CommandError> {
-    storage::database(&state.data_dir)?
-        .query_row(
-            "SELECT diajukan_oleh, id_karyawan FROM keu_pinjaman WHERE id_pinjaman = ?;",
-            params![id_pinjaman],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(db_error)
+/// Peminjam (non-Superadmin) dilarang mencatat pelunasan tunai atau
+/// menunda/mencabut penundaan kasbon miliknya sendiri (A2-69).
+/// Cermin `pelakuKasbonSendiriDitolak` di `validations/loan.ts`.
+pub fn pelaku_kasbon_sendiri_ditolak(
+    pelaku_id_karyawan: Option<&str>,
+    superadmin: bool,
+    id_karyawan_pinjaman: &str,
+) -> Option<&'static str> {
+    if superadmin {
+        return None;
+    }
+    pelaku_id_karyawan
+        .filter(|id| !id.trim().is_empty())
+        .is_some_and(|id| sama_orang(id, id_karyawan_pinjaman))
+        .then_some(PESAN_KELOLA_KASBON_SENDIRI)
 }
 
 /// Cermin `aturanKeputusan`: status baru, atau alasan penolakan.
@@ -402,7 +421,7 @@ const PENDING_SQL: &str = "COALESCE((
         SELECT SUM(CAST(json_extract(k.value, '$.jumlah') AS INTEGER))
         FROM payroll_items i
         JOIN payroll_runs r ON r.id = i.payroll_run_id,
-             json_each(i.breakdown_snapshot, '$.kasbon') k
+             json_each(CASE WHEN json_valid(i.breakdown_snapshot) THEN i.breakdown_snapshot ELSE '{}' END, '$.kasbon') k
         WHERE r.status NOT IN ('PAID', 'REJECTED')
           AND json_extract(k.value, '$.id_pinjaman') = p.id_pinjaman
     ), 0)";
@@ -476,7 +495,7 @@ pub fn list_loans(state: &MobileState) -> Result<Value, CommandError> {
                 "cicilan": row.get::<_, i64>(4)?,
                 "mulai_potong": row.get::<_, String>(5)?,
                 "keterangan": row.get::<_, Option<String>>(6)?,
-                "lebih_potong": status == "Disetujui" && sisa < 0,
+                "lebih_potong": (status == "Disetujui" && sisa < 0) || (status == "Dibatalkan" && bayar > 0),
                 "status": status,
                 "tanggal_pengajuan": row.get::<_, String>(8)?,
                 "tanggal_cair": row.get::<_, Option<String>>(9)?,
@@ -498,6 +517,22 @@ pub fn loan_detail(state: &MobileState, id_pinjaman: &str) -> Result<Value, Comm
     let connection = storage::database(&state.data_dir)?;
     let pinjaman = pinjaman_json(&connection, id_pinjaman)?
         .ok_or_else(|| CommandError::new("NOT_FOUND", "Pinjaman tidak ditemukan."))?;
+    let (bayar, pending): (i64, i64) = connection
+        .query_row(
+            &format!("SELECT {BAYAR_SQL}, {PENDING_SQL} FROM keu_pinjaman p WHERE p.id_pinjaman = ?;"),
+            params![id_pinjaman],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(db_error)?;
+    let pokok = pinjaman["pokok"].as_i64().unwrap_or(0);
+    let status = pinjaman["status"].as_str().unwrap_or("");
+    let sisa = pokok - bayar;
+    let ringkas = json!({
+        "terbayar": bayar,
+        "sisa": sisa,
+        "potongan_tertunda": pending,
+        "lebih_potong": (status == "Disetujui" && sisa < 0) || (status == "Dibatalkan" && bayar > 0),
+    });
     let mut statement = connection
         .prepare(
             "SELECT id_mutasi, jenis, jumlah, tanggal, id_ref, id_jurnal, dicatat_oleh, created_at
@@ -540,7 +575,7 @@ pub fn loan_detail(state: &MobileState, id_pinjaman: &str) -> Result<Value, Comm
         .map_err(db_error)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(db_error)?;
-    Ok(json!({ "pinjaman": pinjaman, "mutasi": mutasi, "tunda": tunda }))
+    Ok(json!({ "pinjaman": pinjaman, "mutasi": mutasi, "tunda": tunda, "ringkas": ringkas }))
 }
 
 /// Siswa juga tinggal di `master_data`, tetapi tidak punya gaji tempat kasbon
@@ -602,17 +637,27 @@ pub fn save_loan(
     let valid = validate_pinjaman(&draft).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
 
-    let nama: String = transaction
+    let (nama, status_aktif): (String, String) = transaction
         .query_row(
-            &format!("SELECT nama FROM master_data WHERE id_unik = ? AND {BUKAN_SISWA_SQL};"),
+            &format!(
+                "SELECT nama, COALESCE(status_aktif, 'Aktif') FROM master_data
+                 WHERE id_unik = ? AND {BUKAN_SISWA_SQL};"
+            ),
             params![valid.id_karyawan],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .map_err(db_error)?
         .ok_or_else(|| invalid("Karyawan tidak ditemukan."))?;
+    if status_aktif != "Aktif" {
+        return Err(invalid(
+            "Karyawan sudah nonaktif; tidak dapat mengajukan kasbon.",
+        ));
+    }
 
     let id_pinjaman = match draft
         .id_pinjaman
@@ -652,6 +697,7 @@ pub fn save_loan(
                 cicilan = excluded.cicilan,
                 mulai_potong = excluded.mulai_potong,
                 keterangan = excluded.keterangan,
+                diajukan_oleh = excluded.diajukan_oleh,
                 updated_at = excluded.updated_at;",
             params![
                 id_pinjaman,
@@ -776,26 +822,59 @@ fn sisa_efektif(connection: &Connection, id_pinjaman: &str) -> Result<i64, Comma
         .map_err(db_error)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn decide_loan(
     state: &MobileState,
     operator: &str,
+    pemutus_id_karyawan: Option<&str>,
+    superadmin: bool,
     id_pinjaman: &str,
     aksi: &str,
     id_akun_kas: Option<&str>,
 ) -> Result<Value, CommandError> {
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
 
-    let (status, pokok, nama): (String, i64, String) = transaction
+    let (status, pokok, id_karyawan, nama, diajukan_oleh, diputuskan_oleh): (
+        String,
+        i64,
+        String,
+        String,
+        String,
+        Option<String>,
+    ) = transaction
         .query_row(
-            "SELECT status, pokok, nama_karyawan FROM keu_pinjaman WHERE id_pinjaman = ?;",
+            "SELECT status, pokok, id_karyawan, nama_karyawan, diajukan_oleh, diputuskan_oleh
+             FROM keu_pinjaman WHERE id_pinjaman = ?;",
             params![id_pinjaman],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
         )
         .optional()
         .map_err(db_error)?
         .ok_or_else(|| invalid("Pinjaman tidak ditemukan."))?;
+    if let Some(alasan) = pemutus_kasbon_ditolak(
+        aksi,
+        operator,
+        pemutus_id_karyawan,
+        superadmin,
+        &diajukan_oleh,
+        &id_karyawan,
+        diputuskan_oleh.as_deref(),
+    ) {
+        return Err(invalid(alasan));
+    }
     let ada_angsuran: bool = transaction
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM keu_pinjaman_mutasi
@@ -817,16 +896,42 @@ pub fn decide_loan(
 
     match aksi {
         "setujui" => {
-            let akun = id_akun_kas.unwrap_or(AKUN_KAS);
+            let aktif: bool = transaction
+                .query_row(
+                    &format!(
+                        "SELECT EXISTS(
+                            SELECT 1 FROM master_data
+                            WHERE id_unik = ? AND COALESCE(status_aktif, 'Aktif') = 'Aktif'
+                              AND {BUKAN_SISWA_SQL}
+                        );"
+                    ),
+                    params![id_karyawan],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)?;
+            if !aktif {
+                return Err(invalid(
+                    "Karyawan sudah nonaktif; kasbon tidak dapat dicairkan.",
+                ));
+            }
+            let akun = id_akun_kas
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(AKUN_KAS);
             accounting::assert_akun_bayar(&transaction, akun)?;
-            transaction
+            let diubah = transaction
                 .execute(
                     "UPDATE keu_pinjaman SET status = ?, diputuskan_oleh = ?, tanggal_cair = ?,
                             id_akun_kas = ?, updated_at = datetime('now')
-                     WHERE id_pinjaman = ?;",
-                    params![status_baru, operator, tanggal, akun, id_pinjaman],
+                     WHERE id_pinjaman = ? AND status = ?;",
+                    params![status_baru, operator, tanggal, akun, id_pinjaman, status],
                 )
                 .map_err(db_error)?;
+            if diubah != 1 {
+                return Err(invalid(
+                    "Status pinjaman baru saja berubah. Muat ulang lalu ulangi.",
+                ));
+            }
             let id_jurnal = id_jurnal_pencairan(id_pinjaman);
             accounting::tulis_jurnal_tx(
                 &transaction,
@@ -857,24 +962,34 @@ pub fn decide_loan(
             )?;
         }
         "tolak" => {
-            transaction
+            let diubah = transaction
                 .execute(
                     "UPDATE keu_pinjaman SET status = ?, diputuskan_oleh = ?, updated_at = datetime('now')
-                     WHERE id_pinjaman = ?;",
-                    params![status_baru, operator, id_pinjaman],
+                     WHERE id_pinjaman = ? AND status = ?;",
+                    params![status_baru, operator, id_pinjaman, status],
                 )
                 .map_err(db_error)?;
+            if diubah != 1 {
+                return Err(invalid(
+                    "Status pinjaman baru saja berubah. Muat ulang lalu ulangi.",
+                ));
+            }
         }
         _ => {
-            transaction
+            let diubah = transaction
                 .execute(
                     "UPDATE keu_pinjaman SET status = ?, updated_at = datetime('now')
-                     WHERE id_pinjaman = ?;",
-                    params![status_baru, id_pinjaman],
+                     WHERE id_pinjaman = ? AND status = ?;",
+                    params![status_baru, id_pinjaman, status],
                 )
                 .map_err(db_error)?;
+            if diubah != 1 {
+                return Err(invalid(
+                    "Status pinjaman baru saja berubah. Muat ulang lalu ulangi.",
+                ));
+            }
             let id_jurnal = id_jurnal_pencairan(id_pinjaman);
-            accounting::balik_jurnal_tx(
+            accounting::balik_jurnal_wajib_tx(
                 &transaction,
                 state,
                 &client_id,
@@ -901,33 +1016,45 @@ pub fn decide_loan(
     Ok(json!({ "sukses": true, "status": status_baru }))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn pay_off_loan(
     state: &MobileState,
     operator: &str,
+    pelaku_id_karyawan: Option<&str>,
+    superadmin: bool,
     id_pinjaman: &str,
     jumlah: i64,
     id_akun_kas: Option<&str>,
 ) -> Result<Value, CommandError> {
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
 
-    let (status, nama): (String, String) = transaction
+    let (status, id_karyawan, nama): (String, String, String) = transaction
         .query_row(
-            "SELECT status, nama_karyawan FROM keu_pinjaman WHERE id_pinjaman = ?;",
+            "SELECT status, id_karyawan, nama_karyawan FROM keu_pinjaman WHERE id_pinjaman = ?;",
             params![id_pinjaman],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(db_error)?
         .ok_or_else(|| invalid("Pinjaman tidak ditemukan."))?;
+    if let Some(alasan) = pelaku_kasbon_sendiri_ditolak(pelaku_id_karyawan, superadmin, &id_karyawan)
+    {
+        return Err(invalid(alasan));
+    }
     if status != "Disetujui" {
         return Err(invalid(
             "Hanya pinjaman yang sudah disetujui yang bisa dilunasi.",
         ));
     }
     validate_pelunasan(jumlah, sisa_efektif(&transaction, id_pinjaman)?).map_err(invalid)?;
-    let akun = id_akun_kas.unwrap_or(AKUN_KAS);
+    let akun = id_akun_kas
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(AKUN_KAS);
     accounting::assert_akun_bayar(&transaction, akun)?;
 
     let tanggal = hari_ini(&transaction)?;
@@ -964,9 +1091,12 @@ pub fn pay_off_loan(
     Ok(json!({ "sukses": true, "id_mutasi": id_mutasi }))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn defer_loan(
     state: &MobileState,
     operator: &str,
+    pelaku_id_karyawan: Option<&str>,
+    superadmin: bool,
     id_pinjaman: &str,
     periode: &str,
     alasan: Option<&str>,
@@ -980,18 +1110,59 @@ pub fn defer_loan(
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
-    let status: Option<String> = transaction
-        .query_row(
-            "SELECT status FROM keu_pinjaman WHERE id_pinjaman = ?;",
-            params![id_pinjaman],
-            |row| row.get(0),
-        )
-        .optional()
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(db_error)?;
-    if status.as_deref() != Some("Disetujui") {
+    let Some((status, id_karyawan, mulai_potong, sisa)): Option<(String, String, String, i64)> =
+        transaction
+            .query_row(
+                &format!(
+                    "SELECT p.status, p.id_karyawan, p.mulai_potong, p.pokok - {BAYAR_SQL}
+                     FROM keu_pinjaman p WHERE p.id_pinjaman = ?;"
+                ),
+                params![id_pinjaman],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(db_error)?
+    else {
         return Err(invalid(
             "Hanya pinjaman yang sudah disetujui yang bisa ditunda.",
+        ));
+    };
+    if status != "Disetujui" {
+        return Err(invalid(
+            "Hanya pinjaman yang sudah disetujui yang bisa ditunda.",
+        ));
+    }
+    if let Some(pesan) = pelaku_kasbon_sendiri_ditolak(pelaku_id_karyawan, superadmin, &id_karyawan)
+    {
+        return Err(invalid(pesan));
+    }
+    if sisa <= 0 {
+        return Err(invalid("Pinjaman sudah lunas; tidak perlu ditunda."));
+    }
+    if periode < mulai_potong.as_str() {
+        return Err(invalid(
+            "Bulan penundaan tidak boleh sebelum bulan mulai potong.",
+        ));
+    }
+    let ada_payroll: bool = transaction
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM payroll_runs r
+                JOIN payroll_items i ON i.payroll_run_id = r.id
+                WHERE r.status <> 'REJECTED'
+                  AND substr(r.period_start, 1, 7) = ?
+                  AND i.id_karyawan = ?
+            );",
+            params![periode, id_karyawan],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    if ada_payroll {
+        return Err(invalid(
+            "Proses gaji bulan ini sudah dibuat atau dibayar; tidak bisa menunda cicilan bulan ini.",
         ));
     }
     let id = id_tunda(id_pinjaman, periode);
@@ -1002,32 +1173,79 @@ pub fn defer_loan(
             params![id, id_pinjaman, periode, alasan, operator],
         )
         .map_err(db_error)?;
-    if ditulis > 0 {
-        let payload = json!({
-            "id_tunda": id,
-            "id_pinjaman": id_pinjaman,
-            "periode": periode,
-            "alasan": alasan,
-            "dibuat_oleh": operator,
-        });
-        sync::enqueue(
-            &transaction,
-            &client_id,
-            "loan-deferral",
-            "save",
-            &id,
-            &payload,
-            None,
-        )?;
+    if ditulis == 0 {
+        return Err(invalid("Cicilan bulan ini sudah ditunda."));
     }
+    let payload = json!({
+        "id_tunda": id,
+        "id_pinjaman": id_pinjaman,
+        "periode": periode,
+        "alasan": alasan,
+        "dibuat_oleh": operator,
+    });
+    sync::enqueue(
+        &transaction,
+        &client_id,
+        "loan-deferral",
+        "save",
+        &id,
+        &payload,
+        None,
+    )?;
     transaction.commit().map_err(db_error)?;
     Ok(json!({ "sukses": true, "id_tunda": id }))
 }
 
-pub fn undefer_loan(state: &MobileState, id_tunda: &str) -> Result<Value, CommandError> {
+pub fn undefer_loan(
+    state: &MobileState,
+    pelaku_id_karyawan: Option<&str>,
+    superadmin: bool,
+    id_tunda: &str,
+) -> Result<Value, CommandError> {
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
+    let (periode, status, id_karyawan): (String, String, String) = transaction
+        .query_row(
+            "SELECT t.periode, p.status, p.id_karyawan
+             FROM keu_pinjaman_tunda t
+             JOIN keu_pinjaman p ON p.id_pinjaman = t.id_pinjaman
+             WHERE t.id_tunda = ?;",
+            params![id_tunda],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(db_error)?
+        .ok_or_else(|| invalid("Data penundaan tidak ditemukan."))?;
+    if let Some(pesan) = pelaku_kasbon_sendiri_ditolak(pelaku_id_karyawan, superadmin, &id_karyawan)
+    {
+        return Err(invalid(pesan));
+    }
+    if status != "Disetujui" {
+        return Err(invalid(
+            "Hanya penundaan pada pinjaman aktif yang bisa dicabut.",
+        ));
+    }
+    let sudah_dibayar: bool = transaction
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM payroll_runs r
+                JOIN payroll_items i ON i.payroll_run_id = r.id
+                WHERE r.status = 'PAID'
+                  AND substr(r.period_start, 1, 7) = ?
+                  AND i.id_karyawan = ?
+            );",
+            params![periode, id_karyawan],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    if sudah_dibayar {
+        return Err(invalid(
+            "Gaji bulan ini sudah dibayar; penundaan tidak bisa dicabut.",
+        ));
+    }
     let dihapus = transaction
         .execute(
             "DELETE FROM keu_pinjaman_tunda WHERE id_tunda = ?;",
@@ -1153,18 +1371,56 @@ pub fn catat_pembayaran_payroll_tx(
             })
             .collect();
         for (id_pinjaman, jumlah) in &kasbon {
-            catat_mutasi_tx(
-                transaction,
-                client_id,
-                &id_angsuran_gaji(&id_item, id_pinjaman),
-                id_pinjaman,
-                "Angsuran Gaji",
-                *jumlah,
-                &tanggal,
-                Some(&id_item),
-                Some(&id_jurnal),
-                operator,
-            )?;
+            let id_mutasi = id_angsuran_gaji(&id_item, id_pinjaman);
+            let sudah_ada: bool = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM keu_pinjaman_mutasi WHERE id_mutasi = ?);",
+                    params![id_mutasi],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)?;
+            if !sudah_ada {
+                let info: Option<(String, String, i64)> = transaction
+                    .query_row(
+                        &format!(
+                            "SELECT p.status, p.nama_karyawan, p.pokok - {BAYAR_SQL}
+                             FROM keu_pinjaman p WHERE p.id_pinjaman = ?;"
+                        ),
+                        params![id_pinjaman],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .optional()
+                    .map_err(db_error)?;
+                let Some((status, nama, sisa_aktual)) = info else {
+                    return Err(invalid(format!(
+                        "Kasbon {id_pinjaman} sudah dibatalkan atau tidak aktif. Tolak batch gaji ini lalu buat ulang."
+                    )));
+                };
+                if status != "Disetujui" {
+                    return Err(invalid(format!(
+                        "Kasbon {nama} sudah dibatalkan atau tidak aktif. Tolak batch gaji ini lalu buat ulang."
+                    )));
+                }
+                if sisa_aktual < *jumlah {
+                    return Err(invalid(format!(
+                        "Sisa kasbon {nama} ({}) lebih kecil daripada potongan gaji ({}). Tolak batch gaji ini lalu buat ulang.",
+                        accounting::format_rupiah(sisa_aktual.max(0)),
+                        accounting::format_rupiah(*jumlah),
+                    )));
+                }
+                catat_mutasi_tx(
+                    transaction,
+                    client_id,
+                    &id_mutasi,
+                    id_pinjaman,
+                    "Angsuran Gaji",
+                    *jumlah,
+                    &tanggal,
+                    Some(&id_item),
+                    Some(&id_jurnal),
+                    operator,
+                )?;
+            }
         }
         items.push(ItemPayroll {
             gross,
@@ -1231,10 +1487,13 @@ pub const CLOUD_UPSERT_LOAN_SQL: &str = "INSERT INTO keu_pinjaman (
         mulai_potong = excluded.mulai_potong,
         keterangan = excluded.keterangan,
         status = excluded.status,
+        diajukan_oleh = CASE WHEN keu_pinjaman.status = 'Diajukan' THEN excluded.diajukan_oleh ELSE keu_pinjaman.diajukan_oleh END,
         diputuskan_oleh = excluded.diputuskan_oleh,
         tanggal_cair = excluded.tanggal_cair,
         id_akun_kas = excluded.id_akun_kas,
-        updated_at = excluded.updated_at;";
+        updated_at = excluded.updated_at
+    WHERE keu_pinjaman.status = 'Diajukan'
+       OR (keu_pinjaman.status = 'Disetujui' AND excluded.status = 'Dibatalkan');";
 
 /// Nilai `keu_pinjaman` dari payload `loan/save`. Bentuk cacat dilewati,
 /// tidak pernah ditolak: menolak mengunci outbox (prinsip 5.3).
@@ -1245,11 +1504,12 @@ pub fn cloud_loan_values(row: &Value, entity_key: &str) -> Option<Vec<Value>> {
     let pokok = row
         .get("pokok")
         .and_then(Value::as_i64)
-        .filter(|v| *v > 0)?;
+        .filter(|v| *v > 0 && *v <= MAKS_POKOK)?;
     let cicilan = row
         .get("cicilan")
         .and_then(Value::as_i64)
-        .filter(|v| *v > 0)?;
+        .filter(|v| *v > 0 && *v <= pokok)?;
+    let mulai_potong = payload_text(row, "mulai_potong").filter(|v| is_valid_periode(v))?;
     if id.is_empty() {
         return None;
     }
@@ -1259,7 +1519,7 @@ pub fn cloud_loan_values(row: &Value, entity_key: &str) -> Option<Vec<Value>> {
         json!(payload_text(row, "nama_karyawan")?),
         json!(pokok),
         json!(cicilan),
-        json!(payload_text(row, "mulai_potong")?),
+        json!(mulai_potong),
         json!(payload_text(row, "keterangan")),
         json!(status),
         json!(payload_text(row, "tanggal_pengajuan")?),
@@ -1415,7 +1675,7 @@ mod tests {
         ];
         for (aksi, pemutus, id, superadmin, oleh, peminjam, ditolak) in kasus {
             assert_eq!(
-                pemutus_kasbon_ditolak(aksi, pemutus, id, superadmin, oleh, peminjam).is_some(),
+                pemutus_kasbon_ditolak(aksi, pemutus, id, superadmin, oleh, peminjam, None).is_some(),
                 ditolak,
                 "{aksi} {pemutus}/{id:?}/{superadmin} atas {oleh}/{peminjam}"
             );
@@ -1631,7 +1891,8 @@ mod tests {
         )
         .expect("ajukan");
         let id = baru["id_pinjaman"].as_str().expect("id").to_owned();
-        decide_loan(&state, "kepala", &id, "setujui", Some("akun-bank")).expect("setujui");
+        decide_loan(&state, "kepala", None, false, &id, "setujui", Some("akun-bank"))
+            .expect("setujui");
         assert_eq!(saldo(&state, "akun-piutang-karyawan"), 1_000_000);
         assert_eq!(saldo(&state, "akun-bank"), -1_000_000);
 
@@ -1652,7 +1913,8 @@ mod tests {
                      '{{\"kasbon\":[{{\"id_pinjaman\":\"{id}\",\"jumlah\":400000}}]}}', 'x');"
             ))
             .expect("seed proses gaji");
-        let galat = pay_off_loan(&state, "bendahara", &id, 700_000, None).expect_err("melebihi");
+        let galat = pay_off_loan(&state, "bendahara", None, false, &id, 700_000, None)
+            .expect_err("melebihi");
         assert_eq!(
             galat.message,
             "Jumlah pelunasan melebihi sisa pinjaman Rp600.000."
@@ -1685,24 +1947,24 @@ mod tests {
         assert_eq!(daftar["items"][0]["sisa"], json!(600_000));
         assert_eq!(daftar["items"][0]["potongan_tertunda"], json!(0));
 
-        let galat =
-            decide_loan(&state, "kepala", &id, "batalkan", None).expect_err("sudah diangsur");
+        let galat = decide_loan(&state, "wakil", None, false, &id, "batalkan", None)
+            .expect_err("sudah diangsur");
         assert_eq!(
             galat.message,
             "Pinjaman yang sudah diangsur tidak bisa dibatalkan."
         );
 
-        defer_loan(&state, "bendahara", &id, "2026-03", Some("Sakit")).expect("tunda");
+        defer_loan(&state, "bendahara", None, false, &id, "2026-03", Some("Sakit")).expect("tunda");
         assert!(pinjaman_aktif(&connection, "2026-03")
             .expect("aktif")
             .is_empty());
-        undefer_loan(&state, &id_tunda(&id, "2026-03")).expect("cabut");
+        undefer_loan(&state, None, false, &id_tunda(&id, "2026-03")).expect("cabut");
         assert_eq!(
             pinjaman_aktif(&connection, "2026-03").expect("aktif").len(),
             1
         );
 
-        pay_off_loan(&state, "bendahara", &id, 600_000, None).expect("lunas");
+        pay_off_loan(&state, "bendahara", None, false, &id, 600_000, None).expect("lunas");
         assert_eq!(saldo(&state, "akun-piutang-karyawan"), 0);
         assert!(pinjaman_aktif(&connection, "2026-04")
             .expect("aktif")
@@ -1728,14 +1990,29 @@ mod tests {
             .as_str()
             .expect("id")
             .to_owned();
-        let akun_salah = decide_loan(&state, "kepala", &id, "setujui", Some("akun-beban-gaji"))
-            .expect_err("akun beban");
+        let akun_salah = decide_loan(
+            &state,
+            "kepala",
+            None,
+            false,
+            &id,
+            "setujui",
+            Some("akun-beban-gaji"),
+        )
+        .expect_err("akun beban");
         assert_eq!(
             akun_salah.message,
             "Akun pembayaran harus akun aset yang aktif."
         );
-        decide_loan(&state, "kepala", &id, "setujui", None).expect("setujui");
-        decide_loan(&state, "kepala", &id, "batalkan", None).expect("batalkan");
+        decide_loan(&state, "kepala", None, false, &id, "setujui", None).expect("setujui");
+        // Penyetuju tidak boleh membatalkan sendiri (A2-69), kecuali pemutus lain/Superadmin.
+        assert_eq!(
+            decide_loan(&state, "kepala", None, false, &id, "batalkan", None)
+                .expect_err("batal sendiri")
+                .message,
+            PESAN_BATAL_KASBON_SENDIRI
+        );
+        decide_loan(&state, "wakil", None, false, &id, "batalkan", None).expect("batalkan");
         assert_eq!(saldo(&state, "akun-piutang-karyawan"), 0);
         assert_eq!(saldo(&state, "akun-kas"), 0);
     }

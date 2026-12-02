@@ -16,7 +16,7 @@
 //! Aturan murni dieja kembar di `src/lib/validations/tutup-buku.ts` dengan
 //! vektor yang sama.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
 
 use super::{
@@ -202,9 +202,9 @@ fn baris_json(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     }))
 }
 
-/// Potret saldo kanonik saat ini sampai `sampai`, dari jurnal lokal.
-fn saldo_sekarang(state: &DesktopState, sampai: &str) -> Result<String, CommandError> {
-    let neraca = accounting::trial_balance(state, sampai)?;
+/// Potret saldo kanonik saat ini sampai `sampai`, pada koneksi/transaksi aktif.
+fn saldo_sekarang_conn(connection: &Connection, sampai: &str) -> Result<String, CommandError> {
+    let neraca = accounting::trial_balance_conn(connection, sampai)?;
     let akun: Vec<(String, i64, i64)> = neraca["items"]
         .as_array()
         .map(|items| {
@@ -224,7 +224,6 @@ fn saldo_sekarang(state: &DesktopState, sampai: &str) -> Result<String, CommandE
 }
 
 fn baca_tutup(connection: &Connection, id: &str) -> Result<Option<Value>, CommandError> {
-    use rusqlite::OptionalExtension;
     connection
         .query_row(
             &format!("SELECT {KOLOM_TUTUP} FROM keu_tutup_buku WHERE id_tutup = ?;"),
@@ -261,7 +260,7 @@ pub fn status(state: &DesktopState) -> Result<Value, CommandError> {
             let sekarang = match cache.get(&sampai) {
                 Some(nilai) => nilai.clone(),
                 None => {
-                    let nilai = saldo_sekarang(state, &sampai)?;
+                    let nilai = saldo_sekarang_conn(&connection, &sampai)?;
                     cache.insert(sampai, nilai.clone());
                     nilai
                 }
@@ -287,40 +286,27 @@ pub fn close(state: &DesktopState, operator: &str, sampai: &str) -> Result<Value
     let client_id = sync::ensure_client_id(state)?;
     let kode_perangkat = license::current_device_code(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let sampai = validate_tutup(
-        sampai,
-        batas_tutup(&connection)?.as_deref(),
-        &hari_ini(&connection)?,
-    )
-    .map_err(invalid)?;
-    let neraca = accounting::trial_balance(state, &sampai)?;
-    let akun: Vec<(String, i64, i64)> = neraca["items"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .map(|item| {
-                    (
-                        item["id_akun"].as_str().unwrap_or("").to_owned(),
-                        item["debit"].as_i64().unwrap_or(0),
-                        item["kredit"].as_i64().unwrap_or(0),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     let mut bytes = [0u8; 16];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut bytes);
     let id = format!("tb-{}", hex::encode(bytes));
 
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
+    let sampai = validate_tutup(
+        sampai,
+        batas_tutup(&transaction)?.as_deref(),
+        &hari_ini(&transaction)?,
+    )
+    .map_err(invalid)?;
+    let saldo = saldo_sekarang_conn(&transaction, &sampai)?;
     transaction
         .execute(
             "INSERT INTO keu_tutup_buku (
                 id_tutup, sampai_tanggal, dibuat_oleh, kode_perangkat, waktu_perangkat,
                 diterima_cloud, saldo_json, status
              ) VALUES (?, ?, ?, ?, datetime('now', '+7 hours'), NULL, ?, 'Aktif');",
-            params![id, sampai, operator, kode_perangkat, saldo_tutup_json(&akun)],
+            params![id, sampai, operator, kode_perangkat, saldo],
         )
         .map_err(db_error)?;
     let baris = transaction
@@ -341,18 +327,24 @@ pub fn reopen(state: &DesktopState, operator: &str, alasan: &str) -> Result<Valu
     let alasan = validate_alasan_buka(alasan).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let Some(batas) = batas_tutup(&connection)? else {
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
+    let Some(batas) = batas_tutup(&transaction)? else {
         return Err(invalid("Belum ada periode yang ditutup."));
     };
-    let transaction = connection.transaction().map_err(db_error)?;
-    let id: String = transaction
+    let Some(id): Option<String> = transaction
         .query_row(
             "SELECT id_tutup FROM keu_tutup_buku WHERE sampai_tanggal = ? AND status = 'Aktif'
              ORDER BY id_tutup LIMIT 1;",
             params![batas],
             |row| row.get(0),
         )
-        .map_err(db_error)?;
+        .optional()
+        .map_err(db_error)?
+    else {
+        return Err(invalid("Belum ada periode yang ditutup."));
+    };
     let dibuka_pada: String = transaction
         .query_row("SELECT datetime('now', '+7 hours');", [], |row| row.get(0))
         .map_err(db_error)?;
@@ -417,7 +409,7 @@ pub fn review(state: &DesktopState, id_tutup: &str) -> Result<Value, CommandErro
             banding_saldo(pembanding["saldo_json"].as_str().unwrap_or("[]"), &saldo)
         }
         Some("Aktif") => {
-            let hasil = banding_saldo(&saldo, &saldo_sekarang(state, &sampai)?);
+            let hasil = banding_saldo(&saldo, &saldo_sekarang_conn(&connection, &sampai)?);
             if !hasil.is_empty() {
                 let mut statement = connection
                     .prepare(
@@ -447,6 +439,49 @@ pub fn review(state: &DesktopState, id_tutup: &str) -> Result<Value, CommandErro
                     .map_err(db_error)?
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(db_error)?;
+                if jurnal.is_empty() {
+                    // Fallback: jurnal offline yang dicatat sebelum `tutup.created_at`
+                    // (jam perangkat lebih awal) baru tersinkron sesudah tutup buku.
+                    let placeholders = vec!["?"; hasil.len()].join(", ");
+                    let sql = format!(
+                        "SELECT j.id_jurnal, j.tanggal, j.nomor, j.keterangan, j.sumber, j.dibuat_oleh,
+                                j.created_at, COALESCE(SUM(b.debit), 0)
+                         FROM keu_jurnal j
+                         LEFT JOIN keu_jurnal_baris b ON b.id_jurnal = j.id_jurnal
+                         WHERE j.tanggal <= ?
+                           AND EXISTS (
+                               SELECT 1 FROM keu_jurnal_baris b2
+                               WHERE b2.id_jurnal = j.id_jurnal
+                                 AND b2.id_akun IN ({placeholders})
+                           )
+                         GROUP BY j.id_jurnal
+                         ORDER BY j.tanggal DESC, j.created_at DESC, j.id_jurnal
+                         LIMIT 50;"
+                    );
+                    let mut args: Vec<rusqlite::types::Value> =
+                        Vec::with_capacity(1 + hasil.len());
+                    args.push(rusqlite::types::Value::Text(sampai.clone()));
+                    for (id_akun, _, _) in &hasil {
+                        args.push(rusqlite::types::Value::Text(id_akun.clone()));
+                    }
+                    let mut fallback = connection.prepare(&sql).map_err(db_error)?;
+                    jurnal = fallback
+                        .query_map(rusqlite::params_from_iter(args), |row| {
+                            Ok(json!({
+                                "id_jurnal": row.get::<_, String>(0)?,
+                                "tanggal": row.get::<_, String>(1)?,
+                                "nomor": row.get::<_, String>(2)?,
+                                "keterangan": row.get::<_, String>(3)?,
+                                "sumber": row.get::<_, String>(4)?,
+                                "dibuat_oleh": row.get::<_, String>(5)?,
+                                "created_at": row.get::<_, String>(6)?,
+                                "total": row.get::<_, i64>(7)?,
+                            }))
+                        })
+                        .map_err(db_error)?
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(db_error)?;
+                }
             }
             hasil
         }
@@ -549,6 +584,7 @@ pub fn decide(
     id_tutup: &str,
     keputusan: &str,
     catatan: &str,
+    superadmin: bool,
 ) -> Result<Value, CommandError> {
     if !KEPUTUSAN_TUTUP.contains(&keputusan) {
         return Err(invalid("Keputusan tidak dikenal."));
@@ -556,13 +592,21 @@ pub fn decide(
     let catatan = validate_catatan_keputusan(catatan).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let tutup = baca_tutup(&connection, id_tutup)?
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
+    let tutup = baca_tutup(&transaction, id_tutup)?
         .ok_or_else(|| invalid("Tutup buku tidak ditemukan."))?;
     if tutup["status"] != "Menunggu" {
         return Err(invalid("Hanya tutup buku yang menunggu keputusan yang bisa diputuskan."));
     }
-    let pada = waktu_sekarang(&connection)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let pembuat = tutup["dibuat_oleh"].as_str().unwrap_or("").trim();
+    if keputusan == "pakai" && !superadmin && operator.trim().eq_ignore_ascii_case(pembuat) {
+        return Err(invalid(
+            "Tutup buku yang Anda buat sendiri harus diputuskan pakai oleh pemegang izin lain.",
+        ));
+    }
+    let pada = waktu_sekarang(&transaction)?;
     let pernyataan = statement_keputusan(id_tutup, keputusan, operator, &pada, catatan.as_deref())
         .ok_or_else(|| invalid("Keputusan tidak dikenal."))?;
     jalankan_lokal(&transaction, pernyataan)?;
@@ -582,10 +626,10 @@ pub fn decide(
     Ok(json!({ "sukses": true, "batas": batas_tutup(&connection)? }))
 }
 
-/// Tutup ulang tutup buku berlaku yang saldonya berubah: versi lama
-/// `Digantikan`, versi baru dengan saldo sekarang `Aktif`. Keputusan didorong
-/// LEBIH DULU daripada versi baru, sehingga cloud tidak menganggap versi baru
-/// bentrok dengan versi lama.
+/// Tutup ulang tutup buku berlaku yang saldonya berubah: versi lama (termasuk
+/// tutup buku kembar `Aktif` bertanggal sama) menjadi `Digantikan`, versi baru
+/// dengan saldo sekarang `Aktif`. Keputusan didorong LEBIH DULU daripada versi
+/// baru, sehingga cloud tidak menganggap versi baru bentrok dengan versi lama.
 pub fn revise(
     state: &DesktopState,
     operator: &str,
@@ -598,37 +642,59 @@ pub fn revise(
     let client_id = sync::ensure_client_id(state)?;
     let kode_perangkat = license::current_device_code(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let tutup = baca_tutup(&connection, id_tutup)?
+    let mut bytes = [0u8; 16];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut bytes);
+    let id_baru = format!("tb-{}", hex::encode(bytes));
+
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
+    let tutup = baca_tutup(&transaction, id_tutup)?
         .ok_or_else(|| invalid("Tutup buku tidak ditemukan."))?;
     if tutup["status"] != "Aktif" {
         return Err(invalid("Hanya tutup buku yang berlaku yang bisa ditutup ulang."));
     }
     let sampai = tutup["sampai_tanggal"].as_str().unwrap_or("").to_owned();
-    let sekarang = saldo_sekarang(state, &sampai)?;
+    let daftar_aktif: Vec<String> = {
+        let mut stmt = transaction
+            .prepare(
+                "SELECT id_tutup FROM keu_tutup_buku
+                 WHERE sampai_tanggal = ? AND status = 'Aktif'
+                 ORDER BY id_tutup;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![sampai], |row| row.get::<_, String>(0))
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        rows
+    };
+    if !daftar_aktif.iter().any(|id| id == id_tutup) {
+        return Err(invalid("Hanya tutup buku yang berlaku yang bisa ditutup ulang."));
+    }
+    let sekarang = saldo_sekarang_conn(&transaction, &sampai)?;
     if tutup["saldo_json"].as_str() == Some(sekarang.as_str()) {
         return Err(invalid("Saldo periode ini tidak berubah sejak ditutup."));
     }
-    let pada = waktu_sekarang(&connection)?;
-    let mut bytes = [0u8; 16];
-    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut bytes);
-    let id_baru = format!("tb-{}", hex::encode(bytes));
-
-    let transaction = connection.transaction().map_err(db_error)?;
-    let pernyataan = statement_keputusan(id_tutup, "tolak", operator, &pada, Some(&catatan))
-        .ok_or_else(CommandError::internal)?;
-    jalankan_lokal(&transaction, pernyataan)?;
-    sync::enqueue(
-        &transaction,
-        &client_id,
-        "accounting-close",
-        "decide",
-        id_tutup,
-        &json!({
-            "id_tutup": id_tutup, "keputusan": "tolak", "diputuskan_oleh": operator,
-            "diputuskan_pada": pada, "catatan_keputusan": catatan,
-        }),
-        None,
-    )?;
+    let pada = waktu_sekarang(&transaction)?;
+    for id_aktif in &daftar_aktif {
+        let pernyataan = statement_keputusan(id_aktif, "tolak", operator, &pada, Some(&catatan))
+            .ok_or_else(CommandError::internal)?;
+        jalankan_lokal(&transaction, pernyataan)?;
+        sync::enqueue(
+            &transaction,
+            &client_id,
+            "accounting-close",
+            "decide",
+            id_aktif,
+            &json!({
+                "id_tutup": id_aktif, "keputusan": "tolak", "diputuskan_oleh": operator,
+                "diputuskan_pada": pada, "catatan_keputusan": catatan,
+            }),
+            None,
+        )?;
+    }
     transaction
         .execute(
             "INSERT INTO keu_tutup_buku (
@@ -1013,14 +1079,14 @@ mod tests {
         assert_eq!(tinjau["selisih"].as_array().expect("selisih").len(), 2);
 
         assert_eq!(
-            decide(&state, "kepala", "tb-hp", "abaikan", "").expect_err("keputusan asing").message,
+            decide(&state, "kepala", "tb-hp", "abaikan", "", false).expect_err("keputusan asing").message,
             "Keputusan tidak dikenal."
         );
         assert_eq!(
-            decide(&state, "kepala", &berlaku, "pakai", "").expect_err("bukan menunggu").message,
+            decide(&state, "kepala", &berlaku, "pakai", "", false).expect_err("bukan menunggu").message,
             "Hanya tutup buku yang menunggu keputusan yang bisa diputuskan."
         );
-        decide(&state, "kepala", "tb-hp", "pakai", "Sesuai buku kas").expect("pakai");
+        decide(&state, "kepala", "tb-hp", "pakai", "Sesuai buku kas", false).expect("pakai");
         let status_dari = |id: &str| baca_tutup(&connection, id).expect("baca").expect("ada")["status"].clone();
         assert_eq!(status_dari("tb-hp"), json!("Aktif"));
         assert_eq!(status_dari(&berlaku), json!("Digantikan"));

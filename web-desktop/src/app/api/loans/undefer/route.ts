@@ -20,7 +20,7 @@ const bodySchema = z.object({ idTunda: z.string().min(1).max(160) }).strict();
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "loan.manage");
+    const actor = await requireWebPermission(request, "loan.manage");
     await ensureServerDatabaseInitialized();
     const parsed = bodySchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {
@@ -30,7 +30,10 @@ export async function POST(request: NextRequest) {
       );
     }
     return noStoreJson(
-      await undeferLoan(getServerDatabase(), parsed.data.idTunda),
+      await undeferLoan(getServerDatabase(), parsed.data.idTunda, {
+        idKaryawan: actor.idKaryawan ?? null,
+        isSuperadmin: actor.isSuperadmin,
+      }),
     );
   } catch (error) {
     return toApiErrorResponse(error);

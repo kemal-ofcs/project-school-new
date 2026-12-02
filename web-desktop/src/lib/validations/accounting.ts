@@ -180,6 +180,30 @@ export function kolomNeracaSaldo(
     : { debit: 0, kredit: -bersihnya };
 }
 
+/**
+ * Baca nominal rupiah bulat dari input teks UI (A2-87).
+ * Menerima digit polos (`1500000`) atau pemisah ribuan titik (`1.500.000`,
+ * dengan awalan opsional `Rp`). Menolak tanda minus (`-500000`), desimal
+ * (`1500.5` / `1500,50`), karakter non-angka lain, dan angka di atas 13 digit
+ * dengan mengembalikan `0` agar tidak pernah diam-diam mengubah makna nominal.
+ */
+export function parseNominalRupiah(teks: string): number {
+  const bersih = teks
+    .trim()
+    .replace(/^rp\.?\s*/i, "")
+    .replace(/\s+/g, "");
+  if (!bersih) return 0;
+  if (/^\d{1,13}$/.test(bersih)) {
+    const nilai = Number(bersih);
+    return Number.isSafeInteger(nilai) && nilai <= MAKS_NOMINAL ? nilai : 0;
+  }
+  if (/^\d{1,3}(\.\d{3}){1,4}$/.test(bersih)) {
+    const nilai = Number(bersih.replaceAll(".", ""));
+    return Number.isSafeInteger(nilai) && nilai <= MAKS_NOMINAL ? nilai : 0;
+  }
+  return 0;
+}
+
 // ── Akun ────────────────────────────────────────────────────────────────────
 
 export const akunDraftSchema = z
@@ -437,6 +461,13 @@ export function susunPembalik(
   if (panjang(alasanBersih) > MAKS_ALASAN_BATAL) {
     return { ok: false, error: "Alasan pembatalan maksimal 150 karakter." };
   }
+  if (asal.baris.length < 2) {
+    return {
+      ok: false,
+      error:
+        "Data baris jurnal belum lengkap di perangkat ini. Sinkronkan dulu lalu ulangi.",
+    };
+  }
   return {
     ok: true,
     value: {
@@ -478,13 +509,14 @@ export interface BarisLaporan {
 
 function kelompokLaporan(
   akun: readonly AkunSaldo[],
-  kelompok: string,
+  kelompok: KelompokAkun,
 ): { baris: BarisLaporan[]; total: number } {
+  const normalKelompok = saldoNormalBawaan(kelompok);
   let total = 0;
   const baris: BarisLaporan[] = [];
   for (const a of akun) {
     if (a.kelompok !== kelompok) continue;
-    const saldo = saldoAkun(a.saldo_normal as SaldoNormal, a.debit, a.kredit);
+    const saldo = saldoAkun(normalKelompok, a.debit, a.kredit);
     if (saldo === 0) continue;
     total += saldo;
     baris.push({ id_akun: a.id_akun, kode: a.kode, nama: a.nama, saldo });

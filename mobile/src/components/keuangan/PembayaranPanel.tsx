@@ -47,7 +47,7 @@ import {
 } from "@/lib/gateways/billing";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { isMobileRuntime } from "@/lib/runtime/app-runtime";
-import { formatRupiah } from "@/lib/validations/accounting";
+import { formatRupiah, parseNominalRupiah } from "@/lib/validations/accounting";
 import {
   akunBawaanMetode,
   alokasiPembayaran,
@@ -72,8 +72,7 @@ const LENCANA_MERAH =
   "rounded px-1.5 border border-rose-500/30 bg-rose-500/20 text-rose-100";
 
 function bacaNominal(teks: string): number {
-  const digit = teks.replace(/\D/g, "");
-  return digit ? Number(digit) : 0;
+  return parseNominalRupiah(teks);
 }
 
 function Rp({ nilai }: { nilai: number }) {

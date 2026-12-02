@@ -35,7 +35,7 @@ import {
 } from "@/lib/gateways/cicilan";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { nadaStat } from "@/lib/utils/stat-card";
-import { formatRupiah } from "@/lib/validations/accounting";
+import { formatRupiah, parseNominalRupiah } from "@/lib/validations/accounting";
 import {
   bagiPokokBunga,
   besaranCicilan,
@@ -80,10 +80,9 @@ const STATUS_AKTIF: readonly StatusCicilan[] = [
   "Menunggak",
 ];
 
-/** Hanya digit yang dibaca; titik pemisah ribuan boleh diketik. */
+/** Hanya angka rupiah bulat yang dibaca; titik pemisah ribuan boleh diketik. */
 function bacaNominal(teks: string): number {
-  const digit = teks.replace(/\D/g, "");
-  return digit ? Number(digit) : 0;
+  return parseNominalRupiah(teks);
 }
 
 function Rp({ nilai }: { nilai: number }) {
@@ -643,6 +642,7 @@ function KartuKontrak({
               {k.bayar.map((y) => {
                 const bolehBatalIni =
                   bolehBatal &&
+                  k.status !== "Ditutup" &&
                   y.batal === null &&
                   (y.jenis === "Denda" || y.id_bayar === bayarTerakhir);
                 return (

@@ -1,6 +1,9 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import {
+  assertWebLicense,
+  requireWebPermission,
+} from "@/lib/server/auth/authorize";
 import {
   ensureServerDatabaseInitialized,
   getServerDatabase,
@@ -22,6 +25,7 @@ export async function POST(request: NextRequest) {
     assertSameOriginMutation(request);
     await requireWebPermission(request, "accounting.view");
     await ensureServerDatabaseInitialized();
+    await assertWebLicense(request, "accounting.close");
     const parsed = bodySchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {
       return noStoreJson(

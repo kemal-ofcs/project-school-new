@@ -2411,15 +2411,13 @@ pub async fn desktop_create_payroll_run(
     let components = load_payroll_components(&conn)?;
     let tax_rules = load_tax_rules(&conn, &period_end)?;
     let bpjs_rules = load_bpjs_rules(&conn, &period_end)?;
-    let kasbon_aktif =
-        loan::pinjaman_aktif(&conn, &period_start.chars().take(7).collect::<String>())?;
     let rapel_menunggu = rapel::rapel_menunggu(&conn)?;
     let tidak_tetap = load_status_tidak_tetap(&conn)?;
     let pembanding_per_orang = load_pembanding(&conn, &period_start)?;
     let masa_run = pajak::masa(&period_start);
 
-    // A2-55: kunci transaksi tulis IMMEDIATE sebelum cek idempotensi & irisan periode
-    // agar dua panggilan paralel tidak membuat batch ganda/beririsan.
+    // A2-55 & A2-72: kunci transaksi tulis IMMEDIATE sebelum cek idempotensi,
+    // irisan periode, dan pembacaan kasbon aktif agar potongan tidak balapan.
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|_| CommandError::internal())?;
@@ -2474,6 +2472,9 @@ pub async fn desktop_create_payroll_run(
             pesan_run_beririsan(&id, &start, &end),
         ));
     }
+
+    let kasbon_aktif =
+        loan::pinjaman_aktif(&tx, &period_start.chars().take(7).collect::<String>())?;
 
     let run_id = new_payroll_id(&format!("PR-{}", period_start.replace('-', "")));
     let now = iso_now_tx(&tx);

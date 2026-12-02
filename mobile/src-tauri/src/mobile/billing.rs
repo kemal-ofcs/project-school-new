@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -989,7 +989,9 @@ pub fn save_jenis(state: &MobileState, draft: Value) -> Result<Value, CommandErr
     let valid = validate_jenis_tagihan(&draft).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let akun_sah: bool = transaction
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM keu_akun WHERE id_akun = ? AND kelompok = 'Pendapatan' AND is_aktif = 1);",
@@ -1070,7 +1072,19 @@ pub fn save_tarif(state: &MobileState, draft: Value) -> Result<Value, CommandErr
     let valid = validate_tarif(&draft).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
+    let ada_jenis: bool = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM keu_jenis_tagihan WHERE id_jenis_tagihan = ?);",
+            params![valid.id_jenis_tagihan],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    if !ada_jenis {
+        return Err(invalid("Jenis tagihan tidak ditemukan."));
+    }
     let id = bersih(&draft.id_tarif).unwrap_or_else(|| new_id("trf-"));
     // Keunikan dijaga aplikasi, bukan UNIQUE: dua perangkat offline boleh
     // membuat tarif yang sama tanpa membuat push macet permanen.
@@ -1125,7 +1139,9 @@ pub fn save_tarif(state: &MobileState, draft: Value) -> Result<Value, CommandErr
 pub fn delete_tarif(state: &MobileState, id_tarif: &str) -> Result<Value, CommandError> {
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let dihapus = transaction
         .execute(
             "DELETE FROM keu_tarif_tagihan WHERE id_tarif = ?;",
@@ -1174,7 +1190,9 @@ pub fn save_keringanan(
     let valid = validate_keringanan(&draft).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let ada_siswa: bool = transaction
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM siswa_data WHERE id_siswa = ?);",
@@ -1184,6 +1202,21 @@ pub fn save_keringanan(
         .map_err(db_error)?;
     if !ada_siswa {
         return Err(invalid("Siswa tidak ditemukan."));
+    }
+    let periodik: String = transaction
+        .query_row(
+            "SELECT periodik FROM keu_jenis_tagihan WHERE id_jenis_tagihan = ?;",
+            params![valid.id_jenis_tagihan],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_error)?
+        .ok_or_else(|| invalid("Jenis tagihan tidak ditemukan."))?;
+    if let Some(mulai) = valid.periode_mulai.as_deref() {
+        validate_periode_tagihan(&periodik, mulai).map_err(invalid)?;
+    }
+    if let Some(selesai) = valid.periode_selesai.as_deref() {
+        validate_periode_tagihan(&periodik, selesai).map_err(invalid)?;
     }
     let id = bersih(&draft.id_keringanan).unwrap_or_else(|| new_id("krg-"));
     transaction
@@ -1435,9 +1468,24 @@ pub fn issue(
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let (jenis, periode, calon) = susun_calon(&transaction, id_jenis, periode, unit, id_rombel)?;
+    let akun_sah: bool = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM keu_akun WHERE id_akun = ? AND kelompok = 'Pendapatan' AND is_aktif = 1);",
+            params![jenis.id_akun_pendapatan],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    if !akun_sah {
+        return Err(invalid("Akun pendapatan harus akun Pendapatan yang aktif."));
+    }
     let tanggal = hari_ini(&transaction)?;
+    // Cermin `services/billing.ts::issue`: tolak penerbitan pada periode tertutup
+    // bahkan ketika semua tagihan bernilai bersih Rp0 (A2-84).
+    super::tutup_buku::assert_periode_terbuka(&transaction, &tanggal)?;
     let mut terbit = 0usize;
     for item in calon.iter().filter(|c| !c.sudah_ada) {
         let id = id_tagihan(&jenis.id, &item.id_siswa, &periode);
@@ -1533,16 +1581,19 @@ pub fn cancel(
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
-    let (nama_siswa, nama_tagihan, periode): (String, String, String) = transaction
-        .query_row(
-            "SELECT nama_siswa, nama_tagihan, periode FROM keu_tagihan WHERE id_tagihan = ?;",
-            params![id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()
-        .map_err(db_error)?
-        .ok_or_else(|| invalid("Tagihan tidak ditemukan."))?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
+    let (nama_siswa, nama_tagihan, periode, nominal, potongan): (String, String, String, i64, i64) =
+        transaction
+            .query_row(
+                "SELECT nama_siswa, nama_tagihan, periode, nominal, potongan FROM keu_tagihan WHERE id_tagihan = ?;",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .optional()
+            .map_err(db_error)?
+            .ok_or_else(|| invalid("Tagihan tidak ditemukan."))?;
     let dibayar: i64 = transaction
         .query_row(
             &format!("SELECT COALESCE(SUM(dibayar), 0) FROM ({DIBAYAR_SQL}) WHERE id_tagihan = ?;"),
@@ -1565,14 +1616,25 @@ pub fn cancel(
     if ditulis == 0 {
         return Err(invalid("Tagihan ini sudah dibatalkan."));
     }
-    accounting::balik_jurnal_tx(
-        &transaction,
-        state,
-        &client_id,
-        &id_jurnal_tagihan(id),
-        format!("Pembatalan {nama_tagihan} {periode} {nama_siswa}: {alasan}"),
-        operator,
-    )?;
+    if nominal - potongan > 0 {
+        accounting::balik_jurnal_wajib_tx(
+            &transaction,
+            state,
+            &client_id,
+            &id_jurnal_tagihan(id),
+            format!("Pembatalan {nama_tagihan} {periode} {nama_siswa}: {alasan}"),
+            operator,
+        )?;
+    } else {
+        accounting::balik_jurnal_tx(
+            &transaction,
+            state,
+            &client_id,
+            &id_jurnal_tagihan(id),
+            format!("Pembatalan {nama_tagihan} {periode} {nama_siswa}: {alasan}"),
+            operator,
+        )?;
+    }
     let payload = satu_json(
         &transaction,
         "SELECT id_tagihan, alasan, dibatalkan_oleh, created_at FROM keu_tagihan_batal WHERE id_tagihan = ?;",
@@ -2222,6 +2284,11 @@ fn catat_pembayaran_tx(
             sisa: row["sisa"].as_i64().unwrap_or(0),
         })
         .collect();
+    if valid.metode != "Titipan" && !valid.id_tagihan.is_empty() && terbuka.is_empty() {
+        return Err(invalid(
+            "Tagihan yang dipilih sudah lunas, dibatalkan, atau tidak cocok. Muat ulang data siswa lalu ulangi.",
+        ));
+    }
     let (alokasi, ke_titipan) = alokasi_pembayaran(&terbuka, valid.total);
     if valid.metode == "Titipan" {
         if ke_titipan > 0 {
@@ -2357,7 +2424,9 @@ pub fn pay(state: &MobileState, operator: &str, draft: Value) -> Result<Value, C
     let valid = validate_pembayaran(&draft).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let hasil = catat_pembayaran_tx(&transaction, state, &client_id, operator, &valid)?;
     transaction.commit().map_err(db_error)?;
     Ok(hasil)
@@ -2398,7 +2467,7 @@ fn batal_pembayaran_tx(
     if ditulis == 0 {
         return Err(invalid("Kuitansi ini sudah dibatalkan."));
     }
-    accounting::balik_jurnal_tx(
+    accounting::balik_jurnal_wajib_tx(
         transaction,
         state,
         client_id,
@@ -2434,17 +2503,23 @@ pub const PESAN_TITIPAN_TERPAKAI: &str =
 /// bersama kuitansinya: saldo titipan siswa akan minus. "Pindahkan ke
 /// titipan" tidak lewat sini karena penggantinya mengembalikan saldo itu.
 fn assert_titipan_utuh(transaction: &Transaction<'_>, id: &str) -> Result<(), CommandError> {
-    let (id_siswa, masuk_titipan): (Option<String>, i64) = transaction
+    let (id_siswa, batal, masuk_titipan): (Option<String>, bool, i64) = transaction
         .query_row(
-            "SELECT p.id_siswa, COALESCE(SUM(CASE WHEN a.id_tagihan IS NULL THEN a.nominal END), 0)
+            "SELECT p.id_siswa,
+                    pb.id_pembayaran IS NOT NULL,
+                    COALESCE(SUM(CASE WHEN a.id_tagihan IS NULL THEN a.nominal END), 0)
              FROM keu_pembayaran p
+             LEFT JOIN keu_pembayaran_batal pb ON pb.id_pembayaran = p.id_pembayaran
              LEFT JOIN keu_pembayaran_alokasi a ON a.id_pembayaran = p.id_pembayaran
              WHERE p.id_pembayaran = ?;",
             params![id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .map_err(db_error)?;
     if let Some(id_siswa) = id_siswa {
+        if batal {
+            return Err(invalid("Kuitansi ini sudah dibatalkan."));
+        }
         if masuk_titipan > 0 && masuk_titipan > saldo_titipan(transaction, &id_siswa)? {
             return Err(invalid(PESAN_TITIPAN_TERPAKAI));
         }
@@ -2461,6 +2536,7 @@ pub const PENCATAT_PEMBAYARAN_SQL: &str = "SELECT dibuat_oleh AS pencatat FROM k
 pub const PENCATAT_TAGIHAN_SQL: &str = "SELECT dibuat_oleh AS pencatat FROM keu_tagihan WHERE id_tagihan = ? LIMIT 1;";
 pub const PENCATAT_BAYAR_CICILAN_SQL: &str = "SELECT dicatat_oleh AS pencatat FROM keu_cicilan_bayar WHERE id_bayar = ? LIMIT 1;";
 pub const PENCATAT_MUTASI_INVENTARIS_SQL: &str = "SELECT dicatat_oleh AS pencatat FROM inventory_mutasi WHERE id_mutasi = ? LIMIT 1;";
+pub const PENCATAT_JURNAL_SQL: &str = "SELECT dibuat_oleh AS pencatat FROM keu_jurnal WHERE id_jurnal = ? LIMIT 1;";
 pub const PENCATAT_BAYAR_PMB_SQL: &str = "SELECT dibayar_dicatat_oleh AS pencatat FROM pmb_pendaftar WHERE id_pendaftar = ? LIMIT 1;";
 
 /// Pembatalan oleh orang yang sama dengan pencatatnya ditolak, kecuali
@@ -2507,7 +2583,9 @@ pub fn cancel_payment(
     let alasan = validasi_alasan_batal(alasan)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     assert_titipan_utuh(&transaction, id)?;
     batal_pembayaran_tx(&transaction, state, &client_id, operator, id, alasan)?;
     transaction.commit().map_err(db_error)?;
@@ -2526,7 +2604,9 @@ pub fn move_to_deposit(
     let alasan = validasi_alasan_batal(alasan)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let metode: Option<String> = transaction
         .query_row(
             "SELECT metode FROM keu_pembayaran WHERE id_pembayaran = ?;",
@@ -3043,7 +3123,7 @@ pub fn cloud_payment_statements(
     let total = kuitansi
         .get("total")
         .and_then(Value::as_i64)
-        .filter(|value| *value > 0)?;
+        .filter(|value| *value > 0 && *value <= MAKS_NOMINAL_TAGIHAN)?;
     if id.is_empty() {
         return None;
     }
@@ -3074,8 +3154,8 @@ pub fn cloud_payment_statements(
         let nominal = item
             .get("nominal")
             .and_then(Value::as_i64)
-            .filter(|value| *value > 0)?;
-        jumlah += nominal;
+            .filter(|value| *value > 0 && *value <= MAKS_NOMINAL_TAGIHAN)?;
+        jumlah = jumlah.checked_add(nominal)?;
         statements.push((
             CLOUD_INSERT_ALLOCATION_SQL,
             vec![

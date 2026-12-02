@@ -149,7 +149,7 @@
     "nama": "Pendapatan Lain-lain",
     "kelompok": "Pendapatan",
     "saldo_normal": "Kredit",
-    "sistem": false
+    "sistem": true
   },
   {
     "id_akun": "akun-beban-gaji",
@@ -213,7 +213,7 @@
     "nama": "Beban Reimbursement",
     "kelompok": "Beban",
     "saldo_normal": "Debit",
-    "sistem": false
+    "sistem": true
   },
   {
     "id_akun": "akun-beban-lain",

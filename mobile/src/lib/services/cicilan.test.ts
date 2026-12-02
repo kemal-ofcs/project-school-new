@@ -38,8 +38,13 @@ import {
 } from "@/lib/validations/cicilan";
 
 mock.module("server-only", () => ({}));
-const { sidikSyarat, listCicilan, catatBayarCicilan, batalBayarCicilan } =
-  await import("@/lib/services/cicilan");
+const {
+  sidikSyarat,
+  listCicilan,
+  closeCicilan,
+  catatBayarCicilan,
+  batalBayarCicilan,
+} = await import("@/lib/services/cicilan");
 const { decidePengajuan, listPengajuan, receivePengajuan, savePengajuan } =
   await import("@/lib/services/inventory-pengajuan");
 const { cancelMutation, journalPost } = await import(
@@ -595,5 +600,13 @@ describe("alur kontrak cicilan (Web)", () => {
     k = (await listCicilan(client)).kontrak[0];
     expect(k?.tertutup).toBe(2_000_000);
     expect(k?.bayar[1]?.batal?.alasan).toBe("Salah nominal");
+
+    // A2-74: setelah kontrak ditutup, pembayaran tersisa tidak bisa dibatalkan.
+    await closeCicilan(client, "kepala", idC, "Kontrak selesai dini");
+    await expect(
+      batalBayarCicilan(client, "kepala", dp.id_bayar, "Coba batal"),
+    ).rejects.toThrow(
+      "Kontrak sudah ditutup; pembayaran tidak bisa dibatalkan.",
+    );
   });
 });

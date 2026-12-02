@@ -134,9 +134,12 @@ describe("kasbon Web terhadap skema cloud asli", () => {
       "write",
     );
 
-    // Potongan di draf yang belum dibayar menahan pembatalan.
+    // Penyetuju sendiri dilarang membatalkan (A2-69); pemutus lain tetap tertahan potongan draf.
     await expect(
       decideLoan(client, "kepala", id, "batalkan", null),
+    ).rejects.toThrow("Pembatalan pencairan kasbon");
+    await expect(
+      decideLoan(client, "wakil", id, "batalkan", null),
     ).rejects.toThrow(PESAN_BATAL_DIPOTONG_GAJI);
 
     // Draf yang belum dibayar mengurangi sisa efektif.
@@ -164,7 +167,7 @@ describe("kasbon Web terhadap skema cloud asli", () => {
     expect(items[0]?.potongan_tertunda).toBe(0);
 
     await expect(
-      decideLoan(client, "kepala", id, "batalkan", null),
+      decideLoan(client, "wakil", id, "batalkan", null),
     ).rejects.toThrow("Pinjaman yang sudah diangsur tidak bisa dibatalkan.");
 
     await deferLoan(client, "bendahara", id, "2026-03", "Sakit");
@@ -192,5 +195,113 @@ describe("kasbon Web terhadap skema cloud asli", () => {
         mulai_potong: "2026-01",
       }),
     ).rejects.toThrow("Karyawan tidak ditemukan.");
+  });
+
+  test("A2-68/A2-69/A2-72/A2-80/A2-81/A2-87: edit diajukan_oleh, SoD, nonaktif, JSON korup, PAID guard, ringkas detail", async () => {
+    await client.execute(
+      `INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, id_shift, jenis_personil, status_aktif)
+       VALUES ('K-NON', 'K-NON', 'Nonaktif', 'TU', 1, 'Pegawai', 'Nonaktif');`,
+    );
+    // A2-80: karyawan nonaktif ditolak saat pengajuan.
+    await expect(
+      saveLoan(client, "bendahara", {
+        id_karyawan: "K-NON",
+        pokok: 100_000,
+        cicilan: 50_000,
+        mulai_potong: "2026-01",
+      }),
+    ).rejects.toThrow("nonaktif");
+
+    // A2-68: pengubah terakhir dicatat sebagai diajukan_oleh, tidak bisa self-approve.
+    const { id_pinjaman: id } = await saveLoan(client, "admin_a", {
+      id_karyawan: "K-01",
+      pokok: 200_000,
+      cicilan: 100_000,
+      mulai_potong: "2026-05",
+    });
+    await saveLoan(client, "bendahara_b", {
+      id_pinjaman: id,
+      id_karyawan: "K-01",
+      pokok: 500_000,
+      cicilan: 250_000,
+      mulai_potong: "2026-05",
+    });
+    await expect(
+      decideLoan(client, "bendahara_b", id, "setujui", null),
+    ).rejects.toThrow("disetujui orang lain");
+    await decideLoan(client, "kepala", id, "setujui", null);
+
+    // A2-87: loanDetail langsung membawa ringkas akurat.
+    const { loanDetail } = await import("@/lib/services/loan");
+    const detail = await loanDetail(client, id);
+    expect(detail.ringkas).toEqual({
+      terbayar: 0,
+      sisa: 500_000,
+      potongan_tertunda: 0,
+      lebih_potong: false,
+    });
+
+    // A2-69: peminjam tidak boleh melunasi atau menunda kasbonnya sendiri.
+    await expect(
+      payOffLoan(client, "budi", id, 100_000, null, {
+        idKaryawan: "K-01",
+        isSuperadmin: false,
+      }),
+    ).rejects.toThrow("dikelola (pelunasan/penundaan) oleh orang lain");
+    await expect(
+      deferLoan(client, "budi", id, "2026-06", null, {
+        idKaryawan: "K-01",
+        isSuperadmin: false,
+      }),
+    ).rejects.toThrow("dikelola (pelunasan/penundaan) oleh orang lain");
+
+    // A2-80: tunda sebelum mulai_potong atau duplikat ditolak.
+    await expect(
+      deferLoan(client, "bendahara", id, "2026-04", null),
+    ).rejects.toThrow("sebelum bulan mulai potong");
+    await deferLoan(client, "bendahara", id, "2026-06", "Izin");
+    await expect(
+      deferLoan(client, "bendahara", id, "2026-06", "Ulang"),
+    ).rejects.toThrow("sudah ditunda");
+
+    // A2-81: breakdown_snapshot rusak tidak meruntuhkan listLoans.
+    await client.batch(
+      [
+        `INSERT INTO payroll_runs (id, idempotency_key, period_start, period_end, status,
+           total_gross_payout, total_net_payout, total_employees, created_by, created_at, updated_at)
+         VALUES ('PR-KORUP', 'k-korup', '2026-07-01', '2026-07-31', 'DRAFT', 1000000, 1000000, 1, 'a', 'x', 'x');`,
+        `INSERT INTO payroll_items (id, payroll_run_id, id_karyawan, nama_karyawan, divisi,
+           total_regular_hours, total_overtime_hours, total_overtime_index, rate_per_hour,
+           basic_salary, overtime_salary, gross_salary, total_allowances, total_deductions,
+           bpjs_employee_total, bpjs_company_total, pph21_amount, net_salary, breakdown_snapshot, created_at)
+         VALUES ('PR-KORUP-1', 'PR-KORUP', 'K-01', 'Budi', 'TU', 160, 0, 0, 10000,
+           1000000, 0, 1000000, 0, 0, 0, 0, 0, 1000000, '{invalid-json', 'x');`,
+      ],
+      "write",
+    );
+    expect((await listLoans(client)).items.length).toBeGreaterThan(0);
+
+    // A2-72: transisi PAID gagal jika kasbon sudah dilunasi melebihi sisa.
+    await client.batch(
+      [
+        `INSERT INTO payroll_runs (id, idempotency_key, period_start, period_end, status,
+           total_gross_payout, total_net_payout, total_employees, created_by, created_at, updated_at)
+         VALUES ('PR-OVER', 'k-over', '2026-08-01', '2026-08-31', 'APPROVED', 5000000, 4400000, 1, 'a', 'x', 'x');`,
+        `INSERT INTO payroll_items (id, payroll_run_id, id_karyawan, nama_karyawan, divisi,
+           total_regular_hours, total_overtime_hours, total_overtime_index, rate_per_hour,
+           basic_salary, overtime_salary, gross_salary, total_allowances, total_deductions,
+           bpjs_employee_total, bpjs_company_total, pph21_amount, net_salary, breakdown_snapshot, created_at)
+         VALUES ('PR-OVER-1', 'PR-OVER', 'K-01', 'Budi', 'TU', 160, 0, 0, 30000,
+           5000000, 0, 5000000, 0, 600000, 0, 0, 0, 4400000,
+           '{"kasbon":[{"id_pinjaman":"${id}","jumlah":600000}]}', 'x');`,
+      ],
+      "write",
+    );
+    const txOver = await client.transaction("write");
+    await expect(
+      catatPembayaranPayrollTx(txOver, "PR-OVER", "akun-kas", "kepala"),
+    ).rejects.toThrow("lebih kecil daripada potongan gaji");
+    await txOver.rollback();
+    txOver.close();
   });
 });

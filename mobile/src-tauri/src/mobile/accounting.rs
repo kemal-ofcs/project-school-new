@@ -18,7 +18,7 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -55,6 +55,7 @@ pub struct AkunBawaan {
     pub kode: String,
     pub nama: String,
     pub kelompok: String,
+    #[allow(dead_code)]
     pub saldo_normal: String,
     pub sistem: bool,
 }
@@ -220,6 +221,7 @@ pub struct AkunValid {
     pub kode: String,
     pub nama: String,
     pub kelompok: String,
+    #[allow(dead_code)]
     pub saldo_normal: String,
     pub is_aktif: bool,
 }
@@ -257,6 +259,7 @@ pub fn validate_akun(draft: &AkunDraft) -> Result<AkunValid, String> {
 
 pub struct AkunLama {
     pub kelompok: String,
+    #[allow(dead_code)]
     pub saldo_normal: String,
     pub sistem: bool,
     pub punya_jurnal: bool,
@@ -456,6 +459,11 @@ pub fn susun_pembalik(asal: &JurnalAsal, alasan: &str) -> Result<Pembalik, Strin
     if panjang(alasan) > MAKS_ALASAN_BATAL {
         return Err("Alasan pembatalan maksimal 150 karakter.".into());
     }
+    if asal.baris.len() < 2 {
+        return Err(
+            "Data baris jurnal belum lengkap di perangkat ini. Sinkronkan dulu lalu ulangi.".into(),
+        );
+    }
     Ok(Pembalik {
         id_jurnal: id_pembalik(&asal.id_jurnal),
         keterangan: format!("Pembatalan {}: {alasan}", asal.nomor),
@@ -559,7 +567,9 @@ pub fn save_account(state: &MobileState, draft: Value) -> Result<Value, CommandE
     let client_id = sync::ensure_client_id(state)?;
 
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
 
     let id_akun = match bersih(&draft.id_akun) {
         Some(id) => {
@@ -575,13 +585,23 @@ pub fn save_account(state: &MobileState, draft: Value) -> Result<Value, CommandE
             if lama.2 {
                 return Err(invalid("Akun ini sudah dihapus."));
             }
-            let punya_jurnal: bool = transaction
+            let (punya_jurnal, dirujuk_aktif): (bool, bool) = transaction
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM keu_jurnal_baris WHERE id_akun = ?);",
+                    "SELECT
+                        (EXISTS(SELECT 1 FROM keu_jurnal_baris WHERE id_akun = ?1)
+                         OR EXISTS(SELECT 1 FROM keu_jenis_tagihan WHERE id_akun_pendapatan = ?1)
+                         OR EXISTS(SELECT 1 FROM keu_cicilan WHERE ?1 IN (id_akun_utang, id_akun_bunga, id_akun_denda))),
+                        (EXISTS(SELECT 1 FROM keu_jenis_tagihan WHERE id_akun_pendapatan = ?1 AND is_aktif = 1)
+                         OR EXISTS(SELECT 1 FROM keu_cicilan WHERE ?1 IN (id_akun_utang, id_akun_bunga, id_akun_denda) AND ditutup_pada IS NULL));",
                     params![id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .map_err(db_error)?;
+            if !valid.is_aktif && dirujuk_aktif {
+                return Err(invalid(
+                    "Akun masih dipakai jenis tagihan atau kontrak cicilan aktif, tidak bisa dinonaktifkan.",
+                ));
+            }
             aturan_ubah_akun(
                 &AkunLama {
                     kelompok: lama.0,
@@ -660,7 +680,9 @@ pub fn delete_account(state: &MobileState, id_akun: &str) -> Result<Value, Comma
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
 
     let (dihapus, bisa): (bool, bool) = transaction
         .query_row(
@@ -895,7 +917,9 @@ pub fn post_journal(
     let client_id = sync::ensure_client_id(state)?;
 
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let hari_ini: String = transaction
         .query_row("SELECT date('now', '+7 hours');", [], |row| row.get(0))
         .map_err(db_error)?;
@@ -967,13 +991,14 @@ fn load_baris(connection: &Connection, id_jurnal: &str) -> Result<Vec<BarisTulis
 /// pemeriksaan `sumber` milik `susun_pembalik`: modul sumbernya yang sudah
 /// memutuskan pembatalan itu sah. Bertanggal hari pembatalan (WIB). Bila
 /// pembaliknya sudah ada, tidak menulis apa pun.
-pub fn balik_jurnal_tx(
+fn balik_jurnal_inner(
     transaction: &Transaction<'_>,
     state: &MobileState,
     client_id: &str,
     id_jurnal: &str,
     keterangan: String,
     dibuat_oleh: &str,
+    wajib: bool,
 ) -> Result<(), CommandError> {
     let ada: bool = transaction
         .query_row(
@@ -983,6 +1008,11 @@ pub fn balik_jurnal_tx(
         )
         .map_err(db_error)?;
     if !ada {
+        if wajib {
+            return Err(invalid(
+                "Data jurnal asal belum tersedia di perangkat ini. Sinkronkan dulu lalu ulangi.",
+            ));
+        }
         return Ok(());
     }
     let baris: Vec<BarisTulis> = load_baris(transaction, id_jurnal)?
@@ -994,6 +1024,11 @@ pub fn balik_jurnal_tx(
             ..item
         })
         .collect();
+    if baris.len() < 2 {
+        return Err(invalid(
+            "Data baris jurnal belum lengkap di perangkat ini. Sinkronkan dulu lalu ulangi.",
+        ));
+    }
     let hari_ini: String = transaction
         .query_row("SELECT date('now', '+7 hours');", [], |row| row.get(0))
         .map_err(db_error)?;
@@ -1013,6 +1048,49 @@ pub fn balik_jurnal_tx(
         &baris,
     )?;
     Ok(())
+}
+
+/// Jurnal pembalik untuk jurnal modul yang opsional (mis. mutasi inventaris
+/// yang belum tentu sudah dijurnal). Tetap menolak bila header ada tanpa baris.
+pub fn balik_jurnal_tx(
+    transaction: &Transaction<'_>,
+    state: &MobileState,
+    client_id: &str,
+    id_jurnal: &str,
+    keterangan: String,
+    dibuat_oleh: &str,
+) -> Result<(), CommandError> {
+    balik_jurnal_inner(
+        transaction,
+        state,
+        client_id,
+        id_jurnal,
+        keterangan,
+        dibuat_oleh,
+        false,
+    )
+}
+
+/// Jurnal pembalik untuk transaksi yang WAJIB punya jurnal asal (kasbon cair,
+/// kuitansi pembayaran, tagihan bersih > 0, bayar cicilan). Menolak jika jurnal
+/// asal belum tersedia di SQLite lokal agar pembatalan tidak tanpa pembalik.
+pub fn balik_jurnal_wajib_tx(
+    transaction: &Transaction<'_>,
+    state: &MobileState,
+    client_id: &str,
+    id_jurnal: &str,
+    keterangan: String,
+    dibuat_oleh: &str,
+) -> Result<(), CommandError> {
+    balik_jurnal_inner(
+        transaction,
+        state,
+        client_id,
+        id_jurnal,
+        keterangan,
+        dibuat_oleh,
+        true,
+    )
 }
 
 /// Akun pembayaran (Kas, Bank, atau akun kas lain buatan sekolah) wajib akun
@@ -1039,7 +1117,9 @@ pub fn reverse_journal(
 ) -> Result<Value, CommandError> {
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
 
     let (nomor, sumber): (String, String) = transaction
         .query_row(
@@ -1316,13 +1396,11 @@ pub fn ledger(
     }))
 }
 
-/// Neraca saldo per tanggal. Hanya baris yang headernya sudah ada yang
-/// dihitung (JOIN), karena snapshot per tabel bisa membawa baris lebih dulu.
-pub fn trial_balance(state: &MobileState, sampai: &str) -> Result<Value, CommandError> {
+/// Neraca saldo per tanggal pada koneksi/transaksi aktif.
+pub fn trial_balance_conn(connection: &Connection, sampai: &str) -> Result<Value, CommandError> {
     if !super::inventory::is_valid_date(sampai) {
         return Err(invalid("Tanggal tidak valid."));
     }
-    let connection = storage::database(&state.data_dir)?;
     let mut statement = connection
         .prepare(&format!(
             "SELECT a.id_akun, a.kode, a.nama, a.kelompok, a.saldo_normal, a.is_aktif,
@@ -1383,6 +1461,13 @@ pub fn trial_balance(state: &MobileState, sampai: &str) -> Result<Value, Command
     }))
 }
 
+/// Neraca saldo per tanggal. Hanya baris yang headernya sudah ada yang
+/// dihitung (JOIN), karena snapshot per tabel bisa membawa baris lebih dulu.
+pub fn trial_balance(state: &MobileState, sampai: &str) -> Result<Value, CommandError> {
+    let connection = storage::database(&state.data_dir)?;
+    trial_balance_conn(&connection, sampai)
+}
+
 // ── Laporan keuangan ISAK 35 (Fase K4a) ─────────────────────────────────────
 
 /// Satu akun beserta jumlah debit dan kredit dalam rentang laporan.
@@ -1392,29 +1477,34 @@ pub struct AkunSaldo {
     pub kode: String,
     pub nama: String,
     pub kelompok: String,
+    #[allow(dead_code)]
     pub saldo_normal: String,
     pub debit: i64,
     pub kredit: i64,
 }
 
-fn baris_laporan(akun: &AkunSaldo) -> Value {
+fn baris_laporan(akun: &AkunSaldo, saldo: i64) -> Value {
     json!({
         "id_akun": akun.id_akun,
         "kode": akun.kode,
         "nama": akun.nama,
-        "saldo": saldo_akun(&akun.saldo_normal, akun.debit, akun.kredit),
+        "saldo": saldo,
     })
 }
 
 fn kelompok_laporan(akun: &[AkunSaldo], kelompok: &str) -> (Vec<Value>, i64) {
+    let normal_kelompok = saldo_normal_bawaan(kelompok);
     let mut total = 0;
     let baris = akun
         .iter()
         .filter(|a| a.kelompok == kelompok)
-        .filter(|a| saldo_akun(&a.saldo_normal, a.debit, a.kredit) != 0)
-        .map(|a| {
-            total += saldo_akun(&a.saldo_normal, a.debit, a.kredit);
-            baris_laporan(a)
+        .filter_map(|a| {
+            let saldo = saldo_akun(normal_kelompok, a.debit, a.kredit);
+            if saldo == 0 {
+                return None;
+            }
+            total += saldo;
+            Some(baris_laporan(a, saldo))
         })
         .collect();
     (baris, total)
@@ -1595,16 +1685,21 @@ pub fn report_cashflow(
     let connection = storage::database(&state.data_dir)?;
     let mut nama_akun = Vec::new();
     for id in &akun {
-        let baris: Option<(String, String, String)> = connection
+        let baris: Option<(String, String, String, String)> = connection
             .query_row(
-                "SELECT kode, nama, kelompok FROM keu_akun WHERE id_akun = ?;",
+                "SELECT kode, nama, kelompok, saldo_normal FROM keu_akun WHERE id_akun = ?;",
                 params![id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()
             .map_err(db_error)?;
         match baris {
-            Some((kode, nama, kelompok)) if kelompok == "Aset" => {
+            Some((kode, nama, kelompok, saldo_normal)) if kelompok == "Aset" => {
+                if saldo_normal != "Debit" {
+                    return Err(invalid(
+                        "Akun kas harus bersaldo normal debit (bukan akun kontra).",
+                    ));
+                }
                 nama_akun.push(json!({ "id_akun": id, "kode": kode, "nama": nama }));
             }
             _ => return Err(invalid("Akun kas harus akun aset.")),
@@ -1696,12 +1791,19 @@ pub fn cloud_account_values(row: &Value, entity_key: &str) -> Option<Vec<Value>>
     if id.is_empty() {
         return None;
     }
-    let dihapus_pada = payload_text(row, "dihapus_pada");
-    let is_aktif = match row.get("is_aktif").and_then(Value::as_i64) {
+    let mut dihapus_pada = payload_text(row, "dihapus_pada");
+    let mut is_aktif = match row.get("is_aktif").and_then(Value::as_i64) {
         _ if dihapus_pada.is_some() => 0,
         Some(0) => 0,
         _ => 1,
     };
+    if let Some(sistem) = akun_bawaan().iter().find(|a| a.sistem && a.id_akun == id) {
+        if kelompok != sistem.kelompok || saldo_normal != sistem.saldo_normal {
+            return None;
+        }
+        dihapus_pada = None;
+        is_aktif = 1;
+    }
     Some(vec![
         json!(id),
         json!(kode),
@@ -1780,11 +1882,16 @@ pub fn cloud_journal_statements(
         let id_akun = payload_text(item, "id_akun")?;
         let debit = item.get("debit").and_then(Value::as_i64)?;
         let kredit = item.get("kredit").and_then(Value::as_i64)?;
-        if debit < 0 || kredit < 0 || (debit > 0) == (kredit > 0) {
+        if debit < 0
+            || kredit < 0
+            || debit > MAKS_NOMINAL
+            || kredit > MAKS_NOMINAL
+            || (debit > 0) == (kredit > 0)
+        {
             return None;
         }
-        total_debit += debit;
-        total_kredit += kredit;
+        total_debit = total_debit.checked_add(debit)?;
+        total_kredit = total_kredit.checked_add(kredit)?;
         statements.push((
             CLOUD_INSERT_JOURNAL_ROW_SQL,
             vec![
@@ -1875,8 +1982,10 @@ mod tests {
         let akun = akun_bawaan();
         assert_eq!(akun.len(), 28);
         assert!(is_akun_sistem("akun-kas"));
+        assert!(is_akun_sistem("akun-pendapatan-lain"));
+        assert!(is_akun_sistem("akun-beban-reimburse"));
         assert!(!is_akun_sistem("akun-peralatan"));
-        assert_eq!(akun.iter().filter(|a| a.sistem).count(), 11);
+        assert_eq!(akun.iter().filter(|a| a.sistem).count(), 13);
         for item in akun {
             assert_eq!(item.saldo_normal, saldo_normal_bawaan(&item.kelompok));
             assert!(KELOMPOK_AKUN.contains(&item.kelompok.as_str()));
@@ -1885,6 +1994,70 @@ mod tests {
         let kode: HashSet<&str> = akun.iter().map(|a| a.kode.as_str()).collect();
         assert_eq!(ids.len(), akun.len());
         assert_eq!(kode.len(), akun.len());
+    }
+
+    #[test]
+    fn audit_klaster3_kontra_dan_cloud_guard() {
+        let a = |id: &str, kelompok: &str, saldo_normal: &str, debit: i64, kredit: i64| AkunSaldo {
+            id_akun: id.into(),
+            kode: id.into(),
+            nama: id.into(),
+            kelompok: kelompok.into(),
+            saldo_normal: saldo_normal.into(),
+            debit,
+            kredit,
+        };
+        let akun = vec![
+            a("peralatan", "Aset", "Debit", 10_000_000, 0),
+            a("akum-penyusutan", "Aset", "Kredit", 0, 2_000_000),
+            a("aset-neto", "Aset Neto", "Kredit", 0, 10_000_000),
+            a("beban-penyusutan", "Beban", "Debit", 2_000_000, 0),
+        ];
+        let posisi = susun_posisi_keuangan(&akun);
+        assert_eq!(posisi["total_aset"], json!(8_000_000));
+        assert_eq!(posisi["total_aset_neto"], json!(8_000_000));
+        assert_eq!(posisi["selisih"], json!(0));
+
+        // A2-78: susun_pembalik menolak baris < 2.
+        let gagal = susun_pembalik(
+            &JurnalAsal {
+                id_jurnal: "j1".into(),
+                nomor: "JRN-1".into(),
+                sumber: "Manual".into(),
+                baris: vec![],
+            },
+            "Salah",
+        );
+        assert!(gagal.is_err());
+
+        // A2-85: cloud_account_values menolak mutasi struktur akun sistem dan mengabaikan dihapus_pada/is_aktif=0.
+        assert!(cloud_account_values(
+            &json!({
+                "id_akun": "akun-kas",
+                "kode": "1-1100",
+                "nama": "Kas",
+                "kelompok": "Beban",
+                "saldo_normal": "Debit",
+                "is_aktif": 1
+            }),
+            "akun-kas"
+        )
+        .is_none());
+        let sistem_ok = cloud_account_values(
+            &json!({
+                "id_akun": "akun-kas",
+                "kode": "1-1100",
+                "nama": "Kas Utama",
+                "kelompok": "Aset",
+                "saldo_normal": "Debit",
+                "is_aktif": 0,
+                "dihapus_pada": "2026-01-01"
+            }),
+            "akun-kas",
+        )
+        .expect("akun sistem tetap diterima dengan is_aktif=1 dan dihapus_pada=null");
+        assert_eq!(sistem_ok[5], json!(1));
+        assert_eq!(sistem_ok[8], Value::Null);
     }
 
     fn draft_akun(ubah: Value) -> AkunDraft {

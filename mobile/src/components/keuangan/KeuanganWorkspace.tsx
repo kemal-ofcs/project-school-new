@@ -60,6 +60,7 @@ import {
   formatRupiah,
   KELOMPOK_AKUN,
   type KelompokAkun,
+  parseNominalRupiah,
   SALDO_NORMAL,
   type SaldoNormal,
   SUMBER_JURNAL,
@@ -101,10 +102,9 @@ function awalBulan(hari: string): string {
   return `${hari.slice(0, 8)}01`;
 }
 
-/** Isian nominal menerima titik pemisah ribuan; hanya digit yang dibaca. */
+/** Isian nominal menerima titik pemisah ribuan; menolak minus/pecahan/luapan. */
 function bacaNominal(teks: string): number {
-  const digit = teks.replace(/\D/g, "");
-  return digit ? Number(digit) : 0;
+  return parseNominalRupiah(teks);
 }
 
 function Rp({ nilai }: { nilai: number }) {

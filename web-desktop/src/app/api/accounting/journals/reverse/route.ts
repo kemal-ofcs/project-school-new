@@ -12,6 +12,8 @@ import {
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import { reverseJournal } from "@/lib/services/accounting";
+import { tolakBatalSendiri } from "@/lib/services/pemisahan-tugas";
+import { PENCATAT_JURNAL_SQL } from "@/lib/validations/pemisahan-tugas";
 
 export const runtime = "nodejs";
 
@@ -31,6 +33,13 @@ export async function POST(request: NextRequest) {
         400,
       );
     }
+    // A2-69: jurnal manual tidak boleh dibalik pembuatnya sendiri (non-Superadmin).
+    await tolakBatalSendiri(
+      getServerDatabase(),
+      actor,
+      PENCATAT_JURNAL_SQL,
+      parsed.data.idJurnal,
+    );
     return noStoreJson(
       await reverseJournal(
         getServerDatabase(),

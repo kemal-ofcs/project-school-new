@@ -6,8 +6,11 @@ import {
   isValidPeriode,
   komponenKasbon,
   PESAN_BATAL_DIPOTONG_GAJI,
+  PESAN_BATAL_KASBON_SENDIRI,
   PESAN_KASBON_SENDIRI,
+  PESAN_KELOLA_KASBON_SENDIRI,
   type PinjamanDraft,
+  pelakuKasbonSendiriDitolak,
   pemutusKasbonDitolak,
   pinjamanDraftSchema,
   potongKasbon,
@@ -162,6 +165,56 @@ describe("validatePelunasan", () => {
       "Jumlah pelunasan melebihi sisa pinjaman Rp0.",
     );
     expect(hasil(validatePelunasan(100, 100))).toBe(100);
+  });
+
+  test("A2-69: SoD batalkan pencairan dan kelola kasbon sendiri", () => {
+    expect(
+      pemutusKasbonDitolak({
+        aksi: "batalkan",
+        pemutus: "kepala",
+        pemutusIdKaryawan: "K9",
+        superadmin: false,
+        diajukanOleh: "admin",
+        idKaryawanPinjaman: "K1",
+        diputuskanOleh: "kepala",
+      }),
+    ).toBe(PESAN_BATAL_KASBON_SENDIRI);
+    expect(
+      pemutusKasbonDitolak({
+        aksi: "batalkan",
+        pemutus: "wakil",
+        pemutusIdKaryawan: "K1",
+        superadmin: false,
+        diajukanOleh: "admin",
+        idKaryawanPinjaman: "K1",
+        diputuskanOleh: "kepala",
+      }),
+    ).toBe(PESAN_BATAL_KASBON_SENDIRI);
+    expect(
+      pemutusKasbonDitolak({
+        aksi: "batalkan",
+        pemutus: "wakil",
+        pemutusIdKaryawan: "K8",
+        superadmin: false,
+        diajukanOleh: "admin",
+        idKaryawanPinjaman: "K1",
+        diputuskanOleh: "kepala",
+      }),
+    ).toBeNull();
+    expect(
+      pelakuKasbonSendiriDitolak({
+        pelakuIdKaryawan: "K1",
+        superadmin: false,
+        idKaryawanPinjaman: "K1",
+      }),
+    ).toBe(PESAN_KELOLA_KASBON_SENDIRI);
+    expect(
+      pelakuKasbonSendiriDitolak({
+        pelakuIdKaryawan: "K1",
+        superadmin: true,
+        idKaryawanPinjaman: "K1",
+      }),
+    ).toBeNull();
   });
 });
 

@@ -14,7 +14,7 @@ import {
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import { assertAkunBayar } from "@/lib/services/accounting";
-import { catatPembayaranPayrollTx } from "@/lib/services/loan";
+import { catatPembayaranPayrollTx, pinjamanAktif } from "@/lib/services/loan";
 import {
   canTransitionPayrollStatus,
   isValidPayrollStatus,
@@ -219,6 +219,44 @@ export async function PUT(request: NextRequest) {
           ),
           409,
         );
+      }
+
+      // A2-72: verifikasi ulang potongan kasbon di dalam transaksi tulis agar
+      // tidak terpotong ganda bila ada pelunasan/pembatalan/batch paralel.
+      const aktifTx = await pinjamanAktif(tx, body.periodStart.slice(0, 7));
+      const sisaPerPinjaman = new Map<string, number>();
+      for (const daftar of aktifTx.values()) {
+        for (const p of daftar) {
+          sisaPerPinjaman.set(p.id_pinjaman, p.sisa_efektif);
+        }
+      }
+      for (const row of recap) {
+        let kasbonRows: Array<{ id_pinjaman?: unknown; jumlah?: unknown }> = [];
+        try {
+          const parsedBreakdown = JSON.parse(row.breakdown_snapshot);
+          if (Array.isArray(parsedBreakdown?.kasbon)) {
+            kasbonRows = parsedBreakdown.kasbon;
+          }
+        } catch {
+          kasbonRows = [];
+        }
+        for (const entri of kasbonRows) {
+          if (
+            typeof entri.id_pinjaman !== "string" ||
+            !Number.isInteger(entri.jumlah) ||
+            Number(entri.jumlah) <= 0
+          ) {
+            continue;
+          }
+          const sisa = sisaPerPinjaman.get(entri.id_pinjaman) ?? 0;
+          if (sisa < Number(entri.jumlah)) {
+            throw new ApiRequestError(
+              "Status atau sisa kasbon berubah saat batch gaji dibuat. Muat ulang pratinjau gaji lalu ulangi.",
+              409,
+            );
+          }
+          sisaPerPinjaman.set(entri.id_pinjaman, sisa - Number(entri.jumlah));
+        }
       }
 
       await tx.batch([

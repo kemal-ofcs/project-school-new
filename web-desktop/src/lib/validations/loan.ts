@@ -144,14 +144,19 @@ export const PESAN_BATAL_DIPOTONG_GAJI =
 export const PESAN_KASBON_SENDIRI =
   "Kasbon milik atau catatan Anda sendiri harus disetujui orang lain.";
 
+export const PESAN_BATAL_KASBON_SENDIRI =
+  "Pembatalan pencairan kasbon milik, catatan, atau yang Anda setujui sendiri harus dilakukan orang lain.";
+
+export const PESAN_KELOLA_KASBON_SENDIRI =
+  "Kasbon milik Anda sendiri harus dikelola (pelunasan/penundaan) oleh orang lain.";
+
 const samaOrang = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
- * Persetujuan kasbon ditolak bila pemutusnya peminjam atau pencatat kasbon
- * itu, kecuali Superadmin (temuan T-33). Menolak atau membatalkan kasbon
- * sendiri tidak merugikan siapa pun, jadi hanya `setujui` yang diperiksa.
- * Cermin `pemutus_kasbon_ditolak` di `loan.rs`, vektor sama.
+ * Persetujuan atau pembatalan pencairan kasbon ditolak bila pemutusnya
+ * peminjam, pencatat, atau penyetuju kasbon itu sendiri, kecuali Superadmin
+ * (temuan T-33 & A2-69). Cermin `pemutus_kasbon_ditolak` di `loan.rs`, vektor sama.
  */
 export function pemutusKasbonDitolak(input: {
   aksi: string;
@@ -160,13 +165,44 @@ export function pemutusKasbonDitolak(input: {
   superadmin: boolean;
   diajukanOleh: string;
   idKaryawanPinjaman: string;
+  diputuskanOleh?: string | null;
 }): string | null {
-  if (input.aksi !== "setujui" || input.superadmin) return null;
+  if (input.superadmin) return null;
   const peminjam =
     !!input.pemutusIdKaryawan?.trim() &&
     samaOrang(input.pemutusIdKaryawan, input.idKaryawanPinjaman);
   const pencatat = samaOrang(input.pemutus, input.diajukanOleh);
-  return peminjam || pencatat ? PESAN_KASBON_SENDIRI : null;
+  if (input.aksi === "setujui") {
+    return peminjam || pencatat ? PESAN_KASBON_SENDIRI : null;
+  }
+  if (input.aksi === "batalkan") {
+    const penyetuju =
+      !!input.diputuskanOleh?.trim() &&
+      samaOrang(input.pemutus, input.diputuskanOleh);
+    return peminjam || pencatat || penyetuju
+      ? PESAN_BATAL_KASBON_SENDIRI
+      : null;
+  }
+  return null;
+}
+
+/**
+ * Peminjam (non-Superadmin) dilarang mencatat pelunasan tunai atau menunda/mencabut
+ * penundaan kasbon miliknya sendiri (A2-69). Cermin `pelaku_kasbon_sendiri_ditolak`.
+ */
+export function pelakuKasbonSendiriDitolak(input: {
+  pelakuIdKaryawan: string | null;
+  superadmin: boolean;
+  idKaryawanPinjaman: string;
+}): string | null {
+  if (input.superadmin) return null;
+  if (
+    input.pelakuIdKaryawan?.trim() &&
+    samaOrang(input.pelakuIdKaryawan, input.idKaryawanPinjaman)
+  ) {
+    return PESAN_KELOLA_KASBON_SENDIRI;
+  }
+  return null;
 }
 
 /** Cermin `aturan_keputusan`: status baru, atau alasan penolakan. */

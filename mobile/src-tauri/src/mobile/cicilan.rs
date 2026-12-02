@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -975,7 +975,13 @@ pub fn aktifkan_tx(
             "UPDATE keu_cicilan SET kreditur = ?, nomor_kontrak = ?, uang_muka = ?, pola = ?,
                     setiap = ?, satuan = ?, sidik_syarat = ?,
                     diaktifkan_pada = datetime('now', '+7 hours'), updated_at = datetime('now')
-             WHERE id_cicilan = ?;",
+             WHERE id_cicilan = ?
+               AND ditutup_pada IS NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM keu_cicilan_bayar y
+                   WHERE y.id_cicilan = keu_cicilan.id_cicilan
+                     AND NOT EXISTS (SELECT 1 FROM keu_cicilan_bayar_batal x WHERE x.id_bayar = y.id_bayar)
+               );",
             params![
                 syarat.kreditur,
                 syarat.nomor_kontrak,
@@ -990,7 +996,7 @@ pub fn aktifkan_tx(
         .map_err(|_| CommandError::internal())?;
     if berubah == 0 {
         return Err(invalid(
-            "Kontrak cicilan pengajuan ini tidak ditemukan. Muat ulang daftarnya.",
+            "Kontrak cicilan tidak ditemukan, sudah ditutup, atau sudah memiliki pembayaran.",
         ));
     }
     tulis_jadwal(transaction, &id, &syarat.jadwal)?;
@@ -1517,7 +1523,7 @@ pub fn reapprove(
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
-        .transaction()
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| CommandError::internal())?;
     let hari_ini = wib_today(&transaction);
     let kontrak = satu_kontrak(&transaction, &draft.id_cicilan, &hari_ini)?;
@@ -1533,6 +1539,27 @@ pub fn reapprove(
         ));
     }
     validate_pemutus(&kontrak.diajukan_oleh, operator, superadmin).map_err(invalid)?;
+    let id_pengajuan = kontrak.json["id_pengajuan"].as_str().unwrap_or("");
+    let penerima: Option<String> = transaction
+        .query_row(
+            "SELECT dicatat_oleh FROM inventory_penerimaan
+             WHERE id_pengajuan = ?
+             ORDER BY created_at DESC, id_penerimaan DESC
+             LIMIT 1;",
+            params![id_pengajuan],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    if !superadmin
+        && penerima
+            .as_deref()
+            .is_some_and(|p| p.trim().eq_ignore_ascii_case(operator.trim()))
+    {
+        return Err(invalid(
+            "Syarat final yang Anda catat saat penerimaan harus di-ACC ulang oleh orang lain.",
+        ));
+    }
     transaction
         .execute(
             "UPDATE keu_cicilan SET disetujui_ulang_pada = datetime('now', '+7 hours'),
@@ -1568,7 +1595,7 @@ pub fn close(
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
-        .transaction()
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| CommandError::internal())?;
     let hari_ini = wib_today(&transaction);
     let kontrak = satu_kontrak(&transaction, id_cicilan, &hari_ini)?;
@@ -1628,7 +1655,7 @@ pub fn record_payment(
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
-        .transaction()
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| CommandError::internal())?;
     let hari_ini = wib_today(&transaction);
     let kontrak = satu_kontrak(&transaction, &draft.id_cicilan, &hari_ini)?;
@@ -1653,6 +1680,9 @@ pub fn record_payment(
         validate_bayar(&draft, &kontrak.tanggal_pengajuan, &hari_ini, sisa).map_err(invalid)?;
     let id_akun_bayar = draft.id_akun_bayar.trim().to_owned();
     accounting::assert_akun_bayar(&transaction, &id_akun_bayar)?;
+    assert_akun(&transaction, &kontrak.id_akun_utang, "Kewajiban", "Akun utang")?;
+    assert_akun(&transaction, &kontrak.id_akun_bunga, "Beban", "Akun beban bunga")?;
+    assert_akun(&transaction, &kontrak.id_akun_denda, "Beban", "Akun beban denda")?;
 
     let id_bayar = new_hex_id("cby-");
     transaction
@@ -1754,21 +1784,29 @@ pub fn cancel_payment(
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
-        .transaction()
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| CommandError::internal())?;
-    let (id_cicilan, jenis, batal): (String, String, bool) = transaction
+    let (id_cicilan, jenis, ditutup, batal): (String, String, bool, bool) = transaction
         .query_row(
             "SELECT y.id_cicilan, y.jenis,
+                    c.ditutup_pada IS NOT NULL,
                     EXISTS (SELECT 1 FROM keu_cicilan_bayar_batal x WHERE x.id_bayar = y.id_bayar)
-             FROM keu_cicilan_bayar y WHERE y.id_bayar = ?;",
+             FROM keu_cicilan_bayar y
+             JOIN keu_cicilan c ON c.id_cicilan = y.id_cicilan
+             WHERE y.id_bayar = ?;",
             params![id_bayar],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
         .map_err(|_| CommandError::internal())?
         .ok_or_else(|| invalid("Pembayaran tidak ditemukan."))?;
     if batal {
         return Err(invalid("Pembayaran ini sudah dibatalkan."));
+    }
+    if ditutup {
+        return Err(invalid(
+            "Kontrak sudah ditutup; pembayaran tidak bisa dibatalkan.",
+        ));
     }
     if jenis == "Bayar" {
         let terakhir: Option<String> = transaction
@@ -1818,7 +1856,7 @@ pub fn cancel_payment(
         &payload,
         None,
     )?;
-    accounting::balik_jurnal_tx(
+    accounting::balik_jurnal_wajib_tx(
         &transaction,
         state,
         &client_id,

@@ -24,6 +24,10 @@ export default function MobileKeuanganPage() {
     }
   }, [isLoading, isAuthenticated, isHydrated, allowed, router]);
 
+  if (!isHydrated || isLoading || !isAuthenticated || !allowed) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="space-y-4 pb-16">
@@ -33,7 +37,7 @@ export default function MobileKeuanganPage() {
             Jurnal, buku besar, dan neraca saldo. Bisa dicatat tanpa jaringan.
           </p>
         </div>
-        {isAuthenticated && allowed ? <KeuanganWorkspace /> : null}
+        <KeuanganWorkspace />
       </div>
     </MobileAppShell>
   );

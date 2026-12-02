@@ -15,7 +15,6 @@ import {
   KEPUTUSAN_TUTUP,
   type KeputusanTutup,
   saldoTutupJson,
-  tanggalTampil,
   validateAlasanBuka,
   validateCatatanKeputusan,
   validateTutup,
@@ -85,8 +84,8 @@ function barisTutup(row: Record<string, unknown>): TutupBukuItem {
 }
 
 /** Potret saldo kanonik saat ini sampai `sampai`. Cermin `saldo_sekarang`. */
-async function saldoSekarang(client: Client, sampai: string): Promise<string> {
-  return saldoTutupJson((await trialBalance(client, sampai)).items);
+async function saldoSekarang(tx: Executor, sampai: string): Promise<string> {
+  return saldoTutupJson((await trialBalance(tx, sampai)).items);
 }
 
 async function bacaTutup(
@@ -223,6 +222,36 @@ export async function review(
         created_at: String(row.created_at),
         total: Number(row.total),
       }));
+      if (jurnal.length === 0) {
+        // Fallback: jurnal offline yang dicatat sebelum `tutup.created_at`
+        // (jam perangkat lebih awal) baru tersinkron sesudah tutup buku.
+        const fallback = await client.execute({
+          sql: `SELECT j.id_jurnal, j.tanggal, j.nomor, j.keterangan, j.sumber, j.dibuat_oleh,
+                       j.created_at, COALESCE(SUM(b.debit), 0) AS total
+                FROM keu_jurnal j
+                LEFT JOIN keu_jurnal_baris b ON b.id_jurnal = j.id_jurnal
+                WHERE j.tanggal <= ?
+                  AND EXISTS (
+                    SELECT 1 FROM keu_jurnal_baris b2
+                    WHERE b2.id_jurnal = j.id_jurnal
+                      AND b2.id_akun IN (${selisih.map(() => "?").join(", ")})
+                  )
+                GROUP BY j.id_jurnal
+                ORDER BY j.tanggal DESC, j.created_at DESC, j.id_jurnal
+                LIMIT 50;`,
+          args: [tutup.sampai_tanggal, ...selisih.map(([id]) => id)],
+        });
+        jurnal = fallback.rows.map((row) => ({
+          id_jurnal: String(row.id_jurnal),
+          tanggal: String(row.tanggal),
+          nomor: String(row.nomor),
+          keterangan: String(row.keterangan),
+          sumber: String(row.sumber),
+          dibuat_oleh: String(row.dibuat_oleh),
+          created_at: String(row.created_at),
+          total: Number(row.total),
+        }));
+      }
     }
   }
   const akun = new Map<string, { kode: string; nama: string }>();
@@ -259,6 +288,7 @@ export async function decide(
   idTutup: string,
   keputusan: string,
   catatanMentah: string,
+  superadmin = false,
 ): Promise<{ sukses: true; batas: string | null }> {
   if (!(KEPUTUSAN_TUTUP as readonly string[]).includes(keputusan)) {
     throw new Error("Keputusan tidak dikenal.");
@@ -271,6 +301,15 @@ export async function decide(
     if (tutup.status !== "Menunggu") {
       throw new Error(
         "Hanya tutup buku yang menunggu keputusan yang bisa diputuskan.",
+      );
+    }
+    if (
+      keputusan === "pakai" &&
+      !superadmin &&
+      operator.trim().toLowerCase() === tutup.dibuat_oleh.trim().toLowerCase()
+    ) {
+      throw new Error(
+        "Tutup buku yang Anda buat sendiri harus diputuskan pakai oleh pemegang izin lain.",
       );
     }
     const pada = await waktuSekarang(tx);
@@ -296,26 +335,40 @@ export async function revise(
 ): Promise<{ sukses: true; tutup: TutupBukuItem }> {
   const catatan = validateCatatanKeputusan(catatanMentah);
   if (!catatan.ok) throw new Error(catatan.error);
-  const tutup = await bacaTutup(client, idTutup);
-  if (!tutup) throw new Error("Tutup buku tidak ditemukan.");
-  if (tutup.status !== "Aktif") {
-    throw new Error("Hanya tutup buku yang berlaku yang bisa ditutup ulang.");
-  }
-  const sekarang = await saldoSekarang(client, tutup.sampai_tanggal);
-  if (tutup.saldo_json === sekarang) {
-    throw new Error("Saldo periode ini tidak berubah sejak ditutup.");
-  }
   const idBaru = `tb-${randomBytes(16).toString("hex")}`;
   return withTransaction(client, async (tx) => {
+    const tutup = await bacaTutup(tx, idTutup);
+    if (!tutup) throw new Error("Tutup buku tidak ditemukan.");
+    if (tutup.status !== "Aktif") {
+      throw new Error("Hanya tutup buku yang berlaku yang bisa ditutup ulang.");
+    }
+    const aktifLain = await tx.execute({
+      sql: `SELECT id_tutup FROM keu_tutup_buku
+            WHERE sampai_tanggal = ? AND status = 'Aktif'
+            ORDER BY id_tutup;`,
+      args: [tutup.sampai_tanggal],
+    });
+    const daftarAktif = aktifLain.rows.map((row) => String(row.id_tutup));
+    if (!daftarAktif.includes(idTutup)) {
+      throw new Error("Hanya tutup buku yang berlaku yang bisa ditutup ulang.");
+    }
+    const sekarang = await saldoSekarang(tx, tutup.sampai_tanggal);
+    if (tutup.saldo_json === sekarang) {
+      throw new Error("Saldo periode ini tidak berubah sejak ditutup.");
+    }
     const pada = await waktuSekarang(tx);
-    for (const statement of statementKeputusan(
-      idTutup,
-      "tolak",
-      operator,
-      pada,
-      catatan.value ?? "Ditutup ulang dengan saldo sekarang.",
-    )) {
-      await tx.execute(statement);
+    const catatanFinal =
+      catatan.value ?? "Ditutup ulang dengan saldo sekarang.";
+    for (const idAktif of daftarAktif) {
+      for (const statement of statementKeputusan(
+        idAktif,
+        "tolak",
+        operator,
+        pada,
+        catatanFinal,
+      )) {
+        await tx.execute(statement);
+      }
     }
     await tx.execute({
       sql: `INSERT INTO keu_tutup_buku (
@@ -359,26 +412,16 @@ export async function close(
   operator: string,
   sampaiMentah: string,
 ): Promise<{ sukses: true; tutup: TutupBukuItem }> {
-  const hariIni = await client.execute(
-    "SELECT date('now', '+7 hours') AS hari;",
-  );
-  const valid = validateTutup(
-    sampaiMentah,
-    await batasTutup(client),
-    String(hariIni.rows[0]?.hari ?? ""),
-  );
-  if (!valid.ok) throw new Error(valid.error);
-  const neraca = await trialBalance(client, valid.value);
-  const saldo = saldoTutupJson(neraca.items);
   const id = `tb-${randomBytes(16).toString("hex")}`;
   return withTransaction(client, async (tx) => {
-    // Dicek ulang di dalam transaksi: tutup buku lain bisa masuk di antaranya.
-    const batas = await batasTutup(tx);
-    if (batas !== null && valid.value <= batas) {
-      throw new Error(
-        `Buku sudah ditutup sampai ${tanggalTampil(batas)}. Pilih tanggal sesudahnya.`,
-      );
-    }
+    const hariIni = await tx.execute("SELECT date('now', '+7 hours') AS hari;");
+    const valid = validateTutup(
+      sampaiMentah,
+      await batasTutup(tx),
+      String(hariIni.rows[0]?.hari ?? ""),
+    );
+    if (!valid.ok) throw new Error(valid.error);
+    const saldo = await saldoSekarang(tx, valid.value);
     await tx.execute({
       sql: `INSERT INTO keu_tutup_buku (
               id_tutup, sampai_tanggal, dibuat_oleh, kode_perangkat, waktu_perangkat,

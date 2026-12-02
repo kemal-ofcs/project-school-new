@@ -159,6 +159,57 @@ describe("tutup buku Web: Tahap 2", () => {
     expect(digantikan?.status).toBe("Digantikan");
     expect(digantikan?.diputuskan_oleh).toBe("kepala");
   });
+
+  test("A2-69/A2-73/A2-86: SoD decide, revise kembar Aktif, dan fallback jurnal offline", async () => {
+    // A2-69#4: pembuat tutup buku Menunggu dilarang memutuskan 'pakai' sendiri (non-Superadmin).
+    await client.execute(
+      `INSERT INTO keu_tutup_buku (id_tutup, sampai_tanggal, dibuat_oleh, kode_perangkat, waktu_perangkat, diterima_cloud, saldo_json, status)
+       VALUES ('tb-sod', '2021-01-31', 'bendahara', 'A9F3', '2021-02-01 07:00:00', '2021-02-03 10:00:00', '[]', 'Menunggu');`,
+    );
+    await expect(
+      decide(client, "bendahara", "tb-sod", "pakai", "Sendiri", false),
+    ).rejects.toThrow("harus diputuskan pakai oleh pemegang izin lain");
+    // Superadmin tetap diperbolehkan memutuskan pakai.
+    await decide(client, "bendahara", "tb-sod", "pakai", "Override SA", true);
+
+    // A2-73: dua baris Aktif kembar pada tanggal sama seluruhnya digantikan saat revise.
+    await client.execute(
+      `INSERT INTO keu_tutup_buku (id_tutup, sampai_tanggal, dibuat_oleh, kode_perangkat, waktu_perangkat, diterima_cloud, saldo_json, status, created_at)
+       VALUES
+         ('tb-kembar-1', '2022-03-31', 'a', 'D1', '2022-04-01 07:00:00', '2022-04-01 07:00:00', '[]', 'Aktif', '2099-01-01 00:00:00'),
+         ('tb-kembar-2', '2022-03-31', 'b', 'D2', '2022-04-01 07:01:00', '2022-04-01 07:01:00', '[]', 'Aktif', '2099-01-01 00:00:00');`,
+    );
+    await client.batch(
+      [
+        `INSERT INTO keu_jurnal (id_jurnal, tanggal, seri, nomor_urut, nomor, keterangan, sumber, dibuat_oleh, created_at)
+         VALUES ('jrn-off-2022', '2022-03-10', 'OFF', 1, 'JRN-2022-OFF-0001', 'Offline lebih awal', 'Manual', 'tu', '2022-03-10 08:00:00');`,
+        `INSERT INTO keu_jurnal_baris (id_baris, id_jurnal, id_akun, debit, kredit, urutan) VALUES
+           ('jb-off-1', 'jrn-off-2022', 'akun-kas', 75000, 0, 1),
+           ('jb-off-2', 'jrn-off-2022', 'akun-pendapatan-spp', 0, 75000, 2);`,
+      ],
+      "write",
+    );
+    // A2-86: review menampilkan jurnal offline walau created_at <= tutup.created_at.
+    const tinjauOff = await review(client, "tb-kembar-1");
+    expect(tinjauOff.selisih.length).toBeGreaterThan(0);
+    expect(tinjauOff.jurnal.some((j) => j.id_jurnal === "jrn-off-2022")).toBe(
+      true,
+    );
+
+    const hasilRevise = await revise(
+      client,
+      "kepala",
+      "tb-kembar-1",
+      "Sinkron",
+    );
+    expect(hasilRevise.tutup.status).toBe("Aktif");
+    const aktifSisa = await client.execute(
+      "SELECT id_tutup FROM keu_tutup_buku WHERE sampai_tanggal = '2022-03-31' AND status = 'Aktif';",
+    );
+    expect(aktifSisa.rows.map((r) => String(r.id_tutup))).toEqual([
+      hasilRevise.tutup.id_tutup,
+    ]);
+  });
 });
 
 describe("tutup buku Web: saldo berubah ke Telegram", () => {

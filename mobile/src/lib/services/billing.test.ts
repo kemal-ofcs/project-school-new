@@ -384,3 +384,55 @@ describe("sakelar portal wali", () => {
     expect((await master(client)).portal_wali_tagihan).toBe(false);
   });
 });
+
+describe("audit Klaster 3 (A2-83, A2-84)", () => {
+  test("tagihan basi ditolak alih-alih masuk titipan, setoran murni tetap sah, dan pesan batal ganda akurat", async () => {
+    await expect(
+      saveTarif(client, {
+        id_jenis_tagihan: "jt-tidak-ada",
+        nama_unit: "SMP",
+        tingkat: 7,
+        nominal: 100_000,
+      }),
+    ).rejects.toThrow("Jenis tagihan tidak ditemukan.");
+    await expect(
+      saveKeringanan(client, "tu", {
+        id_siswa: "S-91",
+        id_jenis_tagihan: "jt-tidak-ada",
+        jenis: "Nominal",
+        nilai: 50_000,
+      }),
+    ).rejects.toThrow("Jenis tagihan tidak ditemukan.");
+
+    // A2-83: id_tagihan dikirim tetapi sudah tidak terbuka → ditolak tegas.
+    await expect(
+      pay(client, "kasir", {
+        id_siswa: "S-91",
+        tanggal: "2026-07-01",
+        metode: "Tunai",
+        id_akun_kas: "akun-kas",
+        total: 100_000,
+        id_tagihan: ["tgh-sudah-lunas-atau-batal"],
+      }),
+    ).rejects.toThrow(
+      "Tagihan yang dipilih sudah lunas, dibatalkan, atau tidak cocok",
+    );
+
+    // Setoran murni titipan (id_tagihan: []) tetap diterima.
+    const setor = await pay(client, "kasir", {
+      id_siswa: "S-91",
+      tanggal: "2026-07-01",
+      metode: "Tunai",
+      id_akun_kas: "akun-kas",
+      total: 100_000,
+      id_tagihan: [],
+    });
+    expect(setor.ke_titipan).toBe(100_000);
+
+    // A2-84: membatalkan ulang kuitansi titipan yang sudah batal memberi pesan tepat.
+    await cancelPayment(client, "kepala", setor.id_pembayaran, "Batal pertama");
+    await expect(
+      cancelPayment(client, "kepala", setor.id_pembayaran, "Batal kedua"),
+    ).rejects.toThrow("Kuitansi ini sudah dibatalkan.");
+  });
+});
