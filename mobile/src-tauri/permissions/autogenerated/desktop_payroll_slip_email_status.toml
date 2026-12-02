@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-payroll-slip-email-status"
+description = "Enables the desktop_payroll_slip_email_status command without any pre-configured scope."
+commands.allow = ["desktop_payroll_slip_email_status"]
+
+[[permission]]
+identifier = "deny-desktop-payroll-slip-email-status"
+description = "Denies the desktop_payroll_slip_email_status command without any pre-configured scope."
+commands.deny = ["desktop_payroll_slip_email_status"]

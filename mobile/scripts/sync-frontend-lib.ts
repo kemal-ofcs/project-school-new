@@ -35,6 +35,7 @@ const filesToCopy = [
   "components/AutoAlfaRunner.tsx",
   "components/AutoWaSenderRunner.tsx",
   "components/AutoTelegramRunner.tsx",
+  "components/AutoSlipEmailRunner.tsx",
   "components/AutoPemberitahuanRunner.tsx",
   "components/AutoSyncRunner.tsx",
   // Audit keamanan Fase 1b: daftar perangkat dan sakelar cabut (T-18).

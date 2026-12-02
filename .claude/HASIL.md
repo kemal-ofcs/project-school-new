@@ -1,23 +1,22 @@
 # HASIL.md — hasil `bun run check`
 
-- Waktu: 2026-11-30 13:29 WIB
-- Commit: 5c1dcd2 (+ 2 berkas kode berubah, belum commit: `web-desktop/src/lib/validations/stabilization.test.ts` dan salinannya di `mobile/`)
+- Waktu: 2026-12-02 07:40 WIB
+- Commit: f6f0c8e (+ 84 berkas berubah, belum commit)
 - Perintah: `bun run check` (root)
 - Exit code: 0
 - Status: **LULUS**
 - Log penuh: `.claude/check.log`
 
 ## Gate yang gagal
-| Gate | Hasil |
-| :-- | :-- |
-| audit (schema, sync-contract, sql, dst.) | lulus |
-| lint (`biome check .`) web-desktop dan mobile | lulus |
-| typecheck (`tsc --noEmit`) web-desktop dan mobile | lulus |
-| test TS web-desktop dan mobile | lulus |
-| test:rust (`cargo test`) web-desktop dan mobile | lulus |
+| Gate | Status |
+| :--- | :--- |
+| 14 Audit Root (`schema`, `contract`, `sql`, `ui-guard`, `a11y`, `kontras`, `page-guard`, `dialog`, `route-guard`, `confirm`, `silent-catch`, `list-bound`, `command-guard`, `route-auth`) | lulus |
+| `web-desktop` (`lint` 1153 berkas, `typecheck`, `test`, `cargo test` 644/644) | lulus |
+| `mobile` (`lint` 681 berkas, `typecheck`, `test`, `cargo test` 645/645) | lulus |
+| `web-public` (`lint` 153 berkas, `typecheck`, `test`) | lulus |
 
 ## Galat (maks 10, urutan kemunculan)
-Tidak ada.
+Tidak ada galat.
 
 ## Catatan
-- Run sebelumnya (12:17) gagal di `stabilization.test.ts:89`. Berkas tes itu kini berubah di working tree (bukan oleh skill ini) dan run ini lulus.
+Seluruh gerbang kualitas di `web-desktop`, `mobile`, dan `web-public` lulus penuh tanpa galat (exit code 0).

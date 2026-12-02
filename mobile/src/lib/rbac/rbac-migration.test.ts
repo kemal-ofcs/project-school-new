@@ -217,6 +217,8 @@ describe("dynamic RBAC migration", () => {
       78,
       // v79 — izin `teaching_journal.manage_all` untuk cakupan jurnal mengajar.
       79,
+      // v80 — kirim slip gaji ke email karyawan (`app_payroll_slip_setting`, `payroll_slip_email`, `payroll.slip.send`).
+      80,
     ]);
 
     const sessionColumns = await client.execute(

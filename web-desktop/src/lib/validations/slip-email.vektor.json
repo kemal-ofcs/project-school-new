@@ -1,0 +1,234 @@
+{
+  "pengaturan": [
+    {
+      "nama": "kosong semua memakai bawaan",
+      "draft": {
+        "aktif": false,
+        "replyTo": "",
+        "subjekTemplate": "",
+        "pesanPembuka": "",
+        "pesanPenutup": ""
+      },
+      "hasil": {
+        "aktif": false,
+        "replyTo": "",
+        "subjekTemplate": "",
+        "pesanPembuka": "",
+        "pesanPenutup": ""
+      }
+    },
+    {
+      "nama": "aktif dengan reply_to dan template kustom valid",
+      "draft": {
+        "aktif": true,
+        "replyTo": "  Bendahara@Sekolah.ID ",
+        "subjekTemplate": "Slip {periode} - {nama} ({instansi})",
+        "pesanPembuka": "Yth. {nama} ({divisi}),\r\nGaji bersih: {gaji_bersih}.",
+        "pesanPenutup": "Terima kasih, {instansi}."
+      },
+      "hasil": {
+        "aktif": true,
+        "replyTo": "bendahara@sekolah.id",
+        "subjekTemplate": "Slip {periode} - {nama} ({instansi})",
+        "pesanPembuka": "Yth. {nama} ({divisi}),\nGaji bersih: {gaji_bersih}.",
+        "pesanPenutup": "Terima kasih, {instansi}."
+      }
+    },
+    {
+      "nama": "reply_to tidak valid ditolak",
+      "draft": {
+        "aktif": true,
+        "replyTo": "bukan-email",
+        "subjekTemplate": "",
+        "pesanPembuka": "",
+        "pesanPenutup": ""
+      },
+      "galat": "Format alamat email Reply-To tidak valid."
+    },
+    {
+      "nama": "subjek dengan baris baru ditolak",
+      "draft": {
+        "aktif": true,
+        "replyTo": "",
+        "subjekTemplate": "Slip Gaji\nBcc: jahat@example.com",
+        "pesanPembuka": "",
+        "pesanPenutup": ""
+      },
+      "galat": "Subjek email tidak boleh memuat baris baru."
+    },
+    {
+      "nama": "placeholder asing ditolak",
+      "draft": {
+        "aktif": true,
+        "replyTo": "",
+        "subjekTemplate": "Slip {nmaa}",
+        "pesanPembuka": "",
+        "pesanPenutup": ""
+      },
+      "galat": "Isian {nmaa} tidak dikenal untuk email slip gaji."
+    },
+    {
+      "nama": "kurung buka tanpa tutup ditolak",
+      "draft": {
+        "aktif": true,
+        "replyTo": "",
+        "subjekTemplate": "",
+        "pesanPembuka": "Halo {nama",
+        "pesanPenutup": ""
+      },
+      "galat": "Ada tanda { yang tidak ditutup dengan }."
+    }
+  ],
+  "galat": [
+    {
+      "nama": "429 kuota habis hentikan batch",
+      "statusCode": 429,
+      "detail": "HTTP 429 dari brevo: daily limit reached",
+      "percobaanSebelumnya": 0,
+      "jenis": "hentikan_batch",
+      "status": "Menunggu",
+      "percobaan": 0,
+      "hentikanBatch": true
+    },
+    {
+      "nama": "401 kunci salah hentikan batch",
+      "statusCode": 401,
+      "detail": "HTTP 401 dari resend: invalid api key",
+      "percobaanSebelumnya": 1,
+      "jenis": "hentikan_batch",
+      "status": "Menunggu",
+      "percobaan": 1,
+      "hentikanBatch": true
+    },
+    {
+      "nama": "403 domain belum verifikasi hentikan batch",
+      "statusCode": 403,
+      "detail": "HTTP 403 dari resend: domain not verified",
+      "percobaanSebelumnya": 0,
+      "jenis": "hentikan_batch",
+      "status": "Menunggu",
+      "percobaan": 0,
+      "hentikanBatch": true
+    },
+    {
+      "nama": "konfigurasi nonaktif hentikan batch",
+      "statusCode": null,
+      "detail": "Konfigurasi email nonaktif, kunci API kosong, atau email pengirim belum diisi.",
+      "percobaanSebelumnya": 0,
+      "jenis": "hentikan_batch",
+      "status": "Menunggu",
+      "percobaan": 0,
+      "hentikanBatch": true
+    },
+    {
+      "nama": "422 alamat penerima ditolak langsung gagal permanen",
+      "statusCode": 422,
+      "detail": "HTTP 422 dari resend: invalid to address",
+      "percobaanSebelumnya": 0,
+      "jenis": "gagal_permanen",
+      "status": "Gagal",
+      "percobaan": 1,
+      "hentikanBatch": false
+    },
+    {
+      "nama": "jaringan putus percobaan 1 tetap menunggu",
+      "statusCode": null,
+      "detail": "Permintaan ke brevo gagal: timeout",
+      "percobaanSebelumnya": 0,
+      "jenis": "coba_lagi",
+      "status": "Menunggu",
+      "percobaan": 1,
+      "hentikanBatch": false
+    },
+    {
+      "nama": "500 percobaan ke-3 menjadi gagal",
+      "statusCode": 500,
+      "detail": "HTTP 500 dari brevo: internal",
+      "percobaanSebelumnya": 2,
+      "jenis": "coba_lagi",
+      "status": "Gagal",
+      "percobaan": 3,
+      "hentikanBatch": false
+    }
+  ],
+  "rupiah": [
+    [0, "Rp 0"],
+    [500, "Rp 500"],
+    [1250000, "Rp 1.250.000"],
+    [-75000, "-Rp 75.000"]
+  ],
+  "jam": [
+    [0, "0"],
+    [160, "160"],
+    [12.5, "12.5"],
+    [12.75, "12.75"],
+    [8.254, "8.25"]
+  ],
+  "render": {
+    "bahan": {
+      "runId": "PR-202612-01",
+      "periodStart": "2026-12-01",
+      "periodEnd": "2026-12-31",
+      "createdBy": "bendahara",
+      "companyName": "SMP Nusantara & Yayasan",
+      "branchName": "Kampus A",
+      "address": "Jl. Merdeka <1>",
+      "phone": "021-12345",
+      "idKaryawan": "EMP-01",
+      "namaKaryawan": "Budi <{instansi}> & Rekan",
+      "divisi": "Guru",
+      "ptkpStatus": "K/1",
+      "totalRegularHours": 152.5,
+      "totalOvertimeHours": 3,
+      "totalOvertimeIndex": 4.5,
+      "totalHolidayHours": 2,
+      "totalHolidayOvertimeIndex": 4,
+      "totalTeachingJp": 20,
+      "teachingSalary": 500000,
+      "basicSalary": 3000000,
+      "overtimeSalary": 150000,
+      "grossSalary": 4150000,
+      "totalDeductions": 100000,
+      "bpjsEmployeeTotal": 90000,
+      "pph21Amount": -50000,
+      "netSalary": 4010000,
+      "breakdownSnapshot": "{\"components\":[{\"id\":\"a1\",\"name\":\"Tunjangan Jabatan\",\"category\":\"ALLOWANCE\",\"nominal\":500000},{\"id\":\"d1\",\"name\":\"Kasbon\",\"category\":\"DEDUCTION\",\"nominal\":100000}],\"bpjs\":[{\"code\":\"JHT_EMP\",\"name\":\"BPJS JHT\",\"nominal\":90000,\"is_employee\":true},{\"code\":\"JHT_CO\",\"name\":\"BPJS JHT Sekolah\",\"nominal\":111000,\"is_employee\":false}],\"cuti_dibayar\":{\"hari\":1,\"menit\":480},\"pajak\":{\"bruto_pajak\":4150000,\"metode\":\"PASAL_17_TERAKHIR\",\"kategori\":null,\"tarif\":null}}",
+      "subjekTemplate": "Slip {periode} | {nama}",
+      "pesanPembuka": "Halo {nama},\nGaji bersih: {gaji_bersih}",
+      "pesanPenutup": "Kontak <TU> {instansi}"
+    },
+    "subjekHarapan": "Slip 2026-12-01 s.d. 2026-12-31 | Budi <{instansi}> & Rekan",
+    "teksHarusMemuat": [
+      "SMP NUSANTARA & YAYASAN",
+      "Halo Budi <{instansi}> & Rekan,\nGaji bersih: Rp 4.010.000",
+      "Gaji Pokok (152.5j): Rp 3.000.000",
+      "Cuti dibayar (1 hari, 8j): termasuk gaji pokok",
+      "Upah Lembur (4.5 idx hari kerja + 4 idx hari libur): Rp 150.000",
+      "Honor Mengajar (20 JP): Rp 500.000",
+      "Tunjangan Jabatan: Rp 500.000",
+      "BPJS JHT: Rp 90.000",
+      "Pengembalian PPh 21: -Rp 50.000",
+      "Kasbon: Rp 100.000",
+      "Total Potongan: Rp 140.000",
+      "GAJI BERSIH DITERIMA (TAKE HOME PAY): Rp 4.010.000",
+      "Kontak <TU> SMP Nusantara & Yayasan"
+    ],
+    "teksTidakBolehMemuat": ["BPJS JHT Sekolah", "SPPG"],
+    "htmlHarusMemuat": [
+      "SMP Nusantara &amp; Yayasan",
+      "Jl. Merdeka &lt;1&gt; | Telp: 021-12345",
+      "Halo Budi &lt;{instansi}&gt; &amp; Rekan,<br />Gaji bersih: Rp 4.010.000",
+      "Pengembalian PPh 21",
+      "-Rp 50.000",
+      "Rp 4.010.000",
+      "Kontak &lt;TU&gt; SMP Nusantara &amp; Yayasan"
+    ],
+    "htmlTidakBolehMemuat": [
+      "<{instansi}>",
+      "<1>",
+      "<TU>",
+      "BPJS JHT Sekolah",
+      "SPPG"
+    ]
+  }
+}

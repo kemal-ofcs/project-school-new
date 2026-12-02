@@ -22,6 +22,7 @@ import { NotifikasiWaCard } from "@/components/settings/NotifikasiWaCard";
 import { OtomasiAlfaCard } from "@/components/settings/OtomasiAlfaCard";
 import { ProfilInstansiCard } from "@/components/settings/ProfilInstansiCard";
 import { SinkronisasiDesktopCard } from "@/components/settings/SinkronisasiDesktopCard";
+import { SlipEmailSettingsCard } from "@/components/settings/SlipEmailSettingsCard";
 import { TemaVisualCard } from "@/components/settings/TemaVisualCard";
 import { TwoFactorCard } from "@/components/TwoFactorCard";
 import { Icon } from "@/components/ui/Icon";
@@ -1481,6 +1482,7 @@ export default function SettingsPage() {
           {/* Khusus cloud: dimuat hanya saat tab dibuka. */}
           {activeTab === "gaji" ? (
             <div className="flex flex-col gap-7">
+              <SlipEmailSettingsCard />
               <BankTransferCard />
               <DataPemotongCard />
             </div>

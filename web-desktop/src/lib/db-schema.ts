@@ -2,8 +2,8 @@ import type { Client } from "@libsql/client";
 import { BRANDING } from "@/lib/constants/branding";
 import { runDatabaseMigrations } from "./db-migrations";
 
-export const CURRENT_SCHEMA_VERSION = 79;
-export const REQUIRED_TABLE_COUNT = 149;
+export const CURRENT_SCHEMA_VERSION = 80;
+export const REQUIRED_TABLE_COUNT = 151;
 
 export async function isDatabaseSchemaReady(client: Client) {
   try {
@@ -56,7 +56,8 @@ export async function isDatabaseSchemaReady(client: Client) {
             'hr_lowongan', 'hr_pelamar', 'hr_pelamar_tahap', 'hr_pelamar_berkas', 'hr_pelatihan', 'hr_pelatihan_peserta',
             'app_bank', 'app_bank_rekening', 'app_bank_format', 'app_lapor_setting',
             'hr_reimburse_jenis', 'hr_reimburse', 'hr_reimburse_keputusan', 'hr_reimburse_berkas', 'hr_reimburse_bayar', 'hr_reimburse_bayar_baris',
-            'jejak_mutasi', 'perangkat_terdaftar'
+            'jejak_mutasi', 'perangkat_terdaftar',
+            'app_payroll_slip_setting', 'payroll_slip_email'
           )
         ) AS table_count;
     `);

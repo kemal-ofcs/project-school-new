@@ -20,10 +20,12 @@ import {
   type PayrollRunDetail,
   transitionPayrollStatus,
 } from "@/lib/gateways/payroll";
+import { drainSlipEmailGateway } from "@/lib/gateways/payroll-slip-email";
 import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
 import { drainTelegramGateway } from "@/lib/gateways/telegram";
 import { catatanPajakRun, keteranganPph } from "@/lib/validations/pajak";
 import { penyetujuSah } from "@/lib/validations/payroll-policy";
+import { IZIN_SLIP_EMAIL_KIRIM } from "@/lib/validations/payroll-slip-email";
 
 /*
  * Detail batch payroll untuk Mobile — padanan
@@ -204,7 +206,15 @@ export default function RunDetailClient() {
         akunBayar,
       );
       void syncNow()
-        .then(() => drainTelegramGateway())
+        .then(async () => {
+          await drainTelegramGateway();
+          if (
+            transition.target === "PAID" &&
+            hasPermission(user, IZIN_SLIP_EMAIL_KIRIM)
+          ) {
+            await drainSlipEmailGateway(false);
+          }
+        })
         .catch(() => {});
       triggerHaptic("success");
       setFeedback({

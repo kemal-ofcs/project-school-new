@@ -704,6 +704,7 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "accounting.close",
     "accounting.account.delete",
     "payroll.rapel.manage",
+    "payroll.slip.send",
     "installment.cancel",
     "hr.finance.manage",
     // SENSITIVE_MUTATION_PERMISSIONS HRIS Fase 2 (§20.4)
@@ -3544,6 +3545,7 @@ impl TursoClient {
                 ('payroll.config.manage', 'Kelola Aturan Penggajian', 'Penggajian', 'Mengatur rate gaji, lembur, PPh 21, dan BPJS.', 1, 310),
                 ('payroll.export', 'Ekspor Laporan & Slip Gaji', 'Penggajian', 'Mengunduh rekap penggajian dan slip gaji.', 1, 320),
                 ('payroll.rapel.manage', 'Hitung & Setujui Rapel Gaji', 'Penggajian', 'Menghitung selisih tarif atas slip yang sudah dibayar, menyetujui rapelnya, dan membatalkan rapel yang belum dibayar.', 1, 330),
+                ('payroll.slip.send', 'Kirim Slip Gaji ke Email Karyawan', 'Penggajian', 'Mengirim dan mengulang pengiriman slip gaji ke alamat email masing-masing karyawan serta membatalkan antrean yang belum terkirim.', 1, 335),
                 ('academic.view', 'Lihat Struktur Akademik', 'Akademik', 'Melihat tahun ajaran, jurusan, rombel, dan mapel.', 1, 400),
                 ('academic.manage', 'Kelola Struktur Akademik', 'Akademik', 'Menambah, mengubah, dan menghapus struktur akademik.', 1, 401),
                 ('students.view', 'Lihat Data Siswa', 'Akademik', 'Melihat daftar dan profil siswa.', 1, 410),
@@ -5315,6 +5317,40 @@ impl TursoClient {
                 );"#,
                 vec![],
             ),
+            // v80: kirim slip gaji ke email karyawan (khusus cloud, tanpa snapshot/SQLite lokal).
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS app_payroll_slip_setting (
+                    kunci TEXT PRIMARY KEY,
+                    nilai TEXT NOT NULL,
+                    diubah_oleh TEXT,
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS payroll_slip_email (
+                    id_kirim TEXT PRIMARY KEY,
+                    payroll_run_id TEXT NOT NULL REFERENCES payroll_runs(id) ON DELETE CASCADE,
+                    payroll_item_id TEXT NOT NULL,
+                    id_karyawan TEXT NOT NULL,
+                    nama_karyawan TEXT NOT NULL,
+                    email_tujuan TEXT NOT NULL DEFAULT '',
+                    jenis TEXT NOT NULL CHECK (jenis IN ('Otomatis', 'Manual')),
+                    status TEXT NOT NULL DEFAULT 'Menunggu' CHECK (status IN ('Menunggu', 'Terkirim', 'Gagal', 'Tanpa Email', 'Dibatalkan')),
+                    attempt_count INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    klaim_oleh TEXT,
+                    klaim_sampai TEXT,
+                    dipicu_oleh TEXT,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    sent_at TEXT
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_run ON payroll_slip_email(payroll_run_id, created_at DESC);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_status ON payroll_slip_email(status, created_at ASC);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_item ON payroll_slip_email(payroll_item_id, created_at DESC);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_karyawan ON hr_reimburse(id_karyawan, tanggal);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_tanggal ON hr_reimburse(tanggal);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_keputusan_klaim ON hr_reimburse_keputusan(id_klaim);", vec![]),
@@ -6204,6 +6240,18 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // v80 / -2056: kirim slip gaji ke email karyawan (`app_payroll_slip_setting`,
+        // `payroll_slip_email`, izin sensitif `payroll.slip.send`).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (80, 'payroll-slip-email', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2056, 'payroll-slip-email-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -6712,7 +6760,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2055;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2056;",
                 vec![],
             )
             .await
@@ -15644,9 +15692,59 @@ async fn apply_event_to_turso(
 /// src/lib/server/auth/password-reset.ts.
 /// Kegagalan pengiriman email: pesan aman untuk pemohon, dan penjelasan apa
 /// adanya dari penyedia untuk pemegang izin.
-struct MailFailure {
-    message: String,
-    detail: String,
+pub(crate) struct MailFailure {
+    pub(crate) message: String,
+    pub(crate) detail: String,
+    pub(crate) status_code: Option<u16>,
+}
+
+/// Menyusun payload JSON untuk Resend / Brevo. Dipisah agar bisa diuji kembar
+/// dengan `mail-store.ts` tanpa menyentuh jaringan.
+pub(crate) fn build_mail_provider_payload(
+    provider: &str,
+    sender_name: &str,
+    sender_email: &str,
+    to: &str,
+    subject: &str,
+    body_text: &str,
+    body_html: Option<&str>,
+    reply_to: Option<&str>,
+) -> Value {
+    let reply = reply_to.map(str::trim).filter(|s| !s.is_empty());
+    let html = body_html.filter(|s| !s.is_empty());
+    if provider == "brevo" {
+        let mut body = json!({
+            "sender": { "name": sender_name, "email": sender_email },
+            "to": [{ "email": to }],
+            "subject": subject,
+            "textContent": body_text,
+        });
+        if let Some(obj) = body.as_object_mut() {
+            if let Some(h) = html {
+                obj.insert("htmlContent".into(), json!(h));
+            }
+            if let Some(r) = reply {
+                obj.insert("replyTo".into(), json!({ "email": r }));
+            }
+        }
+        body
+    } else {
+        let mut body = json!({
+            "from": format!("{sender_name} <{sender_email}>"),
+            "to": [to],
+            "subject": subject,
+            "text": body_text,
+        });
+        if let Some(obj) = body.as_object_mut() {
+            if let Some(h) = html {
+                obj.insert("html".into(), json!(h));
+            }
+            if let Some(r) = reply {
+                obj.insert("reply_to".into(), json!(r));
+            }
+        }
+        body
+    }
 }
 
 const RESET_MAX_CHALLENGE_SWAPS: i64 = 2;
@@ -17424,12 +17522,26 @@ impl TursoClient {
         }
     }
 
-    /// Mengirim email lewat HTTP API penyedia.
+    /// Mengirim email teks polos lewat HTTP API penyedia.
     async fn deliver_mail(
         &self,
         to: &str,
         subject: &str,
         body_text: &str,
+    ) -> Result<(), MailFailure> {
+        self.deliver_mail_rich(to, subject, body_text, None, None)
+            .await
+    }
+
+    /// Mengirim email teks + HTML (opsional) dan `reply_to` (opsional) lewat
+    /// HTTP API penyedia (`resend` / `brevo`). Cermin `sendMail` di `mail-store.ts`.
+    pub(crate) async fn deliver_mail_rich(
+        &self,
+        to: &str,
+        subject: &str,
+        body_text: &str,
+        body_html: Option<&str>,
+        reply_to: Option<&str>,
     ) -> Result<(), MailFailure> {
         let row = self
             .query_one(
@@ -17440,6 +17552,7 @@ impl TursoClient {
             .map_err(|error| MailFailure {
                 message: "Konfigurasi email tidak dapat dibaca dari database.".to_string(),
                 detail: error.message,
+                status_code: None,
             })?
             .to_objects()
             .into_iter()
@@ -17460,6 +17573,7 @@ impl TursoClient {
             return Err(MailFailure {
                 message: "Pengiriman email belum dikonfigurasi. Minta Admin mengisi Pengaturan > Email Sistem.".to_string(),
                 detail: "Konfigurasi email nonaktif, kunci API kosong, atau email pengirim belum diisi.".to_string(),
+                status_code: None,
             });
         }
         let sender_name = if text("sender_name").is_empty() {
@@ -17468,27 +17582,27 @@ impl TursoClient {
             text("sender_name")
         };
         let provider = text("provider");
+        let payload = build_mail_provider_payload(
+            &provider,
+            &sender_name,
+            &sender_email,
+            to,
+            subject,
+            body_text,
+            body_html,
+            reply_to,
+        );
 
         let request = if provider == "brevo" {
             self.http
                 .post("https://api.brevo.com/v3/smtp/email")
                 .header("api-key", api_key.trim())
-                .json(&json!({
-                    "sender": { "name": sender_name, "email": sender_email },
-                    "to": [{ "email": to }],
-                    "subject": subject,
-                    "textContent": body_text,
-                }))
+                .json(&payload)
         } else {
             self.http
                 .post("https://api.resend.com/emails")
                 .bearer_auth(api_key.trim())
-                .json(&json!({
-                    "from": format!("{sender_name} <{sender_email}>"),
-                    "to": [to],
-                    "subject": subject,
-                    "text": body_text,
-                }))
+                .json(&payload)
         };
 
         let response = request.send().await.map_err(|error| MailFailure {
@@ -17497,6 +17611,7 @@ impl TursoClient {
             // muncul padahal internet menyala hampir selalu berarti DNS, TLS,
             // atau proxy — bukan kabel terputus.
             detail: format!("Permintaan ke {provider} gagal: {error}"),
+            status_code: None,
         })?;
         let status = response.status();
         if !status.is_success() {
@@ -17516,6 +17631,7 @@ impl TursoClient {
                         .take(400)
                         .collect::<String>()
                 ),
+                status_code: Some(status.as_u16()),
             });
         }
         Ok(())
@@ -19732,7 +19848,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE riwayat_identitas_karyawan;
-                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database lama");
 
@@ -19768,7 +19884,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE inventory_unit;
-                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database lama");
 
@@ -19805,7 +19921,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE personil_wajah;
                      ALTER TABLE absensi_foto DROP COLUMN wajah_vonis;
-                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database lama");
 
@@ -19844,7 +19960,7 @@ mod tests {
                     "DROP TABLE keu_akun;
                      DROP TABLE keu_jurnal;
                      DROP TABLE keu_jurnal_baris;
-                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database lama");
 
@@ -20054,7 +20170,7 @@ mod tests {
                     "DROP TABLE keu_pinjaman;
                      DROP TABLE keu_pinjaman_mutasi;
                      DROP TABLE keu_pinjaman_tunda;
-                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database lama");
 
@@ -20091,7 +20207,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE keu_tagihan;
                      DROP TABLE keu_tagihan_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20129,7 +20245,7 @@ mod tests {
                      DROP TABLE keu_pembayaran;
                      DROP TABLE keu_pembayaran_alokasi;
                      DROP TABLE keu_pembayaran_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20167,7 +20283,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_del;
                      ALTER TABLE nilai_penilaian DROP COLUMN id_jenis;
-                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20216,7 +20332,7 @@ mod tests {
                      INSERT INTO payroll_components (id, name, category, calc_type, default_value, applies_to) VALUES ('c1', 'Tunjangan TU', 'ALLOWANCE', 'FIXED', 100000, 'DIVISI:Tata Usaha');
                      INSERT INTO hari_libur_whitelist (id, scope_type, scope_value) VALUES ('w1', 'DIVISI', 'Tata Usaha');
                      DELETE FROM hr_bagian; DELETE FROM hr_bagian_nama; DELETE FROM hr_jabatan;
-                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database v67");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20446,7 +20562,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_del;
                      ALTER TABLE payroll_components DROP COLUMN dasar_bpjs;
-                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055);",
+                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
                 )
                 .expect("siapkan database lama");
 
@@ -21083,5 +21199,96 @@ mod tests {
         assert!(
             assert_attendance_precondition("employee", "update", &payload, Some(&berubah)).is_ok()
         );
+    }
+
+    /// Database bersentinel `-2055` (v79) menerima `app_payroll_slip_setting`,
+    /// `payroll_slip_email`, dan izin sensitif `payroll.slip.send` lewat
+    /// `ensure_schema_current`.
+    #[test]
+    fn sentinel_2055_memicu_skema_slip_email() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let client = TursoClient::local_file(
+                Url::parse("https://sentinel-2055.sppg.invalid").expect("origin uji"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema().await.expect("provisioning lokal");
+            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            connection
+                .execute_batch(
+                    "DROP TABLE payroll_slip_email;
+                     DROP TABLE app_payroll_slip_setting;
+                     DELETE FROM app_permission WHERE permission_key = 'payroll.slip.send';
+                     DELETE FROM schema_migration WHERE version IN (80, -2056);",
+                )
+                .expect("siapkan database v79");
+            client.ensure_schema_current().await.expect("skema mutakhir");
+            for tabel in ["app_payroll_slip_setting", "payroll_slip_email"] {
+                let ada: i64 = connection
+                    .query_row(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1;",
+                        [tabel],
+                        |row| row.get(0),
+                    )
+                    .expect("cek tabel");
+                assert_eq!(ada, 1, "tabel {tabel} tidak dibuat");
+            }
+            let izin: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM app_permission WHERE permission_key = 'payroll.slip.send';",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("cek izin");
+            assert_eq!(izin, 1, "izin payroll.slip.send tidak ditambahkan");
+        });
+    }
+
+    #[test]
+    fn deliver_mail_payload_resend_dan_brevo_memuat_html_dan_reply_to() {
+        let resend = build_mail_provider_payload(
+            "resend",
+            "SMP Nusantara",
+            "no-reply@sekolah.id",
+            "guru@sekolah.id",
+            "Slip Gaji",
+            "Teks polos",
+            Some("<p>HTML</p>"),
+            Some("bendahara@sekolah.id"),
+        );
+        assert_eq!(resend["from"], "SMP Nusantara <no-reply@sekolah.id>");
+        assert_eq!(resend["html"], "<p>HTML</p>");
+        assert_eq!(resend["reply_to"], "bendahara@sekolah.id");
+
+        let brevo = build_mail_provider_payload(
+            "brevo",
+            "SMP Nusantara",
+            "no-reply@sekolah.id",
+            "guru@sekolah.id",
+            "Slip Gaji",
+            "Teks polos",
+            Some("<p>HTML</p>"),
+            Some("bendahara@sekolah.id"),
+        );
+        assert_eq!(brevo["htmlContent"], "<p>HTML</p>");
+        assert_eq!(brevo["replyTo"]["email"], "bendahara@sekolah.id");
+
+        let polos = build_mail_provider_payload(
+            "brevo",
+            "SMP Nusantara",
+            "no-reply@sekolah.id",
+            "guru@sekolah.id",
+            "Reset",
+            "Teks",
+            None,
+            Some("  "),
+        );
+        assert!(polos.get("htmlContent").is_none());
+        assert!(polos.get("replyTo").is_none());
     }
 }

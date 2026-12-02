@@ -28,6 +28,7 @@ export const MAKS_TOMBOL_UNIT = 3;
 export const RUTE_TERPAKAI = new Set([
   "api",
   "berita",
+  "fonts",
   "kontak",
   "pmb",
   "profil",

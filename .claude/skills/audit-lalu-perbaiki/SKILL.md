@@ -37,7 +37,10 @@ kanonik (Mobile `src/app/**`, `src/components/**`, `storage.rs`, `lib.rs`, `buil
    cookie, dependensi (`bun audit`, `cargo audit`), data sensitif di log/galat. Buka
    `references/20-pola-serangan.md` dulu: tabel kelas serangan per stack (di mana di-Grep, celah,
    invarian) dan register `prd-audit-keamanan/temuan.md`; temuan baru diberi nomor T-berikutnya di
-   register itu. Uji aktif hanya ke `localhost`/emulator.
+   register itu (atau `A2-XX` di `rencana-audit-2/temuan.md` bila menjalankan klaster dari
+   `rencana-audit-2.md`). Pada klaster `rencana-audit-2.md`, baca hanya induk + satu
+   `klaster-N-*.md` + register, batasi telusuran ke daftar berkas klaster, dan untuk klaster besar
+   akhiri sesi di Fase C agar Fase D dijalankan di sesi baru. Uji aktif hanya ke `localhost`/emulator.
 7. Fungsional: uji bolak-balik (template → isi → import; export → sunting → import ulang).
 8. Verifikasi setiap dugaan (baca baris, cek pemanggil, pemeriksaan baca-saja). Jangan mencetak
    secret; cukup "ada/kosong". Sebelum merekomendasikan fix fungsi bersama, Grep semua pemanggilnya.

@@ -179,6 +179,11 @@ export const PERMISSION_CATALOG = [
     name: "Hitung & Setujui Rapel Gaji",
     group: "Penggajian",
   },
+  {
+    key: "payroll.slip.send",
+    name: "Kirim Slip Gaji ke Email Karyawan",
+    group: "Penggajian",
+  },
   { key: "academic.view", name: "Lihat Struktur Akademik", group: "Akademik" },
   {
     key: "academic.manage",
@@ -771,6 +776,9 @@ export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
   "accounting.account.delete",
   // Menyetujui rapel berarti mengeluarkan uang sekolah di proses gaji berikutnya.
   "payroll.rapel.manage",
+  // Mengirim rincian gaji pribadi ke email luar memakai kuota API dan tidak
+  // dapat ditarik kembali bila salah alamat.
+  "payroll.slip.send",
   // Membatalkan pembayaran cicilan membalik jurnalnya, dan menutup kontrak
   // membuat sisa utangnya hanya bisa dibereskan dengan jurnal manual.
   "installment.cancel",

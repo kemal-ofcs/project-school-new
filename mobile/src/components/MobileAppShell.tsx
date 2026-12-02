@@ -9,6 +9,7 @@ import {
 } from "@/lib/gateways/sync-status";
 import { AutoAlfaRunner } from "./AutoAlfaRunner";
 import { AutoPemberitahuanRunner } from "./AutoPemberitahuanRunner";
+import { AutoSlipEmailRunner } from "./AutoSlipEmailRunner";
 import { AutoSyncRunner } from "./AutoSyncRunner";
 import { AutoTelegramRunner } from "./AutoTelegramRunner";
 import { AutoWaSenderRunner } from "./AutoWaSenderRunner";
@@ -83,6 +84,7 @@ export function MobileAppShell({
       <AutoSyncRunner />
       <AutoWaSenderRunner />
       <AutoTelegramRunner />
+      <AutoSlipEmailRunner />
       <AutoPemberitahuanRunner />
       <BelSekolahRunner />
       <KonfirmasiSimpan />

@@ -8,7 +8,7 @@ export function buangNolDepan(nilai: string): string {
 }
 
 /**
- * Membuang nol di depan pada setiap `<input type="number">` di dalam shell,
+ * Membuang nol di depan pada setiap input angka (`type="number"`) di dalam shell,
  * dipasang di `AppShell` dan `MobileAppShell`.
  *
  * Input angka terkendali yang berisi `0` lalu diketik `300` tampil `0300`:

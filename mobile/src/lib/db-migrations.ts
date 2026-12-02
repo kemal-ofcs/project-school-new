@@ -113,6 +113,7 @@ const PERANGKAT_MIGRATION_VERSION = 76;
 const TOTP_LANGKAH_MIGRATION_VERSION = 77;
 const PAYROLL_BASIS_PERSONIL_MIGRATION_VERSION = 78;
 const TEACHING_JOURNAL_SCOPE_MIGRATION_VERSION = 79;
+const PAYROLL_SLIP_EMAIL_MIGRATION_VERSION = 80;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -3272,6 +3273,49 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'teaching-journal-manage-all', ?);`,
     args: [TEACHING_JOURNAL_SCOPE_MIGRATION_VERSION, now],
+  });
+  // v80: kirim slip gaji ke email karyawan (`app_payroll_slip_setting`,
+  // `payroll_slip_email`, khusus cloud — tidak masuk snapshot/SQLite lokal)
+  // dan izin sensitif `payroll.slip.send`. DDL wajib identik dengan `turso.rs`.
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS app_payroll_slip_setting (
+        kunci TEXT PRIMARY KEY,
+        nilai TEXT NOT NULL,
+        diubah_oleh TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS payroll_slip_email (
+        id_kirim TEXT PRIMARY KEY,
+        payroll_run_id TEXT NOT NULL REFERENCES payroll_runs(id) ON DELETE CASCADE,
+        payroll_item_id TEXT NOT NULL,
+        id_karyawan TEXT NOT NULL,
+        nama_karyawan TEXT NOT NULL,
+        email_tujuan TEXT NOT NULL DEFAULT '',
+        jenis TEXT NOT NULL CHECK (jenis IN ('Otomatis', 'Manual')),
+        status TEXT NOT NULL DEFAULT 'Menunggu' CHECK (status IN ('Menunggu', 'Terkirim', 'Gagal', 'Tanpa Email', 'Dibatalkan')),
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        klaim_oleh TEXT,
+        klaim_sampai TEXT,
+        dipicu_oleh TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        sent_at TEXT
+    );
+  `);
+  for (const sql of [
+    "CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_run ON payroll_slip_email(payroll_run_id, created_at DESC);",
+    "CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_status ON payroll_slip_email(status, created_at ASC);",
+    "CREATE INDEX IF NOT EXISTS idx_payroll_slip_email_item ON payroll_slip_email(payroll_item_id, created_at DESC);",
+  ]) {
+    await client.execute(sql);
+  }
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'payroll-slip-email', ?);`,
+    args: [PAYROLL_SLIP_EMAIL_MIGRATION_VERSION, now],
   });
   // v62: sumber jurnal `Inventaris`, lalu v65: `Cicilan`. Cermin `ensure_journal_source_values` di
   // `storage.rs`/`turso.rs`. Indeks dan trigger cloud dipasang ulang dari

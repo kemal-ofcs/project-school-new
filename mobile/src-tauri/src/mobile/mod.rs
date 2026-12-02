@@ -60,6 +60,8 @@ pub mod siswa_dapodik;
 pub mod berkas_sekolah;
 // Administrasi payroll: SALINAN `desktop/payroll/*` oleh sync-rust-modules.ts.
 pub mod payroll_admin;
+// Kirim slip gaji ke email karyawan (v80): SALINAN `desktop/payroll_slip_email.rs`.
+pub mod payroll_slip_email;
 pub mod portability;
 // Rapel gaji (v51): SALINAN `desktop/rapel.rs` oleh sync-rust-modules.ts.
 pub mod rapel;

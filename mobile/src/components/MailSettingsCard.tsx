@@ -139,10 +139,10 @@ export function MailSettingsCard() {
           </div>
           <div className="min-w-0">
             <h3 className="text-sm font-bold text-white">
-              Email Sistem (Lupa Password)
+              Email Sistem (Lupa Password &amp; Slip Gaji)
             </h3>
             <p className="text-[11px] text-slate-400">
-              Pengirim link pemulihan password
+              Pengirim link pemulihan password dan slip gaji karyawan
             </p>
           </div>
         </div>
@@ -232,7 +232,7 @@ export function MailSettingsCard() {
                 inputMode="email"
                 value={senderEmail}
                 onChange={(event) => setSenderEmail(event.target.value)}
-                placeholder="no-reply@sppg.id"
+                placeholder="no-reply@sekolah.id"
                 className={inputClass}
               />
             </label>
@@ -255,7 +255,7 @@ export function MailSettingsCard() {
                 inputMode="url"
                 value={resetBaseUrl}
                 onChange={(event) => setResetBaseUrl(event.target.value)}
-                placeholder="https://absensi.sppg.id"
+                placeholder="https://sekolah.example.id"
                 className={inputClass}
               />
               <span className="mt-1 block text-[10px] leading-4 text-slate-500">

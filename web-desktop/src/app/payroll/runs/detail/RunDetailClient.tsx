@@ -8,6 +8,7 @@ import { INPUT, LABEL } from "@/components/inventory/gaya";
 import { PilihAkunBayar } from "@/components/keuangan/PilihAkunBayar";
 import { AuditTrailTimeline } from "@/components/payroll/AuditTrailTimeline";
 import { DialogBerkasTransfer } from "@/components/payroll/DialogBerkasTransfer";
+import { PanelSlipEmailRun } from "@/components/payroll/PanelSlipEmailRun";
 import { RunStatusBadge } from "@/components/payroll/RunStatusBadge";
 import { SlipGajiPrintView } from "@/components/payroll/SlipGajiPrintView";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
@@ -18,17 +19,23 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { useAuth } from "@/lib/context/AuthContext";
 import {
+  type CompanyProfile,
+  getCompanyProfile,
+} from "@/lib/gateways/company-profile";
+import {
   getPayrollRunDetail,
   type PayrollItemRow,
   type PayrollRunDetail,
   transitionPayrollStatus,
 } from "@/lib/gateways/payroll";
+import { drainSlipEmailGateway } from "@/lib/gateways/payroll-slip-email";
 import { syncNow } from "@/lib/gateways/sync-status";
 import { drainTelegramGateway } from "@/lib/gateways/telegram";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import { catatanPajakRun, keteranganPph } from "@/lib/validations/pajak";
 import { penyetujuSah } from "@/lib/validations/payroll-policy";
+import { IZIN_SLIP_EMAIL_KIRIM } from "@/lib/validations/payroll-slip-email";
 import { bolehUnduh, STATUS_RUN_TRANSFER } from "@/lib/validations/transfer";
 
 const IDR = new Intl.NumberFormat("id-ID", {
@@ -45,8 +52,13 @@ export default function RunDetailClient() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [detail, setDetail] = useState<PayrollRunDetail | null>(null);
+  const [companyProfile, setCompanyProfile] = useState<CompanyProfile | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"items" | "audit">("items");
+  const [activeTab, setActiveTab] = useState<"items" | "email" | "audit">(
+    "items",
+  );
   const [selectedSlip, setSelectedSlip] = useState<PayrollItemRow | null>(null);
 
   const [transitionModalOpen, setTransitionModalOpen] = useState(false);
@@ -95,6 +107,9 @@ export default function RunDetailClient() {
       return;
     }
     void loadDetail();
+    void getCompanyProfile()
+      .then((profile) => setCompanyProfile(profile))
+      .catch(() => {});
   }, [isHydrated, authLoading, isAuthenticated, user, loadDetail, router]);
 
   const handleOpenTransition = (status: string) => {
@@ -123,8 +138,14 @@ export default function RunDetailClient() {
         try {
           if (isDesktopRuntime()) await syncNow();
           await drainTelegramGateway();
+          if (
+            targetStatus === "PAID" &&
+            hasPermission(user, IZIN_SLIP_EMAIL_KIRIM)
+          ) {
+            await drainSlipEmailGateway(false);
+          }
         } catch {
-          // Best-effort: kegagalan kirim Telegram tidak membatalkan transisi.
+          // Best-effort: kegagalan kirim notifikasi tidak membatalkan transisi.
         }
       })();
       await loadDetail();
@@ -336,6 +357,19 @@ export default function RunDetailClient() {
           >
             Rincian Slip Karyawan ({items.length})
           </button>
+          {currentStatus === "PAID" ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab("email")}
+              className={`pb-3 text-sm font-semibold border-b-2 transition ${
+                activeTab === "email"
+                  ? "border-sky-500 text-sky-400"
+                  : "border-transparent text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Email Slip Gaji
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => setActiveTab("audit")}
@@ -453,6 +487,15 @@ export default function RunDetailClient() {
           </div>
         )}
 
+        {/* Tab Content: Email Slip */}
+        {activeTab === "email" && (
+          <PanelSlipEmailRun
+            runId={runId}
+            runStatus={currentStatus}
+            onStatusChanged={() => void loadDetail()}
+          />
+        )}
+
         {/* Tab Content: Audit Logs */}
         {activeTab === "audit" && (
           <div className="p-6 bg-slate-900 border border-slate-800 rounded-xl shadow-lg">
@@ -559,7 +602,14 @@ export default function RunDetailClient() {
                 </div>
               ) : null}
               <div className="max-h-[70vh] overflow-y-auto p-2 bg-slate-950/40 rounded-lg border border-slate-800">
-                <SlipGajiPrintView run={run} item={selectedSlip} />
+                <SlipGajiPrintView
+                  run={run}
+                  item={selectedSlip}
+                  companyName={companyProfile?.company_name ?? undefined}
+                  branchName={companyProfile?.branch_name ?? undefined}
+                  address={companyProfile?.address ?? undefined}
+                  phone={companyProfile?.phone ?? undefined}
+                />
               </div>
             </div>
           </Modal>

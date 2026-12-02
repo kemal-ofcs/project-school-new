@@ -18,7 +18,7 @@ use super::{
         OperatorUser, SessionMode,
     },
     hr_beban, hr_keluar, hr_kinerja, hr_pelatihan, hr_pengajuan, hr_pengingat, hr_reimburse, hr_rekrutmen, hris, hris_cloud, lapor_pajak,
-    operational, perangkat, portability, rapel,
+    operational, payroll_slip_email, perangkat, portability, rapel,
     scanner, secrets, storage, sync, teaching_journal, transfer, turso, uks, wa_notification,
 };
 
@@ -4216,6 +4216,89 @@ pub async fn desktop_report_setting_save(
     lapor_pajak::simpan_pemotong(&klien_cloud(&state)?, &operator.username, &draft)
         .await
         .map_err(hris_cloud::luring)
+}
+
+/// Pengaturan kirim slip gaji ke email karyawan (khusus cloud).
+#[tauri::command]
+pub async fn desktop_payroll_slip_email_settings(
+    state: State<'_, MobileState>,
+) -> Result<Value, CommandError> {
+    require_permission(&state, payroll_slip_email::IZIN_SLIP_EMAIL_PENGATURAN)?;
+    payroll_slip_email::get_settings(&klien_cloud(&state)?)
+        .await
+        .map_err(hris_cloud::luring)
+}
+
+/// Simpan pengaturan & template teks email slip gaji (khusus cloud).
+#[tauri::command]
+pub async fn desktop_payroll_slip_email_settings_save(
+    state: State<'_, MobileState>,
+    draft: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, payroll_slip_email::IZIN_SLIP_EMAIL_PENGATURAN)?;
+    payroll_slip_email::save_settings(&klien_cloud(&state)?, &draft, &operator.username)
+        .await
+        .map_err(hris_cloud::luring)
+}
+
+/// Ringkasan dan riwayat pengiriman email slip gaji untuk satu batch payroll.
+#[tauri::command]
+pub async fn desktop_payroll_slip_email_status(
+    state: State<'_, MobileState>,
+    run_id: String,
+) -> Result<Value, CommandError> {
+    require_permission(&state, payroll_slip_email::IZIN_SLIP_EMAIL_LIHAT)?;
+    payroll_slip_email::get_run_status(&klien_cloud(&state)?, &run_id)
+        .await
+        .map_err(hris_cloud::luring)
+}
+
+/// Antrekan pengiriman manual email slip gaji (satu batch atau satu pegawai).
+#[tauri::command]
+pub async fn desktop_payroll_slip_email_enqueue(
+    state: State<'_, MobileState>,
+    run_id: String,
+    payroll_item_id: Option<String>,
+    hanya_belum_terkirim: Option<bool>,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, payroll_slip_email::IZIN_SLIP_EMAIL_KIRIM)?;
+    payroll_slip_email::enqueue_manual(
+        &klien_cloud(&state)?,
+        &run_id,
+        payroll_item_id.as_deref(),
+        hanya_belum_terkirim.unwrap_or(true),
+        &operator.username,
+    )
+    .await
+    .map_err(hris_cloud::luring)
+}
+
+/// Batalkan satu baris antrean email slip gaji yang masih Menunggu.
+#[tauri::command]
+pub async fn desktop_payroll_slip_email_cancel(
+    state: State<'_, MobileState>,
+    id_kirim: String,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, payroll_slip_email::IZIN_SLIP_EMAIL_KIRIM)?;
+    payroll_slip_email::cancel_queued(&klien_cloud(&state)?, &id_kirim, &operator.username)
+        .await
+        .map_err(hris_cloud::luring)
+}
+
+/// Deteksi batch PAID baru (bila otomatis aktif) dan kuras maks 20 antrean email slip.
+#[tauri::command]
+pub async fn desktop_payroll_slip_email_drain(
+    state: State<'_, MobileState>,
+    manual_trigger: Option<bool>,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, payroll_slip_email::IZIN_SLIP_EMAIL_KIRIM)?;
+    payroll_slip_email::drain_queue(
+        &klien_cloud(&state)?,
+        manual_trigger.unwrap_or(false),
+        &operator.username,
+    )
+    .await
+    .map_err(hris_cloud::luring)
 }
 
 /// Jenis reimbursement (HRIS Fase 8c, cloud-only). Cukup sesi: dipakai isian

@@ -126,6 +126,8 @@ export interface MailDeliveryResult {
    * didiagnosis: yang terlihat hanya "HTTP 403" tanpa petunjuk apa pun.
    */
   detail: string;
+  /** Kode HTTP dari penyedia bila permintaan sampai ke server penyedia. */
+  statusCode?: number;
 }
 
 /**
@@ -141,6 +143,7 @@ export async function sendMail(
   subject: string,
   text: string,
   html: string,
+  replyTo?: string,
 ): Promise<MailDeliveryResult> {
   const config = await readStoredMailConfig(client);
   if (!config?.isActive || !config.apiKey.trim() || !config.senderEmail) {
@@ -154,6 +157,7 @@ export async function sendMail(
   }
 
   const senderName = config.senderName || BRANDING.appDisplayName;
+  const cleanReplyTo = (replyTo ?? "").trim();
   try {
     const response =
       config.provider === "resend"
@@ -169,6 +173,7 @@ export async function sendMail(
               subject,
               text,
               html,
+              ...(cleanReplyTo ? { reply_to: cleanReplyTo } : {}),
             }),
           })
         : await fetch("https://api.brevo.com/v3/smtp/email", {
@@ -184,6 +189,7 @@ export async function sendMail(
               subject,
               textContent: text,
               htmlContent: html,
+              ...(cleanReplyTo ? { replyTo: { email: cleanReplyTo } } : {}),
             }),
           });
 
@@ -191,6 +197,7 @@ export async function sendMail(
       const body = await response.text().catch(() => "");
       return {
         delivered: false,
+        statusCode: response.status,
         message: `Penyedia email menolak pengiriman (HTTP ${response.status}).`,
         detail: `HTTP ${response.status} dari ${config.provider}: ${body
           .replace(/\s+/g, " ")

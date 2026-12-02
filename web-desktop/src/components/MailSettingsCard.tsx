@@ -131,12 +131,13 @@ export function MailSettingsCard() {
           </span>
           <div>
             <h2 className="text-base font-black text-white">
-              Email Sistem (Lupa Password)
+              Email Sistem (Lupa Password &amp; Slip Gaji)
             </h2>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-400">
-              Link pemulihan password dikirim lewat HTTP API penyedia email.
-              Selama konfigurasi ini nonaktif, operator yang lupa password tidak
-              dapat memulihkan akunnya sendiri.
+              Link pemulihan password dan slip gaji karyawan dikirim lewat HTTP
+              API penyedia email (Brevo gratis 300/hari atau Resend 100/hari).
+              Selama konfigurasi ini nonaktif, pemulihan akun via email dan
+              pengiriman email slip gaji tidak dapat berjalan.
             </p>
           </div>
         </div>
@@ -205,7 +206,7 @@ export function MailSettingsCard() {
             type="email"
             value={senderEmail}
             onChange={(event) => setSenderEmail(event.target.value)}
-            placeholder="no-reply@sppg.id"
+            placeholder="no-reply@sekolah.id"
             className="app-input"
           />
         </label>
@@ -225,7 +226,7 @@ export function MailSettingsCard() {
           <input
             value={resetBaseUrl}
             onChange={(event) => setResetBaseUrl(event.target.value)}
-            placeholder="https://absensi.sppg.id"
+            placeholder="https://sekolah.example.id"
             className="app-input"
           />
           <span className="font-normal leading-5 text-slate-500">

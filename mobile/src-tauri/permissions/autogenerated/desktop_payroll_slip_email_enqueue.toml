@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-payroll-slip-email-enqueue"
+description = "Enables the desktop_payroll_slip_email_enqueue command without any pre-configured scope."
+commands.allow = ["desktop_payroll_slip_email_enqueue"]
+
+[[permission]]
+identifier = "deny-desktop-payroll-slip-email-enqueue"
+description = "Denies the desktop_payroll_slip_email_enqueue command without any pre-configured scope."
+commands.deny = ["desktop_payroll_slip_email_enqueue"]
