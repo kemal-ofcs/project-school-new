@@ -47,7 +47,7 @@ Fakta yang menentukan hampir setiap temuan dan setiap perbaikan:
    (`invokeDesktop`) atau Web (`requestWebApi`).
 4. Aturan proyek lengkap ada di `CLAUDE.md` (root), `web-desktop/AGENTS.md`, dan
    `.agents/skills/absensi-sppg-rules/`. Bila bertentangan dengan skill ini, `CLAUDE.md` menang.
-5. Graph kode ada di `graphify-out/` (jalankan `graphify update .` bila perlu peta cepat).
+5. Jangan menjalankan `graphify` atau `graphify update .` di repo ini (sering error/hang); pakai `git grep` dan pembacaan berkas langsung.
 
 ## Instruksi
 

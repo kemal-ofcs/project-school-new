@@ -174,8 +174,4 @@ Before starting, ask the user when antislop applies: during the work, or after i
 
 ## graphify
 
-`graphify-out/` berisi graf pengetahuan kode. Opsional, bukan wajib:
-- Pakai `graphify query "<pertanyaan>"`, `graphify path "<A>" "<B>"`, atau `graphify explain "<konsep>"` untuk pertanyaan arsitektur yang luas atau saat belum tahu berkasnya. Bila brief atau pesan sudah menyebut berkas/fungsinya, langsung baca berkas itu.
-- Graf sering basi selama satu fase berjalan (berkas baru belum masuk); bila hasilnya tidak relevan, lanjut dengan Grep/Read tanpa mengulang.
-- Claude tidak menjalankan `graphify update .`; pemilik yang menjalankannya.
-- Diff besar `graphify-out/graph.json` di PR itu wajar; jangan dianggap churn.
+**Nonaktif di repo ini:** AI agent **DILARANG** menjalankan `graphify`, `graphify update .`, `graphify query`, atau perintah CLI `graphify` apa pun karena sering error/hang. Gunakan `git grep` dan pembacaan berkas langsung.

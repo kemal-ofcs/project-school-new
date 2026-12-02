@@ -28,8 +28,8 @@ Status klaster: `Belum disusun PRD` · `Siap diaudit` · `Diaudit (tunggu keputu
 
 | Klaster | Berkas PRD | Cakupan Modul Utama | Rujukan `references/` Wajib | Pola Sesi | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **0** | `rencana-audit-2/klaster-0-baseline.md` | 78 berkas uncommitted, `bun run check`, segarkan `inventaris:keamanan`, `bun/cargo audit`, tutup **T-10 & T-11** | `13`, `20` | 1 sesi | Selesai |
-| **1** | `rencana-audit-2/klaster-1-sync-auth-rbac.md` | Mesin sync 4 lapis (`sync.rs`, `turso.rs`, `storage.rs`, `db-schema.ts`, `sync-schema.ts`), auth/2FA/reset password, role/operator, lisensi & perangkat | `01`, `02`, `03`, `08`, `09`, `10`, `20` | Audit → Perbaikan (2 sesi) | Perbaikan selesai (menunggu verifikasi & commit) |
+| **0** | `rencana-audit-2/klaster-0-baseline.md` | 78 berkas uncommitted, `bun run check`, segarkan `inventaris:keamanan`, `bun/cargo audit`, tutup **T-10 & T-11** | `13`, `20` | 1 sesi | Selesai (`721aa86`) |
+| **1** | `rencana-audit-2/klaster-1-sync-auth-rbac.md` | Mesin sync 4 lapis (`sync.rs`, `turso.rs`, `storage.rs`, `db-schema.ts`, `sync-schema.ts`), auth/2FA/reset password, role/operator, lisensi & perangkat | `01`, `02`, `03`, `08`, `09`, `10`, `20` | Audit → Perbaikan (2 sesi) | Selesai (`721aa86`) |
 | **2** | `rencana-audit-2/klaster-2-payroll-pajak.md` | Payroll engine, PPh 21/BPJS, `lapor-pajak`, rapel, transfer bank, slip gaji email, sesi luar jadwal | `06`, `14`, `17`, `20` | Audit → Perbaikan (2 sesi) | Siap diaudit |
 | **3** | `rencana-audit-2/klaster-3-keuangan-tagihan.md` | Tagihan & billing otomatis/rekap, cicilan, kasbon (`loan`), akuntansi, tutup buku | `14`, `20` | Audit → Perbaikan (2 sesi) | Siap diaudit |
 | **4** | `rencana-audit-2/klaster-4-hris.md` | Rekrutmen, pengajuan, reimburse, beban kerja, kinerja, pelatihan, keluar, pengingat, `hris_cloud`, sambungan ke absensi & payroll | `18`, `20` | Audit → Perbaikan (2 sesi) | Siap diaudit |
@@ -58,8 +58,15 @@ Gunakan skill `audit-lalu-perbaiki` bersama disiplin hemat konteks di [CLAUDE.md
    - Catat semua temuan terbukti (`file:baris`) ke `rencana-audit-2/temuan.md`, pisahkan **bug/celah murni** vs **keputusan produk (huruf A, B, C, ...)**, perbarui status klaster ke `Diaudit (tunggu keputusan)`, lalu **BERHENTI**.
 3. **Sesi Perbaikan Klaster (sesi baru yang segar untuk klaster besar):**
    - Baca keputusan pemilik + baris klaster terkait di `rencana-audit-2/temuan.md`.
-   - Kerjakan HANYA yang disetujui: `web-desktop` kanonik, paritas TS ↔ Rust, tes vektor kembar, `sync:mobile`, format berkas tersentuh.
-   - Verifikasi terarah (per berkas / per modul sesuai `CLAUDE.md`), lalu serahkan ke pemilik untuk menjalankan `jalankan-antislop` → `jalankan-check` dan **commit per klaster**.
+   - Kerjakan HANYA yang disetujui: `web-desktop` kanonik, paritas TS ↔ Rust, tes vektor kembar, `sync:mobile`, format Biome pada berkas tersentuh.
+   - **Aturan checkpoint cepat per klaster (Klaster 2–8):**
+     - **JANGAN** jalankan `bun run check` penuh per klaster (ditahan sampai semua Klaster 0–8 selesai).
+     - **JANGAN** jalankan `graphify` / `graphify update .` (nonaktif di repo ini karena sering error/hang).
+     - Jalankan **checkpoint singkat** di akhir tiap klaster: `bun run audit:schema`, `bun run audit:contract`, `bun scripts/audit-page-guard.ts` (bila menyentuh halaman), dan `bun test <berkas-tes-tersentuh>` (hanya tes milik klaster terkait).
+     - Setelah checkpoint hijau, serahkan ke pemilik untuk **commit manual per klaster**, lalu lanjut ke sesi baru untuk klaster berikutnya.
+4. **Gerbang Akhir & Porting ke `C:\dev\absensi-perusahaan` (Setelah Klaster 8 Selesai):**
+   - Jalankan `jalankan-antislop` → `bun run check` penuh (termasuk `cargo test` kedua workspace) sekali di akhir setelah seluruh Klaster 0–8 selesai.
+   - Setelah lulus 100%, buka sesi analisa read-only di `C:\dev\absensi-perusahaan` untuk memetakan temuan bertanda `Prs = ya` di `rencana-audit-2/temuan.md` sesuai perbedaan struktur modul/skema, baru di-port bertahap.
 
 ## 6. Kategori & Severity Temuan
 
@@ -95,4 +102,6 @@ agar keputusan Diterima tidak ditawarkan ulang, lalu berhenti menunggu keputusan
 Jalankan Sesi Perbaikan (Fase D audit-lalu-perbaiki) untuk Klaster <N> berdasarkan
 rencana-audit-2/temuan.md. Keputusan saya: <tulis keputusan per huruf/nomor di sini>.
 Kerjakan hanya yang disetujui dengan paritas TS + Rust + tes kembar + sync:mobile.
+Gunakan aturan checkpoint singkat di rencana-audit-2.md (jangan jalankan bun run check penuh
+dan jangan jalankan graphify).
 ```
