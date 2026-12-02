@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   LivenessCapture,
   type LivenessCaptureResult,
 } from "@/components/LivenessCapture";
+import { validatePasswordStrength } from "@/lib/auth/password";
 import { BRANDING } from "@/lib/constants/branding";
 import {
   confirmResetAccount,
@@ -18,6 +19,7 @@ import {
   swapResetChallenge,
   verifyResetLiveness,
 } from "@/lib/gateways/password-reset";
+import { getPasswordResetRoute } from "@/lib/gateways/password-reset-history";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 
 /**
@@ -65,6 +67,18 @@ export default function LupaPasswordPage() {
   const [recoveryConfirm, setRecoveryConfirm] = useState("");
   const [sisaKode, setSisaKode] = useState(0);
 
+  useEffect(() => {
+    let active = true;
+    getPasswordResetRoute()
+      .then((route) => {
+        if (active) setDeliveryMode(route);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const fail = useCallback((cause: unknown) => {
     setError(
       cause instanceof Error
@@ -76,6 +90,11 @@ export default function LupaPasswordPage() {
   const submitRecovery = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    const strengthError = validatePasswordStrength(recoveryPassword);
+    if (strengthError) {
+      setError(strengthError);
+      return;
+    }
     if (recoveryPassword !== recoveryConfirm) {
       setError("Konfirmasi password baru tidak sama.");
       return;
@@ -209,11 +228,17 @@ export default function LupaPasswordPage() {
           <p className="text-sm text-slate-400">
             {step === "terkirim"
               ? "Permintaan berhasil diverifikasi."
-              : "Kami akan memverifikasi wajah Anda sebelum mengirim link pemulihan."}
+              : step === "kode-pemulihan" || step === "pulih"
+                ? "Pulihkan akses akun menggunakan kode pemulihan cetak."
+                : deliveryMode === "in_app"
+                  ? "Kami akan memverifikasi wajah Anda agar pengajuan dapat ditinjau Superadmin."
+                  : "Kami akan memverifikasi wajah Anda sebelum mengirim link pemulihan."}
           </p>
         </header>
 
-        <StepIndicator step={step} />
+        {step !== "kode-pemulihan" && step !== "pulih" ? (
+          <StepIndicator step={step} />
+        ) : null}
 
         {error ? (
           <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200">
@@ -292,7 +317,8 @@ export default function LupaPasswordPage() {
               <input
                 required
                 type="password"
-                minLength={8}
+                minLength={12}
+                maxLength={256}
                 autoComplete="new-password"
                 value={recoveryPassword}
                 onChange={(event) => setRecoveryPassword(event.target.value)}
@@ -304,7 +330,8 @@ export default function LupaPasswordPage() {
               <input
                 required
                 type="password"
-                minLength={8}
+                minLength={12}
+                maxLength={256}
                 autoComplete="new-password"
                 value={recoveryConfirm}
                 onChange={(event) => setRecoveryConfirm(event.target.value)}
@@ -339,8 +366,7 @@ export default function LupaPasswordPage() {
             </p>
             <p className="text-[11px] leading-4 text-slate-400">
               Sisa kode pemulihan: <strong>{sisaKode}</strong>. Terbitkan
-              kumpulan kode baru dari halaman Master Operator bila sisanya
-              menipis.
+              kumpulan kode baru dari Pengaturan → Akun bila sisanya menipis.
             </p>
             <button
               type="button"

@@ -379,6 +379,11 @@ impl DesktopState {
             // membereskannya karena `delete_missing` memang dimatikan untuk hampir
             // semua tabel demi melindungi data lokal yang belum dilacak server.
             storage::reset_cloud_linked_data(&self.data_dir, sync::DEVICE_LOCAL_SETTING_KEYS)?;
+            if let Ok(mut session) = self.session.lock() {
+                *session = None;
+            }
+            super::turso::lupakan_skema_terverifikasi();
+            super::perangkat::reset_jeda();
         }
 
         *self

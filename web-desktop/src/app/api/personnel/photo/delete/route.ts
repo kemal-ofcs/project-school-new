@@ -1,6 +1,9 @@
 import type { NextRequest } from "next/server";
 import { assertActorPermission } from "@/lib/auth/permission-assertion";
-import { requireWebSession } from "@/lib/server/auth/authorize";
+import {
+  assertWebLicense,
+  requireWebSession,
+} from "@/lib/server/auth/authorize";
 import {
   ensureServerDatabaseInitialized,
   getServerDatabase,
@@ -33,10 +36,11 @@ export async function POST(request: NextRequest) {
     }
     // Izin mengikuti jenis personil pemilik foto; cerminan
     // `desktop_delete_personnel_photo` di `commands.rs`.
-    assertActorPermission(
-      actor,
-      izinKelolaFoto(await jenisFotoPersonil(getServerDatabase(), idUnik)),
+    const izin = izinKelolaFoto(
+      await jenisFotoPersonil(getServerDatabase(), idUnik),
     );
+    assertActorPermission(actor, izin);
+    await assertWebLicense(request, izin);
 
     const result = await deletePersonnelPhoto(idUnik);
     return noStoreJson(result);

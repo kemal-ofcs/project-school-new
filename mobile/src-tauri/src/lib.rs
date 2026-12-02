@@ -7,11 +7,14 @@ pub fn run() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
         .setup(|app| {
-            app.handle().plugin(
-                tauri_plugin_log::Builder::default()
-                    .level(log::LevelFilter::Info)
-                    .build(),
-            )?;
+            // Log diagnostik hanya dipasang pada build debug (selaras Desktop, A2-41).
+            if cfg!(debug_assertions) {
+                app.handle().plugin(
+                    tauri_plugin_log::Builder::default()
+                        .level(log::LevelFilter::Info)
+                        .build(),
+                )?;
+            }
             // Storage Access Framework, hanya pada build Android.
             //
             // Ini yang membuat "Simpan cadangan" benar-benar sampai ke tangan
@@ -257,6 +260,7 @@ pub fn run() {
             mobile::payroll_admin::commands::desktop_save_bpjs_rule,
             mobile::payroll_admin::commands::desktop_delete_bpjs_rule,
             mobile::payroll_admin::commands::desktop_save_bpjs_rules,
+            mobile::payroll_admin::commands::desktop_payroll_sesi_luar_jadwal,
             mobile::payroll_admin::commands::desktop_get_payroll_recap,
             mobile::payroll_admin::commands::desktop_get_pajak_status_tidak_tetap,
             mobile::payroll_admin::commands::desktop_save_pajak_status_tidak_tetap,

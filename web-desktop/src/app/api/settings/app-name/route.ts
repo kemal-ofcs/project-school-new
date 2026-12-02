@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 
 async function prepare(request: NextRequest) {
   assertSameOriginMutation(request);
-  const actor = await requireWebPermission(request, "settings.manage", true);
+  const actor = await requireWebPermission(request, "settings.manage");
   await ensureServerDatabaseInitialized();
   return actor;
 }

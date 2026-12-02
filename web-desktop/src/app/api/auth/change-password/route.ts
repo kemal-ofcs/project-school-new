@@ -1,6 +1,10 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import {
+  clearLoginFailures,
+  consumeLoginAttempt,
+} from "@/lib/auth/login-rate-limit";
+import {
   hashPassword,
   periksaPasswordBaru,
   verifyPassword,
@@ -17,9 +21,16 @@ import {
   readJsonBody,
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
-import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import {
+  assertSameOriginMutation,
+  getClientAddress,
+} from "@/lib/server/http/request-security";
 
 export const runtime = "nodejs";
+
+const NAIKKAN_RBAC_REVISION_SQL = `INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', '2')
+  ON CONFLICT(key) DO UPDATE SET
+    value = CAST(CAST(COALESCE(setting_gex_system.value, '1') AS INTEGER) + 1 AS TEXT);`;
 
 const bodySchema = z
   .object({
@@ -48,6 +59,25 @@ export async function POST(request: NextRequest) {
     if (pesan) throw new ApiRequestError(pesan, 400);
 
     const database = getServerDatabase();
+    const clientAddress = getClientAddress(request);
+    const rateIdentity = `self-password:${actor.id}`;
+    const rateLimit = await consumeLoginAttempt(
+      database,
+      clientAddress,
+      rateIdentity,
+    );
+    if (!rateLimit.allowed) {
+      const response = noStoreJson(
+        {
+          sukses: false,
+          pesan: `Terlalu banyak percobaan ganti password. Coba lagi dalam ${rateLimit.retryAfterSeconds} detik.`,
+        },
+        429,
+      );
+      response.headers.set("Retry-After", String(rateLimit.retryAfterSeconds));
+      return response;
+    }
+
     const baris = await database.execute({
       sql: "SELECT password_hash FROM master_operator WHERE id = ? LIMIT 1;",
       args: [actor.id],
@@ -64,11 +94,18 @@ export async function POST(request: NextRequest) {
       throw new ApiRequestError("Password akun Anda tidak cocok.", 400);
     }
 
-    await database.execute({
-      sql: "UPDATE master_operator SET password_hash = ?, updated_at = datetime('now') WHERE id = ?;",
-      args: [await hashPassword(newPassword), actor.id],
-    });
+    await database.batch(
+      [
+        {
+          sql: "UPDATE master_operator SET password_hash = ?, updated_at = datetime('now') WHERE id = ?;",
+          args: [await hashPassword(newPassword), actor.id],
+        },
+        { sql: NAIKKAN_RBAC_REVISION_SQL, args: [] },
+      ],
+      "write",
+    );
     await revokeOperatorSessions(database, actor.id, "password-diganti");
+    await clearLoginFailures(database, clientAddress, rateIdentity);
     return noStoreJson({ sukses: true });
   } catch (error) {
     return toApiErrorResponse(error);

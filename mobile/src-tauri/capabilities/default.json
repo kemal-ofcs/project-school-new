@@ -211,6 +211,7 @@
     "allow-desktop-save-bpjs-rule",
     "allow-desktop-delete-bpjs-rule",
     "allow-desktop-save-bpjs-rules",
+    "allow-desktop-payroll-sesi-luar-jadwal",
     "allow-desktop-get-payroll-recap",
     "allow-desktop-create-payroll-run",
     "allow-desktop-list-payroll-runs",

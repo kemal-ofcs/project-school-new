@@ -2096,6 +2096,15 @@ pub fn is_device_local_setting(key: &str) -> bool {
     DEVICE_LOCAL_SETTING_KEYS.contains(&key)
 }
 
+/// Kunci pengaturan kelolaan server yang tidak boleh ditimpa lewat push outbox
+/// `setting/update`: `rbac_revision` dikelola atomik oleh mutasi RBAC/operator,
+/// dan `web_instance_id` adalah identitas permanen server Web untuk lisensi.
+pub const PROTECTED_CLOUD_SETTING_KEYS: &[&str] = &["rbac_revision", "web_instance_id"];
+
+pub fn is_protected_cloud_setting(key: &str) -> bool {
+    PROTECTED_CLOUD_SETTING_KEYS.contains(&key)
+}
+
 /// Definisi snapshot untuk sebuah nama tabel.
 ///
 /// `turso.rs` memakainya untuk menyusun trigger tombstone: trigger itu perlu
@@ -2158,6 +2167,7 @@ struct PendingGuard {
     /// Kunci gabungan `domain \u{1} entity_key`; satu alokasi per pencarian.
     by_domain_key: HashSet<String>,
     attendance_sessions: HashSet<String>,
+    shift_ids: HashSet<String>,
     scan_logs: HashSet<(String, String, String, String)>,
 }
 
@@ -2176,7 +2186,9 @@ impl PendingGuard {
              COALESCE(json_extract(payload_json, '$.log.timestamp_scan'), '') AS log_ts,
              COALESCE(json_extract(payload_json, '$.log.id_karyawan'), '') AS log_emp,
              COALESCE(json_extract(payload_json, '$.log.jenis_scan'), '') AS log_kind,
-             COALESCE(json_extract(payload_json, '$.log.id_referensi'), '') AS log_ref
+             COALESCE(json_extract(payload_json, '$.log.id_referensi'), '') AS log_ref,
+             COALESCE(CAST(json_extract(payload_json, '$.id_shift') AS TEXT), '') AS shift_id,
+             COALESCE(CAST(json_extract(payload_json, '$.kode_shift') AS TEXT), '') AS shift_code
       FROM desktop_sync_outbox
       WHERE status IN ('pending', 'failed', 'conflict');
       "#,
@@ -2192,15 +2204,25 @@ impl PendingGuard {
                     row.get::<_, String>(4).unwrap_or_default(),
                     row.get::<_, String>(5).unwrap_or_default(),
                     row.get::<_, String>(6).unwrap_or_default(),
+                    row.get::<_, String>(7).unwrap_or_default(),
+                    row.get::<_, String>(8).unwrap_or_default(),
                 ))
             })
             .map_err(|_| CommandError::internal())?;
         for row in rows {
-            let (domain, key, sesi, log_ts, log_emp, log_kind, log_ref) =
+            let (domain, key, sesi, log_ts, log_emp, log_kind, log_ref, shift_id, shift_code) =
                 row.map_err(|_| CommandError::internal())?;
             guard.by_domain_key.insert(guard_key(&domain, &key));
             if !sesi.is_empty() {
                 guard.attendance_sessions.insert(sesi);
+            }
+            if domain == "shift" {
+                if !shift_id.is_empty() {
+                    guard.shift_ids.insert(shift_id);
+                }
+                if !shift_code.is_empty() {
+                    guard.by_domain_key.insert(guard_key("shift", &format!("kode:{shift_code}")));
+                }
             }
             if !(log_ts.is_empty() && log_emp.is_empty()) {
                 guard.scan_logs.insert((log_ts, log_emp, log_kind, log_ref));
@@ -2211,6 +2233,22 @@ impl PendingGuard {
 
     fn has(&self, domain: &str, key: &str) -> bool {
         self.by_domain_key.contains(&guard_key(domain, key))
+    }
+
+    /// Pemeriksaan pending berbasis kunci entitas untuk `apply_tombstones` dan
+    /// `delete_missing` (mencakup `attendance_sessions` untuk `absensi_harian`
+    /// serta id/kode shift agar scan/shift pending tidak pernah terhapus pull).
+    fn has_entity_key(&self, domain: &str, key: &str) -> bool {
+        if self.has(domain, key) || self.induk_tertunda(domain, key) {
+            return true;
+        }
+        match domain {
+            "attendance" => self.attendance_sessions.contains(key),
+            "shift" => {
+                self.shift_ids.contains(key) || self.has("shift", &format!("kode:{key}"))
+            }
+            _ => false,
+        }
     }
 
     /// Baris pengajuan ikut terlindungi selama event header-nya belum terkirim:
@@ -2398,7 +2436,7 @@ fn apply_tombstones(
         let Some(definition) = snapshot_table_by_name(table) else {
             continue;
         };
-        if guard.has(definition.domain, kunci) || guard.induk_tertunda(definition.domain, kunci) {
+        if guard.has_entity_key(definition.domain, kunci) {
             continue;
         }
         // Masih dikirim server pada siklus ini berarti baris itu hidup lagi.
@@ -2656,7 +2694,7 @@ fn apply_table(
             definition.table, definition.entity_column
         );
         for key in local_keys {
-            if snapshot_keys.contains(&key) || guard.has(definition.domain, &key) {
+            if snapshot_keys.contains(&key) || guard.has_entity_key(definition.domain, &key) {
                 continue;
             }
             let cache_key = guard_key(definition.domain, &key);
@@ -2829,11 +2867,14 @@ pub fn enqueue(
             format!("Event sinkronisasi tidak valid: {domain}/{operation}."),
         ));
     }
-    // Penjagaan terakhir: konfigurasi koneksi perangkat tidak boleh masuk outbox.
-    if domain == "setting" && is_device_local_setting(entity_key) {
+    // Penjagaan terakhir: konfigurasi koneksi perangkat & kunci kelolaan server
+    // (`rbac_revision`, `web_instance_id`) tidak boleh masuk outbox.
+    if domain == "setting"
+        && (is_device_local_setting(entity_key) || is_protected_cloud_setting(entity_key))
+    {
         return Err(CommandError::new(
             "DESKTOP_SYNC_EVENT_INVALID",
-            format!("Pengaturan '{entity_key}' bersifat lokal perangkat dan tidak disinkronkan."),
+            format!("Pengaturan '{entity_key}' tidak boleh disinkronkan melalui outbox."),
         ));
     }
     let event_id = new_event_id(client_id, domain, operation);
@@ -3796,7 +3837,7 @@ fn ensure_unsynced_payroll_data_enqueued(state: &MobileState) -> Result<(), Comm
 
     // 1. Salary Configs
     if let Ok(mut stmt) = transaction.prepare(
-        "SELECT id, id_karyawan, rate_per_hour, ptkp_status, effective_date, created_by, created_at
+        "SELECT id, id_karyawan, rate_per_hour, COALESCE(rate_per_jp, 0), ptkp_status, effective_date, created_by, created_at
          FROM salary_configs
          WHERE id NOT IN (
              SELECT entity_key FROM desktop_sync_outbox WHERE domain = 'payroll' AND operation = 'salary-config'
@@ -3810,20 +3851,22 @@ fn ensure_unsynced_payroll_data_enqueued(state: &MobileState) -> Result<(), Comm
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, i64>(2)?,
-                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(3)?,
                     row.get::<_, String>(4)?,
                     row.get::<_, String>(5)?,
                     row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
                 ))
             })
             .and_then(|mapped| mapped.collect::<Result<Vec<_>, _>>())
         {
             drop(stmt);
-            for (id, id_karyawan, rate_per_hour, ptkp_status, effective_date, created_by, created_at) in rows {
+            for (id, id_karyawan, rate_per_hour, rate_per_jp, ptkp_status, effective_date, created_by, created_at) in rows {
                 let payload = json!({
                     "id": id,
                     "id_karyawan": id_karyawan,
                     "rate_per_hour": rate_per_hour,
+                    "rate_per_jp": rate_per_jp,
                     "ptkp_status": ptkp_status,
                     "effective_date": effective_date,
                     "created_by": created_by,
@@ -4038,6 +4081,8 @@ fn ensure_unsynced_payroll_data_enqueued(state: &MobileState) -> Result<(), Comm
                 let items: Vec<Value> = if let Ok(mut item_stmt) = transaction.prepare(
                     "SELECT id, id_karyawan, nama_karyawan, divisi, ptkp_status,
                             total_regular_hours, total_overtime_hours, total_overtime_index,
+                            COALESCE(total_holiday_hours, 0), COALESCE(total_holiday_overtime_index, 0),
+                            COALESCE(total_teaching_jp, 0), COALESCE(teaching_salary, 0),
                             rate_per_hour, basic_salary, overtime_salary, gross_salary,
                             total_allowances, total_deductions, bpjs_employee_total, bpjs_company_total,
                             pph21_amount, net_salary, breakdown_snapshot, created_at
@@ -4054,18 +4099,22 @@ fn ensure_unsynced_payroll_data_enqueued(state: &MobileState) -> Result<(), Comm
                             "total_regular_hours": row.get::<_, f64>(5)?,
                             "total_overtime_hours": row.get::<_, f64>(6)?,
                             "total_overtime_index": row.get::<_, f64>(7)?,
-                            "rate_per_hour": row.get::<_, i64>(8)?,
-                            "basic_salary": row.get::<_, i64>(9)?,
-                            "overtime_salary": row.get::<_, i64>(10)?,
-                            "gross_salary": row.get::<_, i64>(11)?,
-                            "total_allowances": row.get::<_, i64>(12)?,
-                            "total_deductions": row.get::<_, i64>(13)?,
-                            "bpjs_employee_total": row.get::<_, i64>(14)?,
-                            "bpjs_company_total": row.get::<_, i64>(15)?,
-                            "pph21_amount": row.get::<_, i64>(16)?,
-                            "net_salary": row.get::<_, i64>(17)?,
-                            "breakdown_snapshot": row.get::<_, String>(18)?,
-                            "created_at": row.get::<_, String>(19)?,
+                            "total_holiday_hours": row.get::<_, f64>(8)?,
+                            "total_holiday_overtime_index": row.get::<_, f64>(9)?,
+                            "total_teaching_jp": row.get::<_, f64>(10)?,
+                            "teaching_salary": row.get::<_, i64>(11)?,
+                            "rate_per_hour": row.get::<_, i64>(12)?,
+                            "basic_salary": row.get::<_, i64>(13)?,
+                            "overtime_salary": row.get::<_, i64>(14)?,
+                            "gross_salary": row.get::<_, i64>(15)?,
+                            "total_allowances": row.get::<_, i64>(16)?,
+                            "total_deductions": row.get::<_, i64>(17)?,
+                            "bpjs_employee_total": row.get::<_, i64>(18)?,
+                            "bpjs_company_total": row.get::<_, i64>(19)?,
+                            "pph21_amount": row.get::<_, i64>(20)?,
+                            "net_salary": row.get::<_, i64>(21)?,
+                            "breakdown_snapshot": row.get::<_, String>(22)?,
+                            "created_at": row.get::<_, String>(23)?,
                         }))
                     });
                     mapped_items.map(|iter| iter.filter_map(|r| r.ok()).collect()).unwrap_or_default()
@@ -4200,6 +4249,22 @@ pub async fn synchronize(state: &MobileState) -> Result<MobileSyncStatus, Comman
     }
     let _in_flight = SyncInFlightGuard;
 
+    // A2-14 (T-18): periksa pencabutan perangkat SEBELUM push/pull supaya
+    // perangkat hilang yang sudah dicabut tidak sempat mendorong mutasi atau
+    // menarik data baru dari cloud. Paksa cek bila ada antrean outbox.
+    let ada_antrean = storage::database(&state.data_dir)
+        .ok()
+        .and_then(|conn| {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM desktop_sync_outbox WHERE status IN ('pending', 'failed') LIMIT 1);",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .ok()
+        })
+        .unwrap_or(false);
+    super::perangkat::tegakkan_sebelum_sync(state, ada_antrean).await?;
+
     let push_error = push_outbox(state).await.err();
     let pulled = pull_snapshot(state).await;
 
@@ -4209,8 +4274,6 @@ pub async fn synchronize(state: &MobileState) -> Result<MobileSyncStatus, Comman
     // di perangkatnya. Sisi web sudah memeriksa `rbac_revision` pada setiap
     // request; perangkat memeriksanya sekali per siklus sinkronisasi.
     enforce_rbac_revision(state).await;
-    // Perangkat yang dicabut Superadmin membuang sesi dan token-nya (T-18).
-    super::perangkat::tegakkan(state).await;
     // Jam acuan scanner dari jam database (T-02). Hanya bila tarikan berhasil:
     // itulah bukti database terjangkau saat ini.
     if pulled.is_ok() {
@@ -4290,15 +4353,42 @@ async fn enforce_rbac_revision(state: &MobileState) {
     };
     match turso.reload_operator(operator_id).await {
         Ok(Some(refreshed)) => {
+            // A2-16: akun yang menyalakan 2FA atau rolenya mewajibkan 2FA tidak
+            // boleh lagi menyisakan snapshot login offline di perangkat ini.
+            if refreshed.totp_enabled || refreshed.require_totp {
+                let _ = super::secrets::lupakan_offline_operator(state, operator_id);
+            }
+            let mut cabut_sesi = false;
+            let mut alasan_cabut = "";
             if let Ok(mut guard) = state.session.lock() {
                 if let Some(session) = guard.as_mut() {
                     // Hanya perbarui bila sesi masih milik operator yang sama:
                     // pengguna bisa saja logout lalu login sebagai orang lain
                     // selama query di atas berjalan.
                     if session.operator.id == operator_id {
-                        session.operator = refreshed;
+                        let password_berubah = !session.operator.password_fingerprint.is_empty()
+                            && !refreshed.password_fingerprint.is_empty()
+                            && session.operator.password_fingerprint
+                                != refreshed.password_fingerprint;
+                        let wajib_totp_belum_enroll =
+                            refreshed.require_totp && !refreshed.totp_enabled;
+                        if password_berubah {
+                            *guard = None;
+                            cabut_sesi = true;
+                            alasan_cabut = "session-revoked-password-changed";
+                        } else if wajib_totp_belum_enroll {
+                            *guard = None;
+                            cabut_sesi = true;
+                            alasan_cabut = "session-revoked-totp-required";
+                        } else {
+                            session.operator = refreshed;
+                        }
                     }
                 }
+            }
+            if cabut_sesi {
+                let _ = super::secrets::lupakan_offline_operator(state, operator_id);
+                storage::audit(&state.data_dir, Some(operator_id), alasan_cabut, None);
             }
         }
         Ok(None) => {
@@ -6151,6 +6241,65 @@ mod tests {
             )
             .expect("failed count");
         assert_eq!(failed_count, 0);
+    }
+
+    /// Temuan A2-25: `delete_missing` pada `absensi_harian` wajib mengecek
+    /// `guard.attendance_sessions` (dari payload `attendance/scan` yang
+    /// `entity_key`-nya `scan:<id>`, bukan `id_sesi`), sehingga baris absensi
+    /// yang sudah punya jejak `desktop_entity_revision` tidak terhapus saat
+    /// scan pulangnya masih mengantre di outbox.
+    #[test]
+    fn delete_missing_melindungi_absensi_dengan_event_scan_pending_di_outbox() {
+        let (_directory, state) = fixture();
+        let client_id = ensure_client_id(&state).expect("client identity");
+
+        let awal = json!({
+            "snapshot": {
+                "revision": 50,
+                "attendance": [attendance_row("SESI-PENDING-SCAN", "2026-09-10")]
+            }
+        });
+        apply_snapshot(&state, &awal).expect("seed absensi tersinkron");
+
+        let mut connection = storage::database(&state.data_dir).expect("local database");
+        let transaction = connection.transaction().expect("transaction");
+        enqueue(
+            &transaction,
+            &client_id,
+            "attendance",
+            "scan",
+            "scan:-55",
+            &json!({
+                "attendance": { "id_sesi": "SESI-PENDING-SCAN" },
+                "log": { "id_karyawan": "EMP-1" }
+            }),
+            None,
+        )
+        .expect("enqueue scan pending");
+        transaction.commit().expect("commit");
+        drop(connection);
+
+        // Snapshot baru datang tanpa SESI-PENDING-SCAN (utuh, delete_missing aktif).
+        let kosong = json!({
+            "snapshot": {
+                "revision": 51,
+                "attendance": []
+            }
+        });
+        apply_snapshot(&state, &kosong).expect("snapshot kosong");
+
+        let connection = storage::database(&state.data_dir).expect("local database");
+        let tersisa: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM absensi_harian WHERE id_sesi = 'SESI-PENDING-SCAN';",
+                [],
+                |row| row.get(0),
+            )
+            .expect("hitung absensi");
+        assert_eq!(
+            tersisa, 1,
+            "absensi dengan event attendance/scan pending tidak boleh dihapus delete_missing"
+        );
     }
 }
 

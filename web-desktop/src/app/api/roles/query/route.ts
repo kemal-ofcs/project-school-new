@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
+import { AuthorizationError } from "@/lib/auth/permission-assertion";
 import { listRoles } from "@/lib/rbac/role-admin";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import { requireWebSession } from "@/lib/server/auth/authorize";
 import { getServerDatabase } from "@/lib/server/db";
 import {
   noStoreJson,
@@ -18,7 +19,15 @@ export async function POST(request: NextRequest) {
         403,
       );
     }
-    await requireWebPermission(request, "roles.manage", true);
+    // Pembacaan daftar role tetap tersedia bagi Superadmin saat mode baca-saja
+    // lisensi (temuan A2-43 keputusan E2); mutasi role tetap menuntut lisensi aktif.
+    const actor = await requireWebSession(request);
+    if (!actor.isSuperadmin) {
+      throw new AuthorizationError(
+        "Hanya Superadmin yang dapat melihat daftar role.",
+        403,
+      );
+    }
     return noStoreJson({
       sukses: true,
       roles: await listRoles(getServerDatabase()),

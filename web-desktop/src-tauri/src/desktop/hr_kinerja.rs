@@ -2685,6 +2685,8 @@ mod tests {
             permission_revision: 1,
             require_scan_photo: false,
             totp_enabled: false,
+            require_totp: false,
+            password_fingerprint: String::new(),
             require_scan_ip_allowlist: false,
             id_karyawan: None,
             login_at: None,

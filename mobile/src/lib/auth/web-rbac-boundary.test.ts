@@ -5,6 +5,7 @@ import {
   clearLoginFailures,
   consumeLoginAttempt,
   recordLoginFailure,
+  refundLoginAttempt,
 } from "@/lib/auth/login-rate-limit";
 import type { OperatorUser } from "@/lib/auth/operator-user";
 import {
@@ -148,6 +149,19 @@ describe("Web RBAC trusted boundary", () => {
 
     expect(
       isSameOriginRequest(new Request("http://localhost:3000/api/operators")),
+    ).toBe(false);
+
+    // Temuan A2-34: downgrade skema http:// ke endpoint https:// tanpa
+    // X-Forwarded-Proto wajib ditolak.
+    expect(
+      isSameOriginRequest(
+        new Request("https://absensi.example.com/api/operators", {
+          headers: {
+            origin: "http://absensi.example.com",
+            host: "absensi.example.com",
+          },
+        }),
+      ),
     ).toBe(false);
   });
 
@@ -296,6 +310,79 @@ describe("Web RBAC trusted boundary", () => {
         now,
       );
       expect(berikutnya.allowed).toBe(false);
+    } finally {
+      client.close();
+    }
+  });
+
+  // Temuan A2-33: sesi aktif ditolak begitu role mewajibkan 2FA sementara akun
+  // belum mengaktifkannya.
+  test("sesi aktif ditolak ketika role mewajibkan 2FA dan akun belum aktif 2FA", async () => {
+    const { client, admin } = await createFixture();
+    try {
+      const now = new Date("2026-08-09T00:00:00.000Z");
+      const session = await createSessionRecord(client, admin, "test", now);
+      expect(
+        await readSessionRecord(client, session.token, now),
+      ).not.toBeNull();
+      await client.execute({
+        sql: "UPDATE app_role SET require_totp = 1 WHERE id = ?;",
+        args: [admin.roleId],
+      });
+      expect(await readSessionRecord(client, session.token, now)).toBeNull();
+    } finally {
+      client.close();
+    }
+  });
+
+  // Temuan A2-31: 2FA langkah 1 tidak menyisakan residu IP, bucket langkah
+  // tanpa identifier tidak memblokir lintas IP, dan clearLoginFailures melepas
+  // blocked_until saat hitungan IP kembali di bawah batas.
+  test("refundLoginAttempt, skipAccountBucket, dan reset blocked_until bekerja bersih", async () => {
+    const { client } = await createFixture();
+    try {
+      const now = new Date("2026-08-09T02:00:00.000Z");
+      const alamat = "203.0.113.55";
+      for (let i = 0; i < 12; i += 1) {
+        const res = await consumeLoginAttempt(
+          client,
+          alamat,
+          `user2fa-${i}`,
+          now,
+        );
+        expect(res.allowed).toBe(true);
+        await refundLoginAttempt(client, alamat, `user2fa-${i}`);
+      }
+      expect(
+        (await checkLoginRateLimit(client, alamat, "user-baru", now)).allowed,
+      ).toBe(true);
+
+      for (let i = 0; i < 21; i += 1) {
+        const res = await consumeLoginAttempt(
+          client,
+          `198.51.100.${i}`,
+          "reset:verify",
+          now,
+          { skipAccountBucket: true },
+        );
+        expect(res.allowed).toBe(true);
+      }
+
+      const ipPenuh = "203.0.113.88";
+      for (let i = 0; i < 9; i += 1) {
+        await consumeLoginAttempt(client, ipPenuh, `salah-${i}`, now);
+      }
+      const kesepuluh = await consumeLoginAttempt(
+        client,
+        ipPenuh,
+        "benar",
+        now,
+      );
+      expect(kesepuluh.allowed).toBe(true);
+      await clearLoginFailures(client, ipPenuh, "benar");
+      expect(
+        (await checkLoginRateLimit(client, ipPenuh, "akun-lain", now)).allowed,
+      ).toBe(true);
     } finally {
       client.close();
     }

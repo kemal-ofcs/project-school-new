@@ -10,8 +10,11 @@ import {
   matchTotpStep,
   normalizeRecoveryCode,
   TOTP_WINDOW_ONLINE,
-  verifyTotp,
 } from "@/lib/security/totp";
+
+const NAIKKAN_RBAC_REVISION_SQL = `INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', '2')
+  ON CONFLICT(key) DO UPDATE SET
+    value = CAST(CAST(COALESCE(setting_gex_system.value, '1') AS INTEGER) + 1 AS TEXT);`;
 
 /**
  * Klaim langkah TOTP saat login: berhasil (1 baris) hanya bila langkahnya
@@ -73,6 +76,7 @@ interface OperatorTotpRow {
   enabled: boolean;
   confirmedAt: string;
   recoveryCodes: string[];
+  recoveryCodesRaw: string;
   username: string;
   requireTotp: boolean;
 }
@@ -98,9 +102,10 @@ async function readOperatorTotp(
   const row = result.rows[0];
   if (!row) throw new TwoFactorError("Operator tidak ditemukan.", 404);
 
+  const recoveryCodesRaw = String(row.totp_recovery_codes ?? "[]");
   let recoveryCodes: string[] = [];
   try {
-    const parsed: unknown = JSON.parse(String(row.totp_recovery_codes));
+    const parsed: unknown = JSON.parse(recoveryCodesRaw);
     if (Array.isArray(parsed)) {
       recoveryCodes = parsed.filter(
         (item): item is string => typeof item === "string",
@@ -115,6 +120,7 @@ async function readOperatorTotp(
     enabled: Number(row.totp_enabled) === 1,
     confirmedAt: String(row.totp_confirmed_at ?? ""),
     recoveryCodes,
+    recoveryCodesRaw,
     username: String(row.username ?? ""),
     requireTotp: Number(row.require_totp) === 1,
   };
@@ -161,7 +167,7 @@ export async function beginTwoFactorSetup(
     sql: `
       UPDATE master_operator
       SET totp_secret = ?, totp_enabled = 0, totp_confirmed_at = NULL,
-          totp_recovery_codes = NULL
+          totp_recovery_codes = NULL, totp_last_step = NULL
       WHERE id = ?;
     `,
     args: [secret, operatorId],
@@ -199,7 +205,8 @@ export async function confirmTwoFactorSetup(
     );
   }
   const now = await databaseUnixSeconds(client);
-  if (!(await verifyTotp(row.secret, code, now, TOTP_WINDOW_ONLINE))) {
+  const step = await matchTotpStep(row.secret, code, now, TOTP_WINDOW_ONLINE);
+  if (step === null) {
     throw new TwoFactorError(
       "Kode tidak cocok. Pastikan jam ponsel Anda otomatis dan kodenya belum berganti.",
     );
@@ -209,15 +216,23 @@ export async function confirmTwoFactorSetup(
   const hashed = await Promise.all(
     recoveryCodes.map((item) => hashSessionToken(normalizeRecoveryCode(item))),
   );
-  await client.execute({
-    sql: `
-      UPDATE master_operator
-      SET totp_enabled = 1, totp_confirmed_at = datetime('now'),
-          totp_recovery_codes = ?
-      WHERE id = ?;
-    `,
-    args: [JSON.stringify(hashed), operatorId],
-  });
+  await client.batch(
+    [
+      {
+        sql: `
+          UPDATE master_operator
+          SET totp_enabled = 1, totp_confirmed_at = datetime('now'),
+              totp_recovery_codes = ?, totp_last_step = ?
+          WHERE id = ?;
+        `,
+        args: [JSON.stringify(hashed), step, operatorId],
+      },
+      // Naikkan `rbac_revision` supaya perangkat Desktop/Mobile lain segera
+      // membuang cache login luring akun yang baru mengaktifkan 2FA (A2-16).
+      { sql: NAIKKAN_RBAC_REVISION_SQL, args: [] },
+    ],
+    "write",
+  );
   return { recoveryCodes };
 }
 
@@ -253,7 +268,7 @@ export async function disableTwoFactor(
     sql: `
       UPDATE master_operator
       SET totp_secret = NULL, totp_enabled = 0, totp_confirmed_at = NULL,
-          totp_recovery_codes = NULL
+          totp_recovery_codes = NULL, totp_last_step = NULL
       WHERE id = ?;
     `,
     args: [operatorId],
@@ -290,11 +305,13 @@ async function consumeTotpOrRecovery(
   if (!row.recoveryCodes.includes(hashed)) return false;
 
   const remaining = row.recoveryCodes.filter((item) => item !== hashed);
-  await client.execute({
-    sql: "UPDATE master_operator SET totp_recovery_codes = ? WHERE id = ?;",
-    args: [JSON.stringify(remaining), operatorId],
+  // Compare-and-swap (temuan A2-17): hanya satu permintaan paralel yang boleh
+  // mengonsumsi kode cadangan yang sama.
+  const consumed = await client.execute({
+    sql: "UPDATE master_operator SET totp_recovery_codes = ? WHERE id = ? AND COALESCE(totp_recovery_codes, '[]') = ?;",
+    args: [JSON.stringify(remaining), operatorId, row.recoveryCodesRaw],
   });
-  return true;
+  return Number(consumed.rowsAffected ?? 0) === 1;
 }
 
 export type TwoFactorGate =

@@ -68,7 +68,7 @@ function deriveSyncPhase(state: {
   celebrating: boolean;
   errorMessage: string | null;
 }): SyncPhase {
-  if (!state.online) return "offline";
+  if (!state.online && state.status?.localMode !== true) return "offline";
   if (!state.status) return state.errorMessage ? "attention" : "unknown";
 
   const { status } = state;

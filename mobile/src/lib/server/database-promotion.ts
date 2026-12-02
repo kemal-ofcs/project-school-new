@@ -1,6 +1,11 @@
 /**
  * Promosi database: memindahkan isi berkas hub lokal ke database bersama.
  *
+ * @experimental Modul ini BELUM dihubungkan ke endpoint produksi dan
+ * `PROMOTION_PLAN` baru memetakan tabel sampai v73 (belum mencakup tabel
+ * akademik, keuangan, inventaris, dan HRIS pasca-v73). Wajib dilengkapi dan
+ * diuji end-to-end sebelum fitur promosi DB diaktifkan di produksi (A2-37 / F).
+ *
  * Berbeda dari pemulihan cadangan, yang MENGGANTI seluruh isi database. Promosi
  * MENGGABUNGKAN — dan di situlah tabrakan constraint muncul. Dua perangkat yang
  * pernah berjalan sendiri-sendiri hampir pasti memakai `id` AUTOINCREMENT yang
@@ -23,6 +28,12 @@ export interface PromotionTable {
    * mode lokal ada memakai kunci TEXT buatan klien justru untuk menghindari ini.
    */
   readonly autoIncrementPk?: string;
+  /**
+   * Kolom kunci utama non-AUTOINCREMENT (mis. `id_unik`, `id`). Dipakai
+   * `detectUniqueCollisions` agar baris sama yang disunting tidak dianggap
+   * tabrakan palsu (A2-37).
+   */
+  readonly primaryKey?: string;
   /** Kolom UNIQUE. Tabrakan di sini menghentikan promosi, bukan digabung diam-diam. */
   readonly uniqueColumns: readonly string[];
   /** Tabel yang WAJIB sudah tersalin lebih dulu. */
@@ -49,6 +60,7 @@ export const PROMOTION_PLAN: readonly PromotionTable[] = [
   },
   {
     table: "master_data",
+    primaryKey: "id_unik",
     uniqueColumns: ["kode_karyawan", "token_absensi"],
     dependsOn: [],
   },
@@ -136,8 +148,18 @@ export const PROMOTION_PLAN: readonly PromotionTable[] = [
   { table: "tarif_jp", uniqueColumns: [], dependsOn: [] },
   { table: "payroll_components", uniqueColumns: [], dependsOn: [] },
   { table: "tax_rules", uniqueColumns: [], dependsOn: [] },
-  { table: "bpjs_rules", uniqueColumns: ["component_code"], dependsOn: [] },
-  { table: "payroll_runs", uniqueColumns: ["idempotency_key"], dependsOn: [] },
+  {
+    table: "bpjs_rules",
+    primaryKey: "id",
+    uniqueColumns: ["component_code"],
+    dependsOn: [],
+  },
+  {
+    table: "payroll_runs",
+    primaryKey: "id",
+    uniqueColumns: ["idempotency_key"],
+    dependsOn: [],
+  },
   {
     table: "payroll_items",
     uniqueColumns: [],
@@ -271,8 +293,9 @@ export interface UniqueCollision {
 type Row = Record<string, unknown>;
 
 function rowKey(spec: PromotionTable, row: Row): string {
-  const pk = spec.autoIncrementPk;
-  return pk ? String(row[pk] ?? "") : JSON.stringify(row);
+  const pk = spec.autoIncrementPk ?? spec.primaryKey;
+  if (pk) return String(row[pk] ?? "");
+  return JSON.stringify(row);
 }
 
 /**

@@ -19,6 +19,7 @@ import {
   ensureServerDatabaseInitialized,
   getServerDatabase,
 } from "@/lib/server/db";
+import { toApiErrorResponse } from "@/lib/server/http/api-response";
 import {
   JsonBodyError,
   readBoundedJsonBody,
@@ -27,7 +28,6 @@ import {
   aksesPublik,
   assertSameOriginMutation,
   getClientAddress,
-  isSameOriginMutation,
 } from "@/lib/server/http/request-security";
 
 export const runtime = "nodejs";
@@ -92,61 +92,64 @@ function text(value: unknown, max = 120) {
 
 export async function POST(request: NextRequest) {
   aksesPublik("lupa password, dijaga rate limit");
-  assertSameOriginMutation(request);
-  if (!isSameOriginMutation(request)) {
-    return errorResponse("Origin permintaan tidak diizinkan.", 403);
-  }
-
-  let body: ResetBody;
   try {
-    body = await readBoundedJsonBody<ResetBody>(request, MAX_BODY_BYTES);
-  } catch (error) {
-    if (error instanceof JsonBodyError) {
-      return errorResponse(
-        error.status === 413
-          ? "Payload permintaan terlalu besar."
-          : "Payload permintaan tidak valid.",
-        error.status,
-      );
+    assertSameOriginMutation(request);
+
+    let body: ResetBody;
+    try {
+      body = await readBoundedJsonBody<ResetBody>(request, MAX_BODY_BYTES);
+    } catch (error) {
+      if (error instanceof JsonBodyError) {
+        return errorResponse(
+          error.status === 413
+            ? "Payload permintaan terlalu besar."
+            : "Payload permintaan tidak valid.",
+          error.status,
+        );
+      }
+      return errorResponse("Payload permintaan tidak valid.", 400);
     }
-    return errorResponse("Payload permintaan tidak valid.", 400);
-  }
 
-  const step = text(body.step, 32) as ResetStep;
-  await ensureServerDatabaseInitialized();
-  const database = getServerDatabase();
-  const clientAddress = getClientAddress(request);
+    const step = text(body.step, 32) as ResetStep;
+    await ensureServerDatabaseInitialized();
+    const database = getServerDatabase();
+    const clientAddress = getClientAddress(request);
 
-  // Dibaca layar "Lupa Password" sebelum ia menjanjikan email apa pun. Hanya
-  // membaca setelan, tidak menyentuh akun, jadi sengaja di luar rate limit:
-  // memuat ulang halaman tidak boleh menghabiskan kuota, dan langkah yang selalu
-  // sukses tidak boleh bisa dipakai untuk mengosongkan kuota IP.
-  if (step === "route") {
-    return okResponse({ route: await resolvePasswordResetRoute(database) });
-  }
+    // Dibaca layar "Lupa Password" sebelum ia menjanjikan email apa pun. Hanya
+    // membaca setelan, tidak menyentuh akun, jadi sengaja di luar rate limit:
+    // memuat ulang halaman tidak boleh menghabiskan kuota, dan langkah yang selalu
+    // sukses tidak boleh bisa dipakai untuk mengosongkan kuota IP.
+    if (step === "route") {
+      return okResponse({ route: await resolvePasswordResetRoute(database) });
+    }
 
-  // Kunci rate limit dibedakan per langkah. Hanya langkah yang membawa
-  // identitas akun yang dikunci per identitas; langkah bertoken dikunci per
-  // langkah saja, karena memakai nilai tebakan sebagai kunci membuat setiap
-  // tebakan mendapat kuota baru.
-  const rateIdentity = ["lookup", "confirm", "recover-with-code"].includes(step)
-    ? `reset:${step}:${text(body.identifier, 64)}`
-    : `reset:${step}`;
-  const rateLimit = await consumeLoginAttempt(
-    database,
-    clientAddress,
-    rateIdentity,
-  );
-  if (!rateLimit.allowed) {
-    const response = errorResponse(
-      `Terlalu banyak percobaan. Coba lagi dalam ${rateLimit.retryAfterSeconds} detik.`,
-      429,
+    // Kunci rate limit dibedakan per langkah. Hanya langkah yang membawa
+    // identitas akun yang dikunci lintas-IP per akun; langkah bertoken melewati
+    // bucket lintas-IP (`skipAccountBucket: true`) supaya satu penyerang tidak
+    // bisa memblokir langkah tersebut bagi semua pengguna lain (temuan A2-31).
+    const hasIdentifier = ["lookup", "confirm", "recover-with-code"].includes(
+      step,
     );
-    response.headers.set("Retry-After", String(rateLimit.retryAfterSeconds));
-    return response;
-  }
+    const rateIdentity = hasIdentifier
+      ? `reset:${step}:${text(body.identifier, 64)}`
+      : `reset:${step}`;
+    const rateOptions = { skipAccountBucket: !hasIdentifier };
+    const rateLimit = await consumeLoginAttempt(
+      database,
+      clientAddress,
+      rateIdentity,
+      new Date(),
+      rateOptions,
+    );
+    if (!rateLimit.allowed) {
+      const response = errorResponse(
+        `Terlalu banyak percobaan. Coba lagi dalam ${rateLimit.retryAfterSeconds} detik.`,
+        429,
+      );
+      response.headers.set("Retry-After", String(rateLimit.retryAfterSeconds));
+      return response;
+    }
 
-  try {
     switch (step) {
       // `lookup` dan `confirm` TIDAK membersihkan kuota: keduanya hanya butuh
       // username yang benar, bukan bukti apa pun. Bila keberhasilannya
@@ -183,7 +186,12 @@ export async function POST(request: NextRequest) {
             typeof body.photoBase64 === "string" ? body.photoBase64 : "",
           photoMime: text(body.photoMime, 40) || "image/jpeg",
         });
-        await clearLoginFailures(database, clientAddress, rateIdentity);
+        await clearLoginFailures(
+          database,
+          clientAddress,
+          rateIdentity,
+          rateOptions,
+        );
         return okResponse({ delivery: result });
       }
       case "swap-challenge": {
@@ -193,12 +201,22 @@ export async function POST(request: NextRequest) {
           text(body.challengeToken, 256),
           Number(body.stepIndex),
         );
-        await clearLoginFailures(database, clientAddress, rateIdentity);
+        await clearLoginFailures(
+          database,
+          clientAddress,
+          rateIdentity,
+          rateOptions,
+        );
         return okResponse({ challenges });
       }
       case "inspect-token": {
         const info = await inspectResetToken(database, text(body.token, 256));
-        await clearLoginFailures(database, clientAddress, rateIdentity);
+        await clearLoginFailures(
+          database,
+          clientAddress,
+          rateIdentity,
+          rateOptions,
+        );
         return okResponse({ token: info });
       }
       // Jalur kode cetak: tanpa sesi, karena yang memakainya justru orang yang
@@ -213,7 +231,12 @@ export async function POST(request: NextRequest) {
           newPassword:
             typeof body.newPassword === "string" ? body.newPassword : "",
         });
-        await clearLoginFailures(database, clientAddress, rateIdentity);
+        await clearLoginFailures(
+          database,
+          clientAddress,
+          rateIdentity,
+          rateOptions,
+        );
         return okResponse(result);
       }
       case "complete": {
@@ -222,7 +245,12 @@ export async function POST(request: NextRequest) {
           text(body.token, 256),
           typeof body.password === "string" ? body.password : "",
         );
-        await clearLoginFailures(database, clientAddress, rateIdentity);
+        await clearLoginFailures(
+          database,
+          clientAddress,
+          rateIdentity,
+          rateOptions,
+        );
         return okResponse({
           username: result.username,
           pesan:
@@ -236,10 +264,6 @@ export async function POST(request: NextRequest) {
     if (error instanceof PasswordResetError) {
       return errorResponse(error.message, error.status);
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Permintaan tidak dapat diproses.";
-    return errorResponse(message, 400);
+    return toApiErrorResponse(error);
   }
 }

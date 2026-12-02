@@ -63,7 +63,14 @@ export async function POST(request: NextRequest) {
     await ensureServerDatabaseInitialized();
     const database = getServerDatabase();
     const current = await resolveWebLicense(database, request);
-    if (current.evaluation.state === "active") {
+    // Saat lisensi masih aktif maupun baca-saja, Superadmin sudah bisa login:
+    // penggantian lisensi menuntut sesi Superadmin sebelum payload diuji
+    // (temuan A2-35 & A2-43 keputusan E2). Tanpa sesi hanya diizinkan saat
+    // `missing`, `invalid`, atau `device_not_listed` (tidak ada yang bisa login).
+    if (
+      current.evaluation.state === "active" ||
+      current.evaluation.state === "read_only"
+    ) {
       const actor = await readWebSession(
         request.cookies.get(WEB_SESSION_COOKIE)?.value ?? "",
       );
@@ -72,7 +79,7 @@ export async function POST(request: NextRequest) {
           {
             sukses: false,
             pesan:
-              "Lisensi yang masih aktif hanya bisa diganti oleh Superadmin setelah login.",
+              "Penggantian lisensi hanya bisa dilakukan oleh Superadmin setelah login.",
           },
           403,
         );

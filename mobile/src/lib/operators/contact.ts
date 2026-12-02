@@ -105,7 +105,7 @@ export function maskPhone(value: string) {
   const phone = normalizeOperatorPhone(value);
   if (!phone) return "";
   const digits = phone.slice(1);
-  if (digits.length <= 4) return `+${"*".repeat(digits.length)}`;
+  if (digits.length <= 6) return `+${"*".repeat(digits.length)}`;
   const prefix = digits.slice(0, 2);
   const tail = digits.slice(-4);
   return `+${prefix}${"*".repeat(digits.length - 6)}${tail}`;

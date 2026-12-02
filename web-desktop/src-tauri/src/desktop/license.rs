@@ -729,11 +729,22 @@ pub fn device_name() -> Option<String> {
 }
 
 pub fn today_wib() -> String {
-    time_policy::wib_date_from_epoch(storage::now_epoch_seconds())
+    // Gunakan yang paling maju antara jam sistem dan jam acuan server monotonik
+    // (scanner::perkiraan_jam_acuan) agar pemunduran jam PC tidak memperpanjang
+    // masa sewa lisensi setelah sinkronisasi (temuan A2-43).
+    let epoch = storage::now_epoch_seconds()
+        .max(super::scanner::perkiraan_jam_acuan().unwrap_or(0));
+    time_policy::wib_date_from_epoch(epoch)
 }
 
 fn product_public_key() -> Vec<u8> {
     hex::decode(PRODUCT_PUBLIC_KEY_HEX).unwrap_or_default()
+}
+
+/// Verifikasi cepat tanda tangan Ed25519 + struktur payload lisensi untuk
+/// penjaga push `setting/update` di `turso.rs` (A2-10).
+pub fn is_signed_license_text(text: &str) -> bool {
+    parse_license(text, &product_public_key()).is_ok()
 }
 
 fn stored_license(state: &DesktopState) -> Result<Option<String>, CommandError> {
@@ -839,7 +850,23 @@ fn to_status(evaluation: Evaluation, device_code: String) -> LicenseStatus {
 
 pub async fn status(state: &DesktopState) -> Result<LicenseStatus, CommandError> {
     let (evaluation, code) = resolve(state).await?;
-    Ok(to_status(evaluation, code))
+    let mut result = to_status(evaluation, code);
+    let is_superadmin = state
+        .session
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|session| session.operator.is_superadmin))
+        .unwrap_or(false);
+    // Daftar perangkat, kode instance web, dan domain hanya ditampilkan untuk
+    // Superadmin yang sudah login — selaras dengan `/api/license/status` (A2-35).
+    if !is_superadmin {
+        if let Some(ref mut payload) = result.license {
+            payload.devices.clear();
+            payload.web_instance = None;
+            payload.websites.clear();
+        }
+    }
+    Ok(result)
 }
 
 /// Gerbang login: tanpa lisensi, lisensi tidak sah, atau perangkat yang tidak
@@ -918,25 +945,27 @@ fn store_local_and_enqueue(state: &DesktopState, text: &str) -> Result<(), Comma
 /// perangkat lain menerimanya tanpa menunggu siapa pun login di sini.
 pub async fn install(state: &DesktopState, text: &str) -> Result<LicenseStatus, CommandError> {
     let text = compact_license_text(text);
-    let code = current_device_code(state)?;
-    let license = check_installable(&text, &code)?;
-    let (current, _) = resolve(state).await?;
+    let (current, code) = resolve(state).await?;
     let operator = state
         .session
         .lock()
         .map_err(|_| CommandError::internal())?
         .as_ref()
         .map(|session| session.operator.clone());
-    if current.state == LicenseState::Active
+    // Otorisasi dicek SEBELUM `check_installable` agar endpoint tidak menjadi
+    // oracle validasi lisensi (temuan A2-35), dan mencakup mode `ReadOnly`
+    // karena Superadmin sudah bisa login (temuan A2-43 keputusan E2).
+    if matches!(current.state, LicenseState::Active | LicenseState::ReadOnly)
         && !operator
             .as_ref()
             .is_some_and(|operator| operator.is_superadmin)
     {
         return Err(CommandError::new(
             "LICENSE_REPLACE_FORBIDDEN",
-            "Lisensi yang masih aktif hanya bisa diganti oleh Superadmin setelah login.",
+            "Penggantian lisensi hanya bisa dilakukan oleh Superadmin setelah login.",
         ));
     }
+    let license = check_installable(&text, &code)?;
 
     // Pemasangan baru memasang lisensi SEBELUM database diatur. Belum ada
     // tujuan sync, jadi lisensi cukup disimpan lokal; bootstrap Superadmin atau
@@ -967,13 +996,24 @@ pub async fn install(state: &DesktopState, text: &str) -> Result<LicenseStatus, 
             session.license = grant;
         }
     }
+    let is_superadmin = operator
+        .as_ref()
+        .is_some_and(|operator| operator.is_superadmin);
     storage::audit(
         &state.data_dir,
         operator.map(|operator| operator.id),
         "license-installed",
         Some(&license.id),
     );
-    Ok(to_status(evaluation, code))
+    let mut result = to_status(evaluation, code);
+    if !is_superadmin {
+        if let Some(ref mut payload) = result.license {
+            payload.devices.clear();
+            payload.web_instance = None;
+            payload.websites.clear();
+        }
+    }
+    Ok(result)
 }
 
 /// Teks lisensi untuk bootstrap Superadmin: yang diketik di formulir bila ada,

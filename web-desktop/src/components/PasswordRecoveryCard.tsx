@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { issueRecoveryCodes } from "@/lib/gateways/two-factor";
 
@@ -22,8 +22,11 @@ export function PasswordRecoveryCard() {
   const [confirming, setConfirming] = useState(false);
   const [password, setPassword] = useState("");
   const passwordId = useId();
+  const isSubmittingRef = useRef(false);
 
   const issue = async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -37,6 +40,7 @@ export function PasswordRecoveryCard() {
           : "Kode pemulihan tidak dapat diterbitkan.",
       );
     } finally {
+      isSubmittingRef.current = false;
       setBusy(false);
     }
   };

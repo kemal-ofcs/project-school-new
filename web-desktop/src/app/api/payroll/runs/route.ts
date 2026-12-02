@@ -271,7 +271,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const requiredPermission: PermissionKey =
-      target === "SUBMITTED"
+      target === "SUBMITTED" || target === "DRAFT"
         ? "payroll.run.create"
         : target === "REVIEWED"
           ? "payroll.run.review"

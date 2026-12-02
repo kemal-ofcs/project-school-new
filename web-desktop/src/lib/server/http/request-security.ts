@@ -43,12 +43,16 @@ export function acceptsJson(request: Request) {
  */
 export function getClientAddress(request: Request) {
   // Nama lama `SPPG_TRUSTED_PROXY_HOPS` tetap dibaca; nama `KOS_` yang menang.
-  const hops = Math.max(
-    1,
-    Number(
-      process.env.KOS_TRUSTED_PROXY_HOPS ?? process.env.SPPG_TRUSTED_PROXY_HOPS,
-    ) || 1,
-  );
+  const rawHops =
+    process.env.KOS_TRUSTED_PROXY_HOPS ?? process.env.SPPG_TRUSTED_PROXY_HOPS;
+  const parsedHops =
+    rawHops !== undefined && rawHops.trim() !== ""
+      ? Math.trunc(Number(rawHops))
+      : 1;
+  const hops = Number.isFinite(parsedHops) ? Math.max(0, parsedHops) : 1;
+  if (hops === 0) {
+    return "unknown";
+  }
   const rantai = (request.headers.get("x-forwarded-for") ?? "")
     .split(",")
     .map((alamat) => alamat.trim())

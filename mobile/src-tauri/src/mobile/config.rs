@@ -206,7 +206,7 @@ impl MobileState {
             UNCONFIGURED_ORIGIN.to_owned()
         };
 
-        Ok(Self {
+        let state = Self {
             server_origin: std::sync::RwLock::new(server_origin),
             offline_max_age_hours,
             data_dir,
@@ -214,7 +214,13 @@ impl MobileState {
             turso_config: std::sync::RwLock::new(resolved_config),
             session: std::sync::Mutex::new(None),
             vault_lock: std::sync::Mutex::new(()),
-        })
+        };
+        state.seed_client_identity();
+        Ok(state)
+    }
+
+    fn seed_client_identity(&self) {
+        let _ = super::sync::ensure_client_id(self);
     }
 
     pub fn server_origin(&self) -> String {
@@ -358,6 +364,11 @@ impl MobileState {
             // membereskannya karena `delete_missing` memang dimatikan untuk hampir
             // semua tabel demi melindungi data lokal yang belum dilacak server.
             storage::reset_cloud_linked_data(&self.data_dir, sync::DEVICE_LOCAL_SETTING_KEYS)?;
+            if let Ok(mut session) = self.session.lock() {
+                *session = None;
+            }
+            super::turso::lupakan_skema_terverifikasi();
+            super::perangkat::reset_jeda();
         }
 
         *self
@@ -368,6 +379,8 @@ impl MobileState {
             .server_origin
             .write()
             .map_err(|_| CommandError::internal())? = origin.clone();
+
+        self.seed_client_identity();
 
         Ok(origin)
     }

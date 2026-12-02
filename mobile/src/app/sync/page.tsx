@@ -68,16 +68,16 @@ export default function SyncPage() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && canViewSync) {
       void loadStatus();
     }
-  }, [isAuthenticated, loadStatus]);
+  }, [isAuthenticated, canViewSync, loadStatus]);
 
   // Ikuti hasil auto-sync latar. Sebelumnya kegagalan auto-sync ditelan diam-diam,
   // jadi halaman ini bisa memperlihatkan angka lama tanpa petunjuk apa pun bahwa
   // sinkronisasi sedang mati.
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !canViewSync) return;
     const onCompleted = (event: Event) => {
       const detail = (event as CustomEvent<SyncStatus>).detail;
       if (detail) setStatus(detail);
@@ -94,7 +94,7 @@ export default function SyncPage() {
       window.removeEventListener(SYNC_COMPLETED_EVENT, onCompleted);
       window.removeEventListener(SYNC_FAILED_EVENT, onFailed);
     };
-  }, [isAuthenticated, loadStatus]);
+  }, [isAuthenticated, canViewSync, loadStatus]);
 
   const handleSyncNow = async () => {
     if (isSyncing) return;
@@ -229,6 +229,10 @@ export default function SyncPage() {
     }
   };
 
+  if (authLoading || !isAuthenticated || !canViewSync) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="flex flex-col gap-4">
@@ -300,22 +304,26 @@ export default function SyncPage() {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => void handleResyncSettings()}
-            disabled={isSyncing || isResyncing}
-            className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-sky-400/40 bg-sky-400/10 text-xs font-bold text-sky-200 transition active:scale-[0.98] disabled:opacity-50"
-          >
-            <Icon name="upload" className="size-4" />
-            {isResyncing
-              ? "Mengirim ulang pengaturan..."
-              : "Kirim ulang pengaturan lokal"}
-          </button>
-          <p className="mt-1.5 text-center text-[10px] leading-4 text-slate-500">
-            Kirim ulang Shift, Profil Instansi, Template ID Card, Hari Libur
-            &amp; Pengaturan Sistem perangkat ini ke server bila server
-            tertinggal.
-          </p>
+          {user?.isSuperadmin ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleResyncSettings()}
+                disabled={isSyncing || isResyncing}
+                className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-sky-400/40 bg-sky-400/10 text-xs font-bold text-sky-200 transition active:scale-[0.98] disabled:opacity-50"
+              >
+                <Icon name="upload" className="size-4" />
+                {isResyncing
+                  ? "Mengirim ulang pengaturan..."
+                  : "Kirim ulang pengaturan lokal"}
+              </button>
+              <p className="mt-1.5 text-center text-[10px] leading-4 text-slate-500">
+                Kirim ulang Shift, Profil Instansi, Template ID Card, Hari Libur
+                &amp; Pengaturan Sistem perangkat ini ke server bila server
+                tertinggal.
+              </p>
+            </>
+          ) : null}
         </div>
 
         {/* Outbox Metrics Grid */}

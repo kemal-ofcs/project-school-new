@@ -136,11 +136,19 @@ pub fn is_private_network_host(host: &str) -> bool {
     if lowered.ends_with(".local") || lowered.ends_with(".lan") || lowered.ends_with(".internal") {
         return true;
     }
-    host.parse::<IpAddr>().is_ok_and(|ip| match ip {
+    let trimmed_host = host
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(host);
+    trimmed_host.parse::<IpAddr>().is_ok_and(|ip| match ip {
         IpAddr::V4(address) => {
             address.is_loopback() || address.is_private() || address.is_link_local()
         }
-        IpAddr::V6(address) => address.is_loopback() || address.is_unique_local(),
+        IpAddr::V6(address) => {
+            address.is_loopback()
+                || address.is_unique_local()
+                || (address.segments()[0] & 0xffc0) == 0xfe80
+        }
     })
 }
 
@@ -366,10 +374,10 @@ impl TursoConfig {
             DatabaseProvider::Turso => true,
             // Tidak ada jaringan, tidak ada pihak yang perlu diyakinkan.
             DatabaseProvider::LocalFile => false,
-            DatabaseProvider::SelfHosted => self.normalized_url().ok().is_some_and(|url| {
-                url.scheme() == "https"
-                    && !is_private_network_host(url.host_str().unwrap_or_default())
-            }),
+            DatabaseProvider::SelfHosted => self
+                .normalized_url()
+                .ok()
+                .is_some_and(|url| !is_private_network_host(url.host_str().unwrap_or_default())),
         }
     }
 }
@@ -1906,7 +1914,7 @@ impl TursoClient {
         for index in indexes.iter() {
             statements.push(Statement::new((*index).to_owned(), vec![]));
         }
-        self.execute_pipeline(statements).await?;
+        self.execute_atomic(statements).await?;
         Ok(())
     }
 
@@ -1948,7 +1956,7 @@ impl TursoClient {
         // dihitung dan dicetak auditnya, bukan dikecualikan diam-diam.
         let staging = format!("payroll_components{}", "__rebuild");
 
-        self.execute_pipeline(vec![
+        self.execute_atomic(vec![
             Statement::new(format!("DROP TABLE IF EXISTS {staging};"), vec![]),
             Statement::new(
                 r#"CREATE TABLE payroll_components__rebuild (
@@ -2005,7 +2013,7 @@ impl TursoClient {
         // `ensure_payroll_calc_type_values`.
         let staging = format!("akademik_jam_pelajaran{}", "__rebuild");
 
-        self.execute_pipeline(vec![
+        self.execute_atomic(vec![
             Statement::new(format!("DROP TABLE IF EXISTS {staging};"), vec![]),
             Statement::new(
                 r#"CREATE TABLE akademik_jam_pelajaran__rebuild (
@@ -3655,10 +3663,12 @@ impl TursoClient {
                 ('hr.reimburse.config', 'Atur Jenis Reimbursement', 'Kepegawaian', 'Mengatur jenis reimbursement, wajib nota, dan batas per bulan.', 1, 1437);"#,
                 vec![],
             ),
-            // Seed Default Role Permissions untuk Role Superadmin (Role 1)
+            // Seed Default Role Permissions untuk Role Superadmin (lookup dinamis, bukan ID 1)
             Statement::new(
                 r#"INSERT OR IGNORE INTO role_permission (role_id, permission_key, is_allowed, updated_at, updated_by)
-                SELECT 1, permission_key, 1, datetime('now'), 'system' FROM app_permission;"#,
+                SELECT r.id, p.permission_key, 1, datetime('now'), 'system'
+                FROM app_permission p
+                JOIN app_role r ON r.role_key = 'superadmin' AND r.is_superadmin = 1;"#,
                 vec![],
             ),
             // Paket bawaan Admin = `DEFAULT_ROLE_PERMISSIONS.admin` di TS.
@@ -3676,6 +3686,28 @@ impl TursoClient {
                     .iter()
                     .map(|key| json!(key))
                     .collect(),
+            ),
+            // Paket bawaan Operator & Scanner = `DEFAULT_ROLE_PERMISSIONS.{operator,scanner}` di TS (A2-36).
+            Statement::new(
+                r#"INSERT OR IGNORE INTO role_permission (role_id, permission_key, is_allowed, updated_at, updated_by)
+                SELECT r.id, p.permission_key, 1, datetime('now'), 'system'
+                FROM app_permission p JOIN app_role r ON r.role_key = 'operator'
+                WHERE p.permission_key IN (
+                    'home.view', 'scanner.use', 'dashboard.view', 'employees.view',
+                    'shifts.view', 'sync.view', 'academic.view', 'students.view',
+                    'teachers.view', 'class_attendance.view', 'teaching_journal.view',
+                    'attendance_ledger.view', 'attendance_dashboard.view',
+                    'notification.view', 'counseling.view', 'grades.view',
+                    'content.view', 'inventory.view'
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"INSERT OR IGNORE INTO role_permission (role_id, permission_key, is_allowed, updated_at, updated_by)
+                SELECT r.id, p.permission_key, 1, datetime('now'), 'system'
+                FROM app_permission p JOIN app_role r ON r.role_key = 'scanner'
+                WHERE p.permission_key IN ('home.view', 'scanner.use', 'sync.view');"#,
+                vec![],
             ),
             // Seed Settings
             Statement::new(
@@ -6258,6 +6290,26 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // A2-19 & A2-32 (-2057): bersihkan izin khusus Superadmin yang sempat
+        // tersimpan pada role biasa lewat `create_role` lama, dan perbarui
+        // trigger `jejak_mutasi` + append-only `jejak_mutasi`.
+        self.query_one(
+            &format!(
+                "UPDATE role_permission SET is_allowed = 0, updated_at = datetime('now'), updated_by = 'migration' WHERE role_id IN (SELECT id FROM app_role WHERE is_superadmin = 0) AND permission_key IN ({});",
+                SUPERADMIN_ONLY_PERMISSIONS
+                    .iter()
+                    .map(|k| format!("'{k}'"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2057, 'audit-klaster1-triggers-rbac-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -6634,6 +6686,32 @@ impl TursoClient {
                 "CREATE INDEX IF NOT EXISTS idx_jejak_mutasi_baris ON jejak_mutasi(table_name, entity_key);",
                 vec![],
             ),
+            // A2-32: lindungi tabel `jejak_mutasi` sendiri agar riwayat audit
+            // tidak dapat diubah atau dihapus lewat klien SQL biasa.
+            Statement::new(
+                "DROP TRIGGER IF EXISTS trg_append_only_jejak_mutasi_upd;",
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TRIGGER trg_append_only_jejak_mutasi_upd
+                BEFORE UPDATE ON jejak_mutasi
+                BEGIN
+                  SELECT RAISE(ABORT, 'APPEND_ONLY: baris jejak_mutasi tidak boleh diubah.');
+                END;"#,
+                vec![],
+            ),
+            Statement::new(
+                "DROP TRIGGER IF EXISTS trg_append_only_jejak_mutasi_del;",
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TRIGGER trg_append_only_jejak_mutasi_del
+                BEFORE DELETE ON jejak_mutasi
+                BEGIN
+                  SELECT RAISE(ABORT, 'APPEND_ONLY: baris jejak_mutasi tidak boleh dihapus.');
+                END;"#,
+                vec![],
+            ),
         ];
         for source in SNAPSHOT_SOURCES {
             let table = source.table;
@@ -6735,21 +6813,32 @@ impl TursoClient {
         Ok(())
     }
 
+    /// Kunci cache verifikasi skema. Mode `LocalFile` selalu berbagi
+    /// `LOCAL_FILE_ORIGIN`, jadi path berkas hub ikut dimasukkan agar ganti
+    /// berkas lokal dalam satu sesi tidak melewati `ensure_schema` (A2-37).
+    fn schema_cache_key(&self) -> String {
+        match &self.local {
+            Some(local) => format!("{}::{}", self.base_url.as_str(), local.path().display()),
+            None => self.base_url.as_str().to_owned(),
+        }
+    }
+
     /// Menjalankan ulang `ensure_schema` tanpa mempedulikan sentinel maupun
     /// cache proses. Dipakai saat push gagal karena kolom/tabel belum ada.
     async fn heal_schema(&self) -> Result<(), CommandError> {
+        let cache_key = self.schema_cache_key();
         if let Ok(mut verified) = schema_verified_cache().lock() {
-            verified.remove(self.base_url.as_str());
+            verified.remove(&cache_key);
         }
         self.ensure_schema().await?;
         if let Ok(mut verified) = schema_verified_cache().lock() {
-            verified.insert(self.base_url.as_str().to_owned());
+            verified.insert(cache_key);
         }
         Ok(())
     }
 
     pub(crate) async fn ensure_schema_current(&self) -> Result<(), CommandError> {
-        let cache_key = self.base_url.as_str().to_owned();
+        let cache_key = self.schema_cache_key();
         if schema_verified_cache()
             .lock()
             .map(|verified| verified.contains(&cache_key))
@@ -6766,7 +6855,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2056;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2057;",
                 vec![],
             )
             .await
@@ -6978,6 +7067,11 @@ impl TursoClient {
             })?;
         let password = Zeroizing::new(draft.password);
         let password_hash = hash_password_pbkdf2(&password);
+        let recovery_codes = generate_recovery_codes(Self::RECOVERY_CODE_COUNT);
+        let recovery_hashes: Vec<String> = recovery_codes
+            .iter()
+            .map(|code| sha256_hex(&normalize_recovery_code(code)))
+            .collect();
         let statements = vec![
             Statement::new(
                 "INSERT INTO app_bootstrap_state (bootstrap_key, claimed_at) VALUES ('superadmin', datetime('now'));",
@@ -6986,8 +7080,10 @@ impl TursoClient {
             Statement::new(
                 r#"INSERT INTO master_operator (
                     kode_operator, nama_operator, username, email, no_hp, password_hash,
-                    role, role_id, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'Admin', ?, 'Aktif', datetime('now'), datetime('now'));"#,
+                    role, role_id, status,
+                    password_recovery_codes, password_recovery_created_at,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'Admin', ?, 'Aktif', ?, datetime('now'), datetime('now'), datetime('now'));"#,
                 vec![
                     json!(draft.kode_operator.trim().to_ascii_uppercase()),
                     json!(draft.nama_operator.trim()),
@@ -6996,6 +7092,7 @@ impl TursoClient {
                     json!(normalize_operator_phone(&draft.no_hp)),
                     json!(password_hash),
                     json!(superadmin_role_id),
+                    json!(serde_json::to_string(&recovery_hashes).unwrap_or_else(|_| "[]".to_string())),
                 ],
             ),
         ];
@@ -7016,24 +7113,7 @@ impl TursoClient {
             ));
         }
 
-        let operator_id = self
-            .query_one(
-                "SELECT id FROM master_operator WHERE username = ? COLLATE NOCASE LIMIT 1;",
-                vec![json!(draft.username.trim())],
-            )
-            .await?
-            .to_objects()
-            .into_iter()
-            .next()
-            .and_then(|row| row.get("id").and_then(Value::as_i64))
-            .ok_or_else(|| {
-                CommandError::new(
-                    "TURSO_BOOTSTRAP_FAILED",
-                    "Superadmin awal tidak dapat dibaca kembali.",
-                )
-            })?;
-
-        self.issue_password_recovery_codes(operator_id).await
+        Ok(recovery_codes)
     }
 
     /// Waktu dari jam DATABASE, bukan jam perangkat.
@@ -7095,13 +7175,15 @@ impl TursoClient {
                 .unwrap_or("")
                 .to_string()
         };
+        let recovery_codes_raw = text("totp_recovery_codes");
         let recovery_codes: Vec<String> =
-            serde_json::from_str(&text("totp_recovery_codes")).unwrap_or_default();
+            serde_json::from_str(&recovery_codes_raw).unwrap_or_default();
         Ok(OperatorTotp {
             secret: text("totp_secret"),
             enabled: row.get("totp_enabled").and_then(Value::as_i64) == Some(1),
             confirmed_at: text("totp_confirmed_at"),
             recovery_codes,
+            recovery_codes_raw,
             username: text("username"),
             require_totp: row.get("require_totp").and_then(Value::as_i64) == Some(1),
         })
@@ -7119,7 +7201,7 @@ impl TursoClient {
         }
         let secret = generate_totp_secret();
         self.query_one(
-            "UPDATE master_operator SET totp_secret = ?, totp_enabled = 0, totp_confirmed_at = NULL, totp_recovery_codes = NULL WHERE id = ?;",
+            "UPDATE master_operator SET totp_secret = ?, totp_enabled = 0, totp_confirmed_at = NULL, totp_recovery_codes = NULL, totp_last_step = NULL WHERE id = ?;",
             vec![json!(secret), json!(operator_id)],
         )
         .await?;
@@ -7161,24 +7243,30 @@ impl TursoClient {
             ));
         }
         let now = self.database_unix_seconds().await?;
-        if !verify_totp(&row.secret, code, now, TOTP_WINDOW_ONLINE) {
+        let Some(step) = match_totp_step(&row.secret, code, now, TOTP_WINDOW_ONLINE) else {
             return Err(CommandError::new(
                 "VALIDATION_ERROR",
                 "Kode tidak cocok. Pastikan jam ponsel Anda otomatis dan kodenya belum berganti.",
             ));
-        }
+        };
         let recovery_codes = generate_recovery_codes(8);
         let hashed: Vec<String> = recovery_codes
             .iter()
             .map(|code| sha256_hex(&normalize_recovery_code(code)))
             .collect();
-        self.query_one(
-            "UPDATE master_operator SET totp_enabled = 1, totp_confirmed_at = datetime('now'), totp_recovery_codes = ? WHERE id = ?;",
-            vec![
-                json!(serde_json::to_string(&hashed).unwrap_or_else(|_| "[]".to_string())),
-                json!(operator_id),
-            ],
-        )
+        self.execute_atomic(vec![
+            Statement::new(
+                "UPDATE master_operator SET totp_enabled = 1, totp_confirmed_at = datetime('now'), totp_recovery_codes = ?, totp_last_step = ? WHERE id = ?;",
+                vec![
+                    json!(serde_json::to_string(&hashed).unwrap_or_else(|_| "[]".to_string())),
+                    json!(step),
+                    json!(operator_id),
+                ],
+            ),
+            // Naikkan `rbac_revision` supaya perangkat Desktop/Mobile lain segera
+            // membuang cache login luring akun yang baru mengaktifkan 2FA (A2-16).
+            Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]),
+        ])
         .await?;
         Ok(json!({ "recoveryCodes": recovery_codes }))
     }
@@ -7210,7 +7298,7 @@ impl TursoClient {
             ));
         }
         self.query_one(
-            "UPDATE master_operator SET totp_secret = NULL, totp_enabled = 0, totp_confirmed_at = NULL, totp_recovery_codes = NULL WHERE id = ?;",
+            "UPDATE master_operator SET totp_secret = NULL, totp_enabled = 0, totp_confirmed_at = NULL, totp_recovery_codes = NULL, totp_last_step = NULL WHERE id = ?;",
             vec![json!(operator_id)],
         )
         .await?;
@@ -7250,15 +7338,19 @@ impl TursoClient {
             .iter()
             .filter(|item| **item != hashed)
             .collect();
-        self.query_one(
-            "UPDATE master_operator SET totp_recovery_codes = ? WHERE id = ?;",
-            vec![
-                json!(serde_json::to_string(&remaining).unwrap_or_else(|_| "[]".to_string())),
-                json!(operator_id),
-            ],
-        )
-        .await?;
-        Ok(true)
+        // Compare-and-swap (temuan A2-17): hanya satu permintaan paralel yang
+        // boleh mengonsumsi kode cadangan yang sama.
+        let consumed = self
+            .query_one(
+                "UPDATE master_operator SET totp_recovery_codes = ? WHERE id = ? AND COALESCE(totp_recovery_codes, '[]') = ?;",
+                vec![
+                    json!(serde_json::to_string(&remaining).unwrap_or_else(|_| "[]".to_string())),
+                    json!(operator_id),
+                    json!(&row.recovery_codes_raw),
+                ],
+            )
+            .await?;
+        Ok(consumed.rows_affected == 1)
     }
 
     pub async fn authenticate_operator(
@@ -7274,6 +7366,7 @@ impl TursoClient {
                 m.id, m.kode_operator, m.nama_operator, m.username, m.password_hash,
                 m.role_id, r.role_key, r.nama_role, r.is_superadmin,
                 COALESCE(m.totp_enabled, 0) AS totp_enabled,
+                COALESCE(r.require_totp, 0) AS require_totp,
                 COALESCE(r.require_scan_photo, 0) AS require_scan_photo,
                 COALESCE(r.require_scan_ip_allowlist, 0) AS require_scan_ip_allowlist,
                 COALESCE(m.id_karyawan, '') AS id_karyawan
@@ -7447,6 +7540,10 @@ impl TursoClient {
             // Penanda akun, bukan penanda role — dibaca dengan closure yang sama
             // karena keduanya sama-sama kolom integer 0/1 pada baris ini.
             totp_enabled: role_flag("totp_enabled"),
+            require_totp: role_flag("require_totp"),
+            password_fingerprint: password_fingerprint(
+                row.get("password_hash").and_then(Value::as_str).unwrap_or(""),
+            ),
             id_karyawan: row
                 .get("id_karyawan")
                 .and_then(Value::as_str)
@@ -7470,9 +7567,10 @@ impl TursoClient {
     ) -> Result<Option<OperatorUser>, CommandError> {
         let sql = r#"
             SELECT
-                m.id, m.kode_operator, m.nama_operator, m.username,
+                m.id, m.kode_operator, m.nama_operator, m.username, m.password_hash,
                 m.role_id, r.role_key, r.nama_role, r.is_superadmin,
                 COALESCE(m.totp_enabled, 0) AS totp_enabled,
+                COALESCE(r.require_totp, 0) AS require_totp,
                 COALESCE(r.require_scan_photo, 0) AS require_scan_photo,
                 COALESCE(r.require_scan_ip_allowlist, 0) AS require_scan_ip_allowlist,
                 COALESCE(m.id_karyawan, '') AS id_karyawan
@@ -7935,6 +8033,9 @@ impl TursoClient {
         // perangkat lain menyimpannya selamanya. Basis yang benar untuk event
         // kedua adalah hasil event pertama, bukan angka beku saat enqueue.
         let mut batch_revisions: HashMap<(String, String), i64> = HashMap::new();
+        // A2-24: pemetaan in-batch `local_id_shift (<0) -> server_id_shift (>0)`
+        // agar event karyawan/absensi dalam batch yang sama memakai id_shift cloud.
+        let mut shift_id_remap: HashMap<i64, i64> = HashMap::new();
 
         for event in events {
             let event_id = event
@@ -7988,7 +8089,7 @@ impl TursoClient {
                     "Event sinkronisasi tidak valid atau melampaui batas payload.",
                 ));
             }
-            let parsed_payload = serde_json::from_str::<Value>(&payload_json).map_err(|_| {
+            let mut parsed_payload = serde_json::from_str::<Value>(&payload_json).map_err(|_| {
                 CommandError::new(
                     "TURSO_SYNC_EVENT_INVALID",
                     "Payload event sinkronisasi bukan JSON yang valid.",
@@ -7999,6 +8100,9 @@ impl TursoClient {
                     "TURSO_SYNC_EVENT_INVALID",
                     "Payload event sinkronisasi harus berupa objek JSON.",
                 ));
+            }
+            if !shift_id_remap.is_empty() {
+                remap_shift_ids_in_payload(&mut parsed_payload, &shift_id_remap);
             }
             let Some((domain, operation)) = canonical_sync_route(raw_domain, raw_operation) else {
                 let message = format!(
@@ -8325,12 +8429,122 @@ impl TursoClient {
                     )
                 })?;
             batch_revisions.insert((domain.to_owned(), entity_key.to_owned()), server_revision);
-            push_results.push(json!({
+            // A2-11: mutakhirkan `attendance_guard` in-memory supaya event kedua
+            // pada `id_sesi` sama dalam satu batch (mis. Scan Masuk lalu Scan
+            // Pulang offline) melihat kondisi terbaru, bukan snapshot awal batch.
+            if (domain, operation) == ("attendance", "delete") {
+                let deleted_sesi = parsed_payload
+                    .get("id_sesi")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(entity_key);
+                attendance_guard.remove(deleted_sesi);
+            } else if let Some(id_sesi) =
+                attendance_session_of(domain, operation, &parsed_payload)
+            {
+                if let Some(att) = parsed_payload.get("attendance") {
+                    attendance_guard.insert(
+                        id_sesi,
+                        AttendanceGuardRow {
+                            sumber: att
+                                .get("sumber")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
+                            update_terakhir: att
+                                .get("update_terakhir")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
+                            jam_masuk: att
+                                .get("jam_masuk")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
+                            jam_pulang: att
+                                .get("jam_pulang")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
+                            status_kehadiran: att
+                                .get("status_kehadiran")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
+                        },
+                    );
+                }
+            }
+            // A2-24: kirim `serverPayload` untuk remapping ID lokal negatif di
+            // `sync.rs:apply_push_results` (shift baru & log scan offline).
+            let mut result_obj = json!({
                 "eventId": event_id,
                 "status": "applied",
                 "message": "Event berhasil diterapkan secara atomik ke database Turso.",
                 "serverRevision": server_revision
-            }));
+            });
+            if domain == "shift" && matches!(operation, "create" | "update") {
+                let row = parsed_payload.get("shift").unwrap_or(&parsed_payload);
+                if let Some(kode_shift) = row.get("kode_shift").and_then(Value::as_i64) {
+                    let local_id = row
+                        .get("id_shift")
+                        .and_then(Value::as_i64)
+                        .or_else(|| entity_key.parse::<i64>().ok())
+                        .unwrap_or(0);
+                    if let Ok(found) = self
+                        .query_one(
+                            "SELECT id_shift FROM tbl_shift WHERE kode_shift = ? LIMIT 1;",
+                            vec![json!(kode_shift)],
+                        )
+                        .await
+                    {
+                        if let Some(server_id) = found
+                            .to_objects()
+                            .into_iter()
+                            .next()
+                            .and_then(|r| r.get("id_shift").and_then(Value::as_i64))
+                            .filter(|id| *id > 0)
+                        {
+                            if local_id < 0 {
+                                shift_id_remap.insert(local_id, server_id);
+                            }
+                            result_obj["serverPayload"] = json!({
+                                "id_shift": server_id,
+                                "local_id_shift": local_id,
+                            });
+                        }
+                    }
+                }
+            } else if (domain, operation) == ("attendance", "scan")
+                && entity_key.starts_with("scan:-")
+            {
+                if let Some(log) = parsed_payload.get("log") {
+                    if let (Some(ts), Some(emp), Some(kind)) = (
+                        log.get("timestamp_scan").and_then(Value::as_str),
+                        log.get("id_karyawan").and_then(Value::as_str),
+                        log.get("jenis_scan").and_then(Value::as_str),
+                    ) {
+                        if let Ok(found) = self
+                            .query_one(
+                                "SELECT id_log FROM log_scan WHERE timestamp_scan = ? AND id_karyawan = ? AND jenis_scan = ? ORDER BY id_log DESC LIMIT 1;",
+                                vec![json!(ts), json!(emp), json!(kind)],
+                            )
+                            .await
+                        {
+                            if let Some(server_log_id) = found
+                                .to_objects()
+                                .into_iter()
+                                .next()
+                                .and_then(|r| r.get("id_log").and_then(Value::as_i64))
+                                .filter(|id| *id > 0)
+                            {
+                                result_obj["serverPayload"] = json!({ "id_log": server_log_id });
+                            }
+                        }
+                    }
+                }
+            }
+            push_results.push(result_obj);
         }
 
         Ok(push_results)
@@ -8437,7 +8651,8 @@ impl TursoClient {
             .get("kode_operator")
             .and_then(Value::as_str)
             .unwrap_or("")
-            .trim();
+            .trim()
+            .to_ascii_uppercase();
         let nama_operator = draft
             .get("nama_operator")
             .and_then(Value::as_str)
@@ -8471,6 +8686,38 @@ impl TursoClient {
             return Err(CommandError::new(
                 "VALIDATION_ERROR",
                 "Data operator tidak lengkap.",
+            ));
+        }
+        if !(3..=24).contains(&kode_operator.len())
+            || !kode_operator
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+        {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Kode operator harus 3-24 karakter: huruf, angka, _ atau -.",
+            ));
+        }
+        if nama_operator.chars().count() < 3 {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Nama operator minimal 3 karakter.",
+            ));
+        }
+        if !(3..=40).contains(&username.len())
+            || !username.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-'
+            })
+        {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Username harus 3-40 karakter tanpa spasi.",
+            ));
+        }
+        if !matches!(status, "Aktif" | "Nonaktif") {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Status operator tidak valid.",
             ));
         }
         let id_karyawan = draft
@@ -8580,7 +8827,7 @@ impl TursoClient {
     pub async fn update_operator(&self, id: i64, draft: &Value) -> Result<Value, CommandError> {
         let target = self
             .query_one(
-                "SELECT r.is_superadmin FROM master_operator m JOIN app_role r ON r.id = m.role_id WHERE m.id = ? LIMIT 1;",
+                "SELECT m.status, m.role_id, r.is_superadmin FROM master_operator m JOIN app_role r ON r.id = m.role_id WHERE m.id = ? LIMIT 1;",
                 vec![json!(id)],
             )
             .await?
@@ -8588,63 +8835,120 @@ impl TursoClient {
             .into_iter()
             .next()
             .ok_or_else(|| CommandError::new("VALIDATION_ERROR", "Operator tidak ditemukan."))?;
-        if target.get("is_superadmin").and_then(Value::as_i64) == Some(1) {
-            if draft.get("status").and_then(Value::as_str) == Some("Nonaktif") {
+        let target_is_superadmin = target.get("is_superadmin").and_then(Value::as_i64) == Some(1);
+        let current_status = target
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("Aktif");
+        let current_role_id = target.get("role_id").and_then(Value::as_i64).unwrap_or(0);
+
+        if let Some(status) = draft.get("status").and_then(Value::as_str) {
+            if !matches!(status, "Aktif" | "Nonaktif") {
                 return Err(CommandError::new(
-                    "FORBIDDEN",
-                    "Superadmin aktif terakhir tidak dapat dinonaktifkan.",
+                    "VALIDATION_ERROR",
+                    "Status operator tidak valid.",
                 ));
             }
-            if let Some(next_role_id) = draft.get("role_id").and_then(Value::as_i64) {
-                let next_is_superadmin = self
-                    .query_one(
-                        "SELECT is_superadmin FROM app_role WHERE id = ? AND status = 'Aktif' LIMIT 1;",
-                        vec![json!(next_role_id)],
-                    )
-                    .await?
-                    .to_objects()
-                    .into_iter()
-                    .next()
-                    .and_then(|row| row.get("is_superadmin").and_then(Value::as_i64))
-                    == Some(1);
-                if !next_is_superadmin {
-                    return Err(CommandError::new(
-                        "FORBIDDEN",
-                        "Superadmin aktif terakhir tidak dapat diturunkan rolenya.",
-                    ));
-                }
-            }
-        } else if let Some(next_role_id) = draft.get("role_id").and_then(Value::as_i64) {
-            let next_is_superadmin = self
+        }
+
+        let mut next_role_is_superadmin = target_is_superadmin;
+        let mut next_legacy_role: Option<&'static str> = None;
+        if let Some(next_role_id) = draft.get("role_id").and_then(Value::as_i64) {
+            let role_row = self
                 .query_one(
-                    "SELECT is_superadmin FROM app_role WHERE id = ? AND status = 'Aktif' LIMIT 1;",
+                    "SELECT role_key, is_superadmin, status FROM app_role WHERE id = ? LIMIT 1;",
                     vec![json!(next_role_id)],
                 )
                 .await?
                 .to_objects()
                 .into_iter()
-                .next()
-                .and_then(|row| row.get("is_superadmin").and_then(Value::as_i64))
-                == Some(1);
-            if next_is_superadmin {
+                .next();
+            let Some(role_row) = role_row else {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    "Role tujuan tidak ditemukan atau sedang nonaktif.",
+                ));
+            };
+            if role_row.get("status").and_then(Value::as_str) != Some("Aktif") {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    "Role tujuan tidak ditemukan atau sedang nonaktif.",
+                ));
+            }
+            next_role_is_superadmin =
+                role_row.get("is_superadmin").and_then(Value::as_i64) == Some(1);
+            if !target_is_superadmin && next_role_is_superadmin {
                 return Err(CommandError::new(
                     "FORBIDDEN",
                     "Operator tidak dapat dinaikkan menjadi Superadmin.",
                 ));
             }
+            let rk = role_row
+                .get("role_key")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            next_legacy_role = Some(if next_role_is_superadmin || rk.eq_ignore_ascii_case("admin") {
+                "Admin"
+            } else if rk.eq_ignore_ascii_case("scanner") {
+                "Scanner"
+            } else {
+                "Operator"
+            });
+        }
+
+        let effective_status = draft
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or(current_status);
+        let removes_active_superadmin = target_is_superadmin
+            && current_status == "Aktif"
+            && (effective_status != "Aktif" || !next_role_is_superadmin);
+        if removes_active_superadmin {
+            let total = self
+                .query_one(
+                    "SELECT COUNT(*) AS total FROM master_operator m JOIN app_role r ON r.id = m.role_id WHERE m.status = 'Aktif' AND r.is_superadmin = 1;",
+                    vec![],
+                )
+                .await?
+                .to_objects()
+                .into_iter()
+                .next()
+                .and_then(|row| row.get("total").and_then(Value::as_i64))
+                .unwrap_or(0);
+            if total <= 1 {
+                return Err(CommandError::new(
+                    "FORBIDDEN",
+                    "Superadmin aktif terakhir tidak dapat dinonaktifkan atau diturunkan rolenya.",
+                ));
+            }
         }
         let mut updates = Vec::new();
         let mut args = Vec::new();
+        let mut role_changed = false;
+        let mut status_changed = false;
+        let mut password_changed = false;
 
         if let Some(nama) = draft.get("nama_operator").and_then(Value::as_str) {
+            if nama.trim().chars().count() < 3 {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    "Nama operator minimal 3 karakter.",
+                ));
+            }
             updates.push("nama_operator = ?");
             args.push(json!(nama.trim()));
         }
         if let Some(role_id) = draft.get("role_id").and_then(Value::as_i64) {
+            role_changed = role_id != current_role_id;
             updates.push("role_id = ?");
             args.push(json!(role_id));
+            if let Some(legacy) = next_legacy_role {
+                updates.push("role = ?");
+                args.push(json!(legacy));
+            }
         }
         if let Some(status) = draft.get("status").and_then(Value::as_str) {
+            status_changed = status != current_status;
             updates.push("status = ?");
             args.push(json!(status));
         }
@@ -8707,6 +9011,7 @@ impl TursoClient {
                 if let Some(pesan) = validate_password_strength(password.trim()) {
                     return Err(CommandError::new("VALIDATION_ERROR", pesan));
                 }
+                password_changed = true;
                 updates.push("password_hash = ?");
                 args.push(json!(hash_password_pbkdf2(password.trim())));
             }
@@ -8749,12 +9054,7 @@ impl TursoClient {
             return Ok(json!({ "sukses": true }));
         }
 
-        let now_epoch = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or_default();
-        updates.push("updated_at = ?");
-        args.push(json!(now_epoch));
+        updates.push("updated_at = datetime('now')");
 
         args.push(json!(id));
         let sql = format!(
@@ -8763,13 +9063,11 @@ impl TursoClient {
         );
 
         let mut stmts = vec![Statement::new(sql, args)];
-        if tautan_berubah {
-            // Tautan personil ikut sesi (`id_karyawan`, Q-53): revisi baru
-            // membuat sesi Desktop/Mobile dimuat ulang tanpa logout.
-            stmts.push(Statement::new(
-                "INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', strftime('%s','now')) ON CONFLICT(key) DO UPDATE SET value = strftime('%s','now');",
-                vec![],
-            ));
+        // Perubahan status, role, tautan personil, atau password semuanya
+        // menaikkan `rbac_revision` secara monotonik supaya perangkat lain
+        // segera menyegarkan atau mencabut sesi & cache luringnya (A2-20, A2-33).
+        if tautan_berubah || role_changed || status_changed || password_changed {
+            stmts.push(Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]));
         }
         // Setiap suntingan akun mencabut sesi Web akun itu, sama dengan
         // `revokeOperatorSessions` di `editOperator`. Tanpa ini, password yang
@@ -8939,14 +9237,31 @@ impl TursoClient {
         let facts = self.operator_delete_facts(actor_id, id).await?;
         assert_operator_deletable(&facts)?;
 
-        self.query_one("DELETE FROM master_operator WHERE id = ?;", vec![json!(id)])
-            .await?;
+        self.execute_atomic(vec![
+            Statement::new(
+                "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'operator-deleted' WHERE operator_id = ? AND revoked_at IS NULL;",
+                vec![json!(id)],
+            ),
+            Statement::new("DELETE FROM master_operator WHERE id = ?;", vec![json!(id)]),
+            Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]),
+        ])
+        .await?;
         Ok(json!({ "sukses": true }))
     }
 
     pub async fn get_roles(&self) -> Result<Value, CommandError> {
         self.ensure_schema_current().await?;
-        let roles_sql = "SELECT id, role_key, nama_role, deskripsi, is_superadmin, status, COALESCE(require_totp, 0) AS require_totp, COALESCE(require_scan_photo, 0) AS require_scan_photo, COALESCE(require_scan_ip_allowlist, 0) AS require_scan_ip_allowlist FROM app_role ORDER BY id ASC;";
+        let roles_sql = r#"SELECT
+                r.id, r.role_key, r.nama_role, r.deskripsi, r.is_system,
+                r.is_superadmin, r.status,
+                COALESCE(r.require_totp, 0) AS require_totp,
+                COALESCE(r.require_scan_photo, 0) AS require_scan_photo,
+                COALESCE(r.require_scan_ip_allowlist, 0) AS require_scan_ip_allowlist,
+                COUNT(m.id) AS operator_count
+            FROM app_role r
+            LEFT JOIN master_operator m ON m.role_id = r.id
+            GROUP BY r.id
+            ORDER BY r.is_superadmin DESC, r.is_system DESC, r.nama_role ASC;"#;
         let perms_sql = "SELECT role_id, permission_key, is_allowed FROM role_permission;";
 
         let mut results = self
@@ -8984,7 +9299,11 @@ impl TursoClient {
         Ok(json!({ "roles": roles }))
     }
 
-    pub async fn create_role(&self, draft: &Value) -> Result<Value, CommandError> {
+    pub async fn create_role(
+        &self,
+        draft: &Value,
+        actor_code: &str,
+    ) -> Result<Value, CommandError> {
         let role_key = draft
             .get("role_key")
             .and_then(Value::as_str)
@@ -8997,10 +9316,10 @@ impl TursoClient {
             .trim();
         let deskripsi = draft.get("deskripsi").and_then(Value::as_str).unwrap_or("");
 
-        if role_key.is_empty() || nama_role.is_empty() {
+        if role_key.is_empty() || nama_role.chars().count() < 3 {
             return Err(CommandError::new(
                 "VALIDATION_ERROR",
-                "Data role tidak lengkap.",
+                "Nama role minimal 3 karakter dan role key wajib diisi.",
             ));
         }
         if role_key.len() > 64
@@ -9016,9 +9335,68 @@ impl TursoClient {
             ));
         }
 
+        let available: HashSet<String> = self
+            .query_one(
+                "SELECT permission_key FROM app_permission WHERE is_active = 1;",
+                vec![],
+            )
+            .await?
+            .to_objects()
+            .into_iter()
+            .filter_map(|row| {
+                row.get("permission_key")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .collect();
+        let requested: Vec<String> = draft
+            .get("permissions")
+            .and_then(Value::as_array)
+            .map(|perms| {
+                perms
+                    .iter()
+                    .filter_map(|p| p.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if requested.iter().any(|p| !available.contains(p)) {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Daftar permission memuat key yang tidak aktif atau tidak dikenal.",
+            ));
+        }
+        // Saring izin khusus Superadmin (temuan A2-19) dan tulis katalog penuh
+        // beserta audit seperti `insertRole` + `replaceRolePermissions` di TS (A2-36).
+        let diberi: HashSet<&str> = requested
+            .iter()
+            .map(String::as_str)
+            .filter(|permission| !SUPERADMIN_ONLY_PERMISSIONS.contains(permission))
+            .collect();
+        let next_rev = self
+            .query_one(
+                "SELECT value FROM setting_gex_system WHERE key = 'rbac_revision' LIMIT 1;",
+                vec![],
+            )
+            .await
+            .ok()
+            .and_then(|res| res.to_objects().into_iter().next())
+            .and_then(|row| {
+                row.get("value")
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .or_else(|| row.get("value").and_then(Value::as_i64))
+            })
+            .unwrap_or(1)
+            + 1;
+        let actor_label = if actor_code.trim().is_empty() {
+            "system"
+        } else {
+            actor_code.trim()
+        };
+
         let flag = |key: &str| i64::from(draft.get(key).and_then(Value::as_bool) == Some(true));
         let mut statements = vec![Statement::new(
-            "INSERT INTO app_role (role_key, nama_role, deskripsi, is_superadmin, status, require_totp, require_scan_photo, require_scan_ip_allowlist, created_at, updated_at) VALUES (?, ?, ?, 0, 'Aktif', ?, ?, ?, datetime('now'), datetime('now'));",
+            "INSERT INTO app_role (role_key, nama_role, deskripsi, is_system, is_superadmin, status, require_totp, require_scan_photo, require_scan_ip_allowlist, created_at, updated_at, created_by) VALUES (?, ?, ?, 0, 0, 'Aktif', ?, ?, ?, datetime('now'), datetime('now'), ?);",
             vec![
                 json!(role_key),
                 json!(nama_role),
@@ -9026,23 +9404,30 @@ impl TursoClient {
                 json!(flag("require_totp")),
                 json!(flag("require_scan_photo")),
                 json!(flag("require_scan_ip_allowlist")),
+                json!(actor_label),
             ],
         )];
-        if let Some(perms) = draft.get("permissions").and_then(Value::as_array) {
-            statements.extend(perms
-                .iter()
-                .filter_map(|p| p.as_str())
-                .map(|p_key| {
-                    Statement::new(
-                        "INSERT OR REPLACE INTO role_permission (role_id, permission_key, is_allowed, updated_at, updated_by) VALUES ((SELECT id FROM app_role WHERE role_key = ?), ?, 1, datetime('now'), 'system');",
-                        vec![json!(role_key), json!(p_key)],
-                    )
-                }));
+        let mut kunci: Vec<&String> = available.iter().collect();
+        kunci.sort();
+        for p_key in kunci {
+            let allowed = diberi.contains(p_key.as_str());
+            statements.push(Statement::new(
+                "INSERT INTO role_permission (role_id, permission_key, is_allowed, updated_at, updated_by) VALUES ((SELECT id FROM app_role WHERE role_key = ?), ?, ?, datetime('now'), ?);",
+                vec![
+                    json!(role_key),
+                    json!(p_key),
+                    json!(i64::from(allowed)),
+                    json!(actor_label),
+                ],
+            ));
+            if allowed {
+                statements.push(Statement::new(
+                    "INSERT INTO role_permission_audit (role_id, permission_key, before_allowed, after_allowed, changed_at, changed_by, revision) VALUES ((SELECT id FROM app_role WHERE role_key = ?), ?, 0, 1, datetime('now'), ?, ?);",
+                    vec![json!(role_key), json!(p_key), json!(actor_label), json!(next_rev)],
+                ));
+            }
         }
-        statements.push(Statement::new(
-            "INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', strftime('%s','now')) ON CONFLICT(key) DO UPDATE SET value = strftime('%s','now');",
-            vec![],
-        ));
+        statements.push(Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]));
         self.execute_atomic(statements).await?;
         let role_id = self
             .query_one(
@@ -9088,14 +9473,7 @@ impl TursoClient {
         let mut updates = Vec::new();
         let mut args = Vec::new();
 
-        // Sakelar wajib-2FA per role. Dikirim eksplisit oleh formulir, jadi
-        // ketiadaannya berarti "jangan ubah", bukan "matikan".
-        if let Some(require_totp) = draft.get("require_totp").and_then(Value::as_bool) {
-            updates.push("require_totp = ?");
-            args.push(json!(if require_totp { 1 } else { 0 }));
-        }
-        // Sakelar keamanan absensi per role, dengan aturan "absen = jangan ubah"
-        // yang sama seperti require_totp di atas.
+        // Sakelar keamanan absensi per role, dengan aturan "absen = jangan ubah".
         if let Some(require_photo) = draft.get("require_scan_photo").and_then(Value::as_bool) {
             updates.push("require_scan_photo = ?");
             args.push(json!(if require_photo { 1 } else { 0 }));
@@ -9108,7 +9486,19 @@ impl TursoClient {
             args.push(json!(if require_ip { 1 } else { 0 }));
         }
         if !is_superadmin {
+            // Sakelar wajib-2FA hanya untuk role non-Superadmin agar selaras
+            // dengan `editRole` di TS (A2-36) dan menghindari lock-out Superadmin.
+            if let Some(require_totp) = draft.get("require_totp").and_then(Value::as_bool) {
+                updates.push("require_totp = ?");
+                args.push(json!(if require_totp { 1 } else { 0 }));
+            }
             if let Some(nama) = draft.get("nama_role").and_then(Value::as_str) {
+                if nama.trim().chars().count() < 3 {
+                    return Err(CommandError::new(
+                        "VALIDATION_ERROR",
+                        "Nama role minimal 3 karakter.",
+                    ));
+                }
                 updates.push("nama_role = ?");
                 args.push(json!(nama.trim()));
             }
@@ -9135,16 +9525,15 @@ impl TursoClient {
             updates.push("updated_at = datetime('now')");
             args.push(json!(role_id));
             let sql = format!("UPDATE app_role SET {} WHERE id = ?;", updates.join(", "));
-            self.query_one(&sql, args).await?;
-            // Sesi yang sedang berjalan hanya dimuat ulang ketika angka ini
-            // berubah. Tanpa kenaikan di sini, sakelar keamanan absensi yang
-            // baru diatur baru berlaku setelah operatornya logout.
-            self.query_one(
-                r#"INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', '2')
-                   ON CONFLICT(key) DO UPDATE SET
-                     value = CAST(CAST(setting_gex_system.value AS INTEGER) + 1 AS TEXT);"#,
-                vec![],
-            )
+            self.execute_atomic(vec![
+                Statement::new(sql, args),
+                Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]),
+                // Cabut sesi Web operator pada role ini seperti `editRole` di TS (A2-33).
+                Statement::new(
+                    "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'role-updated' WHERE operator_id IN (SELECT id FROM master_operator WHERE role_id = ?) AND revoked_at IS NULL;",
+                    vec![json!(role_id)],
+                ),
+            ])
             .await?;
         }
 
@@ -9155,6 +9544,7 @@ impl TursoClient {
         &self,
         role_id: i64,
         permissions: &[String],
+        actor_code: &str,
     ) -> Result<Value, CommandError> {
         let target = self
             .query_one(
@@ -9195,6 +9585,41 @@ impl TursoClient {
                 "Daftar permission memuat key yang tidak aktif atau tidak dikenal.",
             ));
         }
+        let current_map: HashMap<String, bool> = self
+            .query_one(
+                "SELECT permission_key, is_allowed FROM role_permission WHERE role_id = ?;",
+                vec![json!(role_id)],
+            )
+            .await?
+            .to_objects()
+            .into_iter()
+            .filter_map(|row| {
+                let key = row.get("permission_key").and_then(Value::as_str)?.to_owned();
+                let allowed = row.get("is_allowed").and_then(Value::as_i64) == Some(1);
+                Some((key, allowed))
+            })
+            .collect();
+        let next_rev = self
+            .query_one(
+                "SELECT value FROM setting_gex_system WHERE key = 'rbac_revision' LIMIT 1;",
+                vec![],
+            )
+            .await
+            .ok()
+            .and_then(|res| res.to_objects().into_iter().next())
+            .and_then(|row| {
+                row.get("value")
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .or_else(|| row.get("value").and_then(Value::as_i64))
+            })
+            .unwrap_or(1)
+            + 1;
+        let actor_label = if actor_code.trim().is_empty() {
+            "system"
+        } else {
+            actor_code.trim()
+        };
         // Setiap izin aktif ditulis, termasuk yang dicabut (`is_allowed = 0`),
         // persis seperti `role-admin.ts`. Versi sebelumnya MENGHAPUS baris
         // yang dicabut, sehingga seed `INSERT OR IGNORE` di `ensure_schema`
@@ -9210,29 +9635,43 @@ impl TursoClient {
             .collect();
         let mut kunci: Vec<&String> = available.iter().collect();
         kunci.sort();
-        let mut stmts: Vec<Statement> = kunci
-            .into_iter()
-            .map(|p_key| {
-                Statement::new(
-                    "INSERT INTO role_permission (role_id, permission_key, is_allowed, updated_at, updated_by)
-                     VALUES (?, ?, ?, datetime('now'), 'system')
-                     ON CONFLICT(role_id, permission_key) DO UPDATE SET
-                       is_allowed = excluded.is_allowed,
-                       updated_at = excluded.updated_at,
-                       updated_by = excluded.updated_by;",
+        let mut stmts: Vec<Statement> = Vec::with_capacity(kunci.len() * 2 + 2);
+        for p_key in kunci {
+            let before = current_map.get(p_key).copied().unwrap_or(false);
+            let after = diberi.contains(p_key.as_str());
+            stmts.push(Statement::new(
+                "INSERT INTO role_permission (role_id, permission_key, is_allowed, updated_at, updated_by)
+                 VALUES (?, ?, ?, datetime('now'), ?)
+                 ON CONFLICT(role_id, permission_key) DO UPDATE SET
+                   is_allowed = excluded.is_allowed,
+                   updated_at = excluded.updated_at,
+                   updated_by = excluded.updated_by;",
+                vec![
+                    json!(role_id),
+                    json!(p_key),
+                    json!(i64::from(after)),
+                    json!(actor_label),
+                ],
+            ));
+            if before != after {
+                stmts.push(Statement::new(
+                    "INSERT INTO role_permission_audit (role_id, permission_key, before_allowed, after_allowed, changed_at, changed_by, revision) VALUES (?, ?, ?, ?, datetime('now'), ?, ?);",
                     vec![
                         json!(role_id),
                         json!(p_key),
-                        json!(i64::from(diberi.contains(p_key.as_str()))),
+                        json!(i64::from(before)),
+                        json!(i64::from(after)),
+                        json!(actor_label),
+                        json!(next_rev),
                     ],
-                )
-            })
-            .collect();
+                ));
+            }
+        }
 
-        // Bump rbac revision
+        stmts.push(Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]));
         stmts.push(Statement::new(
-            "INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', strftime('%s','now')) ON CONFLICT(key) DO UPDATE SET value = strftime('%s','now');",
-            vec![],
+            "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'role-permissions-updated' WHERE operator_id IN (SELECT id FROM master_operator WHERE role_id = ?) AND revoked_at IS NULL;",
+            vec![json!(role_id)],
         ));
 
         self.execute_atomic(stmts).await?;
@@ -9242,24 +9681,38 @@ impl TursoClient {
     pub async fn delete_role(&self, role_id: i64) -> Result<Value, CommandError> {
         let check = self
             .query_one(
-                "SELECT r.is_superadmin, r.is_system, COUNT(m.id) AS operator_count FROM app_role r LEFT JOIN master_operator m ON m.role_id = r.id WHERE r.id = ? GROUP BY r.id;",
+                r#"SELECT r.is_superadmin, r.is_system,
+                          COUNT(DISTINCT m.id) AS operator_count,
+                          (SELECT COUNT(*) FROM role_permission_audit a WHERE a.role_id = r.id) AS audit_count
+                   FROM app_role r
+                   LEFT JOIN master_operator m ON m.role_id = r.id
+                   WHERE r.id = ?
+                   GROUP BY r.id;"#,
                 vec![json!(role_id)],
             )
             .await?;
-        if let Some(row) = check.to_objects().first() {
-            let protected = row.get("is_superadmin").and_then(Value::as_i64) == Some(1)
-                || row.get("is_system").and_then(Value::as_i64) == Some(1)
-                || row
-                    .get("operator_count")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0)
-                    > 0;
-            if protected {
-                return Err(CommandError::new(
-                    "FORBIDDEN",
-                    "Role sistem atau role yang masih dipakai operator tidak dapat dihapus.",
-                ));
-            }
+        let Some(row) = check.to_objects().into_iter().next() else {
+            return Err(CommandError::new("VALIDATION_ERROR", "Role tidak ditemukan."));
+        };
+        let is_system = row.get("is_superadmin").and_then(Value::as_i64) == Some(1)
+            || row.get("is_system").and_then(Value::as_i64) == Some(1);
+        if is_system {
+            return Err(CommandError::new(
+                "FORBIDDEN",
+                "Role sistem tidak dapat dihapus. Nonaktifkan bila diperlukan.",
+            ));
+        }
+        if row.get("operator_count").and_then(Value::as_i64).unwrap_or(0) > 0 {
+            return Err(CommandError::new(
+                "FORBIDDEN",
+                "Role masih dipakai operator. Pindahkan operator terlebih dahulu.",
+            ));
+        }
+        if row.get("audit_count").and_then(Value::as_i64).unwrap_or(0) > 0 {
+            return Err(CommandError::new(
+                "FORBIDDEN",
+                "Role memiliki histori audit. Nonaktifkan agar audit tetap utuh.",
+            ));
         }
 
         self.execute_atomic(vec![
@@ -9268,10 +9721,7 @@ impl TursoClient {
                 vec![json!(role_id)],
             ),
             Statement::new("DELETE FROM app_role WHERE id = ?;", vec![json!(role_id)]),
-            Statement::new(
-                "INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', strftime('%s','now')) ON CONFLICT(key) DO UPDATE SET value = strftime('%s','now');",
-                vec![],
-            ),
+            Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]),
         ])
         .await?;
 
@@ -11941,6 +12391,26 @@ struct AttendanceGuardRow {
     status_kehadiran: String,
 }
 
+/// Ganti `id_shift` negatif sementara di payload event berikutnya dalam batch
+/// yang sama bila shift offline-nya baru saja mendapat ID permanen dari cloud.
+fn remap_shift_ids_in_payload(payload: &mut Value, remap: &HashMap<i64, i64>) {
+    fn rewrite_obj(obj: &mut serde_json::Map<String, Value>, remap: &HashMap<i64, i64>) {
+        if let Some(current) = obj.get("id_shift").and_then(Value::as_i64) {
+            if let Some(&mapped) = remap.get(&current) {
+                obj.insert("id_shift".to_owned(), json!(mapped));
+            }
+        }
+    }
+    if let Some(root) = payload.as_object_mut() {
+        rewrite_obj(root, remap);
+        for nested in ["employee", "attendance", "log", "shift"] {
+            if let Some(child) = root.get_mut(nested).and_then(Value::as_object_mut) {
+                rewrite_obj(child, remap);
+            }
+        }
+    }
+}
+
 /// `id_sesi` absensi yang disentuh sebuah event, bila event-nya memang menulis absensi.
 fn attendance_session_of(domain: &str, operation: &str, payload: &Value) -> Option<String> {
     let touches_attendance = matches!(
@@ -12085,6 +12555,15 @@ async fn apply_event_to_turso(
                 // Pegawai keluar (v70, Q-80): event lama bernilai 'Aktif' dari
                 // perangkat yang luring sebelum Berlakukan tidak menghidupkannya
                 // lagi. Tidak menolak: cloud tidak menolak karena urutan tiba.
+                let status_backup_ada = row
+                    .get("status_backup")
+                    .and_then(Value::as_str)
+                    .is_some_and(|v| !v.trim().is_empty());
+                let status_backup_val = row
+                    .get("status_backup")
+                    .and_then(Value::as_str)
+                    .filter(|v| !v.trim().is_empty())
+                    .unwrap_or("NORMAL");
                 turso
                     .query_one(
                         format!(r#"INSERT INTO master_data (
@@ -12092,9 +12571,10 @@ async fn apply_event_to_turso(
                             lp, id_shift, status_aktif, catatan, jenis_personil,
                             tanggal_mulai_aktif, tanggal_selesai_aktif, unit, status_backup, email,
                             tanggal_daftar, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NORMAL', ?, NULLIF(?, ''), COALESCE(NULLIF(?, ''), datetime('now')))
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), COALESCE(NULLIF(?, ''), datetime('now')))
                         ON CONFLICT(id_unik) DO UPDATE SET
                             unit = excluded.unit,
+                            status_backup = CASE WHEN ? THEN excluded.status_backup ELSE master_data.status_backup END,
                             email = CASE WHEN ? THEN excluded.email ELSE master_data.email END,
                             tanggal_daftar = CASE WHEN ? THEN excluded.tanggal_daftar ELSE master_data.tanggal_daftar END,
                             created_at = COALESCE(NULLIF(master_data.created_at, ''), excluded.created_at),
@@ -12133,11 +12613,13 @@ async fn apply_event_to_turso(
                             json!(row.get("tanggal_mulai_aktif").and_then(Value::as_str)),
                             json!(row.get("tanggal_selesai_aktif").and_then(Value::as_str)),
                             json!(row.get("unit").and_then(Value::as_str)),
+                            json!(status_backup_val),
                             json!(payload_email(row)),
                             // Tgl Daftar dulu hanya ditulis cabang `create`,
                             // jadi koreksinya dari perangkat tertimpa tarikan.
                             json!(row.get("tanggal_daftar").and_then(Value::as_str).unwrap_or("")),
                             json!(row.get("created_at").and_then(Value::as_str).unwrap_or("")),
+                            json!(status_backup_ada),
                             json!(row.get("email").is_some()),
                             json!(row
                                 .get("tanggal_daftar")
@@ -13071,7 +13553,23 @@ async fn apply_event_to_turso(
                 .filter(|value| !value.is_empty())
                 .unwrap_or(entity_key);
             if !id_sesi.is_empty() {
-                let sql = r#"
+                let sumber = row.get("sumber").and_then(Value::as_str).unwrap_or("");
+                // A2-12: Generate Alfa offline TIDAK PERNAH boleh menimpa baris
+                // kehadiran asli (Scanner / Koreksi Admin / Import) yang sudah
+                // ada di cloud untuk `id_sesi` tersebut.
+                let sql = if sumber == "Generate Sistem" {
+                    r#"
+                    INSERT INTO absensi_harian (
+                        id_absensi, tanggal, id_karyawan, nama, kelas_divisi, jam_masuk, jam_pulang,
+                        status_kehadiran, status_absen, keterangan, sumber, update_terakhir,
+                        menit_terlambat, menit_datang_awal, jam_kerja, lembur,
+                        jam_kerja_kurang, id_shift, bulan, tahun, id_sesi, mode_tugas,
+                        id_backup, id_karyawan_asal, tanggal_tugas
+                    ) VALUES ((SELECT id_absensi FROM absensi_harian WHERE id_sesi = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id_absensi) DO NOTHING;
+                "#
+                } else {
+                    r#"
                     INSERT INTO absensi_harian (
                         id_absensi, tanggal, id_karyawan, nama, kelas_divisi, jam_masuk, jam_pulang,
                         status_kehadiran, status_absen, keterangan, sumber, update_terakhir,
@@ -13103,7 +13601,8 @@ async fn apply_event_to_turso(
                         id_backup = excluded.id_backup,
                         id_karyawan_asal = excluded.id_karyawan_asal,
                         tanggal_tugas = excluded.tanggal_tugas;
-                "#;
+                "#
+                };
                 let params = extract_attendance_row_params(row, id_sesi);
                 turso.query_one(sql, params).await?;
             }
@@ -13724,6 +14223,23 @@ async fn apply_event_to_turso(
                 })
                 .unwrap_or_default();
             if !key.is_empty() {
+                // A2-10: tolak kunci lokal perangkat & kunci kelolaan server di
+                // pintu masuk cloud agar perangkat basi/usang tidak bisa merusak
+                // `rbac_revision`, `web_instance_id`, atau membocorkan URL/token.
+                if sync::is_device_local_setting(key) || sync::is_protected_cloud_setting(key) {
+                    return Err(CommandError::new(
+                        "TURSO_SETTING_PROTECTED",
+                        format!("Kunci pengaturan '{key}' tidak boleh diubah lewat sinkronisasi outbox."),
+                    ));
+                }
+                if key == super::license::LICENSE_SETTING_KEY
+                    && !super::license::is_signed_license_text(&value)
+                {
+                    return Err(CommandError::new(
+                        "TURSO_SETTING_PROTECTED",
+                        "Lisensi pada sinkronisasi outbox tidak memiliki tanda tangan yang sah.",
+                    ));
+                }
                 let sql = "INSERT INTO setting_gex_system (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;";
                 turso.query_one(sql, vec![json!(key), json!(value)]).await?;
             }
@@ -14006,7 +14522,7 @@ async fn apply_event_to_turso(
                     total_gross_payout, total_net_payout, total_employees,
                     created_by, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO NOTHING;
+                ON CONFLICT DO NOTHING;
             "#;
             turso
                 .query_one(
@@ -14053,7 +14569,7 @@ async fn apply_event_to_turso(
                         total_allowances, total_deductions, bpjs_employee_total, bpjs_company_total,
                         pph21_amount, net_salary, breakdown_snapshot, created_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO NOTHING;
+                    ON CONFLICT DO NOTHING;
                 "#;
                 for item in items {
                     let item_id = item.get("id").and_then(Value::as_str).unwrap_or("");
@@ -15802,7 +16318,26 @@ pub(crate) fn reset_approval_rejection(
 /// `1` bila role akun target (`?` pertama) mengizinkan sesuatu yang tidak
 /// diizinkan role aktor (`?` kedua). Kembar `RESET_TARGET_IZIN_LEBIH_SQL` di
 /// `password-reset.ts`.
-const RESET_TARGET_IZIN_LEBIH_SQL: &str = "SELECT EXISTS(SELECT 1 FROM role_permission t WHERE t.role_id = (SELECT role_id FROM master_operator WHERE id = ?) AND t.is_allowed = 1 AND NOT EXISTS (SELECT 1 FROM role_permission a WHERE a.role_id = (SELECT role_id FROM master_operator WHERE id = ?) AND a.permission_key = t.permission_key AND a.is_allowed = 1)) AS lebih;";
+pub(crate) const RESET_TARGET_IZIN_LEBIH_SQL: &str = "SELECT EXISTS(SELECT 1 FROM role_permission t WHERE t.role_id = (SELECT role_id FROM master_operator WHERE id = ?) AND t.is_allowed = 1 AND NOT EXISTS (SELECT 1 FROM role_permission a WHERE a.role_id = (SELECT role_id FROM master_operator WHERE id = ?) AND a.permission_key = t.permission_key AND a.is_allowed = 1)) AS lebih;";
+
+/// Naikkan `rbac_revision` secara monotonik atomik di SQL (temuan A2-20).
+pub(crate) const NAIKKAN_RBAC_REVISION_SQL: &str = "INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', '2') ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(COALESCE(setting_gex_system.value, '1') AS INTEGER) + 1 AS TEXT);";
+
+pub(crate) fn password_fingerprint(hash: &str) -> String {
+    if hash.is_empty() {
+        String::new()
+    } else {
+        sha256_hex(hash).chars().take(16).collect()
+    }
+}
+
+fn normalize_photo_mime(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "image/png" => "image/png",
+        "image/webp" => "image/webp",
+        _ => "image/jpeg",
+    }
+}
 
 fn random_request_id() -> String {
     use rand_core::{OsRng, RngCore};
@@ -15880,16 +16415,8 @@ fn reset_error(message: impl Into<String>) -> CommandError {
 /// Kekuatan password baru. Cerminan `validatePasswordStrength` di
 /// `src/lib/auth/password.ts` supaya aturan yang sama berlaku di kedua jalur.
 fn validate_new_password(password: &str) -> Result<(), CommandError> {
-    if password.chars().count() < 12 {
-        return Err(reset_error("Password minimal 12 karakter."));
-    }
-    if !password.chars().any(char::is_lowercase) || !password.chars().any(char::is_uppercase) {
-        return Err(reset_error(
-            "Password harus memiliki huruf kecil dan huruf besar.",
-        ));
-    }
-    if !password.chars().any(|item| item.is_ascii_digit()) {
-        return Err(reset_error("Password harus memiliki angka."));
+    if let Some(pesan) = validate_password_strength(password) {
+        return Err(reset_error(pesan));
     }
     Ok(())
 }
@@ -16596,9 +17123,13 @@ impl TursoClient {
         self.ensure_schema_current().await?;
         let row = self
             .query_one(
-                r#"SELECT p.id, p.challenge_sequence, p.status, p.liveness_report,
+                r#"SELECT p.id, p.challenge_sequence, p.status, p.delivery_status,
+                          p.verified_at, p.liveness_report,
+                          m.status AS operator_status, r.status AS role_status,
                           CASE WHEN p.expires_at <= datetime('now') THEN 1 ELSE 0 END AS is_expired
                    FROM password_reset_request p
+                   JOIN master_operator m ON m.id = p.operator_id
+                   JOIN app_role r ON r.id = m.role_id
                    WHERE p.id = ? AND p.challenge_hash = ? LIMIT 1;"#,
                 vec![json!(request_id), json!(sha256_hex(challenge_token))],
             )
@@ -16608,7 +17139,21 @@ impl TursoClient {
             .next()
             .ok_or_else(|| reset_error("Sesi verifikasi tidak ditemukan."))?;
 
-        if row.get("status").and_then(Value::as_str) != Some("Menunggu Verifikasi") {
+        if row.get("operator_status").and_then(Value::as_str) != Some("Aktif")
+            || row.get("role_status").and_then(Value::as_str) != Some("Aktif")
+        {
+            return Err(reset_error(
+                "Akun atau role sudah nonaktif. Pemulihan tidak dapat dilanjutkan.",
+            ));
+        }
+        let has_delivery = !row
+            .get("delivery_status")
+            .is_none_or(Value::is_null);
+        let has_verified = !row.get("verified_at").is_none_or(Value::is_null);
+        if row.get("status").and_then(Value::as_str) != Some("Menunggu Verifikasi")
+            || has_delivery
+            || has_verified
+        {
             return Err(reset_error(
                 "Sesi verifikasi ini sudah tidak berlaku. Ulangi dari awal.",
             ));
@@ -16663,15 +17208,21 @@ impl TursoClient {
         };
         challenges[step_index as usize] = alternatives[pick].clone();
 
-        self.query_one(
-            "UPDATE password_reset_request SET challenge_sequence = ?, liveness_report = ? WHERE id = ? AND status = 'Menunggu Verifikasi';",
-            vec![
-                json!(serde_json::to_string(&challenges).unwrap_or_else(|_| "[]".to_string())),
-                json!(json!({ "attempts": attempts, "swaps": swaps + 1 }).to_string()),
-                json!(request_id),
-            ],
-        )
-        .await?;
+        let updated = self
+            .query_one(
+                "UPDATE password_reset_request SET challenge_sequence = ?, liveness_report = ? WHERE id = ? AND status = 'Menunggu Verifikasi' AND delivery_status IS NULL AND verified_at IS NULL AND expires_at > datetime('now');",
+                vec![
+                    json!(serde_json::to_string(&challenges).unwrap_or_else(|_| "[]".to_string())),
+                    json!(json!({ "attempts": attempts, "swaps": swaps + 1 }).to_string()),
+                    json!(request_id),
+                ],
+            )
+            .await?;
+        if updated.rows_affected != 1 {
+            return Err(reset_error(
+                "Sesi verifikasi ini sudah tidak berlaku. Ulangi dari awal.",
+            ));
+        }
 
         Ok(json!({ "challenges": challenges }))
     }
@@ -16758,11 +17309,8 @@ impl TursoClient {
                 "Username atau kode operator wajib diisi.",
             ));
         }
-        if new_password.chars().count() < 8 {
-            return Err(CommandError::new(
-                "RECOVERY_PASSWORD_WEAK",
-                "Password baru minimal 8 karakter.",
-            ));
+        if let Some(pesan) = validate_password_strength(new_password) {
+            return Err(CommandError::new("RECOVERY_PASSWORD_WEAK", pesan));
         }
 
         let normalized = normalize_recovery_code(code);
@@ -16832,20 +17380,20 @@ impl TursoClient {
         }
 
         let password_hash = hash_password_pbkdf2(new_password);
-        self.query_one(
-            "UPDATE master_operator SET password_hash = ?, updated_at = datetime('now') WHERE id = ?;",
-            vec![json!(password_hash), json!(operator_id)],
-        )
+        self.execute_atomic(vec![
+            Statement::new(
+                "UPDATE master_operator SET password_hash = ?, updated_at = datetime('now') WHERE id = ?;",
+                vec![json!(password_hash), json!(operator_id)],
+            ),
+            Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]),
+            // Sesi lama dicabut: siapa pun yang masih memegang sesi dengan password
+            // lama tidak boleh tetap masuk setelah pemiliknya memulihkan akunnya.
+            Statement::new(
+                "UPDATE app_session SET revoked_at = datetime('now'), revoked_reason = 'password-recovery' WHERE operator_id = ? AND revoked_at IS NULL;",
+                vec![json!(operator_id)],
+            ),
+        ])
         .await?;
-
-        // Sesi lama dicabut: siapa pun yang masih memegang sesi dengan password
-        // lama tidak boleh tetap masuk setelah pemiliknya memulihkan akunnya.
-        self.query_one(
-            "UPDATE app_session SET revoked_at = datetime('now'), revoked_reason = 'password-recovery' WHERE operator_id = ? AND revoked_at IS NULL;",
-            vec![json!(operator_id)],
-        )
-        .await
-        .ok();
 
         Ok(json!({
             "sukses": true,
@@ -16860,9 +17408,10 @@ impl TursoClient {
                 "SELECT value FROM setting_gex_system WHERE key = 'password_reset_route' LIMIT 1;",
                 vec![],
             )
-            .await
-            .ok()
-            .and_then(|result| result.to_objects().into_iter().next())
+            .await?
+            .to_objects()
+            .into_iter()
+            .next()
             .and_then(|row| {
                 row.get("value")
                     .and_then(Value::as_str)
@@ -16884,9 +17433,10 @@ impl TursoClient {
                 "SELECT COALESCE(is_active, 0) AS is_active FROM app_mail_config WHERE id = 'default' LIMIT 1;",
                 vec![],
             )
-            .await
-            .ok()
-            .and_then(|result| result.to_objects().into_iter().next())
+            .await?
+            .to_objects()
+            .into_iter()
+            .next()
             .and_then(|row| {
                 row.get("is_active")
                     .and_then(|value| value.as_i64().or_else(|| value.as_bool().map(i64::from)))
@@ -16920,6 +17470,8 @@ impl TursoClient {
                 r#"SELECT p.id, p.status, p.delivery_status, p.identifier_used,
                           p.operator_id, COALESCE(r.is_superadmin, 0) AS target_superadmin,
                           COALESCE(m.nama_operator, '') AS nama_operator,
+                          COALESCE(m.status, '') AS operator_status,
+                          COALESCE(r.status, '') AS role_status,
                           CASE WHEN p.expires_at <= datetime('now') THEN 1 ELSE 0 END AS kedaluwarsa
                    FROM password_reset_request p
                    LEFT JOIN master_operator m ON m.id = p.operator_id
@@ -16958,6 +17510,14 @@ impl TursoClient {
             izin_lebih,
         ) {
             return Err(CommandError::new("RESET_APPROVAL_FORBIDDEN", alasan));
+        }
+        if existing.get("operator_status").and_then(Value::as_str) != Some("Aktif")
+            || existing.get("role_status").and_then(Value::as_str) != Some("Aktif")
+        {
+            return Err(CommandError::new(
+                "RESET_REQUEST_NOT_PENDING",
+                "Akun atau role target sudah nonaktif dan tidak dapat disetujui.",
+            ));
         }
         if existing.get("status").and_then(Value::as_str) != Some("Menunggu Verifikasi") {
             return Err(CommandError::new(
@@ -17001,7 +17561,9 @@ impl TursoClient {
                    delivery_error = NULL, sent_at = datetime('now'),
                    approved_by = ?, approved_at = datetime('now'),
                    expires_at = datetime('now', '+{RESET_TOKEN_TTL_MINUTES} minutes')
-               WHERE id = ? AND status = 'Menunggu Verifikasi';"#
+               WHERE id = ? AND status = 'Menunggu Verifikasi'
+                 AND delivery_status = 'Menunggu Persetujuan'
+                 AND expires_at > datetime('now');"#
         );
         let applied = self
             .query_one(
@@ -17047,11 +17609,13 @@ impl TursoClient {
 
         let row = self
             .query_one(
-                r#"SELECT p.id, p.operator_id, p.contact_target, p.challenge_sequence, p.status,
-                          m.nama_operator,
+                r#"SELECT p.id, p.operator_id, p.contact_target, p.challenge_sequence,
+                          p.status, p.delivery_status, p.verified_at,
+                          m.nama_operator, m.status AS operator_status, r.status AS role_status,
                           CASE WHEN p.expires_at <= datetime('now') THEN 1 ELSE 0 END AS is_expired
                    FROM password_reset_request p
                    JOIN master_operator m ON m.id = p.operator_id
+                   JOIN app_role r ON r.id = m.role_id
                    WHERE p.id = ? AND p.challenge_hash = ? LIMIT 1;"#,
                 vec![json!(request_id), json!(sha256_hex(challenge_token))],
             )
@@ -17061,7 +17625,19 @@ impl TursoClient {
             .next()
             .ok_or_else(|| reset_error("Sesi verifikasi tidak ditemukan."))?;
 
-        if row.get("status").and_then(Value::as_str) != Some("Menunggu Verifikasi") {
+        if row.get("operator_status").and_then(Value::as_str) != Some("Aktif")
+            || row.get("role_status").and_then(Value::as_str) != Some("Aktif")
+        {
+            return Err(reset_error(
+                "Akun atau role sudah nonaktif. Pemulihan tidak dapat dilanjutkan.",
+            ));
+        }
+        let has_delivery = !row.get("delivery_status").is_none_or(Value::is_null);
+        let has_verified = !row.get("verified_at").is_none_or(Value::is_null);
+        if row.get("status").and_then(Value::as_str) != Some("Menunggu Verifikasi")
+            || has_delivery
+            || has_verified
+        {
             return Err(reset_error(
                 "Sesi verifikasi ini sudah tidak berlaku. Ulangi dari awal.",
             ));
@@ -17099,6 +17675,7 @@ impl TursoClient {
             ));
         }
 
+        let safe_photo_mime = normalize_photo_mime(photo_mime);
         let score = verdict.get("score").and_then(Value::as_f64).unwrap_or(0.0);
         let passed = verdict.get("passed").and_then(Value::as_bool) == Some(true);
         if !passed || score < RESET_LIVENESS_MIN_SCORE {
@@ -17107,11 +17684,11 @@ impl TursoClient {
                 .and_then(Value::as_str)
                 .unwrap_or("Verifikasi wajah gagal.");
             self.query_one(
-                "UPDATE password_reset_request SET liveness_score = ?, liveness_report = ?, photo_mime = ?, photo_base64 = ?, status = 'Dibatalkan' WHERE id = ?;",
+                "UPDATE password_reset_request SET liveness_score = ?, liveness_report = ?, photo_mime = ?, photo_base64 = ?, status = 'Dibatalkan' WHERE id = ? AND status = 'Menunggu Verifikasi' AND delivery_status IS NULL AND verified_at IS NULL;",
                 vec![
                     json!(score),
                     json!(verdict.to_string()),
-                    json!(photo_mime.chars().take(40).collect::<String>()),
+                    json!(safe_photo_mime),
                     json!(photo),
                     json!(request_id),
                 ],
@@ -17131,19 +17708,27 @@ impl TursoClient {
                        contact_channel = 'in_app', delivery_status = 'Menunggu Persetujuan',
                        delivery_error = NULL, verified_at = datetime('now'),
                        expires_at = datetime('now', '+{RESET_TOKEN_TTL_MINUTES} minutes')
-                   WHERE id = ? AND status = 'Menunggu Verifikasi';"#
+                   WHERE id = ? AND status = 'Menunggu Verifikasi'
+                     AND delivery_status IS NULL AND verified_at IS NULL
+                     AND expires_at > datetime('now');"#
             );
-            self.query_one(
-                update_sql,
-                vec![
-                    json!(score),
-                    json!(verdict.to_string()),
-                    json!(photo_mime.chars().take(40).collect::<String>()),
-                    json!(photo),
-                    json!(request_id),
-                ],
-            )
-            .await?;
+            let claimed = self
+                .query_one(
+                    update_sql,
+                    vec![
+                        json!(score),
+                        json!(verdict.to_string()),
+                        json!(safe_photo_mime),
+                        json!(photo),
+                        json!(request_id),
+                    ],
+                )
+                .await?;
+            if claimed.rows_affected != 1 {
+                return Err(reset_error(
+                    "Sesi verifikasi ini sudah diproses atau kedaluwarsa. Ulangi dari awal.",
+                ));
+            }
 
             return Ok(json!({
                 "delivery": {
@@ -17158,25 +17743,34 @@ impl TursoClient {
         }
 
         let reset_token = random_reset_token();
+        let token_hash = sha256_hex(&reset_token);
         let update_sql = format!(
             r#"UPDATE password_reset_request
                SET token_hash = ?, status = 'Terkirim', liveness_score = ?, liveness_report = ?,
                    photo_mime = ?, photo_base64 = ?, verified_at = datetime('now'),
                    expires_at = datetime('now', '+{RESET_TOKEN_TTL_MINUTES} minutes')
-               WHERE id = ? AND status = 'Menunggu Verifikasi';"#
+               WHERE id = ? AND status = 'Menunggu Verifikasi'
+                 AND delivery_status IS NULL AND verified_at IS NULL
+                 AND expires_at > datetime('now');"#
         );
-        self.query_one(
-            update_sql,
-            vec![
-                json!(sha256_hex(&reset_token)),
-                json!(score),
-                json!(verdict.to_string()),
-                json!(photo_mime.chars().take(40).collect::<String>()),
-                json!(photo),
-                json!(request_id),
-            ],
-        )
-        .await?;
+        let claimed = self
+            .query_one(
+                update_sql,
+                vec![
+                    json!(&token_hash),
+                    json!(score),
+                    json!(verdict.to_string()),
+                    json!(safe_photo_mime),
+                    json!(photo),
+                    json!(request_id),
+                ],
+            )
+            .await?;
+        if claimed.rows_affected != 1 {
+            return Err(reset_error(
+                "Sesi verifikasi ini sudah diproses atau kedaluwarsa. Ulangi dari awal.",
+            ));
+        }
 
         let contact = row
             .get("contact_target")
@@ -17195,8 +17789,8 @@ impl TursoClient {
         match delivery {
             Ok(()) => {
                 self.query_one(
-                    "UPDATE password_reset_request SET delivery_status = 'Terkirim', delivery_error = NULL, sent_at = datetime('now') WHERE id = ?;",
-                    vec![json!(request_id)],
+                    "UPDATE password_reset_request SET delivery_status = 'Terkirim', delivery_error = NULL, sent_at = datetime('now') WHERE id = ? AND token_hash = ?;",
+                    vec![json!(request_id), json!(&token_hash)],
                 )
                 .await?;
                 Ok(json!({
@@ -17219,7 +17813,7 @@ impl TursoClient {
                 // itulah satu-satunya petunjuk yang bisa dibaca Admin nanti di
                 // halaman Riwayat Reset Password.
                 self.query_one(
-                    "UPDATE password_reset_request SET delivery_status = 'Gagal', delivery_error = ?, status = 'Dibatalkan' WHERE id = ?;",
+                    "UPDATE password_reset_request SET delivery_status = 'Gagal', delivery_error = ?, status = 'Dibatalkan' WHERE id = ? AND token_hash = ?;",
                     vec![
                         json!(if failure.detail.is_empty() {
                             failure.message.clone()
@@ -17227,6 +17821,7 @@ impl TursoClient {
                             failure.detail.clone()
                         }),
                         json!(request_id),
+                        json!(&token_hash),
                     ],
                 )
                 .await?;
@@ -17264,9 +17859,11 @@ impl TursoClient {
             .query_one(
                 r#"SELECT p.id, p.operator_id, p.contact_target, p.status, p.expires_at,
                           m.nama_operator, m.username,
+                          m.status AS operator_status, r.status AS role_status,
                           CASE WHEN p.expires_at <= datetime('now') THEN 1 ELSE 0 END AS is_expired
                    FROM password_reset_request p
                    JOIN master_operator m ON m.id = p.operator_id
+                   JOIN app_role r ON r.id = m.role_id
                    WHERE p.token_hash = ? LIMIT 1;"#,
                 vec![json!(sha256_hex(clean))],
             )
@@ -17275,6 +17872,14 @@ impl TursoClient {
             .into_iter()
             .next()
             .ok_or_else(|| reset_error("Token reset tidak dikenal atau sudah dipakai."))?;
+
+        if row.get("operator_status").and_then(Value::as_str) != Some("Aktif")
+            || row.get("role_status").and_then(Value::as_str) != Some("Aktif")
+        {
+            return Err(reset_error(
+                "Akun atau role sudah nonaktif. Token reset tidak dapat digunakan.",
+            ));
+        }
 
         match row.get("status").and_then(Value::as_str) {
             Some("Terpakai") => {
@@ -17313,7 +17918,7 @@ impl TursoClient {
         // sama tidak boleh sama-sama sempat menulis password.
         let consumed = self
             .query_one(
-                "UPDATE password_reset_request SET status = 'Terpakai', used_at = datetime('now') WHERE id = ? AND status = 'Terkirim';",
+                "UPDATE password_reset_request SET status = 'Terpakai', used_at = datetime('now') WHERE id = ? AND status = 'Terkirim' AND expires_at > datetime('now');",
                 vec![request_id.clone()],
             )
             .await?;
@@ -17322,17 +17927,19 @@ impl TursoClient {
         }
 
         let password_hash = hash_password_pbkdf2(password);
-        self.query_one(
-            "UPDATE master_operator SET password_hash = ?, updated_at = datetime('now') WHERE id = ?;",
-            vec![json!(password_hash), json!(operator_id)],
-        )
-        .await?;
-        // Sesi Web yang masih hidup ikut dicabut; kalau tidak, penyerang yang
-        // terlanjur masuk tetap memegang sesi walau passwordnya sudah diganti.
-        self.query_one(
-            "UPDATE app_session SET revoked_at = datetime('now'), revoked_reason = 'password-reset' WHERE operator_id = ? AND revoked_at IS NULL;",
-            vec![json!(operator_id)],
-        )
+        self.execute_atomic(vec![
+            Statement::new(
+                "UPDATE master_operator SET password_hash = ?, updated_at = datetime('now') WHERE id = ?;",
+                vec![json!(password_hash), json!(operator_id)],
+            ),
+            Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]),
+            // Sesi Web yang masih hidup ikut dicabut; kalau tidak, penyerang yang
+            // terlanjur masuk tetap memegang sesi walau passwordnya sudah diganti.
+            Statement::new(
+                "UPDATE app_session SET revoked_at = datetime('now'), revoked_reason = 'password-reset' WHERE operator_id = ? AND revoked_at IS NULL;",
+                vec![json!(operator_id)],
+            ),
+        ])
         .await?;
 
         Ok(json!({
@@ -17722,8 +18329,9 @@ pub fn normalize_operator_phone(value: &str) -> String {
         return String::new();
     }
     let had_plus = cleaned.starts_with('+');
-    let bare: String = cleaned.chars().filter(char::is_ascii_digit).collect();
-    if bare.is_empty() {
+    let bare = cleaned.strip_prefix('+').unwrap_or(&cleaned);
+    // Tolak `+` di tengah/akhir agar paritas dengan `contact.ts` (temuan A2-40).
+    if bare.is_empty() || !bare.chars().all(|character| character.is_ascii_digit()) {
         return String::new();
     }
     if let Some(rest) = bare.strip_prefix("62") {
@@ -17852,10 +18460,17 @@ pub fn mask_operator_email(value: &str) -> String {
         .saturating_sub(head.chars().count() + tail.chars().count())
         .max(2);
     let masked_domain = match domain.find('.') {
-        Some(dot) if dot > 1 => {
-            format!("{}{}{}", &domain[..1], "*".repeat(dot - 1), &domain[dot..])
+        Some(dot) => {
+            let label = &domain[..dot];
+            let label_chars = label.chars().count();
+            if label_chars > 1 {
+                let first: String = label.chars().take(1).collect();
+                format!("{first}{}{}", "*".repeat(label_chars - 1), &domain[dot..])
+            } else {
+                domain.to_string()
+            }
         }
-        _ => domain.to_string(),
+        None => domain.to_string(),
     };
     format!("{head}{}{tail}@{masked_domain}", "*".repeat(hidden))
 }
@@ -17867,7 +18482,7 @@ pub fn mask_operator_phone(value: &str) -> String {
         return String::new();
     }
     let digits = &phone[1..];
-    if digits.len() <= 4 {
+    if digits.len() <= 6 {
         return format!("+{}", "*".repeat(digits.len()));
     }
     format!(
@@ -17886,6 +18501,7 @@ struct OperatorTotp {
     enabled: bool,
     confirmed_at: String,
     recovery_codes: Vec<String>,
+    recovery_codes_raw: String,
     username: String,
     require_totp: bool,
 }
@@ -17942,6 +18558,9 @@ const TABEL_JEJAK_MUTASI: &[&str] = &[
     "hr_pengajuan",
     "hr_pengajuan_keputusan",
     "master_data",
+    // A2-32: perubahan setelan sistem (termasuk `app_license`, `rbac_revision`,
+    // `password_reset_route`, setelan keamanan scan) ikut diawasi jejak mutasi.
+    "setting_gex_system",
 ];
 
 /// Tabel cloud di luar snapshot yang ikut dicatat: (tabel, kolom identitas,
@@ -17977,6 +18596,133 @@ const JEJAK_LUAR_SNAPSHOT: &[(&str, &str, &[&str], &[&str])] = &[
             "require_totp",
             "require_scan_photo",
             "require_scan_ip_allowlist",
+        ],
+        &[],
+    ),
+    (
+        "role_permission",
+        "permission_key",
+        &["role_id", "permission_key", "is_allowed", "updated_at", "updated_by"],
+        &[],
+    ),
+    (
+        "perangkat_terdaftar",
+        "kode_perangkat",
+        &[
+            "kode_perangkat",
+            "nama",
+            "platform",
+            "dicabut_pada",
+            "dicabut_oleh",
+            "alasan_cabut",
+        ],
+        &[],
+    ),
+    (
+        "hr_sp",
+        "id_sp",
+        &[
+            "id_sp",
+            "id_karyawan",
+            "tingkat",
+            "tanggal",
+            "berlaku_sampai",
+            "nomor",
+            "dicatat_oleh",
+            "diubah_oleh",
+            "dicabut_oleh",
+            "dicabut_pada",
+            "alasan_cabut",
+        ],
+        &[],
+    ),
+    (
+        "hr_keluar",
+        "id_keluar",
+        &[
+            "id_keluar",
+            "id_karyawan",
+            "id_alasan",
+            "tanggal_terakhir",
+            "upah_pokok",
+            "tunjangan_tetap",
+            "dicatat_oleh",
+            "berlaku_oleh",
+            "berlaku_pada",
+            "dibatalkan_oleh",
+            "dibatalkan_pada",
+            "alasan_batal",
+        ],
+        &[],
+    ),
+    (
+        "hr_kinerja_penilaian",
+        "id_penilaian",
+        &[
+            "id_penilaian",
+            "id_karyawan",
+            "periode_kunci",
+            "id_template",
+            "kelompok",
+            "penilai_oleh",
+            "dibuat_oleh",
+            "updated_at",
+        ],
+        &[],
+    ),
+    (
+        "hr_kinerja_keputusan",
+        "id_keputusan",
+        &[
+            "id_keputusan",
+            "id_penilaian",
+            "urut",
+            "jenis",
+            "nilai_akhir",
+            "predikat",
+            "oleh",
+            "alasan",
+        ],
+        &[],
+    ),
+    (
+        "hr_reimburse",
+        "id_klaim",
+        &[
+            "id_klaim",
+            "id_karyawan",
+            "id_jenis",
+            "tanggal",
+            "nominal",
+            "keperluan",
+            "diajukan_oleh",
+        ],
+        &[],
+    ),
+    (
+        "hr_reimburse_keputusan",
+        "id_keputusan",
+        &[
+            "id_keputusan",
+            "id_klaim",
+            "aksi",
+            "nominal_disetujui",
+            "alasan",
+            "diputus_oleh",
+        ],
+        &[],
+    ),
+    (
+        "hr_reimburse_bayar",
+        "id_bayar",
+        &[
+            "id_bayar",
+            "jenis",
+            "id_ref",
+            "id_karyawan",
+            "tanggal",
+            "total",
+            "dicatat_oleh",
         ],
         &[],
     ),
@@ -18024,19 +18770,21 @@ fn kondisi_baris_berubah(columns: &[&str]) -> String {
 /// `recursive_triggers`). Ini menutup salah tulis dan suntingan iseng, bukan
 /// pagar mutlak; pagar mutlak butuh token tanpa hak DDL per tabel, yang belum
 /// disediakan sqld maupun Turso.
-fn trigger_append_only(table: &str, columns: &[&str]) -> [String; 2] {
+fn trigger_append_only(table: &str, columns: &[&str]) -> [String; 4] {
     let berubah = kondisi_baris_berubah(columns);
     [
+        format!("DROP TRIGGER IF EXISTS trg_append_only_{table}_upd;"),
         format!(
-            r#"CREATE TRIGGER IF NOT EXISTS trg_append_only_{table}_upd
+            r#"CREATE TRIGGER trg_append_only_{table}_upd
             BEFORE UPDATE ON {table}
             WHEN {berubah}
             BEGIN
               SELECT RAISE(ABORT, 'APPEND_ONLY: baris {table} tidak boleh diubah; koreksi lewat baris pembalik.');
             END;"#
         ),
+        format!("DROP TRIGGER IF EXISTS trg_append_only_{table}_del;"),
         format!(
-            r#"CREATE TRIGGER IF NOT EXISTS trg_append_only_{table}_del
+            r#"CREATE TRIGGER trg_append_only_{table}_del
             BEFORE DELETE ON {table}
             BEGIN
               SELECT RAISE(ABORT, 'APPEND_ONLY: baris {table} tidak boleh dihapus; koreksi lewat baris pembalik.');
@@ -18075,15 +18823,17 @@ fn json_baris_lama(columns: &[&str]) -> String {
 }
 
 /// Trigger `jejak_mutasi` untuk satu tabel: nilai lama setiap UPDATE yang
-/// mengubah isi dan setiap DELETE.
-fn trigger_jejak(table: &str, entity: &str, salin: &[&str], pemicu: &[&str]) -> [String; 2] {
+/// mengubah isi dan setiap DELETE. `DROP TRIGGER IF EXISTS` sebelum `CREATE`
+/// memastikan kolom baru pasca upgrade langsung ikut diawasi (A2-32).
+fn trigger_jejak(table: &str, entity: &str, salin: &[&str], pemicu: &[&str]) -> [String; 4] {
     let semua = salin.iter().chain(pemicu).copied().collect::<Vec<_>>();
     let berubah = kondisi_baris_berubah(&semua);
     let rutin = pengecualian_rutin(table);
     let lama = json_baris_lama(salin);
     [
+        format!("DROP TRIGGER IF EXISTS trg_jejak_{table}_upd;"),
         format!(
-            r#"CREATE TRIGGER IF NOT EXISTS trg_jejak_{table}_upd
+            r#"CREATE TRIGGER trg_jejak_{table}_upd
             AFTER UPDATE ON {table}
             WHEN ({berubah}){rutin}
             BEGIN
@@ -18091,8 +18841,9 @@ fn trigger_jejak(table: &str, entity: &str, salin: &[&str], pemicu: &[&str]) -> 
               VALUES ('{table}', CAST(OLD.{entity} AS TEXT), 'UPDATE', {lama}, datetime('now'));
             END;"#
         ),
+        format!("DROP TRIGGER IF EXISTS trg_jejak_{table}_del;"),
         format!(
-            r#"CREATE TRIGGER IF NOT EXISTS trg_jejak_{table}_del
+            r#"CREATE TRIGGER trg_jejak_{table}_del
             AFTER DELETE ON {table}
             BEGIN
               INSERT INTO jejak_mutasi (table_name, entity_key, aksi, nilai_lama, dicatat_pada)
@@ -18389,8 +19140,12 @@ pub fn hash_password_pbkdf2_with_iterations(password: &str, iterations: u32) -> 
 /// apa pun, sehingga Desktop/Mobile bisa menyimpan password satu karakter yang
 /// akan ditolak Web.
 pub fn validate_password_strength(password: &str) -> Option<&'static str> {
-    if password.chars().count() < 12 {
+    let len = password.chars().count();
+    if len < 12 {
         return Some("Password minimal 12 karakter.");
+    }
+    if len > 256 {
+        return Some("Password maksimal 256 karakter.");
     }
     if !password.chars().any(|c| c.is_ascii_lowercase())
         || !password.chars().any(|c| c.is_ascii_uppercase())
@@ -19212,7 +19967,10 @@ mod tests {
             .expect("id admin");
         let sisa: Vec<String> = awal.iter().filter(|k| *k != "inventory.view").cloned().collect();
         runtime.block_on(async {
-            client.set_role_permissions(id_admin, &sisa).await.expect("cabut");
+            client
+                .set_role_permissions(id_admin, &sisa, "SPD001")
+                .await
+                .expect("cabut");
             client.ensure_schema().await.expect("provisioning ulang");
         });
         let akhir = izin_admin();
@@ -19854,7 +20612,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE riwayat_identitas_karyawan;
-                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database lama");
 
@@ -19890,7 +20648,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE inventory_unit;
-                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database lama");
 
@@ -19927,7 +20685,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE personil_wajah;
                      ALTER TABLE absensi_foto DROP COLUMN wajah_vonis;
-                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database lama");
 
@@ -19966,7 +20724,7 @@ mod tests {
                     "DROP TABLE keu_akun;
                      DROP TABLE keu_jurnal;
                      DROP TABLE keu_jurnal_baris;
-                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database lama");
 
@@ -20029,7 +20787,10 @@ mod tests {
                     )
                     .expect("hitung trigger")
             };
-            assert_eq!(trigger("trg_append_only_%") as usize, sync::APPEND_ONLY_TABLES.len() * 2);
+            assert_eq!(
+                trigger("trg_append_only_%") as usize,
+                (sync::APPEND_ONLY_TABLES.len() + 1) * 2
+            );
             assert_eq!(
                 trigger("trg_jejak_%") as usize,
                 (TABEL_JEJAK_MUTASI.len() + JEJAK_LUAR_SNAPSHOT.len()) * 2
@@ -20176,7 +20937,7 @@ mod tests {
                     "DROP TABLE keu_pinjaman;
                      DROP TABLE keu_pinjaman_mutasi;
                      DROP TABLE keu_pinjaman_tunda;
-                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database lama");
 
@@ -20213,7 +20974,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE keu_tagihan;
                      DROP TABLE keu_tagihan_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20251,7 +21012,7 @@ mod tests {
                      DROP TABLE keu_pembayaran;
                      DROP TABLE keu_pembayaran_alokasi;
                      DROP TABLE keu_pembayaran_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20289,7 +21050,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_del;
                      ALTER TABLE nilai_penilaian DROP COLUMN id_jenis;
-                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20338,7 +21099,7 @@ mod tests {
                      INSERT INTO payroll_components (id, name, category, calc_type, default_value, applies_to) VALUES ('c1', 'Tunjangan TU', 'ALLOWANCE', 'FIXED', 100000, 'DIVISI:Tata Usaha');
                      INSERT INTO hari_libur_whitelist (id, scope_type, scope_value) VALUES ('w1', 'DIVISI', 'Tata Usaha');
                      DELETE FROM hr_bagian; DELETE FROM hr_bagian_nama; DELETE FROM hr_jabatan;
-                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database v67");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -20568,7 +21329,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_del;
                      ALTER TABLE payroll_components DROP COLUMN dasar_bpjs;
-                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
                 )
                 .expect("siapkan database lama");
 
@@ -21230,7 +21991,7 @@ mod tests {
                     "DROP TABLE payroll_slip_email;
                      DROP TABLE app_payroll_slip_setting;
                      DELETE FROM app_permission WHERE permission_key = 'payroll.slip.send';
-                     DELETE FROM schema_migration WHERE version IN (80, -2056);",
+                     DELETE FROM schema_migration WHERE version IN (80, -2056, -2057);",
                 )
                 .expect("siapkan database v79");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21296,5 +22057,334 @@ mod tests {
         );
         assert!(polos.get("htmlContent").is_none());
         assert!(polos.get("replyTo").is_none());
+    }
+
+    #[test]
+    fn validasi_kontak_dan_password_edge_case_klaster_1() {
+        // A2-40: batas maksimum password 256 karakter.
+        let panjang = format!("Aa1{}", "b".repeat(254));
+        assert_eq!(
+            validate_password_strength(&panjang),
+            Some("Password maksimal 256 karakter.")
+        );
+        // A2-40: tanda '+' di tengah nomor HP ditolak.
+        assert_eq!(normalize_operator_phone("0812+3456789"), "");
+        assert_eq!(normalize_operator_phone("+62812+3456789"), "");
+        // A2-40: domain UTF-8 multi-byte tidak panic.
+        let masked_email = mask_operator_email("budi@über.id");
+        assert!(masked_email.contains('@'));
+        assert!(masked_email.ends_with(".id"));
+        // A2-40: nomor pendek 5-6 digit tidak underflow.
+        assert!(mask_operator_phone("+12345").contains('*'));
+        assert!(mask_operator_phone("+123456").contains('*'));
+    }
+
+    #[test]
+    fn password_recovery_with_code_menolak_password_lemah_8_karakter() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let client = TursoClient::local_file(
+                Url::parse("https://recovery-weak.sppg.invalid").expect("origin uji"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema().await.expect("provisioning lokal");
+            // A2-21: password 8 karakter tanpa kompleksitas 12 karakter wajib ditolak.
+            let err = client
+                .password_recovery_with_code("superadmin", "ABCD-EFGH", "lemah123")
+                .await
+                .expect_err("password 8 karakter harus ditolak");
+            assert_eq!(err.code, "RECOVERY_PASSWORD_WEAK");
+        });
+    }
+
+    #[test]
+    fn create_role_memfilter_izin_khusus_superadmin_dan_mencatat_audit() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let client = TursoClient::local_file(
+                Url::parse("https://role-filter.sppg.invalid").expect("origin uji"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema().await.expect("provisioning lokal");
+
+            // A2-19 & A2-36: izin khusus Superadmin (mis. `payroll.config.manage` &
+            // `database_backup.restore`) wajib disaring, audit tercatat dengan aktor.
+            let draft = json!({
+                "role_key": "staf-uji",
+                "nama_role": "Staf Uji",
+                "deskripsi": "Role non-Superadmin",
+                "permissions": [
+                    "home.view",
+                    "payroll.config.manage",
+                    "database_backup.restore"
+                ]
+            });
+            client
+                .create_role(&draft, "SPD001")
+                .await
+                .expect("create_role berhasil");
+
+            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let allowed_super: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM role_permission rp
+                     JOIN app_role r ON r.id = rp.role_id
+                     WHERE r.role_key = 'staf-uji'
+                       AND rp.permission_key IN ('payroll.config.manage', 'database_backup.restore')
+                       AND rp.is_allowed = 1;",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("cek izin superadmin");
+            assert_eq!(
+                allowed_super, 0,
+                "izin khusus Superadmin tidak boleh diaktifkan pada role non-Superadmin"
+            );
+            let allowed_home: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM role_permission rp
+                     JOIN app_role r ON r.id = rp.role_id
+                     WHERE r.role_key = 'staf-uji'
+                       AND rp.permission_key = 'home.view'
+                       AND rp.is_allowed = 1;",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("cek home.view");
+            assert_eq!(allowed_home, 1);
+            let audit_actor: String = connection
+                .query_row(
+                    "SELECT changed_by FROM role_permission_audit ORDER BY id DESC LIMIT 1;",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("audit tercatat");
+            assert_eq!(audit_actor, "SPD001");
+        });
+    }
+
+    #[test]
+    fn setting_update_menolak_kunci_terproteksi_dan_lokal() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            for (kunci, nilai) in [
+                ("rbac_revision", "1"),
+                ("web_instance_id", "palsu"),
+                ("app_license", "LISENSI-TANPA-TANDA-TANGAN"),
+                ("turso_database_url", "https://jahat.example"),
+            ] {
+                let collector = StatementCollector::default();
+                let payload = json!({ "key": kunci, "value": nilai });
+                let err = apply_event_to_turso(&collector, "setting", "update", kunci, &payload)
+                    .await
+                    .expect_err("kunci terproteksi harus ditolak");
+                assert_eq!(
+                    err.code, "TURSO_SETTING_PROTECTED",
+                    "kunci {kunci} harus menghasilkan TURSO_SETTING_PROTECTED"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn batch_scan_masuk_dan_pulang_offline_sama_sesi_berhasil_dan_alfa_tidak_timpa_scanner() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let client = TursoClient::local_file(
+                Url::parse("https://batch-scan.sppg.invalid").expect("origin uji"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema().await.expect("provisioning lokal");
+
+            let client_id = format!("desktop-{}", "a".repeat(64));
+            let evt_masuk = format!("evt-{}", "1".repeat(64));
+            let evt_pulang = format!("evt-{}", "2".repeat(64));
+            let evt_alfa = format!("evt-{}", "3".repeat(64));
+            let id_sesi = "NORMAL-20260910-K001-1";
+
+            // A2-11: Scan Masuk + Scan Pulang offline pada id_sesi yang sama
+            // dalam SATU batch sync keduanya wajib applied, tidak stale.
+            let masuk = json!({
+                "event_id": evt_masuk,
+                "client_id": client_id,
+                "domain": "attendance",
+                "operation": "scan",
+                "entity_key": "scan:-1",
+                "payload": {
+                    "log": {
+                        "timestamp_scan": "2026-09-10 07:00:00",
+                        "tanggal_kerja": "2026-09-10",
+                        "jam_scan": "07:00:00",
+                        "id_karyawan": "K001",
+                        "nama": "Budi",
+                        "divisi": "Umum",
+                        "jenis_scan": "Masuk",
+                        "status_proses": "Berhasil",
+                        "sumber_data": "Scanner",
+                        "catatan_sistem": "",
+                        "keterangan": "Tepat Waktu",
+                        "menit_terlambat": 0,
+                        "menit_datang_awal": 0,
+                        "id_referensi": "",
+                        "kode_operator": "SPD001"
+                    },
+                    "attendance": {
+                        "tanggal": "2026-09-10",
+                        "id_karyawan": "K001",
+                        "nama": "Budi",
+                        "kelas_divisi": "Umum",
+                        "jam_masuk": "2026-09-10 07:00:00",
+                        "jam_pulang": "",
+                        "status_kehadiran": "Hadir",
+                        "status_absen": "Belum Pulang",
+                        "keterangan": "Masuk",
+                        "sumber": "Scanner",
+                        "update_terakhir": "2026-09-10 07:00:00",
+                        "menit_terlambat": 0,
+                        "menit_datang_awal": 0,
+                        "jam_kerja": 0,
+                        "lembur": 0,
+                        "jam_kerja_kurang": 480,
+                        "id_shift": 1,
+                        "bulan": "September",
+                        "tahun": 2026,
+                        "id_sesi": id_sesi,
+                        "mode_tugas": "NORMAL",
+                        "id_backup": "",
+                        "id_karyawan_asal": "",
+                        "tanggal_tugas": "2026-09-10"
+                    },
+                    "attendanceBaseUpdatedAt": null
+                }
+            });
+            let pulang = json!({
+                "event_id": evt_pulang,
+                "client_id": client_id,
+                "domain": "attendance",
+                "operation": "scan",
+                "entity_key": "scan:-2",
+                "payload": {
+                    "log": {
+                        "timestamp_scan": "2026-09-10 15:05:00",
+                        "tanggal_kerja": "2026-09-10",
+                        "jam_scan": "15:05:00",
+                        "id_karyawan": "K001",
+                        "nama": "Budi",
+                        "divisi": "Umum",
+                        "jenis_scan": "Pulang",
+                        "status_proses": "Berhasil",
+                        "sumber_data": "Scanner",
+                        "catatan_sistem": "",
+                        "keterangan": "Selesai",
+                        "menit_terlambat": 0,
+                        "menit_datang_awal": 0,
+                        "id_referensi": "",
+                        "kode_operator": "SPD001"
+                    },
+                    "attendance": {
+                        "tanggal": "2026-09-10",
+                        "id_karyawan": "K001",
+                        "nama": "Budi",
+                        "kelas_divisi": "Umum",
+                        "jam_masuk": "2026-09-10 07:00:00",
+                        "jam_pulang": "2026-09-10 15:05:00",
+                        "status_kehadiran": "Hadir",
+                        "status_absen": "Tepat Waktu",
+                        "keterangan": "Pulang",
+                        "sumber": "Scanner",
+                        "update_terakhir": "2026-09-10 15:05:00",
+                        "menit_terlambat": 0,
+                        "menit_datang_awal": 0,
+                        "jam_kerja": 485,
+                        "lembur": 0,
+                        "jam_kerja_kurang": 0,
+                        "id_shift": 1,
+                        "bulan": "September",
+                        "tahun": 2026,
+                        "id_sesi": id_sesi,
+                        "mode_tugas": "NORMAL",
+                        "id_backup": "",
+                        "id_karyawan_asal": "",
+                        "tanggal_tugas": "2026-09-10"
+                    },
+                    "attendanceBaseUpdatedAt": "2026-09-10 07:00:00"
+                }
+            });
+
+            let hasil = client
+                .push_events(&[masuk, pulang])
+                .await
+                .expect("push batch masuk+pulang");
+            assert_eq!(hasil.len(), 2);
+            assert_eq!(hasil[0]["status"], "applied");
+            assert_eq!(hasil[1]["status"], "applied");
+
+            // A2-12: Generate Alfa offline tidak boleh menimpa data Scanner.
+            let alfa = json!({
+                "event_id": evt_alfa,
+                "client_id": client_id,
+                "domain": "attendance",
+                "operation": "create",
+                "entity_key": id_sesi,
+                "payload": {
+                    "attendance": {
+                        "tanggal": "2026-09-10",
+                        "id_karyawan": "K001",
+                        "nama": "Budi",
+                        "kelas_divisi": "Umum",
+                        "jam_masuk": "",
+                        "jam_pulang": "",
+                        "status_kehadiran": "Alfa",
+                        "status_absen": "Alfa",
+                        "keterangan": "Auto Alfa",
+                        "sumber": "Generate Sistem",
+                        "update_terakhir": "2026-09-10 23:55:00",
+                        "menit_terlambat": 0,
+                        "menit_datang_awal": 0,
+                        "jam_kerja": 0,
+                        "lembur": 0,
+                        "jam_kerja_kurang": 480,
+                        "id_shift": 1,
+                        "bulan": "September",
+                        "tahun": 2026,
+                        "id_sesi": id_sesi,
+                        "mode_tugas": "NORMAL",
+                        "id_backup": "",
+                        "id_karyawan_asal": "",
+                        "tanggal_tugas": "2026-09-10"
+                    }
+                }
+            });
+            let _ = client.push_events(&[alfa]).await.expect("push alfa");
+
+            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let (status_kehadiran, sumber, jam_pulang): (String, String, String) = connection
+                .query_row(
+                    "SELECT status_kehadiran, sumber, jam_pulang FROM absensi_harian WHERE id_sesi = ?1;",
+                    [id_sesi],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .expect("baris absensi");
+            assert_eq!(status_kehadiran, "Hadir");
+            assert_eq!(sumber, "Scanner");
+            assert_eq!(jam_pulang, "2026-09-10 15:05:00");
+        });
     }
 }

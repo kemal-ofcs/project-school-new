@@ -510,7 +510,6 @@ export default function LoginPage() {
               <div className="login-field rounded-xl px-4">
                 <input
                   id="totp-input"
-                  inputMode="numeric"
                   autoComplete="one-time-code"
                   maxLength={16}
                   value={totpCode}

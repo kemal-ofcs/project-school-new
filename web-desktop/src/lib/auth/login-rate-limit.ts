@@ -32,6 +32,16 @@ const BATAS_AKUN: Batas = {
   blokirMs: 15 * MENIT,
 };
 
+export interface RateLimitOptions {
+  /**
+   * Lewati bucket global lintas-IP (`account:*`) untuk langkah bertoken yang
+   * tidak membawa identitas akun (`verify`, `swap-challenge`, `inspect-token`,
+   * `complete`), supaya satu penyerang dari banyak IP tidak bisa mengunci
+   * langkah tersebut bagi seluruh pengguna lain (temuan A2-31).
+   */
+  skipAccountBucket?: boolean;
+}
+
 async function createRateKeys(clientAddress: string, identifier: string) {
   const akun = identifier.toLowerCase();
   const [ip, identitas, lintasIp] = await Promise.all([
@@ -42,13 +52,20 @@ async function createRateKeys(clientAddress: string, identifier: string) {
   return { ip, identitas, lintasIp };
 }
 
-async function rateKeys(clientAddress: string, identifier: string) {
+async function rateKeys(
+  clientAddress: string,
+  identifier: string,
+  options?: RateLimitOptions,
+) {
   const keys = await createRateKeys(clientAddress, identifier);
-  return [
+  const buckets = [
     { key: keys.ip, batas: BATAS_IP },
     { key: keys.identitas, batas: BATAS_IDENTITAS },
-    { key: keys.lintasIp, batas: BATAS_AKUN },
   ];
+  if (!options?.skipAccountBucket) {
+    buckets.push({ key: keys.lintasIp, batas: BATAS_AKUN });
+  }
+  return buckets;
 }
 
 export async function checkLoginRateLimit(
@@ -56,8 +73,9 @@ export async function checkLoginRateLimit(
   clientAddress: string,
   identifier: string,
   now = new Date(),
+  options?: RateLimitOptions,
 ) {
-  const keys = (await rateKeys(clientAddress, identifier)).map(
+  const keys = (await rateKeys(clientAddress, identifier, options)).map(
     ({ key }) => key,
   );
   const placeholders = keys.map(() => "?").join(", ");
@@ -87,8 +105,9 @@ export async function recordLoginFailure(
   clientAddress: string,
   identifier: string,
   now = new Date(),
+  options?: RateLimitOptions,
 ) {
-  await consumeLoginAttempt(client, clientAddress, identifier, now);
+  await consumeLoginAttempt(client, clientAddress, identifier, now, options);
 }
 
 export async function consumeLoginAttempt(
@@ -96,8 +115,9 @@ export async function consumeLoginAttempt(
   clientAddress: string,
   identifier: string,
   now = new Date(),
+  options?: RateLimitOptions,
 ) {
-  const keys = await rateKeys(clientAddress, identifier);
+  const keys = await rateKeys(clientAddress, identifier, options);
   const nowIso = now.toISOString();
   const results = await client.batch(
     keys.map(({ key, batas }) => {
@@ -170,26 +190,70 @@ export async function consumeLoginAttempt(
 }
 
 /**
+ * Mengembalikan satu reservasi percobaan yang bukan kegagalan autentikasi
+ * (misalnya langkah 1 login 2FA saat password benar tetapi kode belum dikirim).
+ */
+export async function refundLoginAttempt(
+  client: Client,
+  clientAddress: string,
+  identifier: string,
+  options?: RateLimitOptions,
+) {
+  const keys = await rateKeys(clientAddress, identifier, options);
+  await client.batch(
+    keys.map(({ key, batas }) => ({
+      sql: `
+        UPDATE auth_login_rate_limit
+        SET attempt_count = MAX(attempt_count - 1, 0),
+            blocked_until = CASE
+              WHEN MAX(attempt_count - 1, 0) < ? THEN NULL
+              ELSE blocked_until
+            END
+        WHERE rate_key = ?;
+      `,
+      args: [batas.maks, key],
+    })),
+    "write",
+  );
+}
+
+/**
  * Dipanggil setelah percobaan berhasil. Penghitung akun dihapus; penghitung
  * alamat hanya dikembalikan satu jatah (percobaan yang baru saja direservasi),
  * supaya login sukses tidak menghapus jejak tebakan gagal ke akun lain dari
- * alamat yang sama (temuan T-25).
+ * alamat yang sama (temuan T-25). Bila jumlahnya kembali di bawah ambang,
+ * `blocked_until` ikut dilepas (temuan A2-31).
  */
 export async function clearLoginFailures(
   client: Client,
   clientAddress: string,
   identifier: string,
+  options?: RateLimitOptions,
 ) {
   const keys = await createRateKeys(clientAddress, identifier);
-  await client.batch(
-    [
-      {
+  const deleteStatement = options?.skipAccountBucket
+    ? {
+        sql: "DELETE FROM auth_login_rate_limit WHERE rate_key = ?;",
+        args: [keys.identitas],
+      }
+    : {
         sql: "DELETE FROM auth_login_rate_limit WHERE rate_key IN (?, ?);",
         args: [keys.identitas, keys.lintasIp],
-      },
+      };
+  await client.batch(
+    [
+      deleteStatement,
       {
-        sql: "UPDATE auth_login_rate_limit SET attempt_count = MAX(attempt_count - 1, 0) WHERE rate_key = ?;",
-        args: [keys.ip],
+        sql: `
+          UPDATE auth_login_rate_limit
+          SET attempt_count = MAX(attempt_count - 1, 0),
+              blocked_until = CASE
+                WHEN MAX(attempt_count - 1, 0) < ? THEN NULL
+                ELSE blocked_until
+              END
+          WHERE rate_key = ?;
+        `,
+        args: [BATAS_IP.maks, keys.ip],
       },
     ],
     "write",

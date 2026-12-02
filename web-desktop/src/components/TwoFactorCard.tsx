@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
@@ -32,6 +32,7 @@ export function TwoFactorCard() {
   const [password, setPassword] = useState("");
   const passwordId = useId();
   const [busy, setBusy] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error";
     text: string;
@@ -56,6 +57,8 @@ export function TwoFactorCard() {
     });
 
   const startSetup = async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -66,11 +69,14 @@ export function TwoFactorCard() {
     } catch (error) {
       fail(error, "Pendaftaran 2FA tidak dapat dimulai.");
     } finally {
+      isSubmittingRef.current = false;
       setBusy(false);
     }
   };
 
   const confirmSetup = async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -82,11 +88,14 @@ export function TwoFactorCard() {
     } catch (error) {
       fail(error, "Kode tidak dapat diverifikasi.");
     } finally {
+      isSubmittingRef.current = false;
       setBusy(false);
     }
   };
 
   const turnOff = async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -101,6 +110,7 @@ export function TwoFactorCard() {
     } catch (error) {
       fail(error, "Verifikasi dua langkah tidak dapat dimatikan.");
     } finally {
+      isSubmittingRef.current = false;
       setBusy(false);
     }
   };

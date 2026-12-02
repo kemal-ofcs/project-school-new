@@ -1,11 +1,18 @@
 import type { Client } from "@libsql/client";
 import type { NextRequest } from "next/server";
+import {
+  clearLoginFailures,
+  consumeLoginAttempt,
+} from "@/lib/auth/login-rate-limit";
 import { verifyPassword } from "@/lib/auth/password";
 import {
   requireWebPermission,
   requireWebSession,
 } from "@/lib/server/auth/authorize";
-import { issuePasswordRecoveryCodes } from "@/lib/server/auth/password-reset";
+import {
+  issuePasswordRecoveryCodes,
+  RESET_TARGET_IZIN_LEBIH_SQL,
+} from "@/lib/server/auth/password-reset";
 import {
   beginTwoFactorSetup,
   confirmTwoFactorSetup,
@@ -22,7 +29,10 @@ import {
   readJsonBody,
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
-import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import {
+  assertSameOriginMutation,
+  getClientAddress,
+} from "@/lib/server/http/request-security";
 
 export const runtime = "nodejs";
 
@@ -96,9 +106,15 @@ export async function POST(request: NextRequest) {
       if (!Number.isSafeInteger(target) || target < 1) {
         throw new TwoFactorError("ID operator tidak valid.");
       }
+      if (target === admin.id) {
+        throw new TwoFactorError(
+          "Gunakan menu keamanan akun Anda sendiri untuk mematikan verifikasi dua langkah.",
+          403,
+        );
+      }
       // Izin ini bisa diberikan ke role selain Superadmin; tanpa penjaga ini
-      // pemegangnya bisa melepas lapisan terakhir akun tertinggi. Cerminan
-      // `desktop_admin_disable_two_factor`.
+      // pemegangnya bisa melepas lapisan terakhir akun tertinggi maupun akun
+      // berizin lebih luas (temuan A2-18). Cerminan `desktop_admin_disable_two_factor`.
       if (!admin.isSuperadmin) {
         const peran = await database.execute({
           sql: "SELECT COALESCE(r.is_superadmin, 0) AS superadmin FROM master_operator m JOIN app_role r ON r.id = m.role_id WHERE m.id = ? LIMIT 1;",
@@ -110,41 +126,81 @@ export async function POST(request: NextRequest) {
             403,
           );
         }
+        const izinLebih = await database.execute({
+          sql: RESET_TARGET_IZIN_LEBIH_SQL,
+          args: [target, admin.id],
+        });
+        if (Number(izinLebih.rows[0]?.lebih ?? 0) === 1) {
+          throw new TwoFactorError(
+            "Akun ini memegang izin yang tidak Anda miliki. Penonaktifan 2FA harus dilakukan oleh peninjau berizin setara atau Superadmin.",
+            403,
+          );
+        }
       }
       await disableTwoFactor(database, target, { requireProof: false });
       return noStoreJson({ sukses: true });
     }
 
     const actor = await requireWebSession(request);
+    const clientAddress = getClientAddress(request);
+    const selfRateIdentity = `self-2fa:${actor.id}`;
+    const isSecretStep =
+      step === "begin" ||
+      step === "confirm" ||
+      step === "disable" ||
+      step === "recovery-codes";
+    if (isSecretStep) {
+      const rateLimit = await consumeLoginAttempt(
+        database,
+        clientAddress,
+        selfRateIdentity,
+      );
+      if (!rateLimit.allowed) {
+        const response = noStoreJson(
+          {
+            sukses: false,
+            pesan: `Terlalu banyak percobaan verifikasi keamanan. Coba lagi dalam ${rateLimit.retryAfterSeconds} detik.`,
+          },
+          429,
+        );
+        response.headers.set(
+          "Retry-After",
+          String(rateLimit.retryAfterSeconds),
+        );
+        return response;
+      }
+    }
+
     switch (step) {
-      case "begin":
+      case "begin": {
         await assertPasswordSaatIni(database, actor.id, body.currentPassword);
-        return noStoreJson({
-          sukses: true,
-          setup: await beginTwoFactorSetup(database, actor.id),
-        });
-      case "confirm":
-        return noStoreJson({
-          sukses: true,
-          ...(await confirmTwoFactorSetup(database, actor.id, code)),
-        });
+        const setup = await beginTwoFactorSetup(database, actor.id);
+        await clearLoginFailures(database, clientAddress, selfRateIdentity);
+        return noStoreJson({ sukses: true, setup });
+      }
+      case "confirm": {
+        const confirmed = await confirmTwoFactorSetup(database, actor.id, code);
+        await clearLoginFailures(database, clientAddress, selfRateIdentity);
+        return noStoreJson({ sukses: true, ...confirmed });
+      }
       case "disable":
         await disableTwoFactor(database, actor.id, {
           requireProof: true,
           code,
         });
+        await clearLoginFailures(database, clientAddress, selfRateIdentity);
         return noStoreJson({ sukses: true });
       // Kode pemulihan password, bukan kode cadangan 2FA — tetapi tunduk pada
       // aturan yang sama seperti langkah lain di berkas ini: id operatornya
       // diambil dari SESI, tidak pernah dari badan permintaan. Mencetak kode
       // bagi akun orang lain berarti membuat kunci cadangan ke akun itu tanpa
       // pemiliknya pernah tahu.
-      case "recovery-codes":
+      case "recovery-codes": {
         await assertPasswordSaatIni(database, actor.id, body.currentPassword);
-        return noStoreJson({
-          sukses: true,
-          codes: await issuePasswordRecoveryCodes(database, actor.id),
-        });
+        const codes = await issuePasswordRecoveryCodes(database, actor.id);
+        await clearLoginFailures(database, clientAddress, selfRateIdentity);
+        return noStoreJson({ sukses: true, codes });
+      }
       default:
         return noStoreJson({
           sukses: true,

@@ -61,7 +61,11 @@ export async function DELETE(request: NextRequest) {
   }
 
   const token = request.cookies.get(WEB_SESSION_COOKIE)?.value ?? "";
-  await revokeWebSession(token);
+  try {
+    await revokeWebSession(token);
+  } catch (error) {
+    console.error("[DELETE /api/auth/session] Gagal mencabut session:", error);
+  }
   const response = noStoreJson({ sukses: true });
   response.cookies.set(WEB_SESSION_COOKIE, "", {
     ...getWebSessionCookieOptions(process.env.NODE_ENV === "production"),

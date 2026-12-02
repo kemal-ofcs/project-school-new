@@ -36,12 +36,22 @@ async function currentCode(secret: string) {
   return generateTotp(secret, Number(row.rows[0]?.now));
 }
 
+/** Kode langkah sebelumnya (masih dalam jendela ±1), agar `currentCode` tetap
+ * bisa dipakai pada uji login/matikan setelah `confirmTwoFactorSetup` mengklaim
+ * langkah konfirmasi (temuan A2-33). */
+async function previousCode(secret: string) {
+  const row = await client.execute(
+    "SELECT CAST(strftime('%s','now') AS INTEGER) AS now;",
+  );
+  return generateTotp(secret, Number(row.rows[0]?.now) - 30);
+}
+
 async function enrolled() {
   const setup = await beginTwoFactorSetup(client, operatorId);
   const { recoveryCodes } = await confirmTwoFactorSetup(
     client,
     operatorId,
-    await currentCode(setup.secret),
+    await previousCode(setup.secret),
   );
   return { secret: setup.secret, recoveryCodes };
 }
@@ -173,6 +183,30 @@ describe("gerbang 2FA saat login", () => {
     expect(await evaluateTwoFactorGate(client, operatorId, code)).toEqual({
       outcome: "code_invalid",
     });
+  });
+
+  // Temuan A2-33: kode konfirmasi pendaftaran ikut mengklaim totp_last_step.
+  test("kode konfirmasi pendaftaran tidak bisa dipakai ulang saat login", async () => {
+    const setup = await beginTwoFactorSetup(client, operatorId);
+    const code = await currentCode(setup.secret);
+    await confirmTwoFactorSetup(client, operatorId, code);
+    expect(await evaluateTwoFactorGate(client, operatorId, code)).toEqual({
+      outcome: "code_invalid",
+    });
+  });
+
+  // Temuan A2-17: konsumsi kode cadangan memakai compare-and-swap atomik.
+  test("kode cadangan tidak bisa dipakai dua permintaan paralel", async () => {
+    const { recoveryCodes } = await enrolled();
+    const code = recoveryCodes[0] as string;
+    const hasil = await Promise.all([
+      evaluateTwoFactorGate(client, operatorId, code),
+      evaluateTwoFactorGate(client, operatorId, code),
+    ]);
+    expect(hasil.filter((item) => item.outcome === "accepted")).toHaveLength(1);
+    expect(
+      hasil.filter((item) => item.outcome === "code_invalid"),
+    ).toHaveLength(1);
   });
 
   test("SQL klaim langkah dieja sama persis di Rust", () => {

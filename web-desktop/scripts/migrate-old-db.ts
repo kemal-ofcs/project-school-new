@@ -175,12 +175,24 @@ targetDb.transaction(() => {
     throw new Error("Outbox shift gagal dibuat.", { cause: error });
   }
 
-  // 2. Setting
+  // 2. Setting (kecualikan kunci lokal perangkat, kunci kelolaan server, dan
+  // lisensi — temuan A2-10 agar migrasi tidak menimpa identitas/revisi cloud).
+  const SKIPPED_SETTING_KEYS = new Set([
+    "turso_database_url",
+    "turso_auth_token",
+    "server_api_base_url",
+    "turso_database_provider",
+    "turso_allow_insecure_transport",
+    "rbac_revision",
+    "web_instance_id",
+    "app_license",
+  ]);
   try {
     const settings = targetDb
       .query("SELECT * FROM setting_gex_system")
       .all() as { key: string; value: string }[];
     for (const setting of settings) {
+      if (SKIPPED_SETTING_KEYS.has(setting.key)) continue;
       const eventId = migrationEventId(`setting:update:${setting.key}`);
       outboxStmt.run(
         eventId,
@@ -416,7 +428,7 @@ targetDb.transaction(() => {
     throw new Error("Outbox absensi gagal dibuat.", { cause: error });
   }
 
-  // 12. Scan Logs
+  // 12. Scan Logs (rute kanonik `attendance/scan` dengan pembungkus `{ log }` — temuan A2-27)
   try {
     const scanLogs = targetDb.query("SELECT * FROM log_scan").all() as Record<
       string,
@@ -424,15 +436,15 @@ targetDb.transaction(() => {
     >[];
     for (const log of scanLogs) {
       const eventId = migrationEventId(
-        `log-scan:create:${log.id_log || log.timestamp_scan}:${log.id_karyawan}`,
+        `attendance:scan:${log.id_log || log.timestamp_scan}:${log.id_karyawan}`,
       );
       outboxStmt.run(
         eventId,
         clientId,
-        "log-scan",
-        "create",
+        "attendance",
+        "scan",
         String(log.id_log || log.timestamp_scan),
-        JSON.stringify(log),
+        JSON.stringify({ log }),
         null,
         nowEpoch,
         nowEpoch,

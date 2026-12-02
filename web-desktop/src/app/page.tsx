@@ -273,7 +273,7 @@ export default function Home() {
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {recentScans.map((scan, idx) => (
               <div
-                key={scan.id_karyawan || idx}
+                key={`${scan.id_karyawan ?? "scan"}-${scan.waktu_scan ?? scan.jam ?? ""}-${idx}`}
                 className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">

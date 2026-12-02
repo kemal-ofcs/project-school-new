@@ -22,7 +22,7 @@ const bodySchema = z.object({ dataUrl: z.string().max(560_000) }).strict();
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "content.manage", true);
+    await requireWebPermission(request, "content.manage");
     await ensureServerDatabaseInitialized();
 
     const body = bodySchema.safeParse(await readJsonBody(request, 1024 * 1024));

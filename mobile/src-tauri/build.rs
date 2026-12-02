@@ -206,6 +206,7 @@ const MOBILE_COMMANDS: &[&str] = &[
     "desktop_save_bpjs_rule",
     "desktop_delete_bpjs_rule",
     "desktop_save_bpjs_rules",
+    "desktop_payroll_sesi_luar_jadwal",
     "desktop_get_payroll_recap",
     "desktop_create_payroll_run",
     "desktop_list_payroll_runs",

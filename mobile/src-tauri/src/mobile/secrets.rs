@@ -384,7 +384,21 @@ pub fn save_turso_config(state: &MobileState, config: &TursoConfig) -> Result<()
     file_payload.extend_from_slice(&nonce_bytes);
     file_payload.extend_from_slice(&ciphertext);
 
-    fs::write(&vault_path, file_payload).map_err(|_| CommandError::internal())?;
+    let temporary = vault_path.with_extension("vault.new");
+    let backup = vault_path.with_extension("vault.bak");
+    let _ = fs::remove_file(&temporary);
+    let _ = fs::remove_file(&backup);
+    fs::write(&temporary, file_payload).map_err(|_| CommandError::internal())?;
+    if vault_path.exists() {
+        fs::rename(&vault_path, &backup).map_err(|_| CommandError::internal())?;
+    }
+    if fs::rename(&temporary, &vault_path).is_err() {
+        if backup.exists() {
+            let _ = fs::rename(&backup, &vault_path);
+        }
+        return Err(CommandError::internal());
+    }
+    let _ = fs::remove_file(backup);
     Ok(())
 }
 
@@ -472,6 +486,10 @@ pub fn load_turso_config(state: &MobileState) -> Result<Option<TursoConfig>, Com
 }
 
 pub fn clear_turso_config(state: &MobileState) -> Result<(), CommandError> {
+    let _guard = state
+        .vault_lock
+        .lock()
+        .map_err(|_| CommandError::internal())?;
     let directory = state.data_dir.join("credentials");
     let vault_path = directory.join(TURSO_VAULT_FILE);
     let salt_path = directory.join(TURSO_SALT_FILE);
@@ -531,6 +549,8 @@ mod tests {
             require_scan_ip_allowlist: false,
             id_karyawan: None,
             totp_enabled: false,
+            require_totp: false,
+            password_fingerprint: String::new(),
             login_at: None,
         }
     }

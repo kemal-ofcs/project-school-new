@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { issueRecoveryCodes } from "@/lib/gateways/two-factor";
 
@@ -22,8 +22,11 @@ export function PasswordRecoveryCard() {
   const [confirming, setConfirming] = useState(false);
   const [password, setPassword] = useState("");
   const passwordId = useId();
+  const isSubmittingRef = useRef(false);
 
   const issue = async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -37,6 +40,7 @@ export function PasswordRecoveryCard() {
           : "Kode pemulihan tidak dapat diterbitkan.",
       );
     } finally {
+      isSubmittingRef.current = false;
       setBusy(false);
     }
   };
@@ -65,7 +69,7 @@ export function PasswordRecoveryCard() {
             {codes.map((code) => (
               <li
                 key={code}
-                className="select-all rounded-xl border border-amber-400/25 bg-amber-400/10 px-2 py-2.5 text-center font-mono text-xs font-black tracking-wider text-amber-100"
+                className="recovery-code-pill select-all rounded-xl border border-amber-400/25 bg-amber-400/10 px-2 py-2.5 text-center font-mono text-xs font-black tracking-wider text-amber-100"
               >
                 {code}
               </li>
@@ -79,7 +83,7 @@ export function PasswordRecoveryCard() {
           <button
             type="button"
             onClick={() => setCodes(null)}
-            className="min-h-11 w-full rounded-xl bg-white/10 text-xs font-black text-slate-200 transition hover:bg-white/20"
+            className="recovery-code-btn min-h-11 w-full rounded-xl bg-white/10 text-xs font-black text-slate-200 transition hover:bg-white/20"
           >
             Saya sudah menyimpannya
           </button>

@@ -278,13 +278,23 @@ export default function LoginPage() {
               setErrorMessage("");
             }}
           />
-          <button
-            type="button"
-            onClick={() => setShowDatabaseSetup(true)}
-            className="mt-3 min-h-10 w-full rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-300 active:scale-[0.98] transition"
-          >
-            Koneksi Database
-          </button>
+          {bootstrapStatus ? (
+            <button
+              type="button"
+              onClick={() => setShowDatabaseSetup(true)}
+              className="mt-3 min-h-10 w-full rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-300 active:scale-[0.98] transition"
+            >
+              Koneksi Database
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void refreshBootstrapStatus()}
+              className="mt-3 min-h-10 w-full rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-300 active:scale-[0.98] transition"
+            >
+              Muat Ulang Status Database
+            </button>
+          )}
         </div>
       </div>
     );
@@ -466,7 +476,6 @@ export default function LoginPage() {
                 <div className="login-field rounded-2xl px-4">
                   <input
                     id="totp-input"
-                    inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={16}
                     value={totpCode}

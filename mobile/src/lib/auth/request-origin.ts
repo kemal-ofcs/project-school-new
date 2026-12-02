@@ -15,10 +15,12 @@ export function isSameOriginRequest(request: Request) {
       const forwardedProtocol = request.headers
         .get("x-forwarded-proto")
         ?.split(",")[0]
-        ?.trim();
-      return (
-        !forwardedProtocol || originUrl.protocol === `${forwardedProtocol}:`
-      );
+        ?.trim()
+        .toLowerCase();
+      const expectedProtocol = forwardedProtocol
+        ? `${forwardedProtocol}:`
+        : requestUrl.protocol;
+      return originUrl.protocol === expectedProtocol;
     }
 
     return originUrl.origin === requestUrl.origin;

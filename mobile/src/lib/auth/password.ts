@@ -49,6 +49,7 @@ function constantTimeEqual(left: Uint8Array, right: Uint8Array) {
 
 export function validatePasswordStrength(password: string) {
   if (password.length < 12) return "Password minimal 12 karakter.";
+  if (password.length > 256) return "Password maksimal 256 karakter.";
   if (!/[a-z]/.test(password) || !/[A-Z]/.test(password)) {
     return "Password harus memiliki huruf kecil dan huruf besar.";
   }

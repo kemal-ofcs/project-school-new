@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import {
   clearLoginFailures,
   consumeLoginAttempt,
+  refundLoginAttempt,
 } from "@/lib/auth/login-rate-limit";
 import { AuthorizationError } from "@/lib/auth/permission-assertion";
 import {
@@ -130,6 +131,11 @@ export async function POST(request: NextRequest) {
       typeof body.totpCode === "string" ? body.totpCode : undefined,
     );
     if (gate.outcome === "code_required" || gate.outcome === "code_invalid") {
+      if (gate.outcome === "code_required") {
+        // Password sudah benar dan kolom kode 2FA baru diminta; jangan kurangi
+        // kuota percobaan login untuk langkah normal ini (temuan A2-31).
+        await refundLoginAttempt(database, clientAddress, username);
+      }
       const response = errorResponse(
         gate.outcome === "code_required"
           ? "Masukkan kode 6 digit dari aplikasi autentikator Anda."

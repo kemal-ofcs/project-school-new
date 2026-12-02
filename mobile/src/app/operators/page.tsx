@@ -29,6 +29,7 @@ import {
 import { getScanSecurity } from "@/lib/gateways/scan-security";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { adminDisableTwoFactor } from "@/lib/gateways/two-factor";
+import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import type { OperatorDraft, OperatorRecord } from "@/lib/operators/types";
 import {
@@ -133,6 +134,7 @@ export default function MobileMasterOperatorPage() {
   // State `saving` baru terbaca pada render berikutnya, jadi dua ketukan dalam
   // satu tick sama-sama lolos. Ref berubah seketika.
   const isSubmittingRef = useRef(false);
+  const { konfirmasi, dialogKonfirmasi } = useConfirmDialog();
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 300);
   const [feedback, setFeedback] = useState<{
@@ -293,6 +295,22 @@ export default function MobileMasterOperatorPage() {
 
   const resetOperatorTwoFactor = async (operator: OperatorRecord) => {
     if (!user || isSubmittingRef.current) return;
+    const setuju = await konfirmasi({
+      title: "Matikan verifikasi dua langkah?",
+      description: (
+        <>
+          Verifikasi dua langkah (2FA) milik{" "}
+          <strong className="text-white">{operator.name}</strong> (@
+          {operator.username}) akan dimatikan beserta kode cadangannya. Pastikan
+          pemilik akun sudah dikonfirmasi secara langsung.
+        </>
+      ),
+      preserved:
+        "Password dan data akun tidak berubah. Pemilik akun tetap harus mengaktifkan 2FA ulang bila rolenya mewajibkan 2FA.",
+      confirmLabel: "Ya, matikan 2FA",
+      tone: "danger",
+    });
+    if (!setuju || isSubmittingRef.current) return;
     isSubmittingRef.current = true;
     setSaving(true);
     setFeedback(null);
@@ -618,6 +636,7 @@ export default function MobileMasterOperatorPage() {
           </div>
         ) : null}
       </Modal>
+      {dialogKonfirmasi}
     </MobileAppShell>
   );
 }

@@ -818,7 +818,7 @@ pub fn catat_jam_acuan(jam_database: i64) {
     }
 }
 
-fn perkiraan_jam_acuan() -> Option<i64> {
+pub fn perkiraan_jam_acuan() -> Option<i64> {
     let acuan = JAM_ACUAN.lock().ok()?;
     acuan.map(|(jam, sejak)| jam + sejak.elapsed().as_secs() as i64)
 }

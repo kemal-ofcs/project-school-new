@@ -40,10 +40,12 @@ const penjagaTeks = (x: CommandRust | HandlerRoute) =>
 
 // Paritas izin per fungsi gateway.
 const commandPerNama = new Map(desktop.map((c) => [c.nama, c]));
+const mobilePerNama = new Map(mobile.map((c) => [c.nama, c]));
 const handlerPerKunci = new Map(
   handler.map((h) => [`${h.metode} ${h.url}`, h]),
 );
-const konstanta = (izin: string) => !/^[a-z_]+\.[a-z_]+$/.test(izin);
+// Izin kanonik dapat bersegmen dua atau tiga (`hr.request.view`, `hr.warning.sp3`).
+const konstanta = (izin: string) => !/^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(izin);
 
 interface BarisParitas {
   fungsi: string;
@@ -59,12 +61,16 @@ for (const g of gateway) {
   if (g.command.length === 0 || g.route.length === 0) continue;
   // `desktop_sync_now` dipanggil SESUDAH mutasi untuk mendorong outbox; ia
   // bukan padanan route-nya dan izinnya hanya mengaburkan perbandingan.
+  // Gateway yang bercabang `mobile_*` + `desktop_*` (mis. `wa-notification.ts`)
+  // tetap dipetakan keduanya lewat `mobilePerNama` agar paritasnya ikut dicek.
   const cmd = g.command
     .filter((n) => n !== "desktop_sync_now")
-    .map((n) => commandPerNama.get(n));
+    .map((n) => commandPerNama.get(n) ?? mobilePerNama.get(n));
   const rte = g.route.map((k) => handlerPerKunci.get(k));
   const izinRust = [...new Set(cmd.flatMap((c) => c?.izin ?? []))].sort();
   const izinTs = [...new Set(rte.flatMap((h) => h?.izin ?? []))].sort();
+  const rustSuperadmin = cmd.some((c) => c?.khususSuperadmin);
+  const tsSuperadmin = rte.some((h) => h?.khususSuperadmin);
   let status: string;
   if (cmd.some((c) => !c) || rte.some((h) => !h)) status = "tak terpetakan";
   else if (
@@ -74,6 +80,10 @@ for (const g of gateway) {
   else if ([...izinRust, ...izinTs].some(konstanta))
     status = "konstanta, cek manual";
   else if (izinRust.join() !== izinTs.join()) status = "BEDA";
+  else if (rustSuperadmin !== tsSuperadmin)
+    status = rustSuperadmin
+      ? "BEDA superadmin (Rust)"
+      : "BEDA superadmin (Web)";
   else status = "sama";
   paritas.push({
     fungsi: g.fungsi,
@@ -86,6 +96,8 @@ for (const g of gateway) {
   });
 }
 const hitung = (s: string) => paritas.filter((p) => p.status === s).length;
+const hitungBedaSuperadmin = () =>
+  paritas.filter((p) => p.status.startsWith("BEDA superadmin")).length;
 
 // Tulis berkas inventaris.
 const baris: string[] = [];
@@ -108,7 +120,7 @@ tulis(
   `| Handler route \`web-public\` | ${handler.filter((h) => h.situs === "web-public").length} | ${handler.filter((h) => h.situs === "web-public" && h.publik !== null).length} |`,
   `| Fungsi gateway command ↔ route | ${paritas.length} | — |`,
   "",
-  `Paritas izin: ${hitung("sama")} sama, ${hitung("BEDA")} BEDA, ${hitung("BEDA publik")} BEDA publik, ` +
+  `Paritas izin: ${hitung("sama")} sama, ${hitung("BEDA")} BEDA, ${hitungBedaSuperadmin()} BEDA superadmin, ${hitung("BEDA publik")} BEDA publik, ` +
     `${hitung("konstanta, cek manual")} konstanta, ${hitung("tak terpetakan")} tak terpetakan.`,
   "",
   "## Command publik (Desktop; Mobile menyalinnya)",
@@ -189,6 +201,6 @@ fs.writeFileSync(keluaran, baris.join("\n"));
 console.log(
   `Inventaris ditulis: ${path.relative(rootDir, keluaran)} — ` +
     `${desktop.length} command Desktop, ${mobile.length} Mobile, ${handler.length} handler, ` +
-    `paritas ${hitung("sama")} sama / ${hitung("BEDA")} BEDA / ${hitung("BEDA publik")} BEDA publik / ` +
+    `paritas ${hitung("sama")} sama / ${hitung("BEDA")} BEDA / ${hitungBedaSuperadmin()} BEDA superadmin / ${hitung("BEDA publik")} BEDA publik / ` +
     `${hitung("konstanta, cek manual")} konstanta / ${hitung("tak terpetakan")} tak terpetakan`,
 );

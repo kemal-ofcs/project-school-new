@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import { AuthorizationError } from "@/lib/auth/permission-assertion";
+import { requireWebSession } from "@/lib/server/auth/authorize";
 import {
   ensureServerDatabaseInitialized,
   getServerDatabase,
@@ -13,11 +14,17 @@ import { daftarPerangkat } from "@/lib/services/perangkat";
 
 export const runtime = "nodejs";
 
-/** Daftar perangkat terdaftar (T-18). Superadmin, padanan `desktop_list_devices`. */
+/** Daftar perangkat terdaftar (T-18). Superadmin, tetap terbuka saat baca-saja (A2-43). */
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "settings.manage", true);
+    const actor = await requireWebSession(request);
+    if (!actor.isSuperadmin) {
+      throw new AuthorizationError(
+        "Hanya Superadmin yang dapat melihat daftar perangkat.",
+        403,
+      );
+    }
     await ensureServerDatabaseInitialized();
     return noStoreJson({ data: await daftarPerangkat(getServerDatabase()) });
   } catch (error) {

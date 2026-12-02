@@ -1068,7 +1068,7 @@ mod tests {
                  DROP TABLE hr_pelamar_berkas; DROP TABLE hr_pelatihan; DROP TABLE hr_pelatihan_peserta;
                  DELETE FROM role_permission WHERE permission_key LIKE 'hr.recruit.%' OR permission_key LIKE 'hr.training.%';
                  DELETE FROM app_permission WHERE permission_key LIKE 'hr.recruit.%' OR permission_key LIKE 'hr.training.%';
-                 DELETE FROM schema_migration WHERE version IN (72, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056);",
+                 DELETE FROM schema_migration WHERE version IN (72, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057);",
             )
             .expect("siapkan database v71");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -1265,6 +1265,8 @@ mod tests {
             permission_revision: 1,
             require_scan_photo: false,
             totp_enabled: false,
+            require_totp: false,
+            password_fingerprint: String::new(),
             require_scan_ip_allowlist: false,
             id_karyawan: None,
             login_at: None,

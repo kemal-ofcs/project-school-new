@@ -32,6 +32,7 @@ export interface KonfigurasiDatabaseCardProps {
   setTursoAllowInsecure: Dispatch<SetStateAction<boolean>>;
   tursoToken: string;
   setTursoToken: Dispatch<SetStateAction<string>>;
+  tursoTokenSaved: boolean;
   showTursoToken: boolean;
   setShowTursoToken: Dispatch<SetStateAction<boolean>>;
   tursoTestStatus: TursoConnectionStatus | null;
@@ -54,6 +55,7 @@ export function KonfigurasiDatabaseCard({
   setTursoAllowInsecure,
   tursoToken,
   setTursoToken,
+  tursoTokenSaved,
   showTursoToken,
   setShowTursoToken,
   tursoTestStatus,
@@ -208,7 +210,7 @@ export function KonfigurasiDatabaseCard({
                   value={tursoToken}
                   onChange={(e) => setTursoToken(e.target.value)}
                   placeholder={
-                    tursoUrl
+                    tursoTokenSaved
                       ? "•••••••••••••••• (Tersimpan aman di vault - kosongkan jika tidak ingin diubah)"
                       : "eyJhbGciOiJFZERTQ..."
                   }
@@ -223,7 +225,7 @@ export function KonfigurasiDatabaseCard({
                 </button>
               </div>
               <span className="text-[11px] font-normal text-slate-500">
-                {tursoUrl ? (
+                {tursoTokenSaved ? (
                   <span className="text-cyan-400">
                     Token otentikasi tersimpan aman di vault lokal. Biarkan
                     kosong jika tidak ingin mengganti token.

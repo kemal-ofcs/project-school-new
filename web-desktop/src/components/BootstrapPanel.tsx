@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { LicenseBootstrapField } from "@/components/license/LicenseBootstrapField";
@@ -85,6 +86,7 @@ export function BootstrapPanel({
   const [check, setCheck] = useState<DatabaseCheckResult | null>(null);
   const [editingDatabase, setEditingDatabase] = useState(false);
   const [forceProceed, setForceProceed] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   const needsCredentials = !status.configured || editingDatabase;
   const summary = check ? summarizeDatabaseCheck(check) : null;
@@ -163,6 +165,8 @@ export function BootstrapPanel({
   };
 
   const handleUseExisting = async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setLinking(true);
     setFeedback("");
     try {
@@ -175,12 +179,14 @@ export function BootstrapPanel({
           : "Database tidak dapat digunakan.",
       );
     } finally {
+      isSubmittingRef.current = false;
       setLinking(false);
     }
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (isSubmittingRef.current) return;
     if (!provisioningUnlocked) {
       setFeedback(
         "Periksa database terlebih dahulu sebelum membuat Superadmin.",
@@ -191,6 +197,7 @@ export function BootstrapPanel({
       setFeedback("Konfirmasi password tidak sama.");
       return;
     }
+    isSubmittingRef.current = true;
     setSubmitting(true);
     setFeedback("");
     try {
@@ -201,10 +208,12 @@ export function BootstrapPanel({
         email,
         noHp,
         password,
-        databaseUrl: needsCredentials ? databaseUrl : undefined,
-        authToken: needsCredentials ? authToken : undefined,
+        databaseUrl:
+          needsCredentials && needsEndpoint ? databaseUrl : undefined,
+        authToken: needsCredentials && needsEndpoint ? authToken : undefined,
         provider: needsCredentials ? provider : undefined,
-        allowInsecureTransport: needsCredentials ? allowInsecure : undefined,
+        allowInsecureTransport:
+          needsCredentials && needsEndpoint ? allowInsecure : undefined,
         license,
       });
       setPassword("");
@@ -225,6 +234,7 @@ export function BootstrapPanel({
           : "Bootstrap Superadmin tidak dapat diproses.",
       );
     } finally {
+      isSubmittingRef.current = false;
       setSubmitting(false);
     }
   };

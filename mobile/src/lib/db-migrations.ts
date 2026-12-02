@@ -3,6 +3,7 @@ import { BRANDING } from "@/lib/constants/branding";
 import {
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_CATALOG,
+  SUPERADMIN_ONLY_PERMISSIONS,
 } from "@/lib/rbac/catalog";
 import { AKUN_BAWAAN, SEED_AKUN_SQL } from "@/lib/validations/accounting";
 import {
@@ -4554,6 +4555,250 @@ export async function runDatabaseMigrations(client: Client) {
           VALUES (?, 'hris-transfer-lapor-reimburse', ?);`,
     args: [HRIS_TRANSFER_MIGRATION_VERSION, now],
   });
+
+  // A2-19: pastikan role non-Superadmin tidak lagi memegang izin khusus
+  // Superadmin yang sempat tersimpan lewat `turso.rs::create_role` versi lama.
+  const superadminKeys = [...SUPERADMIN_ONLY_PERMISSIONS];
+  await client.execute({
+    sql: `UPDATE role_permission
+          SET is_allowed = 0, updated_at = datetime('now'), updated_by = 'migration'
+          WHERE role_id IN (SELECT id FROM app_role WHERE is_superadmin = 0)
+            AND permission_key IN (${superadminKeys.map(() => "?").join(", ")});`,
+    args: superadminKeys,
+  });
+
+  // A2-32: pasang trigger pelindung `jejak_mutasi` (append-only) dan trigger
+  // pencatat `jejak_mutasi` pada tabel keamanan/HRIS inti di jalur Web juga,
+  // sehingga deployment Web-only tetap memiliki jejak audit & proteksi log.
+  await ensureWebSecurityTriggers(client);
+}
+
+const WEB_JEJAK_SPECS: readonly (readonly [
+  table: string,
+  entity: string,
+  salin: readonly string[],
+  pemicu: readonly string[],
+])[] = [
+  ["setting_gex_system", "key", ["key", "value"], []],
+  [
+    "master_operator",
+    "id",
+    [
+      "id",
+      "kode_operator",
+      "nama_operator",
+      "username",
+      "role",
+      "role_id",
+      "email",
+      "no_hp",
+      "totp_enabled",
+      "status",
+    ],
+    ["password_hash", "totp_secret", "totp_recovery_codes"],
+  ],
+  [
+    "app_role",
+    "id",
+    [
+      "id",
+      "role_key",
+      "nama_role",
+      "is_superadmin",
+      "status",
+      "require_totp",
+      "require_scan_photo",
+      "require_scan_ip_allowlist",
+    ],
+    [],
+  ],
+  [
+    "role_permission",
+    "permission_key",
+    ["role_id", "permission_key", "is_allowed", "updated_at", "updated_by"],
+    [],
+  ],
+  [
+    "perangkat_terdaftar",
+    "kode_perangkat",
+    [
+      "kode_perangkat",
+      "nama",
+      "platform",
+      "dicabut_pada",
+      "dicabut_oleh",
+      "alasan_cabut",
+    ],
+    [],
+  ],
+  [
+    "hr_sp",
+    "id_sp",
+    [
+      "id_sp",
+      "id_karyawan",
+      "tingkat",
+      "tanggal",
+      "berlaku_sampai",
+      "nomor",
+      "dicatat_oleh",
+      "diubah_oleh",
+      "dicabut_oleh",
+      "dicabut_pada",
+      "alasan_cabut",
+    ],
+    [],
+  ],
+  [
+    "hr_keluar",
+    "id_keluar",
+    [
+      "id_keluar",
+      "id_karyawan",
+      "id_alasan",
+      "tanggal_terakhir",
+      "upah_pokok",
+      "tunjangan_tetap",
+      "dicatat_oleh",
+      "berlaku_oleh",
+      "berlaku_pada",
+      "dibatalkan_oleh",
+      "dibatalkan_pada",
+      "alasan_batal",
+    ],
+    [],
+  ],
+  [
+    "hr_kinerja_penilaian",
+    "id_penilaian",
+    [
+      "id_penilaian",
+      "id_karyawan",
+      "periode_kunci",
+      "id_template",
+      "kelompok",
+      "penilai_oleh",
+      "dibuat_oleh",
+      "updated_at",
+    ],
+    [],
+  ],
+  [
+    "hr_kinerja_keputusan",
+    "id_keputusan",
+    [
+      "id_keputusan",
+      "id_penilaian",
+      "urut",
+      "jenis",
+      "nilai_akhir",
+      "predikat",
+      "oleh",
+      "alasan",
+    ],
+    [],
+  ],
+  [
+    "hr_reimburse",
+    "id_klaim",
+    [
+      "id_klaim",
+      "id_karyawan",
+      "id_jenis",
+      "tanggal",
+      "nominal",
+      "keperluan",
+      "diajukan_oleh",
+    ],
+    [],
+  ],
+  [
+    "hr_reimburse_keputusan",
+    "id_keputusan",
+    [
+      "id_keputusan",
+      "id_klaim",
+      "aksi",
+      "nominal_disetujui",
+      "alasan",
+      "diputus_oleh",
+    ],
+    [],
+  ],
+  [
+    "hr_reimburse_bayar",
+    "id_bayar",
+    [
+      "id_bayar",
+      "jenis",
+      "id_ref",
+      "id_karyawan",
+      "tanggal",
+      "total",
+      "dicatat_oleh",
+    ],
+    [],
+  ],
+  [
+    "pmb_pendaftar",
+    "id_pendaftar",
+    [
+      "id_pendaftar",
+      "nomor_pendaftaran",
+      "status",
+      "diverifikasi_oleh",
+      "id_siswa",
+      "biaya_tagihan",
+      "batas_bayar",
+      "dibayar_jumlah",
+      "dibayar_tanggal",
+      "dibayar_metode",
+      "dibayar_dicatat_oleh",
+      "dibayar_dicatat_at",
+      "pembayaran_batal_catatan",
+    ],
+    [],
+  ],
+];
+
+async function ensureWebSecurityTriggers(client: Client) {
+  const statements: string[] = [
+    "DROP TRIGGER IF EXISTS trg_append_only_jejak_mutasi_upd;",
+    `CREATE TRIGGER trg_append_only_jejak_mutasi_upd
+     BEFORE UPDATE ON jejak_mutasi
+     BEGIN
+       SELECT RAISE(ABORT, 'APPEND_ONLY: baris jejak_mutasi tidak boleh diubah.');
+     END;`,
+    "DROP TRIGGER IF EXISTS trg_append_only_jejak_mutasi_del;",
+    `CREATE TRIGGER trg_append_only_jejak_mutasi_del
+     BEFORE DELETE ON jejak_mutasi
+     BEGIN
+       SELECT RAISE(ABORT, 'APPEND_ONLY: baris jejak_mutasi tidak boleh dihapus.');
+     END;`,
+  ];
+  for (const [table, entity, salin, pemicu] of WEB_JEJAK_SPECS) {
+    const semua = [...salin, ...pemicu];
+    const berubah = semua.map((c) => `OLD.${c} IS NOT NEW.${c}`).join(" OR ");
+    const lama = `json_object(${salin.map((c) => `'${c}', OLD.${c}`).join(", ")})`;
+    statements.push(
+      `DROP TRIGGER IF EXISTS trg_jejak_${table}_upd;`,
+      `CREATE TRIGGER trg_jejak_${table}_upd
+       AFTER UPDATE ON ${table}
+       WHEN (${berubah})
+       BEGIN
+         INSERT INTO jejak_mutasi (table_name, entity_key, aksi, nilai_lama, dicatat_pada)
+         VALUES ('${table}', CAST(OLD.${entity} AS TEXT), 'UPDATE', ${lama}, datetime('now'));
+       END;`,
+      `DROP TRIGGER IF EXISTS trg_jejak_${table}_del;`,
+      `CREATE TRIGGER trg_jejak_${table}_del
+       AFTER DELETE ON ${table}
+       BEGIN
+         INSERT INTO jejak_mutasi (table_name, entity_key, aksi, nilai_lama, dicatat_pada)
+         VALUES ('${table}', CAST(OLD.${entity} AS TEXT), 'DELETE', ${lama}, datetime('now'));
+       END;`,
+    );
+  }
+  await client.batch(statements, "write");
 }
 
 /** Cermin `KOREKSI_PAJAK_SQL` di `payroll_seed.rs` (v67). */

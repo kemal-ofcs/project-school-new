@@ -223,14 +223,21 @@ export default function SistemInfrastrukturPage() {
           allowInsecureTransport: tursoAllowInsecure,
         },
       );
-      if (tursoToken.trim().length > 0) setTursoTokenSaved(true);
+      const nextTokenSaved = needsEndpoint
+        ? tursoToken.trim().length > 0
+          ? true
+          : tursoTokenSaved
+        : false;
+      setTursoTokenSaved(nextTokenSaved);
+      setTursoToken("");
+      setShowTursoToken(false);
       triggerHaptic("success");
       setSaveMessage(
         `Konfigurasi ${describeProvider(tursoProvider).label} berhasil disimpan ke Vault!`,
       );
       const status = await testTursoConnection(
-        tursoUrl.trim(),
-        tursoToken.trim(),
+        needsEndpoint ? tursoUrl.trim() : undefined,
+        undefined,
         {
           provider: tursoProvider,
           allowInsecureTransport: tursoAllowInsecure,
@@ -256,9 +263,10 @@ export default function SistemInfrastrukturPage() {
     setTursoTesting(true);
     triggerHaptic("light");
     try {
+      const needsEndpoint = providerNeedsEndpoint(tursoProvider);
       const status = await testTursoConnection(
-        tursoUrl.trim() || undefined,
-        tursoToken.trim() || undefined,
+        needsEndpoint ? tursoUrl.trim() || undefined : undefined,
+        needsEndpoint ? tursoToken.trim() || undefined : undefined,
         {
           provider: tursoProvider,
           allowInsecureTransport: tursoAllowInsecure,
@@ -337,8 +345,8 @@ export default function SistemInfrastrukturPage() {
         {/* Profil instansi, nama aplikasi, logo & TTD ID Card */}
         {canManageCompanyProfile ? <CompanyProfileCard /> : null}
 
-        {/* Email Sistem: satu-satunya jalur pengiriman link Lupa Password. */}
-        {canManageAutoAlfa ? <MailSettingsCard /> : null}
+        {/* Email Sistem: satu-satunya jalur pengiriman link Lupa Password (khusus Superadmin). */}
+        {user?.isSuperadmin ? <MailSettingsCard /> : null}
 
         {/* Auto Generate Alfa (butuh izin settings.manage / alfa.trigger) */}
         {canSeeAutoAlfa ? (

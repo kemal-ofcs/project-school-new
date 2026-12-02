@@ -237,7 +237,11 @@ export function AppSidebar() {
   if (!user) return null;
 
   const groups = groupNavigation(
-    NAVIGATION.filter((item) => canAccessArea(user, item.area)),
+    // Pengaturan selalu tersedia bagi operator terautentikasi agar setiap akun
+    // bisa mengelola 2FA, kode pemulihan, ganti password, dan tema (A2-15).
+    NAVIGATION.filter(
+      (item) => item.area === "settings" || canAccessArea(user, item.area),
+    ),
   );
   const closeDrawer = () => setDrawerOpen(false);
 

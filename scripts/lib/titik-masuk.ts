@@ -236,7 +236,26 @@ export interface CommandRust {
   publik: string | null;
   /** Izin yang diminta: literal string, atau ungkapan aslinya bila konstanta. */
   izin: string[];
+  /** `true` bila command atau helper penjaganya menolak seluruh non-Superadmin. */
+  khususSuperadmin: boolean;
   terdaftar: boolean;
+}
+
+/**
+ * Apakah badan fungsi Rust menolak SELURUH non-Superadmin (bukan sekadar
+ * memeriksa apakah targetnya Superadmin seperti reset 2FA).
+ */
+function rustKhususSuperadmin(badanTopeng: string): boolean {
+  if (
+    /\b(wajib_superadmin|tolak_bukan_superadmin|tolak_pemulihan_bukan_superadmin)\s*\(/.test(
+      badanTopeng,
+    )
+  ) {
+    return true;
+  }
+  return /\bif\s+!\s*[a-z_][a-z0-9_]*\.is_superadmin\s*\{\s*return\s+Err\s*\(/.test(
+    badanTopeng,
+  );
 }
 
 function izinRust(badanAsli: string): string[] {
@@ -300,6 +319,7 @@ export function kumpulkanCommandRust(rootRepo: string): CommandRust[] {
         const publik = memanggil(f.badanTopeng, PENANDA_PUBLIK_RUST)
           ? (f.badanAsli.match(/akses_publik\s*\(\s*"([^"]*)"/)?.[1] ?? "")
           : null;
+        const rantai = [f, ...fungsi.filter((h) => dipanggil.includes(h.nama))];
         hasil.push({
           crate,
           berkas: relatif(rootRepo, berkas),
@@ -308,13 +328,10 @@ export function kumpulkanCommandRust(rootRepo: string): CommandRust[] {
           penjaga: dipanggil,
           publik,
           // Izin yang diminta helper lokal (`izin_lapor`) ikut dicatat.
-          izin: [
-            ...new Set(
-              [f, ...fungsi.filter((h) => dipanggil.includes(h.nama))].flatMap(
-                (x) => izinRust(x.badanAsli),
-              ),
-            ),
-          ],
+          izin: [...new Set(rantai.flatMap((x) => izinRust(x.badanAsli)))],
+          khususSuperadmin: rantai.some((x) =>
+            rustKhususSuperadmin(x.badanTopeng),
+          ),
           terdaftar: terdaftar.has(f.nama),
         });
       }
@@ -343,6 +360,8 @@ export interface HandlerRoute {
   penjaga: string[];
   publik: string | null;
   izin: string[];
+  /** `true` bila handler atau helper lokalnya memanggil `requireWebPermission(..., true)`. */
+  khususSuperadmin: boolean;
   asal: boolean;
   batasLaju: boolean;
 }
@@ -355,13 +374,68 @@ interface FungsiTs {
   badanTopeng: string;
 }
 
+/**
+ * Lompati anotasi tipe kembalian `: ReturnType` sesudah `)` parameter sampai `{`
+ * pembuka badan fungsi. Tanpa ini, tipe objek sebaris seperti
+ * `Promise<{ id: string }>` menghentikan pencarian di `{` miliknya sehingga
+ * badan fungsi tidak pernah terbaca.
+ */
+function awalBadanFungsiTs(topeng: string, mulaiParamTutup: number): number {
+  let j = mulaiParamTutup;
+  while (j < topeng.length && /\s/.test(topeng[j] ?? "")) j++;
+  if (topeng[j] !== ":") {
+    while (j < topeng.length && topeng[j] !== "{" && topeng[j] !== ";") j++;
+    return j;
+  }
+  j++;
+  let sudut = 0;
+  let kurung = 0;
+  let kurawal = 0;
+  let siku = 0;
+  while (j < topeng.length) {
+    const c = topeng[j];
+    if (c === "<") sudut++;
+    else if (c === ">" && sudut > 0) sudut--;
+    else if (c === "(") kurung++;
+    else if (c === ")" && kurung > 0) kurung--;
+    else if (c === "[") siku++;
+    else if (c === "]" && siku > 0) siku--;
+    else if (c === "{") {
+      if (sudut === 0 && kurung === 0 && kurawal === 0 && siku === 0) {
+        const sebelum = topeng.slice(mulaiParamTutup, j).trimEnd();
+        const akhir = sebelum[sebelum.length - 1];
+        if (
+          akhir !== ":" &&
+          akhir !== "|" &&
+          akhir !== "&" &&
+          !sebelum.endsWith("=>")
+        ) {
+          return j;
+        }
+      }
+      kurawal++;
+    } else if (c === "}" && kurawal > 0) kurawal--;
+    else if (
+      c === ";" &&
+      sudut === 0 &&
+      kurung === 0 &&
+      kurawal === 0 &&
+      siku === 0
+    ) {
+      return j;
+    }
+    j++;
+  }
+  return j;
+}
+
 function fungsiTs(sumber: string, topeng: string): FungsiTs[] {
   const hasil: FungsiTs[] = [];
   const pola =
     /(export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(?:<[^(]*>)?\s*\(/g;
   for (const m of topeng.matchAll(pola)) {
     const mulai = m.index ?? 0;
-    // Lewati daftar parameter dengan menghitung kurung biasa, baru cari `{`.
+    // Lewati daftar parameter dengan menghitung kurung biasa, lalu lewati return type.
     let j = mulai + m[0].length;
     let dalam = 1;
     while (j < topeng.length && dalam > 0) {
@@ -369,7 +443,7 @@ function fungsiTs(sumber: string, topeng: string): FungsiTs[] {
       else if (topeng[j] === ")") dalam--;
       j++;
     }
-    while (j < topeng.length && topeng[j] !== "{" && topeng[j] !== ";") j++;
+    j = awalBadanFungsiTs(topeng, j);
     if (topeng[j] !== "{") continue;
     const akhir = pasanganKurung(topeng, j);
     hasil.push({
@@ -381,6 +455,12 @@ function fungsiTs(sumber: string, topeng: string): FungsiTs[] {
     });
   }
   return hasil;
+}
+
+function tsKhususSuperadmin(badanAsli: string): boolean {
+  return /requireWebPermission\s*\(\s*\w+\s*,\s*(?:"[^"]*"|[\w.]+)\s*,\s*true\s*\)/.test(
+    badanAsli,
+  );
 }
 
 function izinTs(badanAsli: string): string[] {
@@ -430,6 +510,10 @@ export function kumpulkanRoute(rootRepo: string): HandlerRoute[] {
         const dipanggil = [...penjaga].filter((p) =>
           memanggil(f.badanTopeng, p),
         );
+        const rantai = [
+          f,
+          ...fungsi.filter((h) => !h.ekspor && dipanggil.includes(h.nama)),
+        ];
         hasil.push({
           situs: nama,
           berkas: relatif(rootRepo, berkas),
@@ -439,16 +523,8 @@ export function kumpulkanRoute(rootRepo: string): HandlerRoute[] {
           penjaga: dipanggil,
           publik,
           // Izin yang diminta helper lokal (`prepare`) ikut dicatat.
-          izin: [
-            ...new Set(
-              [
-                f,
-                ...fungsi.filter(
-                  (h) => !h.ekspor && dipanggil.includes(h.nama),
-                ),
-              ].flatMap((x) => izinTs(x.badanAsli)),
-            ),
-          ],
+          izin: [...new Set(rantai.flatMap((x) => izinTs(x.badanAsli)))],
+          khususSuperadmin: rantai.some((x) => tsKhususSuperadmin(x.badanAsli)),
           asal: /\b(assert|is)SameOriginMutation\s*\(/.test(f.badanTopeng),
           batasLaju: /\b\w*(RateLimit|LoginAttempt|Percobaan)\w*\s*\(/.test(
             f.badanTopeng,

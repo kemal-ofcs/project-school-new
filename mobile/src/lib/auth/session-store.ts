@@ -68,6 +68,8 @@ export async function readSessionRecord(
         m.role_id, r.role_key, r.nama_role, r.is_superadmin,
         COALESCE(r.require_scan_photo, 0) AS require_scan_photo,
         COALESCE(r.require_scan_ip_allowlist, 0) AS require_scan_ip_allowlist,
+        COALESCE(r.require_totp, 0) AS require_totp,
+        COALESCE(m.totp_enabled, 0) AS totp_enabled,
         COALESCE(m.id_karyawan, '') AS id_karyawan,
         s.created_at
       FROM app_session s
@@ -81,6 +83,12 @@ export async function readSessionRecord(
   });
   const row = result.rows[0];
   if (!row) return null;
+  if (
+    Number(row.require_totp ?? 0) === 1 &&
+    Number(row.totp_enabled ?? 0) !== 1
+  ) {
+    return null;
+  }
 
   const roleId = Number(row.role_id);
   const isSuperadmin = Number(row.is_superadmin) === 1;

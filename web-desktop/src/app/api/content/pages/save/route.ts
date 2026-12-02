@@ -18,7 +18,7 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "content.manage", true);
+    await requireWebPermission(request, "content.manage");
     await ensureServerDatabaseInitialized();
 
     // Batas 3 MB mengakomodasi data URL gambar latar hero terkompresi (~300 KB)

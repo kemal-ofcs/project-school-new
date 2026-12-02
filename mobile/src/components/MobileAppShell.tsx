@@ -56,6 +56,13 @@ export function MobileAppShell({
       window.dispatchEvent(
         new CustomEvent(SYNC_COMPLETED_EVENT, { detail: status }),
       );
+      if (status?.pushError) {
+        window.dispatchEvent(
+          new CustomEvent(SYNC_FAILED_EVENT, {
+            detail: { message: status.pushError, partial: true },
+          }),
+        );
+      }
     } catch (error) {
       window.dispatchEvent(
         new CustomEvent(SYNC_FAILED_EVENT, {

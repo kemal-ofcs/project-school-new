@@ -16,7 +16,7 @@ import { PEGAWAI_SQL } from "@/lib/validations/hris";
 /** Pola `role-admin.ts`: revisi naik satu, sesi Desktop/Mobile dimuat ulang. */
 const NAIKKAN_RBAC_REVISION_SQL = `INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', '2')
      ON CONFLICT(key) DO UPDATE SET
-       value = CAST(CAST(setting_gex_system.value AS INTEGER) + 1 AS TEXT);`;
+       value = CAST(CAST(COALESCE(setting_gex_system.value, '1') AS INTEGER) + 1 AS TEXT);`;
 
 export function validateOperatorDraft(draft: OperatorDraft) {
   const code = draft.kodeOperator.trim().toUpperCase();
@@ -332,7 +332,7 @@ export async function editOperator(
   validateOperatorDraft(draft);
   const target = await client.execute({
     sql: `
-      SELECT m.id, m.status, r.is_superadmin
+      SELECT m.id, m.status, m.role_id, r.is_superadmin
       FROM master_operator m JOIN app_role r ON r.id = m.role_id
       WHERE m.id = ? LIMIT 1;
     `,
@@ -414,15 +414,22 @@ export async function editOperator(
   const tautanBerubah =
     draft.idKaryawan !== undefined &&
     idKaryawan !== String(tersimpan.rows[0]?.id_karyawan ?? "");
+  // Perubahan status, role, tautan personil, atau password semuanya memengaruhi
+  // sesi perangkat Desktop/Mobile (`enforce_rbac_revision`, temuan A2-20).
+  const keamananBerubah =
+    tautanBerubah ||
+    draft.status !== String(target.rows[0]?.status ?? "") ||
+    draft.roleId !== Number(target.rows[0]?.role_id ?? 0) ||
+    Boolean(draft.password);
   await client.batch(
     [
       {
         sql: `UPDATE master_operator SET ${updates.join(", ")} WHERE id = ?;`,
         args,
       },
-      // Tautan personil ikut sesi Desktop/Mobile (`id_karyawan`, Q-53):
-      // revisi baru membuat perangkat memuat ulang sesi tanpa logout.
-      ...(tautanBerubah ? [{ sql: NAIKKAN_RBAC_REVISION_SQL, args: [] }] : []),
+      ...(keamananBerubah
+        ? [{ sql: NAIKKAN_RBAC_REVISION_SQL, args: [] }]
+        : []),
     ],
     "write",
   );
@@ -512,10 +519,20 @@ export async function removeOperator(
     );
   }
 
-  await client.execute({
-    sql: "DELETE FROM master_operator WHERE id = ?;",
-    args: [operatorId],
-  });
+  await client.batch(
+    [
+      {
+        sql: "UPDATE app_session SET revoked_at = ?, revoked_reason = 'operator-deleted' WHERE operator_id = ? AND revoked_at IS NULL;",
+        args: [new Date().toISOString(), operatorId],
+      },
+      {
+        sql: "DELETE FROM master_operator WHERE id = ?;",
+        args: [operatorId],
+      },
+      { sql: NAIKKAN_RBAC_REVISION_SQL, args: [] },
+    ],
+    "write",
+  );
   return { success: true };
 }
 

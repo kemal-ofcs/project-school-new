@@ -100,6 +100,7 @@ export function LivenessCapture({
   const startedAtRef = useRef(0);
   const watchStartedAtRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startingCameraRef = useRef(false);
 
   const onCompleteRef = useRef(onComplete);
   useEffect(() => {
@@ -127,6 +128,22 @@ export function LivenessCapture({
   // Pembersihan saat unmount SAJA. Menautkannya ke effect yang bergantung pada
   // state akan mematikan kamera WebView Android tepat setelah dibuka.
   useEffect(() => () => stopCamera(), [stopCamera]);
+
+  // Lepas kamera saat aplikasi pindah latar/tab disembunyikan (Aturan 14, A2-39).
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopCamera();
+        setPhase((prev) =>
+          prev === "done" || prev === "error" ? prev : "idle",
+        );
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [stopCamera]);
 
   const readCanvas = useCallback(() => {
     const video = videoRef.current;
@@ -194,21 +211,35 @@ export function LivenessCapture({
   }, [readCanvas]);
 
   const startCamera = useCallback(async () => {
+    if (startingCameraRef.current) return;
+    startingCameraRef.current = true;
     setMessage(null);
     if (!navigator.mediaDevices?.getUserMedia) {
+      startingCameraRef.current = false;
       setPhase("error");
       setMessage("Kamera tidak tersedia pada perangkat ini.");
       return;
     }
+    stopCamera();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: "user",
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: "user" },
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+          },
+        });
+      } catch {
+        // Fallback kamera standar untuk perangkat tanpa kamera depan atau
+        // constraint resolusi ideal yang ditolak WebView (temuan A2-39).
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: true,
+        });
+      }
       const video = videoRef.current;
       if (!video) {
         for (const track of stream.getTracks()) track.stop();
@@ -227,8 +258,10 @@ export function LivenessCapture({
       setMessage(
         "Izin kamera ditolak. Aktifkan izin kamera lalu coba lagi — verifikasi wajah wajib untuk memulihkan password.",
       );
+    } finally {
+      startingCameraRef.current = false;
     }
-  }, []);
+  }, [stopCamera]);
 
   // Gerbang penempatan wajah: menunggu sampai wajah benar-benar terdeteksi
   // sebelum instruksi diberikan, supaya frame gelap saat kamera masih menyetel

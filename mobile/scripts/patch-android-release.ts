@@ -369,7 +369,7 @@ if (existsSync(stringsXml)) {
   }
 }
 
-// ── 4b. Aktifkan WebView Debugging di MainActivity ─────────────────────────
+// ── 4b. Aktifkan WebView Debugging hanya pada build DEBUG (temuan A2-13) ───
 const mainActivityPath = join(
   akarMobile,
   "src-tauri/gen/android/app/src/main/java",
@@ -378,18 +378,26 @@ const mainActivityPath = join(
 );
 
 if (existsSync(mainActivityPath)) {
-  let isiActivity = readFileSync(mainActivityPath, "utf8");
+  const isiAwal = readFileSync(mainActivityPath, "utf8");
+  let isiActivity = isiAwal;
+  if (!isiActivity.includes("import android.webkit.WebView")) {
+    isiActivity = isiActivity.replace(
+      "import android.os.Bundle",
+      "import android.os.Bundle\nimport android.webkit.WebView",
+    );
+  }
   if (!isiActivity.includes("setWebContentsDebuggingEnabled")) {
-    if (!isiActivity.includes("import android.webkit.WebView")) {
-      isiActivity = isiActivity.replace(
-        "import android.os.Bundle",
-        "import android.os.Bundle\nimport android.webkit.WebView",
-      );
-    }
     isiActivity = isiActivity.replace(
       "super.onCreate(savedInstanceState)",
-      "super.onCreate(savedInstanceState)\n    WebView.setWebContentsDebuggingEnabled(true)",
+      "super.onCreate(savedInstanceState)\n    if (BuildConfig.DEBUG) {\n      WebView.setWebContentsDebuggingEnabled(true)\n    }",
     );
+  } else if (!isiActivity.includes("BuildConfig.DEBUG")) {
+    isiActivity = isiActivity.replace(
+      /^[ \t]*WebView\.setWebContentsDebuggingEnabled\(true\)/m,
+      "    if (BuildConfig.DEBUG) {\n      WebView.setWebContentsDebuggingEnabled(true)\n    }",
+    );
+  }
+  if (isiActivity !== isiAwal) {
     writeFileSync(mainActivityPath, isiActivity);
     berubah = true;
   }

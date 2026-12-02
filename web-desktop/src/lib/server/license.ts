@@ -556,7 +556,13 @@ export async function loadLicenseContext(
     instanceCode: row.instanceId ? instanceCodeFromId(row.instanceId) : "",
     today: row.today,
   };
-  cachedContext = { at: now, client, value };
+  // Jangan cache konteks yang belum memiliki `instanceCode` (misalnya pembacaan
+  // publik `createInstance: false` sebelum pemasangan awal), supaya pemanggilan
+  // berikutnya yang boleh membuat `web_instance_id` tidak terhalang cache 30 dtk
+  // (temuan A2-43).
+  if (value.instanceCode) {
+    cachedContext = { at: now, client, value };
+  }
   return value;
 }
 

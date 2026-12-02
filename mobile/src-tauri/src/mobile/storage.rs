@@ -2962,13 +2962,25 @@ pub fn record_failed_login(path: &Path, identifier: &str) -> Result<Option<i64>,
                 identifier_hash, failed_attempts, locked_until, last_attempt_at
             ) VALUES (?, 1, NULL, ?)
             ON CONFLICT(identifier_hash) DO UPDATE SET
-                failed_attempts = desktop_login_rate_limit.failed_attempts + 1,
+                failed_attempts = CASE
+                    WHEN COALESCE(desktop_login_rate_limit.locked_until, 0) > ?
+                        THEN desktop_login_rate_limit.failed_attempts + 1
+                    WHEN desktop_login_rate_limit.last_attempt_at + 300 <= ? THEN 1
+                    ELSE desktop_login_rate_limit.failed_attempts + 1
+                END,
                 locked_until = CASE
-                    WHEN desktop_login_rate_limit.failed_attempts + 1 >= 5 THEN ? + 120
-                    ELSE desktop_login_rate_limit.locked_until
+                    WHEN COALESCE(desktop_login_rate_limit.locked_until, 0) > ?
+                        THEN desktop_login_rate_limit.locked_until
+                    WHEN (
+                        CASE
+                            WHEN desktop_login_rate_limit.last_attempt_at + 300 <= ? THEN 1
+                            ELSE desktop_login_rate_limit.failed_attempts + 1
+                        END
+                    ) >= 5 THEN ? + 120
+                    ELSE NULL
                 END,
                 last_attempt_at = excluded.last_attempt_at;"#,
-            params![identifier_hash, now, now],
+            params![identifier_hash, now, now, now, now, now, now],
         )
         .map_err(|_| CommandError::internal())?;
     login_lock_remaining(path, identifier)

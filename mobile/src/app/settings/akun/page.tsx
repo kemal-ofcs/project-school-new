@@ -21,6 +21,10 @@ export default function AkunKeamananPage() {
     }
   }, [authLoading, isAuthenticated, router]);
 
+  if (authLoading || !isAuthenticated) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="flex flex-col gap-4">

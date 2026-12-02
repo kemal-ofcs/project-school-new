@@ -190,7 +190,7 @@ export async function editRole(
   await client.execute(
     `INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', '2')
      ON CONFLICT(key) DO UPDATE SET
-       value = CAST(CAST(setting_gex_system.value AS INTEGER) + 1 AS TEXT);`,
+       value = CAST(CAST(COALESCE(setting_gex_system.value, '1') AS INTEGER) + 1 AS TEXT);`,
   );
   await revokeRoleSessions(client, roleId, "role-updated");
   return { success: true };
@@ -318,10 +318,11 @@ export async function replaceRolePermissions(
 
   statements.push({
     sql: `
-      INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+      INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', '2')
+      ON CONFLICT(key) DO UPDATE SET
+        value = CAST(CAST(COALESCE(setting_gex_system.value, '1') AS INTEGER) + 1 AS TEXT);
     `,
-    args: [String(revision)],
+    args: [],
   });
   await client.batch(statements, "write");
   await revokeRoleSessions(client, roleId, "role-permissions-updated");

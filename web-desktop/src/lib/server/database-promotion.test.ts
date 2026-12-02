@@ -115,6 +115,28 @@ describe("deteksi tabrakan nilai unik", () => {
       "username",
     ]);
   });
+
+  test("baris PK TEXT yang sama tetapi disunting bukan tabrakan palsu (A2-37)", () => {
+    const tabel = spec({
+      table: "master_data",
+      primaryKey: "id_unik",
+      uniqueColumns: ["kode_karyawan"],
+    });
+    expect(
+      detectUniqueCollisions(
+        tabel,
+        [{ id_unik: "emp-1", kode_karyawan: "K-001", nama: "Lama" }],
+        [{ id_unik: "emp-1", kode_karyawan: "K-001", nama: "Baru" }],
+      ),
+    ).toHaveLength(0);
+    expect(
+      detectUniqueCollisions(
+        tabel,
+        [{ id_unik: "emp-1", kode_karyawan: "K-001", nama: "Satu" }],
+        [{ id_unik: "emp-2", kode_karyawan: "K-001", nama: "Dua" }],
+      ),
+    ).toHaveLength(1);
+  });
 });
 
 describe("pemetaan ulang kunci AUTOINCREMENT", () => {

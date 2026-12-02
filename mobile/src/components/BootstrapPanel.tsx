@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { LicenseBootstrapField } from "@/components/license/LicenseBootstrapField";
@@ -85,6 +86,7 @@ export function BootstrapPanel({
   const [check, setCheck] = useState<DatabaseCheckResult | null>(null);
   const [editingDatabase, setEditingDatabase] = useState(false);
   const [forceProceed, setForceProceed] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   const needsCredentials = !status.configured || editingDatabase;
   const summary = check ? summarizeDatabaseCheck(check) : null;
@@ -94,7 +96,7 @@ export function BootstrapPanel({
   );
 
   const inputClass =
-    "min-h-12 rounded-2xl border border-white/15 bg-slate-950 px-4 text-sm text-white focus:border-sky-400 focus:outline-none";
+    "bootstrap-form-input min-h-12 rounded-2xl border border-white/15 bg-slate-950 px-4 text-sm text-white focus:border-sky-400 focus:outline-none";
 
   const resetCheck = useCallback(() => {
     setCheck(null);
@@ -166,6 +168,8 @@ export function BootstrapPanel({
   };
 
   const handleUseExisting = async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setLinking(true);
     setFeedback("");
     try {
@@ -178,12 +182,14 @@ export function BootstrapPanel({
           : "Database tidak dapat digunakan.",
       );
     } finally {
+      isSubmittingRef.current = false;
       setLinking(false);
     }
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (isSubmittingRef.current) return;
     if (!provisioningUnlocked) {
       setFeedback(
         "Periksa database terlebih dahulu sebelum membuat Superadmin.",
@@ -194,6 +200,7 @@ export function BootstrapPanel({
       setFeedback("Konfirmasi password tidak sama.");
       return;
     }
+    isSubmittingRef.current = true;
     setSubmitting(true);
     setFeedback("");
     try {
@@ -204,10 +211,12 @@ export function BootstrapPanel({
         email,
         noHp,
         password,
-        databaseUrl: needsCredentials ? databaseUrl : undefined,
-        authToken: needsCredentials ? authToken : undefined,
+        databaseUrl:
+          needsCredentials && needsEndpoint ? databaseUrl : undefined,
+        authToken: needsCredentials && needsEndpoint ? authToken : undefined,
         provider: needsCredentials ? provider : undefined,
-        allowInsecureTransport: needsCredentials ? allowInsecure : undefined,
+        allowInsecureTransport:
+          needsCredentials && needsEndpoint ? allowInsecure : undefined,
         license,
       });
       setPassword("");
@@ -227,6 +236,7 @@ export function BootstrapPanel({
           : "Bootstrap Superadmin tidak dapat diproses.",
       );
     } finally {
+      isSubmittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -236,15 +246,15 @@ export function BootstrapPanel({
   // melewatinya.
   if (recoveryCodes) {
     return (
-      <main className="grid min-h-dvh place-items-center bg-slate-950 p-4 text-slate-100">
-        <section className="max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-3xl border border-amber-400/30 bg-slate-900 p-6 shadow-2xl">
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-300">
+      <main className="bootstrap-panel-root grid min-h-dvh place-items-center bg-slate-950 p-4 text-slate-100">
+        <section className="bootstrap-panel-card max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-3xl border border-amber-400/30 bg-slate-900 p-6 shadow-2xl">
+          <p className="bootstrap-recovery-eyebrow text-xs font-black uppercase tracking-[0.18em] text-amber-300">
             Simpan kode pemulihan
           </p>
-          <h1 className="mt-2 text-xl font-black text-white">
+          <h1 className="bootstrap-recovery-title mt-2 text-xl font-black text-white">
             Salin atau catat sekarang
           </h1>
-          <p className="mt-2 text-xs leading-5 text-slate-400">
+          <p className="bootstrap-recovery-desc mt-2 text-xs leading-5 text-slate-400">
             Akun Superadmin tidak punya siapa pun di atasnya untuk menyetujui
             pemulihan. Kode ini jalan masuk terakhir bila passwordnya terlupa —
             terutama pada pemasangan tanpa internet.
@@ -253,13 +263,13 @@ export function BootstrapPanel({
             {recoveryCodes.map((code) => (
               <li
                 key={code}
-                className="select-all rounded-xl border border-amber-400/25 bg-amber-400/10 px-2 py-2 text-center font-mono text-xs font-black tracking-wider text-amber-100"
+                className="bootstrap-recovery-code select-all rounded-xl border border-amber-400/25 bg-amber-400/10 px-2 py-2 text-center font-mono text-xs font-black tracking-wider text-amber-100"
               >
                 {code}
               </li>
             ))}
           </ul>
-          <p className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-[11px] font-bold leading-4 text-rose-200">
+          <p className="bootstrap-recovery-warning mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-[11px] font-bold leading-4 text-rose-200">
             Tidak tersimpan dalam bentuk aslinya dan tidak dapat ditampilkan
             ulang. Setiap kode berlaku sekali. Simpan di tempat yang berbeda
             dari perangkat ini.
@@ -267,7 +277,7 @@ export function BootstrapPanel({
           <button
             type="button"
             onClick={onCompleted}
-            className="mt-4 min-h-11 w-full rounded-xl bg-amber-400 text-xs font-black text-slate-950 active:scale-95 transition"
+            className="bootstrap-recovery-submit mt-4 min-h-11 w-full rounded-xl bg-amber-400 text-xs font-black text-slate-950 active:scale-95 transition"
           >
             Saya sudah menyimpannya, lanjutkan
           </button>
@@ -277,20 +287,20 @@ export function BootstrapPanel({
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-slate-950 p-4 text-slate-100">
-      <section className="max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-3xl border border-sky-400/20 bg-slate-900 p-6 shadow-2xl">
-        <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-300">
+    <main className="bootstrap-panel-root grid min-h-dvh place-items-center bg-slate-950 p-4 text-slate-100">
+      <section className="bootstrap-panel-card max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-3xl border border-sky-400/20 bg-slate-900 p-6 shadow-2xl">
+        <p className="bootstrap-panel-eyebrow text-xs font-black uppercase tracking-[0.18em] text-sky-300">
           Provisioning satu kali
         </p>
-        <h1 className="mt-2 text-xl font-black text-white">
+        <h1 className="bootstrap-panel-title mt-2 text-xl font-black text-white">
           Cek database, lalu buat Superadmin
         </h1>
-        <p className="mt-2 text-xs leading-5 text-slate-400">
+        <p className="bootstrap-panel-desc mt-2 text-xs leading-5 text-slate-400">
           Database diperiksa lebih dulu agar salah input URL tertahan, dan agar
           terlihat apakah Superadmin sudah pernah dibuat di sana.
         </p>
         {status.configured && !status.reachable ? (
-          <div className="mt-4 rounded-xl border border-amber-400/30 bg-amber-950/40 p-3 text-xs leading-5 text-amber-100">
+          <div className="bootstrap-alert-warning mt-4 rounded-xl border border-amber-400/30 bg-amber-950/40 p-3 text-xs leading-5 text-amber-100">
             <span className="font-bold">
               Database cloud tersimpan tidak dapat dihubungi.
             </span>{" "}
@@ -300,7 +310,7 @@ export function BootstrapPanel({
         ) : null}
         {status.configured ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <p className="min-w-0 flex-1 truncate rounded-xl bg-slate-950 px-3 py-2 font-mono text-xs text-sky-200">
+            <p className="bootstrap-server-origin min-w-0 flex-1 truncate rounded-xl bg-slate-950 px-3 py-2 font-mono text-xs text-sky-200">
               {status.serverOrigin}
             </p>
             <button
@@ -309,14 +319,14 @@ export function BootstrapPanel({
                 setEditingDatabase((value) => !value);
                 resetCheck();
               }}
-              className="min-h-10 rounded-xl border border-white/15 px-3 text-xs font-bold text-slate-300"
+              className="bootstrap-btn-toggle min-h-10 rounded-xl border border-white/15 px-3 text-xs font-bold text-slate-300"
             >
               {editingDatabase ? "Batal ganti" : "Ganti database"}
             </button>
           </div>
         ) : null}
         {feedback ? (
-          <div className="mt-4 rounded-xl border border-rose-500/30 bg-rose-950/50 p-3 text-xs text-rose-200">
+          <div className="bootstrap-alert-error mt-4 rounded-xl border border-rose-500/30 bg-rose-950/50 p-3 text-xs text-rose-200">
             {feedback}
           </div>
         ) : null}
@@ -325,17 +335,17 @@ export function BootstrapPanel({
           {needsCredentials ? (
             <>
               <fieldset className="grid gap-2">
-                <legend className="text-xs font-bold text-slate-300">
+                <legend className="bootstrap-panel-legend text-xs font-bold text-slate-300">
                   Jenis database
                 </legend>
                 <div className="grid gap-2">
                   {DATABASE_PROVIDER_OPTIONS.map((option) => (
                     <label
                       key={option.value}
-                      className={`grid min-w-0 cursor-pointer gap-1 rounded-2xl border p-3 text-xs leading-4 transition ${
+                      className={`bootstrap-provider-option grid min-w-0 cursor-pointer gap-1 rounded-2xl border p-3 text-xs leading-4 transition ${
                         provider === option.value
-                          ? "border-sky-400/60 bg-sky-400/10 text-sky-100"
-                          : "border-white/10 bg-slate-950/60 text-slate-400"
+                          ? "bootstrap-provider-active border-sky-400/60 bg-sky-400/10 text-sky-100"
+                          : "bootstrap-provider-inactive border-white/10 bg-slate-950/60 text-slate-400"
                       }`}
                     >
                       <span className="flex items-center gap-2 font-black">
@@ -362,7 +372,7 @@ export function BootstrapPanel({
               </fieldset>
               {needsEndpoint ? (
                 <>
-                  <label className="grid gap-1.5 text-xs font-bold text-slate-300">
+                  <label className="bootstrap-form-label grid gap-1.5 text-xs font-bold text-slate-300">
                     {provider === "turso"
                       ? "URL database Turso"
                       : "Alamat server database"}
@@ -383,7 +393,7 @@ export function BootstrapPanel({
                       </span>
                     ) : null}
                   </label>
-                  <label className="grid gap-1.5 text-xs font-bold text-slate-300">
+                  <label className="bootstrap-form-label grid gap-1.5 text-xs font-bold text-slate-300">
                     {endpoint.tokenRequired
                       ? "Auth Token"
                       : "Auth Token (opsional)"}
@@ -401,7 +411,7 @@ export function BootstrapPanel({
                   </label>
                 </>
               ) : (
-                <p className="rounded-2xl border border-sky-400/30 bg-sky-400/5 p-3 text-[11px] font-bold leading-4 text-sky-100">
+                <p className="bootstrap-info-box rounded-2xl border border-sky-400/30 bg-sky-400/5 p-3 text-[11px] font-bold leading-4 text-sky-100">
                   Data disimpan pada berkas SQLite di perangkat ini. Tidak ada
                   alamat server maupun Auth Token yang perlu diisi, dan aplikasi
                   berjalan penuh tanpa internet.
@@ -409,7 +419,7 @@ export function BootstrapPanel({
               )}
               {provider === "self_hosted" &&
               endpoint.issue?.code === "INSECURE_PUBLIC" ? (
-                <label className="flex items-start gap-2 rounded-2xl border border-rose-500/30 bg-rose-950/40 p-3 text-[11px] font-bold leading-4 text-rose-100">
+                <label className="bootstrap-alert-error flex items-start gap-2 rounded-2xl border border-rose-500/30 bg-rose-950/40 p-3 text-[11px] font-bold leading-4 text-rose-100">
                   <input
                     type="checkbox"
                     checked={allowInsecure}
@@ -430,7 +440,7 @@ export function BootstrapPanel({
             type="button"
             onClick={handleCheck}
             disabled={checking || linking || submitting || !credentialsReady}
-            className="min-h-12 rounded-2xl border border-sky-400/40 bg-sky-400/10 px-4 text-sm font-black text-sky-200 disabled:opacity-50"
+            className="bootstrap-btn-check min-h-12 rounded-2xl border border-sky-400/40 bg-sky-400/10 px-4 text-sm font-black text-sky-200 disabled:opacity-50"
           >
             {checking ? "Memeriksa database..." : "Cek database"}
           </button>
@@ -438,7 +448,7 @@ export function BootstrapPanel({
 
         {summary ? (
           <div
-            className={`mt-4 rounded-2xl border p-4 text-xs ${TONE_CARD[summary.tone]}`}
+            className={`bootstrap-summary-card mt-4 rounded-2xl border p-4 text-xs ${TONE_CARD[summary.tone]}`}
           >
             <div className="flex items-start gap-2">
               <span
@@ -469,7 +479,7 @@ export function BootstrapPanel({
                 type="button"
                 onClick={() => void handleUseExisting()}
                 disabled={linking}
-                className="mt-4 min-h-12 w-full rounded-2xl bg-emerald-400 px-4 text-sm font-black text-emerald-950 disabled:opacity-50"
+                className="bootstrap-btn-use-existing mt-4 min-h-12 w-full rounded-2xl bg-emerald-400 px-4 text-sm font-black text-emerald-950 disabled:opacity-50"
               >
                 {linking
                   ? "Menyimpan konfigurasi..."
@@ -477,7 +487,7 @@ export function BootstrapPanel({
               </button>
             ) : null}
             {summary.requiresConfirmation ? (
-              <label className="mt-4 flex items-start gap-2 rounded-xl border border-white/15 bg-slate-950/50 p-3 text-[11px] font-bold leading-4">
+              <label className="bootstrap-alert-error mt-4 flex items-start gap-2 rounded-xl border border-white/15 bg-slate-950/50 p-3 text-[11px] font-bold leading-4">
                 <input
                   type="checkbox"
                   checked={forceProceed}
@@ -493,15 +503,15 @@ export function BootstrapPanel({
 
         {provisioningUnlocked ? (
           <form onSubmit={submit} className="mt-5 grid gap-4">
-            <label className="grid gap-1.5 text-xs font-bold text-slate-300">
+            <label className="bootstrap-form-label grid gap-1.5 text-xs font-bold text-slate-300">
               Kode Superadmin
               <input
                 value="SPD001"
                 readOnly
-                className={`${inputClass} opacity-70`}
+                className="bootstrap-input-readonly min-h-12 rounded-2xl border border-white/15 bg-slate-950 px-4 text-sm text-white opacity-70"
               />
             </label>
-            <label className="grid gap-1.5 text-xs font-bold text-slate-300">
+            <label className="bootstrap-form-label grid gap-1.5 text-xs font-bold text-slate-300">
               Nama lengkap
               <input
                 required
@@ -513,7 +523,7 @@ export function BootstrapPanel({
                 className={inputClass}
               />
             </label>
-            <label className="grid gap-1.5 text-xs font-bold text-slate-300">
+            <label className="bootstrap-form-label grid gap-1.5 text-xs font-bold text-slate-300">
               Username
               <input
                 required
@@ -529,7 +539,7 @@ export function BootstrapPanel({
             {/* Kontak Superadmin wajib: akun pertama aplikasi ini tidak punya
                 Admin lain yang bisa memulihkannya, hanya email pada alur Lupa
                 Password. */}
-            <label className="grid gap-1.5 text-xs font-bold text-slate-300">
+            <label className="bootstrap-form-label grid gap-1.5 text-xs font-bold text-slate-300">
               Email
               <input
                 required
@@ -542,7 +552,7 @@ export function BootstrapPanel({
                 className={inputClass}
               />
             </label>
-            <label className="grid gap-1.5 text-xs font-bold text-slate-300">
+            <label className="bootstrap-form-label grid gap-1.5 text-xs font-bold text-slate-300">
               Nomor HP
               <input
                 required
@@ -557,7 +567,7 @@ export function BootstrapPanel({
               />
             </label>
             <LicenseBootstrapField value={license} onChange={setLicense} />
-            <label className="grid gap-1.5 text-xs font-bold text-slate-300">
+            <label className="bootstrap-form-label grid gap-1.5 text-xs font-bold text-slate-300">
               Password kuat
               <input
                 required
@@ -573,7 +583,7 @@ export function BootstrapPanel({
                 Gunakan huruf besar, kecil, angka, simbol, minimal 12 karakter.
               </span>
             </label>
-            <label className="grid gap-1.5 text-xs font-bold text-slate-300">
+            <label className="bootstrap-form-label grid gap-1.5 text-xs font-bold text-slate-300">
               Ulangi password
               <input
                 required
@@ -589,13 +599,13 @@ export function BootstrapPanel({
             <button
               type="submit"
               disabled={submitting}
-              className="min-h-12 rounded-2xl bg-sky-700 px-4 text-sm font-black text-on-accent disabled:opacity-50"
+              className="bootstrap-btn-submit min-h-12 rounded-2xl bg-sky-700 px-4 text-sm font-black text-on-accent disabled:opacity-50"
             >
               {submitting ? "Mengamankan database..." : "Aktifkan Superadmin"}
             </button>
           </form>
         ) : (
-          <p className="mt-5 rounded-2xl border border-white/10 bg-slate-950/60 p-4 text-xs leading-5 text-slate-400">
+          <p className="bootstrap-hint-box mt-5 rounded-2xl border border-white/10 bg-slate-950/60 p-4 text-xs leading-5 text-slate-400">
             Form pembuatan Superadmin terbuka setelah database berhasil
             diperiksa dan dinyatakan siap.
           </p>
@@ -604,7 +614,7 @@ export function BootstrapPanel({
           <button
             type="button"
             onClick={onCancel}
-            className="mt-4 min-h-11 w-full rounded-2xl border border-white/15 px-4 text-xs font-bold text-slate-300 hover:border-sky-400/40 hover:text-sky-200"
+            className="bootstrap-btn-cancel mt-4 min-h-11 w-full rounded-2xl border border-white/15 px-4 text-xs font-bold text-slate-300 hover:border-sky-400/40 hover:text-sky-200"
           >
             Kembali ke layar login
           </button>

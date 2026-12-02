@@ -16,6 +16,7 @@ import {
   purgePasswordResetHistory,
   type ResetApprovalResult,
 } from "@/lib/gateways/password-reset-history";
+import { useDebounce } from "@/lib/hooks/useDebounce";
 import {
   RESET_HISTORY_STATUS_HINT,
   RESET_HISTORY_STATUSES,
@@ -85,6 +86,8 @@ export default function RiwayatResetPasswordMobilePage() {
 
   const [entries, setEntries] = useState<ResetHistoryEntry[]>([]);
   const [status, setStatus] = useState<StatusFilter>("SEMUA");
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, 300);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
@@ -119,7 +122,12 @@ export default function RiwayatResetPasswordMobilePage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setEntries(await getPasswordResetHistory({ status }));
+      setEntries(
+        await getPasswordResetHistory({
+          status,
+          search: debouncedSearch.trim() || undefined,
+        }),
+      );
     } catch (error) {
       setMessage({
         tone: "error",
@@ -131,7 +139,7 @@ export default function RiwayatResetPasswordMobilePage() {
     } finally {
       setLoading(false);
     }
-  }, [status]);
+  }, [status, debouncedSearch]);
 
   useEffect(() => {
     if (authLoading || !isAuthenticated || !canView) return;
@@ -243,6 +251,10 @@ export default function RiwayatResetPasswordMobilePage() {
     }
   };
 
+  if (authLoading || !isAuthenticated || !canView) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="flex flex-col gap-4 text-slate-100">
@@ -298,6 +310,30 @@ export default function RiwayatResetPasswordMobilePage() {
                 {message.text}
               </button>
             ) : null}
+
+            <div className="relative">
+              <label htmlFor="mobile-riwayat-reset-search" className="sr-only">
+                Cari nama, username, atau kode operator
+              </label>
+              <input
+                id="mobile-riwayat-reset-search"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Cari nama, username, kode, atau email..."
+                className="min-h-11 w-full rounded-2xl border border-white/10 bg-slate-900/70 px-3.5 pr-9 text-xs text-white placeholder-slate-500 outline-none transition focus:border-violet-400"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="Bersihkan pencarian"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-400 hover:text-white"
+                >
+                  ×
+                </button>
+              ) : null}
+            </div>
 
             <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
               {FILTERS.map((item) => (
@@ -485,7 +521,7 @@ export default function RiwayatResetPasswordMobilePage() {
               secara langsung. Berlaku {approval.berlakuMenit} menit dan hanya
               bisa dipakai sekali.
             </p>
-            <p className="mt-3 select-all break-all rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-3 text-center font-mono text-sm font-black tracking-wider text-emerald-100">
+            <p className="approval-code-pill mt-3 select-all break-all rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-3 text-center font-mono text-sm font-black tracking-wider text-emerald-100">
               {approval.token}
             </p>
             <p className="mt-2 text-[11px] leading-4 text-amber-300">

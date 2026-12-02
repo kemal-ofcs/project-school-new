@@ -35,6 +35,17 @@ const MAX_LIVENESS_ATTEMPTS = 6;
 /** Batas ukuran foto bukti (base64) agar satu permintaan tidak membanjiri DB. */
 const MAX_PHOTO_BASE64_LENGTH = 900_000;
 
+const ALLOWED_PHOTO_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function normalizePhotoMime(raw: string): string {
+  const clean = raw.trim().toLowerCase();
+  return ALLOWED_PHOTO_MIMES.has(clean) ? clean : "image/jpeg";
+}
+
+const NAIKKAN_RBAC_REVISION_SQL = `INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', '2')
+  ON CONFLICT(key) DO UPDATE SET
+    value = CAST(CAST(COALESCE(setting_gex_system.value, '1') AS INTEGER) + 1 AS TEXT);`;
+
 export class PasswordResetError extends Error {
   constructor(
     message: string,
@@ -249,10 +260,12 @@ async function loadPendingRequest(
   const result = await client.execute({
     sql: `
       SELECT p.id, p.operator_id, p.contact_target, p.challenge_sequence,
-             p.status, p.liveness_report, m.nama_operator,
+             p.status, p.delivery_status, p.verified_at, p.liveness_report,
+             m.nama_operator, m.status AS operator_status, r.status AS role_status,
              CASE WHEN p.expires_at <= datetime('now') THEN 1 ELSE 0 END AS is_expired
       FROM password_reset_request p
       JOIN master_operator m ON m.id = p.operator_id
+      JOIN app_role r ON r.id = m.role_id
       WHERE p.id = ? AND p.challenge_hash = ? LIMIT 1;
     `,
     args: [requestId, await hashSessionToken(challengeToken)],
@@ -261,7 +274,20 @@ async function loadPendingRequest(
   if (!row) {
     throw new PasswordResetError("Sesi verifikasi tidak ditemukan.", 404);
   }
-  if (String(row.status) !== "Menunggu Verifikasi") {
+  if (
+    String(row.operator_status ?? "") !== "Aktif" ||
+    String(row.role_status ?? "") !== "Aktif"
+  ) {
+    throw new PasswordResetError(
+      "Akun atau role sudah nonaktif. Pemulihan tidak dapat dilanjutkan.",
+      403,
+    );
+  }
+  if (
+    String(row.status) !== "Menunggu Verifikasi" ||
+    row.delivery_status != null ||
+    row.verified_at != null
+  ) {
     throw new PasswordResetError(
       "Sesi verifikasi ini sudah tidak berlaku. Ulangi dari awal.",
       409,
@@ -367,11 +393,13 @@ export async function swapResetChallenge(
   const next = [...pending.challenges];
   next[stepIndex] = replacement;
 
-  await client.execute({
+  const updated = await client.execute({
     sql: `
       UPDATE password_reset_request
       SET challenge_sequence = ?, liveness_report = ?
-      WHERE id = ? AND status = 'Menunggu Verifikasi';
+      WHERE id = ? AND status = 'Menunggu Verifikasi'
+        AND delivery_status IS NULL AND verified_at IS NULL
+        AND expires_at > ${NOW_SQL};
     `,
     args: [
       JSON.stringify(next),
@@ -379,6 +407,12 @@ export async function swapResetChallenge(
       pending.id,
     ],
   });
+  if (Number(updated.rowsAffected ?? 0) !== 1) {
+    throw new PasswordResetError(
+      "Sesi verifikasi ini sudah tidak berlaku. Ulangi dari awal.",
+      409,
+    );
+  }
   return next;
 }
 
@@ -504,6 +538,8 @@ export async function approvePasswordReset(
       SELECT p.id, p.status, p.delivery_status, p.identifier_used,
              p.operator_id, COALESCE(r.is_superadmin, 0) AS target_superadmin,
              COALESCE(m.nama_operator, '') AS nama_operator,
+             COALESCE(m.status, '') AS operator_status,
+             COALESCE(r.status, '') AS role_status,
              CASE WHEN p.expires_at <= ${NOW_SQL} THEN 1 ELSE 0 END AS kedaluwarsa
       FROM password_reset_request p
       LEFT JOIN master_operator m ON m.id = p.operator_id
@@ -533,6 +569,15 @@ export async function approvePasswordReset(
     targetHasExtraPermission: Number(izinLebih?.rows[0]?.lebih ?? 0) === 1,
   });
   if (penolakan) throw new PasswordResetError(penolakan, 403);
+  if (
+    String(row.operator_status ?? "") !== "Aktif" ||
+    String(row.role_status ?? "") !== "Aktif"
+  ) {
+    throw new PasswordResetError(
+      "Akun atau role target sudah nonaktif dan tidak dapat disetujui.",
+      409,
+    );
+  }
   if (String(row.status ?? "") !== "Menunggu Verifikasi") {
     throw new PasswordResetError(
       "Permintaan ini sudah diproses sebelumnya.",
@@ -570,7 +615,9 @@ export async function approvePasswordReset(
           delivery_error = NULL, sent_at = ${NOW_SQL},
           approved_by = ?, approved_at = ${NOW_SQL},
           expires_at = ${expirySql(RESET_TOKEN_TTL_MINUTES)}
-      WHERE id = ? AND status = 'Menunggu Verifikasi';
+      WHERE id = ? AND status = 'Menunggu Verifikasi'
+        AND delivery_status = 'Menunggu Persetujuan'
+        AND expires_at > ${NOW_SQL};
     `,
     args: [await hashSessionToken(resetToken), actor.id, requestId.trim()],
   });
@@ -684,10 +731,16 @@ export async function recoverWithRecoveryCode(
   });
   if (Number(consumed.rowsAffected ?? 0) !== 1) throw ditolak();
 
-  await client.execute({
-    sql: `UPDATE master_operator SET password_hash = ?, updated_at = ${NOW_SQL} WHERE id = ?;`,
-    args: [await hashPassword(input.newPassword), operatorId],
-  });
+  await client.batch(
+    [
+      {
+        sql: `UPDATE master_operator SET password_hash = ?, updated_at = ${NOW_SQL} WHERE id = ?;`,
+        args: [await hashPassword(input.newPassword), operatorId],
+      },
+      { sql: NAIKKAN_RBAC_REVISION_SQL, args: [] },
+    ],
+    "write",
+  );
   await revokeOperatorSessions(client, operatorId, "password-recovery");
 
   return {
@@ -745,6 +798,8 @@ export async function verifyResetLiveness(
     challenges: verdict.challenges,
   });
 
+  const safePhotoMime = normalizePhotoMime(input.photoMime);
+
   if (!verdict.passed) {
     const exhausted = attempts >= MAX_LIVENESS_ATTEMPTS;
     await client.execute({
@@ -752,12 +807,13 @@ export async function verifyResetLiveness(
         UPDATE password_reset_request
         SET liveness_report = ?, liveness_score = ?, photo_mime = ?, photo_base64 = ?,
             status = CASE WHEN ? = 1 THEN 'Dibatalkan' ELSE status END
-        WHERE id = ?;
+        WHERE id = ? AND status = 'Menunggu Verifikasi'
+          AND delivery_status IS NULL AND verified_at IS NULL;
       `,
       args: [
         report,
         verdict.score,
-        input.photoMime.slice(0, 40),
+        safePhotoMime,
         photo,
         exhausted ? 1 : 0,
         pending.id,
@@ -778,23 +834,25 @@ export async function verifyResetLiveness(
   // pemasangan tanpa konfigurasi email akan selalu gagal mengirim, dan
   // kegagalan itu MEMBATALKAN permintaannya sehingga fitur ini mati total.
   if ((await resolvePasswordResetRoute(client)) !== "email") {
-    await client.execute({
+    const claimed = await client.execute({
       sql: `
         UPDATE password_reset_request
         SET liveness_score = ?, liveness_report = ?, photo_mime = ?, photo_base64 = ?,
             contact_channel = 'in_app', delivery_status = 'Menunggu Persetujuan',
             delivery_error = NULL, verified_at = ${NOW_SQL},
             expires_at = ${expirySql(RESET_TOKEN_TTL_MINUTES)}
-        WHERE id = ? AND status = 'Menunggu Verifikasi';
+        WHERE id = ? AND status = 'Menunggu Verifikasi'
+          AND delivery_status IS NULL AND verified_at IS NULL
+          AND expires_at > ${NOW_SQL};
       `,
-      args: [
-        verdict.score,
-        report,
-        input.photoMime.slice(0, 40),
-        photo,
-        pending.id,
-      ],
+      args: [verdict.score, report, safePhotoMime, photo, pending.id],
     });
+    if (Number(claimed.rowsAffected ?? 0) !== 1) {
+      throw new PasswordResetError(
+        "Sesi verifikasi ini sudah diproses atau kedaluwarsa. Ulangi dari awal.",
+        409,
+      );
+    }
     return {
       delivered: false,
       mode: "in_app",
@@ -807,23 +865,24 @@ export async function verifyResetLiveness(
   const resetToken = createOpaqueSessionToken();
   const tokenHash = await hashSessionToken(resetToken);
 
-  await client.execute({
+  const claimed = await client.execute({
     sql: `
       UPDATE password_reset_request
       SET token_hash = ?, status = 'Terkirim', liveness_score = ?, liveness_report = ?,
           photo_mime = ?, photo_base64 = ?, verified_at = ${NOW_SQL},
           expires_at = ${expirySql(RESET_TOKEN_TTL_MINUTES)}
-      WHERE id = ? AND status = 'Menunggu Verifikasi';
+      WHERE id = ? AND status = 'Menunggu Verifikasi'
+        AND delivery_status IS NULL AND verified_at IS NULL
+        AND expires_at > ${NOW_SQL};
     `,
-    args: [
-      tokenHash,
-      verdict.score,
-      report,
-      input.photoMime.slice(0, 40),
-      photo,
-      pending.id,
-    ],
+    args: [tokenHash, verdict.score, report, safePhotoMime, photo, pending.id],
   });
+  if (Number(claimed.rowsAffected ?? 0) !== 1) {
+    throw new PasswordResetError(
+      "Sesi verifikasi ini sudah diproses atau kedaluwarsa. Ulangi dari awal.",
+      409,
+    );
+  }
 
   const config = await client.execute({
     sql: "SELECT COALESCE(reset_base_url, '') AS reset_base_url FROM app_mail_config WHERE id = 'default' LIMIT 1;",
@@ -855,7 +914,7 @@ export async function verifyResetLiveness(
       SET delivery_status = ?, delivery_error = ?,
           sent_at = CASE WHEN ? = 1 THEN ${NOW_SQL} ELSE NULL END,
           status = CASE WHEN ? = 1 THEN 'Terkirim' ELSE 'Dibatalkan' END
-      WHERE id = ?;
+      WHERE id = ? AND token_hash = ?;
     `,
     args: [
       delivery.delivered ? "Terkirim" : "Gagal",
@@ -863,6 +922,7 @@ export async function verifyResetLiveness(
       delivery.delivered ? 1 : 0,
       delivery.delivered ? 1 : 0,
       pending.id,
+      tokenHash,
     ],
   });
 
@@ -895,9 +955,11 @@ async function loadTokenRequest(client: Client, token: string) {
     sql: `
       SELECT p.id, p.operator_id, p.contact_target, p.status, p.expires_at,
              m.nama_operator, m.username,
+             m.status AS operator_status, r.status AS role_status,
              CASE WHEN p.expires_at <= datetime('now') THEN 1 ELSE 0 END AS is_expired
       FROM password_reset_request p
       JOIN master_operator m ON m.id = p.operator_id
+      JOIN app_role r ON r.id = m.role_id
       WHERE p.token_hash = ? LIMIT 1;
     `,
     args: [await hashSessionToken(clean)],
@@ -907,6 +969,15 @@ async function loadTokenRequest(client: Client, token: string) {
     throw new PasswordResetError(
       "Token reset tidak dikenal atau sudah dipakai.",
       404,
+    );
+  }
+  if (
+    String(row.operator_status ?? "") !== "Aktif" ||
+    String(row.role_status ?? "") !== "Aktif"
+  ) {
+    throw new PasswordResetError(
+      "Akun atau role sudah nonaktif. Token reset tidak dapat digunakan.",
+      403,
     );
   }
   if (String(row.status) === "Terpakai") {
@@ -973,17 +1044,23 @@ export async function completePasswordReset(
     sql: `
       UPDATE password_reset_request
       SET status = 'Terpakai', used_at = ${NOW_SQL}
-      WHERE id = ? AND status = 'Terkirim';
+      WHERE id = ? AND status = 'Terkirim' AND expires_at > ${NOW_SQL};
     `,
     args: [request.id],
   });
   if (Number(consumed.rowsAffected ?? 0) === 0) {
     throw new PasswordResetError("Token reset ini sudah pernah dipakai.", 409);
   }
-  await client.execute({
-    sql: `UPDATE master_operator SET password_hash = ?, updated_at = ${NOW_SQL} WHERE id = ?;`,
-    args: [passwordHash, request.operatorId],
-  });
+  await client.batch(
+    [
+      {
+        sql: `UPDATE master_operator SET password_hash = ?, updated_at = ${NOW_SQL} WHERE id = ?;`,
+        args: [passwordHash, request.operatorId],
+      },
+      { sql: NAIKKAN_RBAC_REVISION_SQL, args: [] },
+    ],
+    "write",
+  );
   await revokeOperatorSessions(client, request.operatorId, "password-reset");
   return { username: request.username };
 }

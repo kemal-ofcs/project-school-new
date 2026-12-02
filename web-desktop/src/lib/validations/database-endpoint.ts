@@ -263,7 +263,7 @@ export function reviewDatabaseEndpoint(
     issue: null,
     privateNetwork,
     plaintext,
-    tokenRequired: provider === "turso" || (!plaintext && !privateNetwork),
+    tokenRequired: provider === "turso" || !privateNetwork,
     // `local_file` tidak pernah sampai ke sini.
   };
 }

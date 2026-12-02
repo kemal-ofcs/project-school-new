@@ -36,6 +36,15 @@ pub struct OperatorUser {
     /// pengguna lapangan terkunci di luar aplikasinya sendiri setelah update.
     #[serde(default)]
     pub totp_enabled: bool,
+    /// Role ini mewajibkan 2FA. Ikut ke snapshot vault offline supaya akun
+    /// dengan role wajib 2FA tetap ditolak masuk offline meski belum enroll.
+    #[serde(default)]
+    pub require_totp: bool,
+    /// Sidik jari pendek `password_hash` di memori (tidak pernah diserialisasi
+    /// ke frontend maupun vault) untuk mencabut sesi Desktop/Mobile saat
+    /// password diubah atau di-reset dari Web/perangkat lain.
+    #[serde(skip)]
+    pub password_fingerprint: String,
     /// Role ini hanya boleh melakukan scan dari alamat IP yang terdaftar.
     #[serde(default)]
     pub require_scan_ip_allowlist: bool,

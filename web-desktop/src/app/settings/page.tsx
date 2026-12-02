@@ -275,7 +275,7 @@ export default function SettingsPage() {
       })
       .catch(() => undefined);
 
-    if (isDesktopSyncAvailable()) {
+    if (isDesktopSyncAvailable() && canAccessArea(user, "sync")) {
       getSyncStatus()
         .then((status) => {
           if (!cancelled) setSyncStatus(status);
@@ -283,11 +283,16 @@ export default function SettingsPage() {
         .catch(() => undefined);
     }
 
-    getAutoAlfaSetting()
-      .then((enabled) => {
-        if (!cancelled) setAutoAlfaEnabled(enabled);
-      })
-      .catch(() => undefined);
+    if (
+      hasPermission(user, "settings.manage") ||
+      hasPermission(user, "alfa.trigger")
+    ) {
+      getAutoAlfaSetting()
+        .then((enabled) => {
+          if (!cancelled) setAutoAlfaEnabled(enabled);
+        })
+        .catch(() => undefined);
+    }
 
     if (hasPermission(user, "settings.manage")) {
       getWaConfigGateway()
@@ -297,20 +302,30 @@ export default function SettingsPage() {
         .catch(() => undefined);
     }
 
-    if (user?.isSuperadmin) {
-      // Provider ikut dimuat: tanpa itu perangkat yang terhubung ke server LAN
-      // selalu menampilkan ulang formulir dalam mode Turso, dan penyimpanan
-      // berikutnya akan menolak alamat LAN-nya sendiri.
-      getDatabaseConfig()
-        .then((config) => {
-          if (cancelled || !config.configured) return;
-          setTursoUrl(config.databaseUrl);
-          setTursoProvider(config.provider);
-          setTursoAllowInsecure(config.allowInsecureTransport);
-          setTursoTokenSaved(config.authTokenSaved);
-        })
-        .catch(() => undefined);
+    // Konfigurasi database, geofencing, keamanan scanner, dan allowlist IP
+    // hanya milik Superadmin — jangan memicu error 403 bagi operator biasa
+    // yang membuka tab Akun/Tema (temuan A2-15).
+    if (!user?.isSuperadmin) {
+      setGeofenceBusy(false);
+      setScannerSafetyBusy(false);
+      setIpAllowlistBusy(false);
+      return () => {
+        cancelled = true;
+      };
     }
+
+    // Provider ikut dimuat: tanpa itu perangkat yang terhubung ke server LAN
+    // selalu menampilkan ulang formulir dalam mode Turso, dan penyimpanan
+    // berikutnya akan menolak alamat LAN-nya sendiri.
+    getDatabaseConfig()
+      .then((config) => {
+        if (cancelled || !config.configured) return;
+        setTursoUrl(config.databaseUrl);
+        setTursoProvider(config.provider);
+        setTursoAllowInsecure(config.allowInsecureTransport);
+        setTursoTokenSaved(config.authTokenSaved);
+      })
+      .catch(() => undefined);
 
     setGeofenceBusy(true);
     setScannerSafetyBusy(true);
@@ -352,15 +367,6 @@ export default function SettingsPage() {
       .finally(() => {
         if (!cancelled) setScannerSafetyBusy(false);
       });
-
-    // Hanya Superadmin yang boleh membaca daftar ini (sama seperti geofencing),
-    // jadi jangan memicu pesan "akses ditolak" untuk operator biasa.
-    if (!user?.isSuperadmin) {
-      setIpAllowlistBusy(false);
-      return () => {
-        cancelled = true;
-      };
-    }
 
     getScanSecurity()
       .then((settings) => {
@@ -721,14 +727,21 @@ export default function SettingsPage() {
           allowInsecureTransport: tursoAllowInsecure,
         },
       );
-      setTursoTokenSaved(tursoToken.trim().length > 0 ? true : tursoTokenSaved);
+      const nextTokenSaved = needsEndpoint
+        ? tursoToken.trim().length > 0
+          ? true
+          : tursoTokenSaved
+        : false;
+      setTursoTokenSaved(nextTokenSaved);
+      setTursoToken("");
+      setShowTursoToken(false);
       setFeedback({
         type: "success",
         message: `Konfigurasi ${describeProvider(tursoProvider).label} berhasil disimpan ke vault terenkripsi!`,
       });
       const status = await testTursoConnection(
-        tursoUrl.trim(),
-        tursoToken.trim(),
+        needsEndpoint ? tursoUrl.trim() : undefined,
+        undefined,
         {
           provider: tursoProvider,
           allowInsecureTransport: tursoAllowInsecure,
@@ -752,9 +765,10 @@ export default function SettingsPage() {
   const handleTursoTest = async () => {
     setTursoTesting(true);
     try {
+      const needsEndpoint = providerNeedsEndpoint(tursoProvider);
       const status = await testTursoConnection(
-        tursoUrl.trim() || undefined,
-        tursoToken.trim() || undefined,
+        needsEndpoint ? tursoUrl.trim() || undefined : undefined,
+        needsEndpoint ? tursoToken.trim() || undefined : undefined,
         {
           provider: tursoProvider,
           allowInsecureTransport: tursoAllowInsecure,
@@ -1205,15 +1219,20 @@ export default function SettingsPage() {
   }
 
   if (!isAuthenticated) redirect("/login");
-  if (!canAccessArea(user, "settings")) redirect("/forbidden");
 
   const isSuperadmin = Boolean(user?.isSuperadmin);
+  const canAccessSettings = canAccessArea(user, "settings");
+  const canAccessSync = canAccessArea(user, "sync");
+  const canAccessAcademic = canAccessArea(user, "academic");
   const canManage = hasPermission(user, "settings.manage");
-  const showSyncCard =
-    isDesktopSyncAvailable() && hasPermission(user, "sync.view");
+  const canManageBranding = hasPermission(user, "branding.manage");
+  const showSyncCard = isDesktopSyncAvailable() && canAccessSync;
   const visibleTabs = SETTINGS_TABS.filter(({ id }) => {
     if (id === "absensi") {
-      return isSuperadmin || canManage || hasPermission(user, "alfa.trigger");
+      return (
+        canAccessSettings &&
+        (isSuperadmin || canManage || hasPermission(user, "alfa.trigger"))
+      );
     }
     if (id === "notifikasi") return canManage;
     if (id === "data") return isSuperadmin || showSyncCard;
@@ -1222,9 +1241,10 @@ export default function SettingsPage() {
     if (id === "gaji") return hasPermission(user, "payroll.config.manage");
     return true;
   });
+  const defaultTab: SettingsTab = canAccessSettings ? "umum" : "akun";
   const activeTab = visibleTabs.some(({ id }) => id === selectedTab)
     ? selectedTab
-    : "umum";
+    : defaultTab;
 
   const selectTab = (tab: SettingsTab) => {
     setSelectedTab(tab);
@@ -1294,18 +1314,26 @@ export default function SettingsPage() {
           className="flex min-w-0 flex-col gap-7"
         >
           <div hidden={activeTab !== "umum"} className="flex flex-col gap-7">
-            <div className="grid gap-6 2xl:grid-cols-[1.15fr_0.85fr]">
-              <LogoAplikasiCard
-                logoUrl={logoUrl}
-                logoBusy={logoBusy}
-                handleLogoUpload={handleLogoUpload}
-                handleResetLogo={handleResetLogo}
-              />
+            <div
+              className={
+                canManageBranding
+                  ? "grid gap-6 2xl:grid-cols-[1.15fr_0.85fr]"
+                  : "flex flex-col gap-6"
+              }
+            >
+              {canManageBranding ? (
+                <LogoAplikasiCard
+                  logoUrl={logoUrl}
+                  logoBusy={logoBusy}
+                  handleLogoUpload={handleLogoUpload}
+                  handleResetLogo={handleResetLogo}
+                />
+              ) : null}
 
               <TemaVisualCard isOnline={isOnline} />
             </div>
 
-            {canManage ? (
+            {canManage && canAccessAcademic ? (
               <section className="app-panel rounded-3xl p-5 sm:p-7">
                 <h2 className="text-base font-black text-white">
                   Jam Pelajaran
@@ -1405,7 +1433,7 @@ export default function SettingsPage() {
               hidden={activeTab !== "notifikasi"}
               className="flex flex-col gap-7"
             >
-              <MailSettingsCard />
+              {isSuperadmin ? <MailSettingsCard /> : null}
               <NotifikasiWaCard
                 user={user}
                 config={waConfig}
@@ -1427,6 +1455,7 @@ export default function SettingsPage() {
                 setTursoAllowInsecure={setTursoAllowInsecure}
                 tursoToken={tursoToken}
                 setTursoToken={setTursoToken}
+                tursoTokenSaved={tursoTokenSaved}
                 showTursoToken={showTursoToken}
                 setShowTursoToken={setShowTursoToken}
                 tursoTestStatus={tursoTestStatus}

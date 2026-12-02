@@ -1,5 +1,8 @@
 import type { NextRequest } from "next/server";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import {
+  requireAnyWebPermission,
+  requireWebPermission,
+} from "@/lib/server/auth/authorize";
 import { ensureServerDatabaseInitialized } from "@/lib/server/db";
 import {
   noStoreJson,
@@ -17,7 +20,11 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "home.view");
+    await requireAnyWebPermission(request, [
+      "home.view",
+      "settings.manage",
+      "alfa.trigger",
+    ]);
     await ensureServerDatabaseInitialized();
     const enabled = await getAutoAlfaSetting();
     return noStoreJson({ enabled });

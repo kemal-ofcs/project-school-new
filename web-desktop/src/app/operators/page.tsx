@@ -32,6 +32,7 @@ import {
 import { getScanSecurity } from "@/lib/gateways/scan-security";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { adminDisableTwoFactor } from "@/lib/gateways/two-factor";
+import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 import type { OperatorDraft, OperatorRecord } from "@/lib/operators/types";
 import {
@@ -93,6 +94,7 @@ export default function MasterOperatorPage() {
   // nilai lama dan keduanya lolos. Dideklarasikan di ATAS, sebelum setiap
   // early return, supaya urutan hook tidak pernah berubah antar-render.
   const isSubmittingRef = useRef(false);
+  const { konfirmasi, dialogKonfirmasi } = useConfirmDialog();
 
   const isHydrated = useHydrated();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
@@ -260,8 +262,8 @@ export default function MasterOperatorPage() {
   };
 
   const submitOperator = async (event: FormEvent) => {
-    if (isSubmittingRef.current) return;
     event.preventDefault();
+    if (isSubmittingRef.current) return;
     if (!user) return;
     setSaving(true);
     setFeedback(null);
@@ -303,7 +305,24 @@ export default function MasterOperatorPage() {
   };
 
   const resetOperatorTwoFactor = async (operator: OperatorRecord) => {
-    if (!user) return;
+    if (!user || isSubmittingRef.current) return;
+    const setuju = await konfirmasi({
+      title: "Matikan verifikasi dua langkah?",
+      description: (
+        <>
+          Verifikasi dua langkah (2FA) milik{" "}
+          <strong className="text-white">{operator.name}</strong> (@
+          {operator.username}) akan dimatikan beserta kode cadangannya. Pastikan
+          pemilik akun sudah dikonfirmasi secara langsung.
+        </>
+      ),
+      preserved:
+        "Password dan data akun tidak berubah. Pemilik akun tetap harus mengaktifkan 2FA ulang bila rolenya mewajibkan 2FA.",
+      confirmLabel: "Ya, matikan 2FA",
+      tone: "danger",
+    });
+    if (!setuju || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setSaving(true);
     setFeedback(null);
     try {
@@ -316,6 +335,7 @@ export default function MasterOperatorPage() {
     } catch (error) {
       setFeedback({ tone: "error", message: errorMessage(error) });
     } finally {
+      isSubmittingRef.current = false;
       setSaving(false);
     }
   };
@@ -335,8 +355,8 @@ export default function MasterOperatorPage() {
   };
 
   const submitRole = async (event: FormEvent) => {
-    if (isSubmittingRef.current) return;
     event.preventDefault();
+    if (isSubmittingRef.current) return;
     if (!user) return;
     setSaving(true);
     setFeedback(null);
@@ -621,6 +641,7 @@ export default function MasterOperatorPage() {
           </div>
         </Modal>
       ) : null}
+      {dialogKonfirmasi}
     </AppShell>
   );
 }

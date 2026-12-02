@@ -18,7 +18,7 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "content.manage", true);
+    await requireWebPermission(request, "content.manage");
     await ensureServerDatabaseInitialized();
 
     const body = (await readJsonBody(request, 2 * 1024 * 1024)) as ArticleDraft;

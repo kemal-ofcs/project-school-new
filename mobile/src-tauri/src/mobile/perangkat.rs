@@ -43,6 +43,11 @@ pub const ALASAN_CABUT_MAKS: usize = 200;
 const JEDA_LAPOR_DETIK: i64 = 300;
 static LAPOR_TERAKHIR: AtomicI64 = AtomicI64::new(0);
 
+/// Reset throttle pelaporan (saat pindah database, login ulang, atau cabut).
+pub fn reset_jeda() {
+    LAPOR_TERAKHIR.store(0, Ordering::Release);
+}
+
 pub fn validasi_alasan(alasan: &str) -> Result<String, CommandError> {
     let alasan = alasan.trim();
     let panjang = alasan.chars().count();
@@ -82,44 +87,88 @@ pub fn lupakan_database(state: &MobileState) -> Result<(), CommandError> {
     Ok(())
 }
 
+/// Periksa status pencabutan perangkat SECARA LANGSUNG (tanpa jeda 5 menit).
+/// Dipakai saat `desktop_login` online sebelum `secrets::provision` dan sesi
+/// terbentuk. Kegagalan jaringan tidak melepaskan perangkat (dikembalikan Ok).
+pub async fn periksa_tidak_dicabut(
+    state: &MobileState,
+    turso: &super::turso::TursoClient,
+    operator: Option<&str>,
+) -> Result<(), CommandError> {
+    if turso.is_local() {
+        return Ok(());
+    }
+    let Ok(dicabut) = laporkan_ke_klien(state, turso, operator).await else {
+        return Ok(());
+    };
+    LAPOR_TERAKHIR.store(storage::now_epoch_seconds(), Ordering::Release);
+    if dicabut {
+        lepaskan(state);
+        return Err(CommandError::new(
+            "DEVICE_REVOKED",
+            "Perangkat ini telah dicabut oleh Superadmin. Hubungi administrator untuk memulihkannya.",
+        ));
+    }
+    Ok(())
+}
+
+/// Tegakkan pencabutan SEBELUM `push_outbox` dan `pull_snapshot` berjalan.
+/// Jika `paksa` benar (mis. outbox tidak kosong), throttle 5 menit dilewati
+/// supaya perangkat yang baru dicabut tidak sempat mendorong mutasi ke cloud.
+pub async fn tegakkan_sebelum_sync(state: &MobileState, paksa: bool) -> Result<(), CommandError> {
+    let Some(config) = state.turso_config() else {
+        return Ok(());
+    };
+    if config.provider.is_local_file() {
+        return Ok(());
+    }
+    let sekarang = storage::now_epoch_seconds();
+    let terakhir = LAPOR_TERAKHIR.load(Ordering::Acquire);
+    if !paksa && sekarang >= terakhir && sekarang - terakhir < JEDA_LAPOR_DETIK {
+        return Ok(());
+    }
+    let Ok(dicabut) = laporkan(state).await else {
+        return Ok(());
+    };
+    LAPOR_TERAKHIR.store(sekarang, Ordering::Release);
+    if dicabut {
+        lepaskan(state);
+        return Err(CommandError::new(
+            "DEVICE_REVOKED",
+            "Perangkat ini telah dicabut oleh Superadmin. Hubungi administrator untuk memulihkannya.",
+        ));
+    }
+    Ok(())
+}
+
 /// Laporkan perangkat ini ke cloud dan, bila sudah dicabut, lepaskan sesi
-/// serta token-nya. Dipanggil di akhir setiap siklus sync.
+/// serta token-nya. Dipanggil di akhir siklus sync atau heartbeat role non-sync.
 ///
 /// Sengaja tidak mengembalikan error, sama seperti `enforce_rbac_revision`:
 /// kegagalan jaringan tidak boleh menjatuhkan sync, apalagi menghapus token.
 /// Token hanya dihapus ketika cloud menjawab dengan pasti bahwa perangkat ini
 /// dicabut.
 pub async fn tegakkan(state: &MobileState) {
-    let Some(config) = state.turso_config() else {
-        return;
-    };
-    // Mode Database Lokal: tidak ada database bersama yang perlu dijaga.
-    if config.provider.is_local_file() {
-        return;
-    }
-    let sekarang = storage::now_epoch_seconds();
-    let terakhir = LAPOR_TERAKHIR.load(Ordering::Acquire);
-    if sekarang - terakhir < JEDA_LAPOR_DETIK {
-        return;
-    }
-    let Ok(dicabut) = laporkan(state).await else {
-        return;
-    };
-    LAPOR_TERAKHIR.store(sekarang, Ordering::Release);
-    if dicabut {
-        lepaskan(state);
-    }
+    let _ = tegakkan_sebelum_sync(state, false).await;
 }
 
 async fn laporkan(state: &MobileState) -> Result<bool, CommandError> {
-    let kode = license::current_device_code(state)?;
-    let nama = license::device_name().unwrap_or_default();
     let operator = state.session.lock().ok().and_then(|guard| {
         guard
             .as_ref()
             .map(|session| session.operator.username.clone())
     });
     let turso = state.get_turso_client()?;
+    laporkan_ke_klien(state, &turso, operator.as_deref()).await
+}
+
+async fn laporkan_ke_klien(
+    state: &MobileState,
+    turso: &super::turso::TursoClient,
+    operator: Option<&str>,
+) -> Result<bool, CommandError> {
+    let kode = license::current_device_code(state)?;
+    let nama = license::device_name().unwrap_or_default();
     turso
         .query_one(
             SQL_LAPOR,
@@ -147,6 +196,11 @@ fn lepaskan(state: &MobileState) {
         *guard = None;
     }
     let _ = lupakan_database(state);
+    // Keputusan D (A2-14): bersihkan seluruh cache SQLite operasional &
+    // snapshot kredensial offline dari perangkat hilang yang dicabut.
+    let _ = storage::reset_cloud_linked_data(&state.data_dir, super::sync::DEVICE_LOCAL_SETTING_KEYS);
+    super::turso::lupakan_skema_terverifikasi();
+    reset_jeda();
     storage::audit(&state.data_dir, None, "device-revoked", None);
 }
 

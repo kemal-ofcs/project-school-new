@@ -4736,11 +4736,15 @@ pub fn force_enqueue_settings(state: &DesktopState) -> Result<Value, CommandErro
 
     for setting in settings {
         let key = setting.get("key").and_then(Value::as_str).unwrap_or("");
-        // Kunci koneksi hanya berlaku di perangkat ini. Dulu tombol "Kirim ulang
-        // pengaturan lokal" ikut mendorong `turso_database_url` dan
-        // `server_api_base_url` ke cloud, lalu perangkat lain menariknya dan bisa
-        // diarahkan ke database yang salah saat startup.
-        if !key.is_empty() && !sync::is_device_local_setting(key) {
+        // Kunci koneksi perangkat dan kunci kelolaan server (`rbac_revision`,
+        // `web_instance_id`, `app_license`) tidak boleh didorong ulang oleh
+        // "Kirim ulang pengaturan lokal" agar perangkat basi tidak memundurkan
+        // revisi RBAC atau menimpa lisensi/identitas server Web di cloud.
+        if !key.is_empty()
+            && !sync::is_device_local_setting(key)
+            && !sync::is_protected_cloud_setting(key)
+            && key != super::license::LICENSE_SETTING_KEY
+        {
             let _ = sync::enqueue(
                 &transaction,
                 &client_id,

@@ -1,5 +1,8 @@
 import type { NextRequest } from "next/server";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import {
+  requireAnyWebPermission,
+  requireWebPermission,
+} from "@/lib/server/auth/authorize";
 import { ensureServerDatabaseInitialized } from "@/lib/server/db";
 import {
   noStoreJson,
@@ -17,7 +20,7 @@ export const runtime = "nodejs";
 
 async function prepare(request: NextRequest) {
   assertSameOriginMutation(request);
-  const actor = await requireWebPermission(request, "employees.manage", true);
+  const actor = await requireWebPermission(request, "employees.manage");
   await ensureServerDatabaseInitialized();
   return actor;
 }
@@ -25,7 +28,10 @@ async function prepare(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "employees.manage", false);
+    await requireAnyWebPermission(request, [
+      "employees.view",
+      "employees.manage",
+    ]);
     await ensureServerDatabaseInitialized();
     const body = (await readJsonBody(request).catch(() => ({}))) as {
       id?: string;

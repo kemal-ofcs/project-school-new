@@ -2233,9 +2233,9 @@ pub async fn desktop_create_payroll_run(
         ));
     }
 
-    // Kalkulasi data payroll
-    let recap =
-        desktop_get_payroll_recap(state.clone(), period_start.clone(), period_end.clone()).await?;
+    // Kalkulasi data payroll memakai helper internal agar cukup `payroll.run.create`
+    // tanpa menuntut `payroll.view` tambahan, selaras `PUT /api/payroll/runs`.
+    let recap = rekap_gaji(&state, period_start.clone(), period_end.clone())?;
 
     let overtime_tiers = load_overtime_tiers(&conn, "HARI_KERJA")?;
     let holiday_tiers = load_overtime_tiers(&conn, "HARI_LIBUR")?;
@@ -3747,5 +3747,22 @@ mod tests_pajak {
         let diatur = load_status_tidak_tetap(&conn).expect("diatur");
         assert_eq!(pajak::status_pph("Honorer", &diatur), pajak::STATUS_TETAP);
         assert_eq!(pajak::status_pph("gty", &diatur), pajak::STATUS_TIDAK_TETAP);
+    }
+
+    #[test]
+    fn create_payroll_run_pakai_rekap_internal_tanpa_menuntut_payroll_view() {
+        let sumber = include_str!("commands.rs");
+        let mulai = sumber
+            .find("pub async fn desktop_create_payroll_run(")
+            .expect("desktop_create_payroll_run ada");
+        let badan = sumber[mulai..].split("\n}\n").next().expect("badan");
+        assert!(
+            badan.contains("rekap_gaji(&state,"),
+            "desktop_create_payroll_run wajib memanggil helper internal rekap_gaji"
+        );
+        assert!(
+            !badan.contains("desktop_get_payroll_recap("),
+            "desktop_create_payroll_run tidak boleh memanggil command desktop_get_payroll_recap yang menuntut payroll.view"
+        );
     }
 }

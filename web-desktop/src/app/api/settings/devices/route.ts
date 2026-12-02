@@ -1,5 +1,9 @@
 import type { NextRequest } from "next/server";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import { AuthorizationError } from "@/lib/auth/permission-assertion";
+import {
+  assertWebLicense,
+  requireWebSession,
+} from "@/lib/server/auth/authorize";
 import {
   ensureServerDatabaseInitialized,
   getServerDatabase,
@@ -18,11 +22,19 @@ export const runtime = "nodejs";
 /**
  * Cabut atau pulihkan perangkat (T-18). Superadmin, padanan
  * `desktop_revoke_device` / `desktop_restore_device`.
+ * Pencabutan perangkat hilang tetap diizinkan saat lisensi baca-saja (A2-43);
+ * pemulihan tetap menuntut lisensi aktif.
  */
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    const actor = await requireWebPermission(request, "settings.manage", true);
+    const actor = await requireWebSession(request);
+    if (!actor.isSuperadmin) {
+      throw new AuthorizationError(
+        "Hanya Superadmin yang dapat mengelola perangkat terdaftar.",
+        403,
+      );
+    }
     await ensureServerDatabaseInitialized();
     const parsed = aksiPerangkatSchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {
@@ -43,6 +55,7 @@ export async function POST(request: NextRequest) {
         parsed.data.alasan,
       );
     } else {
+      await assertWebLicense(request, "settings.manage");
       await pulihkanPerangkat(client, parsed.data.kodePerangkat);
     }
     return noStoreJson({ sukses: true });
