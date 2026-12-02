@@ -438,7 +438,7 @@ export const PELAMAR_SQL =
 export const TAHAP_SQL =
   "SELECT id_tahap, urutan, tahap, tanggal, COALESCE(catatan, '') AS catatan, oleh, created_at, COALESCE(dibatalkan_oleh, '') AS dibatalkan_oleh, COALESCE(dibatalkan_pada, '') AS dibatalkan_pada, COALESCE(alasan_batal, '') AS alasan_batal FROM hr_pelamar_tahap WHERE id_pelamar = ?1 ORDER BY urutan\n-- batas: tahap satu pelamar\n;";
 export const SIMPAN_PELAMAR_SQL =
-  "INSERT INTO hr_pelamar (id_pelamar, id_lowongan, nama, no_hp, email, lp, tanggal_lahir, alamat, pendidikan, prodi, sumber, tanggal_lamaran, catatan, dicatat_oleh, created_at) SELECT ?1, l.id_lowongan, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, datetime('now') FROM hr_lowongan l WHERE l.id_lowongan = ?2 AND l.tanggal_buka <= ?12 AND l.tanggal_buka <= date('now', '+7 hours');";
+  "INSERT INTO hr_pelamar (id_pelamar, id_lowongan, nama, no_hp, email, lp, tanggal_lahir, alamat, pendidikan, prodi, sumber, tanggal_lamaran, catatan, dicatat_oleh, created_at) SELECT ?1, l.id_lowongan, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, datetime('now') FROM hr_lowongan l WHERE l.id_lowongan = ?2 AND l.tanggal_buka <= ?12 AND l.tanggal_buka <= date('now', '+7 hours') AND COALESCE(l.ditutup_pada, '') = '' AND (COALESCE(l.tanggal_tutup, '') = '' OR l.tanggal_tutup >= date('now', '+7 hours'));";
 export const LAMARAN_PERTAMA_SQL =
   "INSERT INTO hr_pelamar_tahap (id_tahap, id_pelamar, urutan, tahap, tanggal, oleh, created_at) SELECT p.id_pelamar || ':1', p.id_pelamar, 1, 'Lamaran', p.tanggal_lamaran, ?2, datetime('now') FROM hr_pelamar p WHERE p.id_pelamar = ?1;";
 export const UBAH_PELAMAR_SQL =

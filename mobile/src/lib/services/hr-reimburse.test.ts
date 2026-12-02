@@ -10,7 +10,9 @@ import {
   type KlaimPegawai,
   PESAN_AKUN_BAYAR,
   PESAN_BATAL_TERBAYAR,
+  PESAN_BAYAR_SENDIRI,
   PESAN_BAYAR_SUDAH_BATAL,
+  PESAN_BAYAR_TERLIBAT,
   PESAN_BAYAR_TIDAK_SAH,
   PESAN_BUTUH_PEMUTUS,
   PESAN_DI_LUAR_CAKUPAN_REIMBURSE,
@@ -20,8 +22,10 @@ import {
   PESAN_KLAIM_TERKUNCI,
   PESAN_NOTA_DITOLAK,
   PESAN_NOTA_TERKUNCI,
+  PESAN_PENGAJU_SENDIRI_REIMBURSE,
   type RincianKlaim,
 } from "@/lib/validations/hr-reimburse";
+import { PESAN_BATAL_SENDIRI } from "@/lib/validations/pemisahan-tugas";
 
 mock.module("server-only", () => ({}));
 
@@ -100,6 +104,15 @@ describe("hr-reimburse: alur cloud", () => {
       "hr.reimburse.decide",
       "hr.scope.all",
     ]);
+    const bendahara = operator("bendahara", null, ["hr.reimburse.pay"]);
+    const bendahara2 = operator("bendahara2", null, ["hr.reimburse.pay"]);
+    const aniPay = operator("ani_pay", "rb-g1", ["hr.reimburse.pay"]);
+    const stafDecide = operator("staf", null, [
+      "hr.reimburse.submit",
+      "hr.reimburse.decide",
+      "hr.scope.all",
+    ]);
+    const yayasanPay = operator("yayasan", null, ["hr.reimburse.pay"]);
 
     // Jenis: nama aktif kembar ditolak; jenis nonaktif menolak klaim.
     expect(
@@ -173,6 +186,9 @@ describe("hr-reimburse: alur cloud", () => {
       PESAN_BUTUH_PEMUTUS,
     );
     expect(
+      await galat(S.putusKlaim(client, stafDecide, setujui(k1, 100000))),
+    ).toBe(PESAN_PENGAJU_SENDIRI_REIMBURSE);
+    expect(
       (await S.putusKlaim(client, yayasan, setujui(k1, 100000))).status,
     ).toBe("Disetujui");
     expect(
@@ -202,16 +218,34 @@ describe("hr-reimburse: alur cloud", () => {
       id_klaim: [k1, k2],
       tanggal: "2026-11-05",
     };
-    // Akun bayar wajib Aset aktif; ditolak sebelum apa pun ditulis.
+    // SoD pembayaran: diri sendiri & pemutus/pengaju ditolak.
+    expect(await galat(S.bayarKlaim(client, aniPay, bayar))).toBe(
+      PESAN_BAYAR_SENDIRI,
+    );
+    expect(await galat(S.bayarKlaim(client, yayasanPay, bayar))).toBe(
+      PESAN_BAYAR_TERLIBAT,
+    );
+    // Akun bayar wajib Aset Debit aktif; kontra-aset & beban ditolak.
+    await client.execute(
+      "INSERT OR IGNORE INTO keu_akun (id_akun, kode, nama, kelompok, saldo_normal, is_aktif) VALUES ('akun-kontra-uji', '1999', 'Akumulasi Penyusutan Uji', 'Aset', 'Kredit', 1);",
+    );
     expect(
       await galat(
-        S.bayarKlaim(client, "bendahara", {
+        S.bayarKlaim(client, bendahara, {
+          ...bayar,
+          id_akun_bayar: "akun-kontra-uji",
+        }),
+      ),
+    ).toBe(PESAN_AKUN_BAYAR);
+    expect(
+      await galat(
+        S.bayarKlaim(client, bendahara, {
           ...bayar,
           id_akun_bayar: "akun-beban-reimburse",
         }),
       ),
     ).toBe(PESAN_AKUN_BAYAR);
-    const dibayar = await S.bayarKlaim(client, "bendahara", bayar);
+    const dibayar = await S.bayarKlaim(client, bendahara, bayar);
     expect(dibayar.total).toBe(180000);
     expect(
       await hitung("SELECT SUM(nominal) FROM hr_reimburse_bayar_baris"),
@@ -233,16 +267,22 @@ describe("hr-reimburse: alur cloud", () => {
         `SELECT SUM(kredit) FROM keu_jurnal_baris WHERE id_jurnal = '${jurnal}' AND id_akun = 'akun-kas'`,
       ),
     ).toBe(180000);
-    expect(await galat(S.bayarKlaim(client, "bendahara", bayar))).toBe(
+    expect(await galat(S.bayarKlaim(client, bendahara, bayar))).toBe(
       PESAN_BAYAR_TIDAK_SAH,
     );
     expect(await galat(S.putusKlaim(client, yayasan, batal(k1)))).toBe(
       PESAN_BATAL_TERBAYAR,
     );
 
-    // Batal bayar sekali, lalu klaim bisa dibatalkan.
+    // Batal bayar: pencatat sendiri ditolak (T-39); operator lain berhasil sekali.
     const batalB = { id_bayar: dibayar.id_bayar, alasan: "Salah transfer" };
-    await S.batalBayar(client, "bendahara", batalB);
+    expect(await galat(S.batalBayar(client, bendahara, batalB))).toBe(
+      PESAN_BATAL_SENDIRI,
+    );
+    expect(await galat(S.batalBayar(client, aniPay, batalB))).toBe(
+      PESAN_BAYAR_SENDIRI,
+    );
+    await S.batalBayar(client, bendahara2, batalB);
     expect(
       await hitung(
         `SELECT SUM(debit) FROM keu_jurnal_baris WHERE id_jurnal = 'batal-${jurnal}' AND id_akun = 'akun-kas'`,
@@ -253,7 +293,7 @@ describe("hr-reimburse: alur cloud", () => {
         `SELECT COUNT(*) FROM keu_jurnal WHERE id_jurnal = 'batal-${jurnal}' AND sumber = 'Pembatalan' AND id_jurnal_batal = '${jurnal}'`,
       ),
     ).toBe(1);
-    expect(await galat(S.batalBayar(client, "bendahara", batalB))).toBe(
+    expect(await galat(S.batalBayar(client, bendahara2, batalB))).toBe(
       PESAN_BAYAR_SUDAH_BATAL,
     );
     expect((await S.putusKlaim(client, yayasan, batal(k1))).status).toBe(

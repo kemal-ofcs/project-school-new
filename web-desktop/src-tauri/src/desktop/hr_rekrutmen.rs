@@ -373,7 +373,7 @@ pub const PELAMAR_SQL: &str = "SELECT p.id_pelamar, p.id_lowongan, l.judul AS ju
 pub const TAHAP_SQL: &str = "SELECT id_tahap, urutan, tahap, tanggal, COALESCE(catatan, '') AS catatan, oleh, created_at, COALESCE(dibatalkan_oleh, '') AS dibatalkan_oleh, COALESCE(dibatalkan_pada, '') AS dibatalkan_pada, COALESCE(alasan_batal, '') AS alasan_batal FROM hr_pelamar_tahap WHERE id_pelamar = ?1 ORDER BY urutan\n-- batas: tahap satu pelamar\n;";
 /// Pelamar baru hanya ke lowongan yang sudah dibuka, tanggal lamaran tidak
 /// sebelum tanggal buka; ditulis bersama `LAMARAN_PERTAMA_SQL` satu transaksi.
-pub const SIMPAN_PELAMAR_SQL: &str = "INSERT INTO hr_pelamar (id_pelamar, id_lowongan, nama, no_hp, email, lp, tanggal_lahir, alamat, pendidikan, prodi, sumber, tanggal_lamaran, catatan, dicatat_oleh, created_at) SELECT ?1, l.id_lowongan, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, datetime('now') FROM hr_lowongan l WHERE l.id_lowongan = ?2 AND l.tanggal_buka <= ?12 AND l.tanggal_buka <= date('now', '+7 hours');";
+pub const SIMPAN_PELAMAR_SQL: &str = "INSERT INTO hr_pelamar (id_pelamar, id_lowongan, nama, no_hp, email, lp, tanggal_lahir, alamat, pendidikan, prodi, sumber, tanggal_lamaran, catatan, dicatat_oleh, created_at) SELECT ?1, l.id_lowongan, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, datetime('now') FROM hr_lowongan l WHERE l.id_lowongan = ?2 AND l.tanggal_buka <= ?12 AND l.tanggal_buka <= date('now', '+7 hours') AND COALESCE(l.ditutup_pada, '') = '' AND (COALESCE(l.tanggal_tutup, '') = '' OR l.tanggal_tutup >= date('now', '+7 hours'));";
 pub const LAMARAN_PERTAMA_SQL: &str = "INSERT INTO hr_pelamar_tahap (id_tahap, id_pelamar, urutan, tahap, tanggal, oleh, created_at) SELECT p.id_pelamar || ':1', p.id_pelamar, 1, 'Lamaran', p.tanggal_lamaran, ?2, datetime('now') FROM hr_pelamar p WHERE p.id_pelamar = ?1;";
 pub const UBAH_PELAMAR_SQL: &str = "UPDATE hr_pelamar SET nama = ?2, no_hp = ?3, email = ?4, lp = ?5, tanggal_lahir = ?6, alamat = ?7, pendidikan = ?8, prodi = ?9, sumber = ?10, catatan = ?11, diubah_oleh = ?12, diubah_pada = datetime('now') WHERE id_pelamar = ?1 AND id_karyawan IS NULL;";
 /// Urutan dihitung di statement ini sendiri; `?6` = urutan terbesar yang
@@ -678,6 +678,15 @@ pub async fn simpan_pelamar(client: &TursoClient, oleh: &str, draft: &Value) -> 
     if tanggal_buka > hari_ini {
         return Err(galat(PESAN_LOWONGAN_BELUM_DIBUKA));
     }
+    if status_lowongan(
+        &tanggal_buka,
+        &teks(&lowongan, "tanggal_tutup"),
+        !teks(&lowongan, "ditutup_pada").is_empty(),
+        &hari_ini,
+    ) == "Ditutup"
+    {
+        return Err(galat("Lowongan ini sudah ditutup."));
+    }
     if sah.tanggal_lamaran < tanggal_buka {
         return Err(galat("Tanggal lamaran tidak boleh sebelum tanggal buka lowongan."));
     }
@@ -875,14 +884,36 @@ fn draft_personil(isian: Option<&Value>, ids: &IdPersonil, guru: bool) -> Result
         d.insert("kode_karyawan".into(), json!(kode));
         let d = Value::Object(d);
         let nama = d.get("nama").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-        if nama.len() < 2 || d.get("id_shift").and_then(Value::as_i64).unwrap_or(0) == 0 {
+        if nama.chars().count() < 2 || d.get("id_shift").and_then(Value::as_i64).unwrap_or(0) == 0 {
             return Err(CommandError::new(
                 "OPERATIONAL_VALIDATION_FAILED",
                 "Data karyawan belum lengkap atau tidak valid.",
             ));
         }
+        let divisi = payload_text(&d, "divisi").unwrap_or_default();
+        let id_bagian = payload_text(&d, "id_bagian").unwrap_or_default();
+        if divisi.is_empty() && id_bagian.is_empty() {
+            return Err(CommandError::new(
+                "OPERATIONAL_VALIDATION_FAILED",
+                "Bagian atau divisi karyawan wajib diisi.",
+            ));
+        }
+        if let Some(hp) = payload_text(&d, "no_hp") {
+            let digit_count = hp.chars().filter(|c| c.is_ascii_digit()).count();
+            if digit_count < 8 || digit_count > 16 {
+                return Err(CommandError::new(
+                    "OPERATIONAL_VALIDATION_FAILED",
+                    "Nomor HP karyawan tidak valid.",
+                ));
+            }
+        }
         d
     };
+    if let Some(tmt) = payload_text(&d, "tanggal_mulai_aktif") {
+        if !tanggal_valid(&tmt) {
+            return Err(galat("Tanggal mulai aktif tidak valid."));
+        }
+    }
     email_personil(&d)?;
     Ok(d)
 }
@@ -933,6 +964,83 @@ pub async fn jadikan_personil(
     let isian: KontrakIsian = serde_json::from_value(draft.get("kontrak").cloned().unwrap_or_else(|| json!({})))
         .map_err(|_| galat("Data kontrak tidak valid."))?;
     let kontrak = validasi_kontrak(&isian, guru).map_err(galat)?;
+
+    if !lanjutkan {
+        let kode = payload_text(&personil, "kode_karyawan").unwrap_or_default();
+        let shift_id = personil.get("id_shift").and_then(Value::as_i64).unwrap_or(0);
+        let nip_opt = if guru { payload_text(&personil, "nip") } else { None };
+        let org_form = !guru && personil.get("id_bagian").is_some();
+        let cek_org = !guru || payload_text(&personil, "id_bagian").is_some();
+        // Blok sinkron agar `rusqlite::Connection` (!Send) dilepas sebelum `.await`.
+        {
+            let conn = storage::database(&state.data_dir)?;
+            if !kode.is_empty() {
+                let bentrok_lokal: bool = conn
+                    .query_row(
+                        "SELECT 1 FROM master_data WHERE LOWER(TRIM(COALESCE(kode_karyawan, ''))) = LOWER(TRIM(?1)) AND id_unik <> ?2 LIMIT 1;",
+                        params![kode, ids.id_unik],
+                        |_| Ok(()),
+                    )
+                    .optional()
+                    .map_err(|_| CommandError::internal())?
+                    .is_some();
+                if bentrok_lokal {
+                    return Err(galat("Kode karyawan sudah digunakan oleh personil lain."));
+                }
+            }
+            if shift_id > 0 {
+                let shift_ada: bool = conn
+                    .query_row("SELECT 1 FROM tbl_shift WHERE id_shift = ?1 LIMIT 1;", params![shift_id], |_| Ok(()))
+                    .optional()
+                    .map_err(|_| CommandError::internal())?
+                    .is_some();
+                if !shift_ada {
+                    return Err(galat("Shift kerja yang dipilih tidak ditemukan."));
+                }
+            }
+            if cek_org {
+                let tx_cek = conn.unchecked_transaction().map_err(|_| CommandError::internal())?;
+                super::hris::periksa_organisasi(&tx_cek, &ids.id_unik, &personil, org_form)?;
+            }
+            if let Some(nip) = &nip_opt {
+                let bentrok_nip_lokal: bool = conn
+                    .query_row(
+                        "SELECT 1 FROM guru_data WHERE LOWER(TRIM(COALESCE(nip, ''))) = LOWER(TRIM(?1)) AND id_guru <> ?2 LIMIT 1;",
+                        params![nip, ids.id_unik],
+                        |_| Ok(()),
+                    )
+                    .optional()
+                    .map_err(|_| CommandError::internal())?
+                    .is_some();
+                if bentrok_nip_lokal {
+                    return Err(galat("NIP sudah digunakan oleh guru lain."));
+                }
+            }
+        }
+        if !kode.is_empty()
+            && satu(
+                client,
+                "SELECT 1 AS ada FROM master_data WHERE LOWER(TRIM(COALESCE(kode_karyawan, ''))) = LOWER(TRIM(?1)) AND id_unik <> ?2 LIMIT 1;",
+                vec![json!(kode), json!(ids.id_unik)],
+            )
+            .await?
+            .is_some()
+        {
+            return Err(galat("Kode karyawan sudah digunakan oleh personil lain."));
+        }
+        if let Some(nip) = &nip_opt {
+            if satu(
+                client,
+                "SELECT 1 AS ada FROM guru_data WHERE LOWER(TRIM(COALESCE(nip, ''))) = LOWER(TRIM(?1)) AND id_guru <> ?2 LIMIT 1;",
+                vec![json!(nip), json!(ids.id_unik)],
+            )
+            .await?
+            .is_some()
+            {
+                return Err(galat("NIP sudah digunakan oleh guru lain."));
+            }
+        }
+    }
 
     let klaim = vec![json!(id_pelamar), json!(ids.id_unik), json!(oleh)];
     if !lanjutkan && tulis(client, KLAIM_PELAMAR_SQL, klaim).await? == 0 {
@@ -1068,7 +1176,7 @@ mod tests {
                  DROP TABLE hr_pelamar_berkas; DROP TABLE hr_pelatihan; DROP TABLE hr_pelatihan_peserta;
                  DELETE FROM role_permission WHERE permission_key LIKE 'hr.recruit.%' OR permission_key LIKE 'hr.training.%';
                  DELETE FROM app_permission WHERE permission_key LIKE 'hr.recruit.%' OR permission_key LIKE 'hr.training.%';
-                 DELETE FROM schema_migration WHERE version IN (72, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                 DELETE FROM schema_migration WHERE version IN (72, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
             )
             .expect("siapkan database v71");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -1301,6 +1409,11 @@ mod tests {
             client.ensure_schema().await.expect("provisioning lokal");
             let c = rusqlite::Connection::open(&hub).expect("buka hub");
             let db = storage::database(lokal.path()).expect("db lokal");
+            db.execute(
+                "INSERT OR IGNORE INTO tbl_shift (id_shift, kode_shift, nama_shift, jam_masuk, jam_pulang, jam_kerja_normal_menit, hari_kerja) VALUES (1, 1, 'Pagi', '07:00', '15:00', 420, '1,2,3,4,5');",
+                [],
+            )
+            .expect("seed shift");
             let lokal_n = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).expect(sql);
             let galat_dari = |h: Result<Value, CommandError>| h.err().map(|e| e.message).unwrap_or_default();
 
@@ -1362,15 +1475,22 @@ mod tests {
             let ubah = json!({ "id_pelamar": budi, "id_lowongan": daftar_pelamar(&client, "", &budi).await.unwrap()["pelamar"]["id_lowongan"], "nama": "Budi X", "tanggal_lamaran": "2020-02-01" });
             assert_eq!(galat_dari(simpan_pelamar(&client, "uji", &ubah).await), PESAN_PELAMAR_TERKUNCI);
 
-            // Guru: klaim lalu gagal (shift tidak ada), lalu Lanjutkan.
+            // A2-106: Guru dengan shift tak ada ditolak SEBELUM klaim agar pelamar tidak terkunci.
             sesi(&state, &["hr.recruit.manage", "hr.contract.manage", "teachers.manage"]);
             let gagal = hire(&ani, "jadikan", json!({ "nama": "Ani", "id_shift": 999 }), "GTY");
             assert_eq!(
                 galat_dari(jadikan_personil(&state, &client, "uji", &gagal).await),
-                "Shift yang dipilih tidak ditemukan. Muat ulang halaman lalu pilih shift lagi."
+                "Shift kerja yang dipilih tidak ditemukan."
             );
-            assert_eq!(klaim(&ani), guru.id_unik);
+            assert_eq!(klaim(&ani), "");
             let g = &guru.id_unik;
+            // Simulasikan putus tengah jalan sesudah klaim, lalu Lanjutkan menyelesaikan.
+            c.execute(
+                "UPDATE hr_pelamar SET id_karyawan = ?1, dijadikan_oleh = 'uji', dijadikan_pada = datetime('now') WHERE id_pelamar = ?2;",
+                rusqlite::params![g, &ani],
+            )
+            .expect("simulasi klaim");
+            assert_eq!(klaim(&ani), guru.id_unik);
             assert_eq!(lokal_n(&format!("SELECT COUNT(*) FROM master_data WHERE id_unik = '{g}';")), 0);
             let lanjut = hire(&ani, "lanjutkan", json!({ "nama": "Ani" }), "GTY");
 

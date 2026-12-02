@@ -114,8 +114,10 @@ export function TabLaporanPtk({
         `S1/D4 ke atas: ${r.persen_s1}% guru`,
         `Bersertifikat: ${r.persen_sertifikat}% guru`,
       ]);
+      const unitBerkas =
+        unit.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "semua-unit";
       const hasil = await exportToExcel(
-        `laporan-ptk-${unit || "semua-unit"}-${laporan.hari_ini}`,
+        `laporan-ptk-${unitBerkas}-${laporan.hari_ini}`,
         "Laporan PTK",
         KOLOM,
         [...isi, [], ...ringkasan],

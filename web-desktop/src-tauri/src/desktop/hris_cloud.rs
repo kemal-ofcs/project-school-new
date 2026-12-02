@@ -67,7 +67,7 @@ pub const DOKUMEN_SQL: &str = "SELECT d.id_dokumen, d.id_jenis, COALESCE(j.nama,
 pub const BERKAS_DOKUMEN_SQL: &str = "SELECT b.id_berkas, b.id_dokumen, b.urutan, COALESCE(b.nama_berkas, '') AS nama_berkas, b.mime_type, (length(b.data_base64) / 4) * 3 - (CASE WHEN b.data_base64 LIKE '%==' THEN 2 WHEN b.data_base64 LIKE '%=' THEN 1 ELSE 0 END) AS ukuran_byte FROM hr_dokumen_berkas b JOIN hr_dokumen d ON d.id_dokumen = b.id_dokumen WHERE d.id_karyawan = ?1 ORDER BY b.id_dokumen, b.urutan\n-- batas: berkas dokumen satu pegawai, maksimal 5 per dokumen\n;";
 pub const AMBIL_BERKAS_SQL: &str = "SELECT id_berkas, id_dokumen, COALESCE(nama_berkas, '') AS nama_berkas, mime_type, data_base64 FROM hr_dokumen_berkas WHERE id_berkas = ?1 LIMIT 1;";
 /// ?1 id, ?2 pegawai, ?3 jenis, ?4 nomor, ?5 terbit, ?6 kedaluwarsa, ?7 catatan, ?8 pencatat.
-pub const SIMPAN_DOKUMEN_SQL: &str = "INSERT INTO hr_dokumen (id_dokumen, id_karyawan, id_jenis, nomor, tanggal_terbit, tanggal_kedaluwarsa, catatan, dicatat_oleh, created_at, updated_at) SELECT ?1, ?2, ?3, NULLIF(?4, ''), ?5, NULLIF(?6, ''), NULLIF(?7, ''), ?8, datetime('now'), datetime('now') FROM master_data m WHERE m.id_unik = ?2 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik) AND EXISTS (SELECT 1 FROM hr_dokumen_jenis WHERE id_jenis = ?3) ON CONFLICT(id_dokumen) DO UPDATE SET id_jenis = excluded.id_jenis, nomor = excluded.nomor, tanggal_terbit = excluded.tanggal_terbit, tanggal_kedaluwarsa = excluded.tanggal_kedaluwarsa, catatan = excluded.catatan, updated_at = excluded.updated_at WHERE hr_dokumen.id_karyawan = excluded.id_karyawan;";
+pub const SIMPAN_DOKUMEN_SQL: &str = "INSERT INTO hr_dokumen (id_dokumen, id_karyawan, id_jenis, nomor, tanggal_terbit, tanggal_kedaluwarsa, catatan, dicatat_oleh, created_at, updated_at) SELECT ?1, ?2, ?3, NULLIF(?4, ''), ?5, NULLIF(?6, ''), NULLIF(?7, ''), ?8, datetime('now'), datetime('now') FROM master_data m WHERE m.id_unik = ?2 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik) AND EXISTS (SELECT 1 FROM hr_dokumen_jenis WHERE id_jenis = ?3 AND (is_aktif = 1 OR EXISTS (SELECT 1 FROM hr_dokumen d WHERE d.id_dokumen = ?1 AND d.id_jenis = ?3))) ON CONFLICT(id_dokumen) DO UPDATE SET id_jenis = excluded.id_jenis, nomor = excluded.nomor, tanggal_terbit = excluded.tanggal_terbit, tanggal_kedaluwarsa = excluded.tanggal_kedaluwarsa, catatan = excluded.catatan, updated_at = excluded.updated_at WHERE hr_dokumen.id_karyawan = excluded.id_karyawan;";
 /// Satu transaksi: dokumen dihapus sungguhan bersama berkasnya (§19.2.5);
 /// sertifikat pelatihan yang tertaut dilepas dari pesertanya (§25.2.5).
 pub const HAPUS_DOKUMEN_SQL: [&str; 3] = [
@@ -82,19 +82,21 @@ pub const HAPUS_BERKAS_SQL: &str = "DELETE FROM hr_dokumen_berkas WHERE id_berka
 
 // Lampiran pengajuan (HRIS Fase 2 §20.3, Q-51): `hr_pengajuan_berkas`, aturan
 // berkas yang sama dengan dokumen pegawai.
-pub const PENGAJUAN_LAMPIRAN_SQL: &str = "SELECT p.diajukan_oleh, p.izin_pemutus, COALESCE(j.wajib_dokumen, 0) AS wajib_dokumen FROM hr_pengajuan p LEFT JOIN hr_jenis_pengajuan j ON j.id_jenis = p.id_jenis WHERE p.id_pengajuan = ?1 LIMIT 1;";
+pub const PENGAJUAN_LAMPIRAN_SQL: &str = "SELECT p.id_pengajuan, p.id_karyawan, COALESCE(m.unit, '') AS unit, p.diajukan_oleh, p.izin_pemutus, COALESCE(j.wajib_dokumen, 0) AS wajib_dokumen, (EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND (k.jenis = 'Batal' OR (k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent')))) OR EXISTS (SELECT 1 FROM payroll_runs pr JOIN payroll_items pi ON pi.payroll_run_id = pr.id WHERE pr.status = 'PAID' AND pi.id_karyawan = p.id_karyawan AND pr.period_start <= p.tanggal_selesai AND pr.period_end >= p.tanggal_mulai)) AS terkunci FROM hr_pengajuan p LEFT JOIN master_data m ON m.id_unik = p.id_karyawan LEFT JOIN hr_jenis_pengajuan j ON j.id_jenis = p.id_jenis WHERE p.id_pengajuan = ?1 LIMIT 1;";
 pub const LAMPIRAN_SQL: &str = "SELECT id_berkas, urutan, COALESCE(nama_berkas, '') AS nama_berkas, mime_type, (length(data_base64) / 4) * 3 - (CASE WHEN data_base64 LIKE '%==' THEN 2 WHEN data_base64 LIKE '%=' THEN 1 ELSE 0 END) AS ukuran_byte, COALESCE(diunggah_oleh, '') AS diunggah_oleh, created_at FROM hr_pengajuan_berkas WHERE id_pengajuan = ?1 ORDER BY urutan\n-- batas: lampiran satu pengajuan, maksimal 5\n;";
 pub const AMBIL_LAMPIRAN_SQL: &str = "SELECT id_berkas, id_pengajuan, COALESCE(nama_berkas, '') AS nama_berkas, mime_type, data_base64 FROM hr_pengajuan_berkas WHERE id_berkas = ?1 LIMIT 1;";
 /// Pengajuan pemilik satu lampiran, untuk menilai siapa yang boleh menghapus.
-pub const PEMILIK_LAMPIRAN_SQL: &str = "SELECT p.diajukan_oleh, p.izin_pemutus FROM hr_pengajuan_berkas b JOIN hr_pengajuan p ON p.id_pengajuan = b.id_pengajuan WHERE b.id_berkas = ?1 LIMIT 1;";
+pub const PEMILIK_LAMPIRAN_SQL: &str = "SELECT p.id_pengajuan, p.id_karyawan, COALESCE(m.unit, '') AS unit, p.diajukan_oleh, p.izin_pemutus, (EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND (k.jenis = 'Batal' OR (k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent')))) OR EXISTS (SELECT 1 FROM payroll_runs pr JOIN payroll_items pi ON pi.payroll_run_id = pr.id WHERE pr.status = 'PAID' AND pi.id_karyawan = p.id_karyawan AND pr.period_start <= p.tanggal_selesai AND pr.period_end >= p.tanggal_mulai)) AS terkunci FROM hr_pengajuan_berkas b JOIN hr_pengajuan p ON p.id_pengajuan = b.id_pengajuan LEFT JOIN master_data m ON m.id_unik = p.id_karyawan WHERE b.id_berkas = ?1 LIMIT 1;";
 /// ?1 id, ?2 pengajuan, ?3 nama, ?4 MIME, ?5 isi, ?6 pengunggah. Slot 1–5
 /// seperti `TAMBAH_BERKAS_SQL`.
-pub const TAMBAH_LAMPIRAN_SQL: &str = "WITH slot(n) AS (VALUES (1), (2), (3), (4), (5)) INSERT INTO hr_pengajuan_berkas (id_berkas, id_pengajuan, urutan, nama_berkas, mime_type, data_base64, diunggah_oleh, created_at) SELECT ?1, ?2, slot.n, ?3, ?4, ?5, ?6, datetime('now') FROM slot WHERE slot.n NOT IN (SELECT urutan FROM hr_pengajuan_berkas WHERE id_pengajuan = ?2) AND EXISTS (SELECT 1 FROM hr_pengajuan WHERE id_pengajuan = ?2) ORDER BY slot.n LIMIT 1;";
-pub const HAPUS_LAMPIRAN_SQL: &str = "DELETE FROM hr_pengajuan_berkas WHERE id_berkas = ?1;";
+pub const TAMBAH_LAMPIRAN_SQL: &str = "WITH slot(n) AS (VALUES (1), (2), (3), (4), (5)) INSERT INTO hr_pengajuan_berkas (id_berkas, id_pengajuan, urutan, nama_berkas, mime_type, data_base64, diunggah_oleh, created_at) SELECT ?1, ?2, slot.n, ?3, ?4, ?5, ?6, datetime('now') FROM slot WHERE slot.n NOT IN (SELECT urutan FROM hr_pengajuan_berkas WHERE id_pengajuan = ?2) AND EXISTS (SELECT 1 FROM hr_pengajuan p WHERE p.id_pengajuan = ?2 AND NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND (k.jenis = 'Batal' OR (k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent')))) AND NOT EXISTS (SELECT 1 FROM payroll_runs pr JOIN payroll_items pi ON pi.payroll_run_id = pr.id WHERE pr.status = 'PAID' AND pi.id_karyawan = p.id_karyawan AND pr.period_start <= p.tanggal_selesai AND pr.period_end >= p.tanggal_mulai)) ORDER BY slot.n LIMIT 1;";
+pub const HAPUS_LAMPIRAN_SQL: &str = "DELETE FROM hr_pengajuan_berkas WHERE id_berkas = ?1 AND EXISTS (SELECT 1 FROM hr_pengajuan p WHERE p.id_pengajuan = hr_pengajuan_berkas.id_pengajuan AND NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND (k.jenis = 'Batal' OR (k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent')))) AND NOT EXISTS (SELECT 1 FROM payroll_runs pr JOIN payroll_items pi ON pi.payroll_run_id = pr.id WHERE pr.status = 'PAID' AND pi.id_karyawan = p.id_karyawan AND pr.period_start <= p.tanggal_selesai AND pr.period_end >= p.tanggal_mulai));";
 
 pub const PESAN_PENGAJUAN_BELUM_DI_CLOUD: &str =
     "Pengajuan ini belum sampai di database pusat. Sinkronkan perangkat, lalu coba lagi.";
 pub const PESAN_LAMPIRAN_PENUH: &str = "Pengajuan ini sudah berisi 5 lampiran.";
+pub const PESAN_LAMPIRAN_TERKUNCI: &str =
+    "Lampiran tidak bisa diubah sesudah pengajuan diputus atau gajinya sudah dibayar.";
 pub const PESAN_LAMPIRAN_DITOLAK: &str =
     "Hanya pengaju atau pemutus jenis pengajuan ini yang bisa mengubah lampirannya.";
 
@@ -405,10 +407,30 @@ pub fn tanda_lampiran(wajib_dokumen: bool, jumlah: usize) -> Vec<&'static str> {
     }
 }
 
-/// Cermin `bolehUbahLampiran`: pengaju (atau Superadmin) atau pemegang izin
-/// pemutus jenisnya, dari sesi.
-pub fn boleh_ubah_lampiran(operator: &OperatorUser, diajukan_oleh: &str, izin_pemutus: &str) -> bool {
-    super::hr_pengajuan::sama_orang(diajukan_oleh, &operator.username) || punya(operator, izin_pemutus)
+/// Cermin `bolehUbahLampiran`: pengaju (atau Superadmin), atau pemegang izin
+/// pemutus jenisnya dalam cakupan unit dan bukan atas diri sendiri.
+pub fn boleh_ubah_lampiran(
+    operator: &OperatorUser,
+    diajukan_oleh: &str,
+    izin_pemutus: &str,
+    id_karyawan: &str,
+    unit_pengajuan: &str,
+    unit_operator: &str,
+) -> bool {
+    if operator.is_superadmin {
+        return true;
+    }
+    if super::hr_pengajuan::sama_orang(diajukan_oleh, &operator.username) {
+        return true;
+    }
+    if izin_pemutus.is_empty() || !punya(operator, izin_pemutus) {
+        return false;
+    }
+    let sesi = operator.id_karyawan.as_deref().unwrap_or("").trim();
+    if !sesi.is_empty() && sesi == id_karyawan {
+        return false;
+    }
+    super::hr_pengajuan::dalam_cakupan(punya(operator, "hr.scope.all"), unit_operator, unit_pengajuan)
 }
 
 // ── Akses cloud ──
@@ -698,8 +720,42 @@ fn teks_kolom(baris: &Value, kunci: &str) -> String {
     baris.get(kunci).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
 
-fn boleh_ubah_baris(operator: &OperatorUser, baris: &Value) -> bool {
-    boleh_ubah_lampiran(operator, &teks_kolom(baris, "diajukan_oleh"), &teks_kolom(baris, "izin_pemutus"))
+async fn unit_operator_cloud(client: &TursoClient, operator: &OperatorUser) -> Result<String, CommandError> {
+    let id = operator.id_karyawan.as_deref().unwrap_or("").trim();
+    if id.is_empty() {
+        return Ok(String::new());
+    }
+    let hasil = client.query_one(super::hr_pengajuan::UNIT_PERSONIL_SQL, vec![json!(id)]).await?;
+    Ok(teks_kolom(&baris_pertama(&hasil), "unit"))
+}
+
+async fn boleh_ubah_baris(
+    client: &TursoClient,
+    operator: &OperatorUser,
+    baris: &Value,
+) -> Result<bool, CommandError> {
+    if operator.is_superadmin
+        || super::hr_pengajuan::sama_orang(&teks_kolom(baris, "diajukan_oleh"), &operator.username)
+    {
+        return Ok(true);
+    }
+    let unit_op = if punya(operator, "hr.scope.all") {
+        String::new()
+    } else {
+        unit_operator_cloud(client, operator).await?
+    };
+    Ok(boleh_ubah_lampiran(
+        operator,
+        &teks_kolom(baris, "diajukan_oleh"),
+        &teks_kolom(baris, "izin_pemutus"),
+        &teks_kolom(baris, "id_karyawan"),
+        &teks_kolom(baris, "unit"),
+        &unit_op,
+    ))
+}
+
+fn baris_terkunci(baris: &Value) -> bool {
+    baris.get("terkunci").and_then(Value::as_i64) == Some(1)
 }
 
 pub async fn lampiran_pengajuan(
@@ -721,9 +777,10 @@ pub async fn lampiran_pengajuan(
         return Ok(json!({ "ada": false, "boleh_ubah": false, "berkas": [], "tanda": [] }));
     }
     let wajib = pengajuan.get("wajib_dokumen").and_then(Value::as_i64) == Some(1);
+    let boleh = !baris_terkunci(&pengajuan) && boleh_ubah_baris(client, operator, &pengajuan).await?;
     Ok(json!({
         "ada": true,
-        "boleh_ubah": boleh_ubah_baris(operator, &pengajuan),
+        "boleh_ubah": boleh,
         "tanda": tanda_lampiran(wajib, berkas.len()),
         "berkas": berkas,
     }))
@@ -749,8 +806,12 @@ pub async fn tambah_lampiran(
     let berkas = urai_berkas_dokumen(nama_berkas, mime_type, data_base64).map_err(galat_validasi)?;
     client.ensure_schema_current().await?;
     let id_pengajuan = id_pengajuan.trim();
-    if !boleh_ubah_baris(operator, &pengajuan_lampiran(client, id_pengajuan).await?) {
+    let p = pengajuan_lampiran(client, id_pengajuan).await?;
+    if !boleh_ubah_baris(client, operator, &p).await? {
         return Err(CommandError::new("DESKTOP_ACCESS_DENIED", PESAN_LAMPIRAN_DITOLAK));
+    }
+    if baris_terkunci(&p) {
+        return Err(galat_validasi(PESAN_LAMPIRAN_TERKUNCI));
     }
     let id = new_id("pgb-");
     let hasil = client
@@ -767,6 +828,10 @@ pub async fn tambah_lampiran(
         )])
         .await?;
     if terpengaruh(&hasil) == 0 {
+        let kini = pengajuan_lampiran(client, id_pengajuan).await?;
+        if baris_terkunci(&kini) {
+            return Err(galat_validasi(PESAN_LAMPIRAN_TERKUNCI));
+        }
         return Err(galat_validasi(PESAN_LAMPIRAN_PENUH));
     }
     Ok(json!({ "id_berkas": id }))
@@ -779,10 +844,19 @@ pub async fn hapus_lampiran(client: &TursoClient, operator: &OperatorUser, id_be
     if pemilik.is_null() {
         return Err(CommandError::new("NOT_FOUND", "Berkas tidak ditemukan."));
     }
-    if !boleh_ubah_baris(operator, &pemilik) {
+    if !boleh_ubah_baris(client, operator, &pemilik).await? {
         return Err(CommandError::new("DESKTOP_ACCESS_DENIED", PESAN_LAMPIRAN_DITOLAK));
     }
-    hapus(client, HAPUS_LAMPIRAN_SQL, id).await
+    if baris_terkunci(&pemilik) {
+        return Err(galat_validasi(PESAN_LAMPIRAN_TERKUNCI));
+    }
+    let hasil = client
+        .execute_pipeline(vec![Statement::new(HAPUS_LAMPIRAN_SQL, vec![json!(id)])])
+        .await?;
+    if terpengaruh(&hasil) == 0 {
+        return Err(galat_validasi(PESAN_LAMPIRAN_TERKUNCI));
+    }
+    Ok(json!({ "sukses": true }))
 }
 
 #[derive(Deserialize)]
@@ -1041,7 +1115,7 @@ mod tests {
             let lain = operator(&["hr.request.submit"]);
             let ditolak = tambah_lampiran(&client, &lain, "pgn-1", "a.png", "image/png", png).await.unwrap_err();
             assert_eq!(ditolak.message, PESAN_LAMPIRAN_DITOLAK);
-            let pemutus = operator(&["hr.request.decide"]);
+            let pemutus = operator(&["hr.request.decide", "hr.scope.all"]);
             for _ in 0..MAKS_BERKAS_DOKUMEN {
                 tambah_lampiran(&client, &pemutus, "pgn-1", "surat.png", "image/png", png).await.expect("lampiran");
             }

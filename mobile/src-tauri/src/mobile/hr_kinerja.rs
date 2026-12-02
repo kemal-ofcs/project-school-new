@@ -1704,7 +1704,9 @@ pub fn simpan_pengaturan(state: &MobileState, draft: &Value) -> Result<Value, Co
     let nilai = validasi_pengaturan_kinerja(draft).map_err(galat)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(|_| CommandError::internal())?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|_| CommandError::internal())?;
     for (kunci, isi) in &nilai {
         hris::tulis_setting(&transaction, &client_id, kunci, isi)?;
     }
@@ -2074,9 +2076,22 @@ pub async fn daftar_kinerja(client: &TursoClient, operator: &OperatorUser, draft
     let hari_ini = hari_ini(client).await?;
     let sesi = tautan(operator);
     let view = punya(operator, "hr.performance.view");
+    let semua_unit = view || punya(operator, "hr.scope.all");
+    let unit_operator = unit_sesi(client, operator).await?;
     let id_karyawan = teks_draft(draft, "id_karyawan").trim().to_owned();
 
     if !id_karyawan.is_empty() {
+        let sendiri = diri_sendiri(operator, &id_karyawan);
+        if !sendiri && !semua_unit {
+            let unit_sasaran = pegawai(client, &id_karyawan)
+                .await?
+                .first()
+                .map(|o| teks(o, "unit"))
+                .unwrap_or_default();
+            if !dalam_cakupan(false, &unit_operator, &unit_sasaran) {
+                return Ok(json!({ "penilaian": [], "hari_ini": hari_ini }));
+            }
+        }
         let rows = baris(client, PENILAIAN_PEGAWAI_SQL, vec![json!(id_karyawan)]).await?;
         let ids: Vec<String> = rows.iter().map(|r| teks(r, "id_penilaian")).collect();
         let (keputusan, _) = keputusan_dan_nilai(client, &ids).await?;
@@ -2134,10 +2149,15 @@ pub async fn daftar_kinerja(client: &TursoClient, operator: &OperatorUser, draft
         let id = teks(&r, "id_penilaian");
         let id_k = teks(&r, "id_karyawan");
         let status = status_dari(&keputusan, &id);
-        if !boleh_baca_kinerja(diri_sendiri(operator, &id_k), status, view) {
+        let sendiri = diri_sendiri(operator, &id_k);
+        if !boleh_baca_kinerja(sendiri, status, view) {
             continue;
         }
         let p = peta.get(&id_k).copied();
+        let unit_target = p.map(|o| teks(o, "unit")).unwrap_or_else(|| teks(&r, "unit"));
+        if !sendiri && !dalam_cakupan(semua_unit, &unit_operator, &unit_target) {
+            continue;
+        }
         let bawaan = p.and_then(|p| penilai_bawaan(&masukan_penilai(p, &kepsek, &katu)));
         let rentang = p.and_then(|p| rentang_pegawai(p, &teks(&r, "periode_mulai"), &teks(&r, "periode_selesai")));
         let baris_r: Vec<BarisNilai> = milik(&nilai, &id).map(baris_nilai).collect();
@@ -2174,6 +2194,7 @@ pub async fn daftar_kinerja(client: &TursoClient, operator: &OperatorUser, draft
         let status = status_kini.get(&id).cloned().unwrap_or_default();
         let rentang = rentang_pegawai(p, &periode.mulai, &periode.selesai);
         if diri_sendiri(operator, &id)
+            || !dalam_cakupan(semua_unit, &unit_operator, &teks(p, "unit"))
             || teks(p, "status_aktif") != "Aktif"
             || !teks(p, "id_keluar").is_empty()
             || akar.contains(&id)
@@ -2202,7 +2223,7 @@ pub async fn daftar_kinerja(client: &TursoClient, operator: &OperatorUser, draft
         "belum_dinilai": belum,
         "sesi": {
             "id_karyawan": sesi,
-            "unit": unit_sesi(client, operator).await?,
+            "unit": unit_operator,
             "lingkup_semua": punya(operator, "hr.scope.all"),
         },
     }))
@@ -2229,6 +2250,16 @@ pub async fn rincian_kinerja(client: &TursoClient, operator: &OperatorUser, id_p
     let pengaturan = pengaturan_cloud(client).await?;
     let (mulai, selesai) = (teks(&p, "periode_mulai"), teks(&p, "periode_selesai"));
     let orang = pegawai(client, &id_k).await?.into_iter().next();
+    let semua_unit = view || punya(operator, "hr.scope.all");
+    if !sendiri
+        && !dalam_cakupan(
+            semua_unit,
+            &unit_sesi(client, operator).await?,
+            &orang.as_ref().map(|o| teks(o, "unit")).unwrap_or_default(),
+        )
+    {
+        return Err(galat(super::hr_keluar::PESAN_DI_LUAR_CAKUPAN));
+    }
     let rentang = orang.as_ref().and_then(|o| rentang_pegawai(o, &mulai, &selesai));
     let hitungan = match &orang {
         Some(o) => hitung_otomatis(client, o, rentang.as_ref(), &hari_ini, &pengaturan).await?,
@@ -2302,7 +2333,11 @@ pub async fn rincian_kinerja(client: &TursoClient, operator: &OperatorUser, id_p
     for r in &mut riwayat {
         r["berlaku"] = json!(berlaku.as_deref() == Some(teks(r, "id_penilaian").as_str()));
     }
-    let sp = baris(client, KINERJA_SP_SQL, vec![json!(id_k), json!(mulai), json!(selesai)]).await?;
+    let sp = if punya(operator, "hr.warning.view") {
+        baris(client, KINERJA_SP_SQL, vec![json!(id_k), json!(mulai), json!(selesai)]).await?
+    } else {
+        Vec::new()
+    };
     Ok(json!({
         "penilaian": p,
         "status": status,
@@ -3232,7 +3267,7 @@ mod tests {
             assert_eq!(ids_daftar, ["G1", "G1"]);
             let belum: Vec<&str> =
                 daftar["belum_dinilai"].as_array().unwrap().iter().map(|p| p["id_karyawan"].as_str().unwrap()).collect();
-            assert_eq!(belum, ["G2", "Y1"]);
+            assert_eq!(belum, Vec::<&str>::new());
 
             // Batal wajib beralasan; akar batal tidak lagi menghalangi.
             let batal = |alasan: &str| json!({ "id_penilaian": id_k1, "jenis": "Batal", "alasan": alasan });

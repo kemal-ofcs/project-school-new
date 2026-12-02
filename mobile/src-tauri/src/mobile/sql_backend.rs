@@ -176,8 +176,17 @@ impl LocalTransport {
     /// langkah pertama batch atomik jalur Hrana. Kegagalan mana pun memicu
     /// ROLLBACK sehingga tidak ada data separuh jadi yang tertinggal.
     pub fn execute_atomic(&self, statements: Vec<Statement>) -> Result<(), CommandError> {
+        self.execute_atomic_results(statements).map(|_| ())
+    }
+
+    /// Varian `execute_atomic` yang mengembalikan hasil (termasuk `rows_affected`)
+    /// tiap pernyataan dalam transaksi.
+    pub fn execute_atomic_results(
+        &self,
+        statements: Vec<Statement>,
+    ) -> Result<Vec<QueryResult>, CommandError> {
         if statements.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
 
         let connection = self.open()?;
@@ -190,10 +199,14 @@ impl LocalTransport {
                 )
             })?;
 
+        let mut results = Vec::with_capacity(statements.len());
         for statement in &statements {
-            if let Err(error) = run_statement(&connection, statement) {
-                let _ = connection.execute_batch("ROLLBACK;");
-                return Err(error);
+            match run_statement(&connection, statement) {
+                Ok(res) => results.push(res),
+                Err(error) => {
+                    let _ = connection.execute_batch("ROLLBACK;");
+                    return Err(error);
+                }
             }
         }
 
@@ -205,7 +218,7 @@ impl LocalTransport {
             )
         })?;
 
-        Ok(())
+        Ok(results)
     }
 }
 

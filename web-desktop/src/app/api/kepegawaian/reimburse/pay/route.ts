@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
       );
     }
     return noStoreJson(
-      await bayarKlaim(getServerDatabase(), actor.username, parsed.data),
+      await bayarKlaim(getServerDatabase(), actor, parsed.data),
     );
   } catch (error) {
     return toApiErrorResponse(error);

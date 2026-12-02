@@ -35,6 +35,19 @@ export function tanggalPanjang(tanggal: string | null, hari = true): string {
   }).format(waktu);
 }
 
+function urlLogoAman(url: string | null | undefined): string {
+  const bersih = (url ?? "").trim();
+  if (!bersih) return "";
+  if (
+    /^(data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+|https?:\/\/|\/(?!\/))/i.test(
+      bersih,
+    )
+  ) {
+    return bersih;
+  }
+  return "";
+}
+
 /** Kop sekolah; baris kedua bawaannya cabang, surat kepegawaian memakai nama unit. */
 export function kop(
   kopSekolah: KopSekolah,
@@ -44,9 +57,10 @@ export function kop(
     .filter(Boolean)
     .map(esc)
     .join(" · ");
+  const logoAman = urlLogoAman(kopSekolah.logo_url);
   return `
     <header class="kop">
-      ${kopSekolah.logo_url ? `<img src="${esc(kopSekolah.logo_url)}" alt="" class="logo">` : ""}
+      ${logoAman ? `<img src="${esc(logoAman)}" alt="" class="logo">` : ""}
       <div>
         <div class="nama">${esc(kopSekolah.nama || "Nama Sekolah")}</div>
         ${barisDua ? `<div>${esc(barisDua)}</div>` : ""}

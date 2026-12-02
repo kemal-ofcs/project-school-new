@@ -21,6 +21,7 @@ import {
   BENTROK_JENIS_SQL,
   type Berlaku,
   bentrokPengajuan,
+  beririsan,
   berlakuDari,
   CLOUD_KEPUTUSAN_SQL,
   CLOUD_PENANGANAN_SQL,
@@ -75,6 +76,8 @@ import {
   PERIODE_DIBAYAR_SQL,
   PERIODE_PERLU_ULANG_SQL,
   PESAN_BENTROK_PENGGANTI,
+  PESAN_PENGGANTI_BERHALANGAN,
+  PESAN_SIDIK_BERUBAH,
   type PegawaiPengajuan,
   type Penanganan,
   type PenangananDraft,
@@ -89,6 +92,7 @@ import {
   periksaJenis,
   periksaMaks,
   periksaPenanganan,
+  periksaPenyesuaianCuti,
   periksaSunting,
   periksaUrgent,
   pesanBertumpuk,
@@ -251,11 +255,20 @@ export async function daftarPengajuan(
     client,
     pengajuan.map((p) => p.id_pengajuan),
   );
-  const [jenis, pegawai] = await Promise.all([
+  const [jenis, pegawai, lingkupSemuaRes] = await Promise.all([
     client.execute(JENIS_SQL),
     client.execute(PEGAWAI_PENGAJUAN_SQL),
+    client.execute(
+      "SELECT DISTINCT LOWER(TRIM(o.username)) AS username FROM master_operator o JOIN app_role r ON r.id = o.role_id LEFT JOIN role_permission rp ON rp.role_id = r.id AND rp.permission_key = 'hr.scope.all' WHERE r.is_superadmin = 1 OR rp.permission_key = 'hr.scope.all';",
+    ),
   ]);
-  const tersusun = susunDaftar(pengajuan, keputusan);
+  const lingkupSemuaOleh = new Set(
+    lingkupSemuaRes.rows.map((r) => teks(r, "username")).filter(Boolean),
+  );
+  if (punya(operator, "hr.scope.all")) {
+    lingkupSemuaOleh.add(operator.username.trim().toLowerCase());
+  }
+  const tersusun = susunDaftar(pengajuan, keputusan, lingkupSemuaOleh);
   await tandaiHadirSaatCuti(client, tersusun);
   return {
     pengajuan: tersusun,
@@ -336,6 +349,12 @@ export async function simpanPengajuan(
       await tx.execute({ sql: PEGAWAI_SATU_SQL, args: [p.id_karyawan] })
     ).rows[0];
     if (!orang) galat("Pengajuan hanya untuk pegawai (guru dan tendik).");
+    if (
+      teks(orang, "status_aktif") !== "Aktif" ||
+      teks(orang, "id_keluar") !== ""
+    ) {
+      galat("Pengajuan hanya untuk pegawai aktif.");
+    }
     const jenis = await jenisSatu(tx, p.id_jenis);
     if (!jenis) galat("Jenis pengajuan tidak ditemukan.");
     const jp = (
@@ -431,7 +450,10 @@ export async function simpanPengajuan(
     const sidik = sidikPengajuan(isi);
     if (p.urgent) {
       if (!punya(operator, "hr.request.urgent")) {
-        galat("Kamu tidak punya izin pengajuan urgent.");
+        throw new ApiRequestError(
+          "Kamu tidak punya izin pengajuan urgent.",
+          403,
+        );
       }
       const cakupan = dalamCakupan(
         punya(operator, "hr.scope.all"),
@@ -509,6 +531,7 @@ export async function putuskanPengajuan(
   idPengajuan: string,
   aksi: string,
   alasan: string,
+  sidikDiminta?: string,
 ) {
   const tx = await client.transaction("write");
   try {
@@ -520,6 +543,16 @@ export async function putuskanPengajuan(
       (await tx.execute({ sql: KEPUTUSAN_SATU_SQL, args: [id] })).rows,
     );
     const sidik = teks(p, "sidik");
+    const sidikKlien = (sidikDiminta ?? "").trim();
+    if (
+      (aksi === "Setujui" || aksi === "Tolak") &&
+      (sidikKlien === "" || sidikKlien !== sidik)
+    ) {
+      galat(PESAN_SIDIK_BERUBAH);
+    }
+    if (sidikKlien !== "" && sidikKlien !== sidik) {
+      galat(PESAN_SIDIK_BERUBAH);
+    }
     const idKaryawan = teks(p, "id_karyawan");
     const unitPegawai = await satuTeks(tx, UNIT_PERSONIL_SQL, idKaryawan);
     const cek = periksaAksi(aksi, alasan, {
@@ -703,7 +736,11 @@ export async function cutiDibayar(
   const jadwal = new Map(
     jadwalRes.rows.map((r) => [
       teks(r, "id_unik"),
-      { jadwal: jadwalBaris(r), normal: kolomAngka(r, "jam_normal") },
+      {
+        jadwal: jadwalBaris(r),
+        normal: kolomAngka(r, "jam_normal"),
+        selesaiAktif: teks(r, "tanggal_selesai_aktif"),
+      },
     ]),
   );
   const absen = new Map<string, Map<string, [boolean, number]>>();
@@ -721,7 +758,11 @@ export async function cutiDibayar(
     const j = jadwal.get(p.id_karyawan);
     if (!j) continue;
     const dari = p.tanggal_mulai > mulai ? p.tanggal_mulai : mulai;
-    const sampai = p.tanggal_selesai < akhir ? p.tanggal_selesai : akhir;
+    let sampai = p.tanggal_selesai < akhir ? p.tanggal_selesai : akhir;
+    if (j.selesaiAktif !== "" && j.selesaiAktif < sampai) {
+      sampai = j.selesaiAktif;
+    }
+    if (dari > sampai) continue;
     const daftar = tanggal.get(p.id_karyawan) ?? [];
     for (const t of tanggalWajib(
       j.jadwal,
@@ -979,6 +1020,17 @@ export async function sesuaikanCuti(
   try {
     let payload: Record<string, string | number>;
     if (s.batal === "") {
+      const unitPegawai = await satuTeks(tx, UNIT_PERSONIL_SQL, s.id_karyawan);
+      const cekCuti = periksaPenyesuaianCuti(
+        s.id_karyawan,
+        tautan(operator),
+        dalamCakupan(
+          punya(operator, "hr.scope.all"),
+          await unitAkun(tx, operator),
+          unitPegawai,
+        ),
+      );
+      if (!cekCuti.ok) galat(cekCuti.pesan);
       const jatah = await jatahPegawai(
         tx,
         await petaAturan(tx),
@@ -1009,9 +1061,21 @@ export async function sesuaikanCuti(
       if (kolomAngka(target, "dibatalkan") === 1) {
         galat("Penyesuaian ini sudah dibatalkan.");
       }
+      const idTarget = teks(target, "id_karyawan");
+      const unitPegawai = await satuTeks(tx, UNIT_PERSONIL_SQL, idTarget);
+      const cekCuti = periksaPenyesuaianCuti(
+        idTarget,
+        tautan(operator),
+        dalamCakupan(
+          punya(operator, "hr.scope.all"),
+          await unitAkun(tx, operator),
+          unitPegawai,
+        ),
+      );
+      if (!cekCuti.ok) galat(cekCuti.pesan);
       payload = {
         id_penyesuaian: `batal-${s.batal}`,
-        id_karyawan: teks(target, "id_karyawan"),
+        id_karyawan: idTarget,
         periode: teks(target, "periode"),
         jenis: "Pembatalan",
         id_ref: s.batal,
@@ -1267,14 +1331,33 @@ export async function simpanPenanganan(
       s.id_guru_pengganti,
       tautan(operator),
       cakupan,
+      operator.isSuperadmin,
     );
     if (!cek.ok) galat(cek.pesan);
-    if (
-      s.id_guru_pengganti !== "" &&
-      (await tx.execute({ sql: GURU_AKTIF_SQL, args: [s.id_guru_pengganti] }))
-        .rows.length === 0
-    ) {
-      galat("Guru pengganti tidak ditemukan atau tidak aktif.");
+    if (s.id_guru_pengganti !== "") {
+      if (
+        (
+          await tx.execute({
+            sql: GURU_AKTIF_SQL,
+            args: [s.id_guru_pengganti],
+          })
+        ).rows.length === 0
+      ) {
+        galat("Guru pengganti tidak ditemukan atau tidak aktif.");
+      }
+      const pengajuanPengganti = (
+        await tx.execute({
+          sql: PENGAJUAN_AKTIF_ORANG_SQL,
+          args: [s.id_guru_pengganti, "", s.tanggal, s.tanggal],
+        })
+      ).rows;
+      const berhalangan = pengajuanPengganti.some((r) => {
+        const jm = angkaAtauNull(r.jam_mulai_ke);
+        const js = angkaAtauNull(r.jam_sampai_ke);
+        if (jm === null && js === null) return true;
+        return beririsan(j.jam_ke, `${jm ?? 1}-${js ?? 99}`);
+      });
+      if (berhalangan) galat(PESAN_PENGGANTI_BERHALANGAN);
     }
     const payload = {
       id_penanganan: id,

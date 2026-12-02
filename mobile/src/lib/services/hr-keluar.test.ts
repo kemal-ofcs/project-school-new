@@ -478,8 +478,34 @@ describe("hr-keluar: pesangon dan surat keluar di database Web", () => {
       ["Lainnya", 0],
     ]);
 
-    // Berlakukan: rincian beku dan ikut potret.
+    // Berlakukan: rincian beku, ikut potret, dan A2-91 menaikkan rbac_revision.
+    const revSebelum = Number(
+      (
+        await client.execute(
+          "SELECT COALESCE(CAST(value AS INTEGER), 0) AS r FROM setting_gex_system WHERE key = 'rbac_revision';",
+        )
+      ).rows[0]?.r ?? 0,
+    );
+    // A2-98: breakdown_snapshot rusak tidak menjatuhkan rincianKeluar.
+    await client.execute(
+      "UPDATE payroll_items SET breakdown_snapshot = '{rusak' WHERE id = 'i1';",
+    );
+    expect(
+      (await S.rincianKeluar(client, { id_keluar: id1 })).keluar?.id_keluar,
+    ).toBe(id1);
+    await client.execute(
+      "UPDATE payroll_items SET breakdown_snapshot = '{}' WHERE id = 'i1';",
+    );
+
     await S.berlakukanKeluar(client, yayasan, id1);
+    const revSesudah = Number(
+      (
+        await client.execute(
+          "SELECT COALESCE(CAST(value AS INTEGER), 0) AS r FROM setting_gex_system WHERE key = 'rbac_revision';",
+        )
+      ).rows[0]?.r ?? 0,
+    );
+    expect(revSesudah).toBeGreaterThan(revSebelum);
     await S.berlakukanKeluar(client, yayasan, id2);
     const potret = JSON.parse(
       String(

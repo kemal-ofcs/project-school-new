@@ -594,6 +594,48 @@ impl StatementCollector {
     }
 }
 
+fn parse_hrana_exec_result(exec_res: &Value) -> QueryResult {
+    let columns: Vec<String> = exec_res
+        .get("cols")
+        .and_then(Value::as_array)
+        .map(|cols| {
+            cols.iter()
+                .filter_map(|c| c.get("name").and_then(Value::as_str).map(|s| s.to_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let rows_arr = exec_res.get("rows").and_then(Value::as_array);
+    let mut parsed_rows = Vec::new();
+    if let Some(rows) = rows_arr {
+        for row_val in rows {
+            if let Some(cells) = row_val.as_array() {
+                let parsed_cells: Vec<Value> = cells.iter().map(decode_hrana_cell).collect();
+                parsed_rows.push(parsed_cells);
+            }
+        }
+    }
+
+    let rows_affected = exec_res
+        .get("affected_row_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let last_insert_rowid = exec_res.get("last_insert_rowid").and_then(|v| {
+        if let Some(s) = v.as_str() {
+            s.parse::<i64>().ok()
+        } else {
+            v.as_i64()
+        }
+    });
+
+    QueryResult {
+        columns,
+        rows: parsed_rows,
+        rows_affected,
+        last_insert_rowid,
+    }
+}
+
 fn atomic_batch_steps(statements: &[Statement]) -> (Vec<Value>, usize) {
     let mut steps = Vec::with_capacity(statements.len() + 3);
     steps.push(json!({
@@ -1563,8 +1605,15 @@ impl TursoClient {
     }
 
     pub async fn execute_atomic(&self, statements: Vec<Statement>) -> Result<(), CommandError> {
+        self.execute_atomic_results(statements).await.map(|_| ())
+    }
+
+    pub async fn execute_atomic_results(
+        &self,
+        statements: Vec<Statement>,
+    ) -> Result<Vec<QueryResult>, CommandError> {
         match &self.local {
-            Some(local) => local.execute_atomic(statements),
+            Some(local) => local.execute_atomic_results(statements),
             None => self.execute_atomic_remote(statements).await,
         }
     }
@@ -1674,55 +1723,18 @@ impl TursoClient {
                 .cloned()
                 .unwrap_or(Value::Null);
 
-            let columns: Vec<String> = exec_res
-                .get("cols")
-                .and_then(Value::as_array)
-                .map(|cols| {
-                    cols.iter()
-                        .filter_map(|c| c.get("name").and_then(Value::as_str).map(|s| s.to_owned()))
-                        .collect()
-                })
-                .unwrap_or_default();
-
-            let rows_arr = exec_res.get("rows").and_then(Value::as_array);
-            let mut parsed_rows = Vec::new();
-
-            if let Some(rows) = rows_arr {
-                for row_val in rows {
-                    if let Some(cells) = row_val.as_array() {
-                        let parsed_cells: Vec<Value> =
-                            cells.iter().map(decode_hrana_cell).collect();
-                        parsed_rows.push(parsed_cells);
-                    }
-                }
-            }
-
-            let rows_affected = exec_res
-                .get("affected_row_count")
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            let last_insert_rowid = exec_res.get("last_insert_rowid").and_then(|v| {
-                if let Some(s) = v.as_str() {
-                    s.parse::<i64>().ok()
-                } else {
-                    v.as_i64()
-                }
-            });
-
-            query_results.push(QueryResult {
-                columns,
-                rows: parsed_rows,
-                rows_affected,
-                last_insert_rowid,
-            });
+            query_results.push(parse_hrana_exec_result(&exec_res));
         }
 
         Ok(query_results)
     }
 
-    async fn execute_atomic_remote(&self, statements: Vec<Statement>) -> Result<(), CommandError> {
+    async fn execute_atomic_remote(
+        &self,
+        statements: Vec<Statement>,
+    ) -> Result<Vec<QueryResult>, CommandError> {
         if statements.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let mut endpoint = self.base_url.clone();
         endpoint.set_path("/v2/pipeline");
@@ -1822,10 +1834,17 @@ impl TursoClient {
                 .unwrap_or("Transaksi database Turso gagal dan telah dibatalkan.");
             return Err(CommandError::new("TURSO_SQL_ERROR", message));
         }
-        let commit_succeeded = batch_result
+        let step_results = batch_result
             .get("step_results")
             .and_then(Value::as_array)
-            .and_then(|results| results.get(commit_step))
+            .ok_or_else(|| {
+                CommandError::new(
+                    "TURSO_RESPONSE_INVALID",
+                    "Daftar hasil langkah transaksi batch Turso tidak tersedia.",
+                )
+            })?;
+        let commit_succeeded = step_results
+            .get(commit_step)
             .is_some_and(|result| !result.is_null());
         if !commit_succeeded {
             return Err(CommandError::new(
@@ -1833,7 +1852,12 @@ impl TursoClient {
                 "Transaksi database Turso dibatalkan agar tidak meninggalkan data parsial.",
             ));
         }
-        Ok(())
+        let mut results = Vec::with_capacity(statements.len());
+        for idx in 1..=statements.len() {
+            let step_res = step_results.get(idx).unwrap_or(&Value::Null);
+            results.push(parse_hrana_exec_result(step_res));
+        }
+        Ok(results)
     }
 
     pub async fn query_one(
@@ -6332,6 +6356,12 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // A2-99 (-2060): trigger jejak_mutasi untuk hr_profil (PII/rekening pemicu rahasia), hr_keluar_rincian, hr_kinerja_nilai, hr_tugas_tambahan, hr_cuti_penyesuaian, hr_jp_penanganan.
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2060, 'audit-klaster4-hris-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -6877,7 +6907,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2059;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2060;",
                 vec![],
             )
             .await
@@ -18645,8 +18675,11 @@ const TABEL_JEJAK_MUTASI: &[&str] = &[
     "keu_seri_perangkat",
     "keu_tutup_buku",
     "hr_kontrak",
+    "hr_tugas_tambahan",
     "hr_pengajuan",
     "hr_pengajuan_keputusan",
+    "hr_cuti_penyesuaian",
+    "hr_jp_penanganan",
     "master_data",
     // A2-32: perubahan setelan sistem (termasuk `app_license`, `rbac_revision`,
     // `password_reset_route`, setelan keamanan scan) ikut diawasi jejak mutasi.
@@ -18709,6 +18742,27 @@ const JEJAK_LUAR_SNAPSHOT: &[(&str, &str, &[&str], &[&str])] = &[
         &[],
     ),
     (
+        "hr_profil",
+        "id_karyawan",
+        &[
+            "id_karyawan",
+            "bank",
+            "pribadi_diubah_oleh",
+            "pribadi_diubah_pada",
+            "keuangan_diubah_oleh",
+            "keuangan_diubah_pada",
+        ],
+        &[
+            "nik",
+            "no_kk",
+            "no_rekening",
+            "nama_rekening",
+            "npwp",
+            "bpjs_kesehatan",
+            "bpjs_ketenagakerjaan",
+        ],
+    ),
+    (
         "hr_sp",
         "id_sp",
         &[
@@ -18746,6 +18800,20 @@ const JEJAK_LUAR_SNAPSHOT: &[(&str, &str, &[&str], &[&str])] = &[
         &[],
     ),
     (
+        "hr_keluar_rincian",
+        "id_rincian",
+        &[
+            "id_rincian",
+            "id_keluar",
+            "komponen",
+            "usulan",
+            "nominal",
+            "alasan_ubah",
+            "urutan",
+        ],
+        &[],
+    ),
+    (
         "hr_kinerja_penilaian",
         "id_penilaian",
         &[
@@ -18757,6 +18825,23 @@ const JEJAK_LUAR_SNAPSHOT: &[(&str, &str, &[&str], &[&str])] = &[
             "penilai_oleh",
             "dibuat_oleh",
             "updated_at",
+        ],
+        &[],
+    ),
+    (
+        "hr_kinerja_nilai",
+        "id_nilai",
+        &[
+            "id_nilai",
+            "id_penilaian",
+            "id_aspek",
+            "aspek_nama",
+            "tipe",
+            "bobot",
+            "skor",
+            "skor_hitung",
+            "catatan",
+            "rincian",
         ],
         &[],
     ),
@@ -20726,7 +20811,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE riwayat_identitas_karyawan;
-                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database lama");
 
@@ -20762,7 +20847,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE inventory_unit;
-                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database lama");
 
@@ -20799,7 +20884,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE personil_wajah;
                      ALTER TABLE absensi_foto DROP COLUMN wajah_vonis;
-                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database lama");
 
@@ -20838,7 +20923,7 @@ mod tests {
                     "DROP TABLE keu_akun;
                      DROP TABLE keu_jurnal;
                      DROP TABLE keu_jurnal_baris;
-                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database lama");
 
@@ -21051,7 +21136,7 @@ mod tests {
                     "DROP TABLE keu_pinjaman;
                      DROP TABLE keu_pinjaman_mutasi;
                      DROP TABLE keu_pinjaman_tunda;
-                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database lama");
 
@@ -21088,7 +21173,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE keu_tagihan;
                      DROP TABLE keu_tagihan_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21126,7 +21211,7 @@ mod tests {
                      DROP TABLE keu_pembayaran;
                      DROP TABLE keu_pembayaran_alokasi;
                      DROP TABLE keu_pembayaran_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21164,7 +21249,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_del;
                      ALTER TABLE nilai_penilaian DROP COLUMN id_jenis;
-                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21213,7 +21298,7 @@ mod tests {
                      INSERT INTO payroll_components (id, name, category, calc_type, default_value, applies_to) VALUES ('c1', 'Tunjangan TU', 'ALLOWANCE', 'FIXED', 100000, 'DIVISI:Tata Usaha');
                      INSERT INTO hari_libur_whitelist (id, scope_type, scope_value) VALUES ('w1', 'DIVISI', 'Tata Usaha');
                      DELETE FROM hr_bagian; DELETE FROM hr_bagian_nama; DELETE FROM hr_jabatan;
-                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database v67");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21443,7 +21528,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_del;
                      ALTER TABLE payroll_components DROP COLUMN dasar_bpjs;
-                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database lama");
 
@@ -22105,7 +22190,7 @@ mod tests {
                     "DROP TABLE payroll_slip_email;
                      DROP TABLE app_payroll_slip_setting;
                      DELETE FROM app_permission WHERE permission_key = 'payroll.slip.send';
-                     DELETE FROM schema_migration WHERE version IN (80, -2056, -2057, -2058, -2059);",
+                     DELETE FROM schema_migration WHERE version IN (80, -2056, -2057, -2058, -2059, -2060);",
                 )
                 .expect("siapkan database v79");
             client.ensure_schema_current().await.expect("skema mutakhir");

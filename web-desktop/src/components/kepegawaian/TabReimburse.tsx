@@ -29,6 +29,7 @@ import {
 } from "@/lib/gateways/hris";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { MIME_BERKAS_SEKOLAH } from "@/lib/validations/berkas-sekolah";
+import { dalamCakupan, samaOrang } from "@/lib/validations/hr-pengajuan";
 import {
   AKUN_BAYAR_BAWAAN,
   type AksiKeputusan,
@@ -85,8 +86,10 @@ interface Wewenang {
 /** Perkiraan tombol dari sesi; command dan rute tetap memeriksa ulang. */
 function bolehPutus(w: Wewenang, sesi: SesiReimburse, k: KlaimBaris) {
   const sendiri = sesi.id_karyawan !== "" && sesi.id_karyawan === k.id_karyawan;
-  const cakupan = sesi.lingkup_semua || sesi.unit === k.unit;
-  return w.putus && !sendiri && cakupan;
+  const pengajuSendiri =
+    !w.superadmin && samaOrang(k.diajukan_oleh, w.username);
+  const cakupan = dalamCakupan(sesi.lingkup_semua, sesi.unit, k.unit);
+  return w.putus && !sendiri && !pengajuSendiri && cakupan;
 }
 
 function NominalKlaim({ k }: { k: KlaimBaris }) {
@@ -233,8 +236,9 @@ export function TabReimburse({
         </div>
       </div>
       <p className="text-xs text-slate-400">
-        Reimbursement dibayar terpisah dari slip gaji. Catat jurnalnya secara
-        manual di Keuangan dengan akun Beban Reimbursement.
+        Reimbursement dibayar terpisah dari slip gaji. Pembayaran mencatat
+        jurnal otomatis ke Keuangan (Beban Reimbursement dan akun bayar yang
+        dipilih).
       </p>
       {galat ? (
         <p className="text-sm text-rose-300" role="alert">
@@ -624,7 +628,7 @@ function ModalRincian({
   };
 
   const k = data?.klaim;
-  const pengaju = k ? k.diajukan_oleh === w.username : false;
+  const pengaju = k ? samaOrang(k.diajukan_oleh, w.username) : false;
   const ubahNota =
     k?.status === "Menunggu" && w.ajukan && (pengaju || w.superadmin);
   const sah = data && k ? bolehPutus(w, data.sesi, k) : false;
@@ -776,14 +780,19 @@ function ModalRincian({
                     <button
                       type="button"
                       className={TOMBOL}
+                      disabled={proses !== null}
                       onClick={() =>
-                        void saveFileWithPicker(
-                          `data:${dibuka.mime_type};base64,${dibuka.data_base64}`,
-                          dibuka.nama_berkas,
-                        )
+                        void jalankan("simpan-nota", async () => {
+                          await saveFileWithPicker(
+                            `data:${dibuka.mime_type};base64,${dibuka.data_base64}`,
+                            dibuka.nama_berkas,
+                          );
+                        })
                       }
                     >
-                      Simpan ke perangkat
+                      {proses === "simpan-nota"
+                        ? "Menyimpan…"
+                        : "Simpan ke perangkat"}
                     </button>
                     <button
                       type="button"
@@ -976,17 +985,25 @@ function ModalBayar({
   const [alasan, setAlasan] = useState("");
   const [kabar, setKabar] = useState<string | null>(null);
   const { proses, galat, setGalat, jalankan } = useKirim();
+  const urutMuatRef = useRef(0);
 
   const muat = useCallback(
     async (id: string) => {
+      const urut = ++urutMuatRef.current;
       if (!id) {
         setData(null);
+        setPilih([]);
         return;
       }
+      setData(null);
+      setPilih([]);
       try {
-        setData(await muatKlaimPegawai(id));
+        const hasil = await muatKlaimPegawai(id);
+        if (urut !== urutMuatRef.current) return;
+        setData(hasil);
         setPilih([]);
       } catch (error) {
+        if (urut !== urutMuatRef.current) return;
         setGalat(pesanGalat(error));
       }
     },

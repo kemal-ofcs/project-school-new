@@ -77,13 +77,13 @@ pub const SIMPAN_KEPUTUSAN_SQL: &str = "INSERT OR IGNORE INTO hr_pengajuan_keput
 pub const CLOUD_KEPUTUSAN_SQL: &str = "INSERT INTO hr_pengajuan_keputusan (id_keputusan, id_pengajuan, jenis, sidik, alasan, oleh, id_karyawan_oleh, waktu_perangkat, diterima_cloud, created_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), ?6, NULLIF(?7, ''), ?8, datetime('now'), datetime('now')) ON CONFLICT(id_keputusan) DO NOTHING;";
 /// ?1 = dari, ?2 = sampai. Pengajuan tanpa keputusan apa pun selalu ikut,
 /// supaya yang menunggu lama tidak hilang dari daftar.
-pub const DAFTAR_PENGAJUAN_SQL: &str = "SELECT p.id_pengajuan, p.id_karyawan, COALESCE(m.nama, p.id_karyawan) AS nama, COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = p.id_karyawan) THEN 1 ELSE 0 END AS guru, p.id_jenis, COALESCE(j.nama, p.id_jenis) AS nama_jenis, p.kelompok, p.potong_jatah, p.dampak_gaji, p.izin_pemutus, p.tanggal_mulai, p.tanggal_selesai, p.jam_mulai_ke, p.jam_sampai_ke, p.setengah_hari, p.alasan, p.sidik, p.diajukan_oleh, p.waktu_perangkat FROM hr_pengajuan p LEFT JOIN master_data m ON m.id_unik = p.id_karyawan LEFT JOIN hr_jenis_pengajuan j ON j.id_jenis = p.id_jenis WHERE (p.tanggal_mulai <= ?2 AND p.tanggal_selesai >= ?1) OR NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan) ORDER BY p.tanggal_mulai DESC, p.id_pengajuan LIMIT 1000;";
+pub const DAFTAR_PENGAJUAN_SQL: &str = "SELECT p.id_pengajuan, p.id_karyawan, COALESCE(m.nama, p.id_karyawan) AS nama, COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = p.id_karyawan) THEN 1 ELSE 0 END AS guru, p.id_jenis, COALESCE(j.nama, p.id_jenis) AS nama_jenis, p.kelompok, p.potong_jatah, p.dampak_gaji, p.izin_pemutus, p.tanggal_mulai, p.tanggal_selesai, p.jam_mulai_ke, p.jam_sampai_ke, p.setengah_hari, p.alasan, p.sidik, p.diajukan_oleh, p.waktu_perangkat FROM hr_pengajuan p LEFT JOIN master_data m ON m.id_unik = p.id_karyawan LEFT JOIN hr_jenis_pengajuan j ON j.id_jenis = p.id_jenis WHERE (p.tanggal_mulai <= ?2 AND p.tanggal_selesai >= ?1) OR NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND (k.jenis = 'Batal' OR (k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent')))) ORDER BY p.tanggal_mulai DESC, p.id_pengajuan LIMIT 1000;";
 /// ?1 = larik JSON id pengajuan.
 pub const DAFTAR_KEPUTUSAN_SQL: &str = "SELECT k.id_keputusan, k.id_pengajuan, k.jenis, k.sidik, COALESCE(k.alasan, '') AS alasan, k.oleh, COALESCE(k.id_karyawan_oleh, '') AS id_karyawan_oleh, COALESCE(mo.unit, '') AS unit_oleh, k.waktu_perangkat, k.diterima_cloud FROM hr_pengajuan_keputusan k LEFT JOIN master_data mo ON mo.id_unik = k.id_karyawan_oleh WHERE k.id_pengajuan IN (SELECT value FROM json_each(?1)) ORDER BY k.id_pengajuan, k.created_at, k.id_keputusan;";
 /// Pegawai aktif untuk form ajukan.
 pub const PEGAWAI_PENGAJUAN_SQL: &str = "SELECT m.id_unik, m.nama, COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik) THEN 1 ELSE 0 END AS guru FROM master_data m WHERE COALESCE(m.status_aktif, 'Aktif') = 'Aktif' AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik) ORDER BY m.nama, m.id_unik\n-- batas: pegawai aktif, dibatasi jumlah pegawai sekolah\n;";
 /// Satu pegawai (bukan siswa) + jadwal shift kininya.
-pub const PEGAWAI_SATU_SQL: &str = "SELECT COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik) THEN 1 ELSE 0 END AS guru, COALESCE(m.divisi, '') AS divisi, s.hari_kerja, s.kode_shift FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik = ?1 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik);";
+pub const PEGAWAI_SATU_SQL: &str = "SELECT COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik) THEN 1 ELSE 0 END AS guru, COALESCE(m.divisi, '') AS divisi, COALESCE(m.status_aktif, 'Aktif') AS status_aktif, COALESCE(m.id_keluar, '') AS id_keluar, s.hari_kerja, s.kode_shift FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik = ?1 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik);";
 /// Unit personil yang tertaut ke sesi (A-5).
 pub const UNIT_PERSONIL_SQL: &str =
     "SELECT COALESCE(unit, '') AS unit FROM master_data WHERE id_unik = ?1;";
@@ -757,7 +757,7 @@ pub const LAPORAN_PENGAJUAN_SQL: &str = "SELECT json_object('id', p.id_karyawan,
 /// rekap gaji) dan jam kerja tercatat.
 pub const HARI_ABSEN_SQL: &str = "SELECT id_karyawan, tanggal, MAX(CASE WHEN status_kehadiran IN ('Hadir', 'PRESENT') THEN 1 ELSE 0 END) AS hadir, COALESCE(SUM(jam_kerja), 0) AS jam_kerja FROM absensi_harian WHERE tanggal >= ?1 AND tanggal <= ?2 GROUP BY id_karyawan, tanggal;";
 /// Jadwal kini pegawai di larik JSON `?1` (shift `master_data.id_shift`).
-pub const JADWAL_PEGAWAI_SQL: &str = "SELECT m.id_unik, COALESCE(m.divisi, '') AS divisi, s.hari_kerja, s.kode_shift, COALESCE(s.jam_kerja_normal_menit, 0) AS jam_normal FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik IN (SELECT value FROM json_each(?1));";
+pub const JADWAL_PEGAWAI_SQL: &str = "SELECT m.id_unik, COALESCE(m.divisi, '') AS divisi, COALESCE(m.tanggal_selesai_aktif, '') AS tanggal_selesai_aktif, s.hari_kerja, s.kode_shift, COALESCE(s.jam_kerja_normal_menit, 0) AS jam_normal FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik IN (SELECT value FROM json_each(?1));";
 /// Satu pegawai untuk jatah cuti: TMT, kelompok guru/tendik, dan jadwal.
 pub const JATAH_PEGAWAI_SQL: &str = "SELECT m.id_unik, m.nama, COALESCE(m.unit, '') AS unit, COALESCE(m.tanggal_mulai_aktif, '') AS tmt, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik) THEN 1 ELSE 0 END AS guru, COALESCE(m.divisi, '') AS divisi, COALESCE(m.id_jabatan, '') AS id_jabatan, s.hari_kerja, s.kode_shift FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik = ?1 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik);";
 /// Rentang pengajuan Cuti ber-`potong_jatah` yang berlaku milik `?1`.
@@ -1100,20 +1100,22 @@ pub fn jatah_cuti(
         }
     }
     if a.periode == "tahunan" {
-        let tahun: i64 = berhak.get(0..4).and_then(|y| y.parse().ok()).unwrap_or(0);
-        let bulan: i64 = berhak.get(5..7).and_then(|m| m.parse().ok()).unwrap_or(1);
-        let awal = |y: i64| format!("{y:04}-{:02}-01", a.bulan_awal);
-        let mut y = if bulan >= a.bulan_awal {
-            tahun
-        } else {
-            tahun - 1
-        } + 1;
-        let selesai = kurang_sehari(&awal(y)).unwrap_or_else(|| awal(y));
-        batas.push((berhak.clone(), selesai, a.hak, false));
-        while awal(y) <= akhir && batas.len() < 200 {
-            let selesai = kurang_sehari(&awal(y + 1)).unwrap_or_else(|| awal(y + 1));
-            batas.push((awal(y), selesai, a.hak, false));
-            y += 1;
+        if berhak.as_str() <= akhir.as_str() {
+            let tahun: i64 = berhak.get(0..4).and_then(|y| y.parse().ok()).unwrap_or(0);
+            let bulan: i64 = berhak.get(5..7).and_then(|m| m.parse().ok()).unwrap_or(1);
+            let awal = |y: i64| format!("{y:04}-{:02}-01", a.bulan_awal);
+            let mut y = if bulan >= a.bulan_awal {
+                tahun
+            } else {
+                tahun - 1
+            } + 1;
+            let selesai = kurang_sehari(&awal(y)).unwrap_or_else(|| awal(y));
+            batas.push((berhak.clone(), selesai, a.hak, false));
+            while awal(y) <= akhir && batas.len() < 200 {
+                let selesai = kurang_sehari(&awal(y + 1)).unwrap_or_else(|| awal(y + 1));
+                batas.push((awal(y), selesai, a.hak, false));
+                y += 1;
+            }
         }
     } else {
         let mut k = 0;
@@ -1139,7 +1141,13 @@ pub fn jatah_cuti(
         let pakai = terpakai.iter().filter(|t| dalam(t)).count() as i64;
         let adj: i64 = penyesuaian
             .iter()
-            .filter(|(p, _)| *p == mulai)
+            .filter(|(p, _)| {
+                if sebelum_berhak {
+                    p.as_str() >= mulai.as_str() && p.as_str() <= selesai.as_str()
+                } else {
+                    *p == mulai
+                }
+            })
             .map(|(_, h)| h)
             .sum();
         let bawaan = match hasil.last().filter(|p| !p.sebelum_berhak) {
@@ -1534,7 +1542,11 @@ pub fn requests(
         DAFTAR_KEPUTUSAN_SQL,
         params![json!(ids).to_string()],
     )?;
-    susun_daftar(&mut pengajuan, &keputusan);
+    let mut lingkup_semua_oleh = HashSet::new();
+    if punya(operator, "hr.scope.all") {
+        lingkup_semua_oleh.insert(operator.username.trim().to_lowercase());
+    }
+    susun_daftar_dengan_lingkup(&mut pengajuan, &keputusan, &lingkup_semua_oleh);
     tandai_hadir_saat_cuti(&connection, &mut pengajuan)?;
     let jp = hitung_jp_daftar(&connection, &pengajuan)?;
     Ok(json!({
@@ -1555,6 +1567,14 @@ pub fn requests(
 /// Cermin `susunDaftar`: status, tanda, dan keputusan per pengajuan.
 /// `bertumpuk` = pengajuan Menunggu/berlaku lain orang yang sama di daftar.
 pub fn susun_daftar(pengajuan: &mut [Value], keputusan: &[Value]) {
+    susun_daftar_dengan_lingkup(pengajuan, keputusan, &HashSet::new());
+}
+
+pub fn susun_daftar_dengan_lingkup(
+    pengajuan: &mut [Value],
+    keputusan: &[Value],
+    lingkup_semua_oleh: &HashSet<String>,
+) {
     let mut per: HashMap<String, Vec<Value>> = HashMap::new();
     for k in keputusan {
         per.entry(teks(k, "id_pengajuan"))
@@ -1570,7 +1590,10 @@ pub fn susun_daftar(pengajuan: &mut [Value], keputusan: &[Value]) {
             rows.iter()
                 .find(|r| teks(r, "id_keputusan") == b.id_keputusan)
                 .filter(|r| !teks(r, "id_karyawan_oleh").is_empty())
-                .map(|r| dalam_cakupan(false, &teks(r, "unit_oleh"), &teks(p, "unit")))
+                .map(|r| {
+                    let lingkup_semua = lingkup_semua_oleh.contains(&teks(r, "oleh").trim().to_lowercase());
+                    dalam_cakupan(lingkup_semua, &teks(r, "unit_oleh"), &teks(p, "unit"))
+                })
         });
         let tanda = tanda_keputusan(&sidik, &teks(p, "diajukan_oleh"), &daftar, cakupan);
         p["status"] = json!(status);
@@ -1602,6 +1625,8 @@ pub fn susun_daftar(pengajuan: &mut [Value], keputusan: &[Value]) {
 struct Pegawai {
     unit: String,
     guru: bool,
+    status_aktif: String,
+    id_keluar: String,
     jadwal: Jadwal,
 }
 
@@ -1611,10 +1636,12 @@ fn pegawai(transaction: &Transaction<'_>, id: &str) -> Result<Option<Pegawai>, C
             Ok(Pegawai {
                 unit: row.get(0)?,
                 guru: row.get::<_, i64>(1)? == 1,
+                status_aktif: row.get(3)?,
+                id_keluar: row.get(4)?,
                 jadwal: Jadwal {
                     divisi: row.get(2)?,
-                    hari_masuk: parse_hari_kerja(row.get::<_, Option<String>>(3)?.as_deref()),
-                    kode_shift: row.get(4)?,
+                    hari_masuk: parse_hari_kerja(row.get::<_, Option<String>>(5)?.as_deref()),
+                    kode_shift: row.get(6)?,
                 },
             })
         })
@@ -1743,9 +1770,14 @@ pub fn simpan(
     let id_lama = teks(&draft, "id_pengajuan");
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let orang = pegawai(&transaction, &p.id_karyawan)?
         .ok_or_else(|| invalid("Pengajuan hanya untuk pegawai (guru dan tendik)."))?;
+    if orang.status_aktif != "Aktif" || !orang.id_keluar.is_empty() {
+        return Err(invalid("Pengajuan hanya untuk pegawai aktif."));
+    }
     let jenis = jenis_satu(&transaction, &p.id_jenis)?
         .ok_or_else(|| invalid("Jenis pengajuan tidak ditemukan."))?;
     periksa_jenis(&p, &jenis, orang.guru, jp_max(&transaction, &orang.unit)?).map_err(invalid)?;
@@ -1901,11 +1933,14 @@ pub fn putuskan(
     id_pengajuan: &str,
     aksi: &str,
     alasan: &str,
+    sidik_diminta: Option<&str>,
 ) -> Result<Value, CommandError> {
     let id_pengajuan = id_pengajuan.trim();
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let p = rows_json_with(&transaction, PENGAJUAN_SATU_SQL, params![id_pengajuan])?
         .into_iter()
         .next()
@@ -1916,6 +1951,13 @@ pub fn putuskan(
         params![id_pengajuan],
     )?);
     let sidik = teks(&p, "sidik");
+    let sidik_klien = sidik_diminta.unwrap_or("").trim();
+    if (aksi == "Setujui" || aksi == "Tolak") && (sidik_klien.is_empty() || sidik_klien != sidik) {
+        return Err(invalid(PESAN_SIDIK_BERUBAH));
+    }
+    if !sidik_klien.is_empty() && sidik_klien != sidik {
+        return Err(invalid(PESAN_SIDIK_BERUBAH));
+    }
     let status = status_pengajuan(&sidik, &daftar);
     let id_karyawan = teks(&p, "id_karyawan");
     let unit_pegawai = satu_teks(&transaction, UNIT_PERSONIL_SQL, &id_karyawan)?;
@@ -1974,7 +2016,9 @@ pub fn simpan_jenis(state: &MobileState, draft: Value) -> Result<Value, CommandE
     let j = validasi_jenis(&draft).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let id = match Some(teks(&draft, "id_jenis")).filter(|id| !id.is_empty()) {
         Some(id) => {
             if jenis_satu(&transaction, &id)?.is_none() {
@@ -2112,7 +2156,7 @@ pub fn cuti_dibayar(
         return Ok(HashMap::new());
     }
     let ids: Vec<&str> = berlaku.iter().map(|p| p.id_karyawan.as_str()).collect();
-    let jadwal: HashMap<String, (Jadwal, i64)> = rows_json_with(
+    let jadwal: HashMap<String, (Jadwal, i64, String)> = rows_json_with(
         connection,
         JADWAL_PEGAWAI_SQL,
         params![json!(ids).to_string()],
@@ -2121,7 +2165,11 @@ pub fn cuti_dibayar(
     .map(|r| {
         (
             teks(r, "id_unik"),
-            (jadwal_dari(r), angka_kolom(r, "jam_normal")),
+            (
+                jadwal_dari(r),
+                angka_kolom(r, "jam_normal"),
+                teks(r, "tanggal_selesai_aktif"),
+            ),
         )
     })
     .collect();
@@ -2135,11 +2183,17 @@ pub fn cuti_dibayar(
     }
     let mut tanggal: HashMap<&str, Vec<(String, bool)>> = HashMap::new();
     for p in &berlaku {
-        let Some((j, _)) = jadwal.get(&p.id_karyawan) else {
+        let Some((j, _, selesai_aktif)) = jadwal.get(&p.id_karyawan) else {
             continue;
         };
         let dari = p.tanggal_mulai.as_str().max(mulai);
-        let sampai = p.tanggal_selesai.as_str().min(akhir);
+        let mut sampai = p.tanggal_selesai.as_str().min(akhir);
+        if !selesai_aktif.is_empty() && selesai_aktif.as_str() < sampai {
+            sampai = selesai_aktif.as_str();
+        }
+        if dari > sampai {
+            continue;
+        }
         for t in tanggal_wajib(j, &libur, &whitelist, dari, sampai) {
             let penuh = penuh_pada(p, &t);
             tanggal
@@ -2152,7 +2206,7 @@ pub fn cuti_dibayar(
     Ok(tanggal
         .into_iter()
         .map(|(id, daftar)| {
-            let normal = jadwal.get(id).map_or(0, |(_, n)| *n);
+            let normal = jadwal.get(id).map_or(0, |(_, n, _)| *n);
             let hasil = hitung_cuti_dibayar(&daftar, absen.get(id).unwrap_or(&kosong), normal);
             (id.to_owned(), hasil)
         })
@@ -2369,7 +2423,9 @@ pub fn simpan_aturan_cuti(state: &MobileState, draft: Value) -> Result<Value, Co
     let pasangan = validasi_aturan_cuti(&draft).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     for (kunci, nilai) in &pasangan {
         hris::tulis_setting(&transaction, &client_id, kunci, nilai)?;
     }
@@ -2388,8 +2444,17 @@ pub fn sesuaikan_cuti(
     let s = validasi_penyesuaian(&draft).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let payload = if s.batal.is_empty() {
+        let unit_pegawai = satu_teks(&transaction, UNIT_PERSONIL_SQL, &s.id_karyawan)?;
+        let cakupan = dalam_cakupan(
+            punya(operator, "hr.scope.all"),
+            &unit_akun(&transaction, operator)?,
+            &unit_pegawai,
+        );
+        periksa_penyesuaian_cuti(&s.id_karyawan, &tautan(operator), cakupan).map_err(invalid)?;
         let (_, hari_ini) = waktu(&transaction)?;
         let peta = peta_aturan(&transaction)?;
         let (_, _, periode) = jatah_pegawai(&transaction, &peta, &s.id_karyawan, &hari_ini)?
@@ -2416,9 +2481,17 @@ pub fn sesuaikan_cuti(
         if angka_kolom(&target, "dibatalkan") == 1 {
             return Err(invalid("Penyesuaian ini sudah dibatalkan."));
         }
+        let id_target = teks(&target, "id_karyawan");
+        let unit_pegawai = satu_teks(&transaction, UNIT_PERSONIL_SQL, &id_target)?;
+        let cakupan = dalam_cakupan(
+            punya(operator, "hr.scope.all"),
+            &unit_akun(&transaction, operator)?,
+            &unit_pegawai,
+        );
+        periksa_penyesuaian_cuti(&id_target, &tautan(operator), cakupan).map_err(invalid)?;
         json!({
             "id_penyesuaian": format!("batal-{}", s.batal),
-            "id_karyawan": teks(&target, "id_karyawan"),
+            "id_karyawan": id_target,
             "periode": teks(&target, "periode"),
             "jenis": "Pembatalan",
             "id_ref": s.batal,
@@ -2461,12 +2534,21 @@ pub const JP_TERDAMPAK_SQL: &str = "SELECT p.id_pengajuan, p.id_karyawan, COALES
 /// unit rombel (unit JP, Q-42). Dipakai JP terdampak dan cek bentrok pengganti.
 pub const JADWAL_JP_SQL: &str = "SELECT j.id_jadwal, j.id_guru, j.hari, j.jam_ke, j.id_rombel, COALESCE(r.nama_rombel, j.id_rombel) AS nama_rombel, j.id_mapel, COALESCE(mp.nama_mapel, j.id_mapel) AS nama_mapel, COALESCE(u.nama_unit, '') AS unit, t.tanggal_mulai AS ta_mulai, t.tanggal_selesai AS ta_selesai FROM jadwal_mengajar j JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = j.id_tahun_ajaran LEFT JOIN akademik_rombel r ON r.id_rombel = j.id_rombel LEFT JOIN akademik_mapel mp ON mp.id_mapel = j.id_mapel LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit WHERE j.is_aktif = 1 AND t.tanggal_mulai <= ?2 AND t.tanggal_selesai >= ?1 ORDER BY j.id_guru, j.hari, CAST(j.jam_ke AS INTEGER), j.jam_ke, j.id_jadwal\n-- batas: jadwal mingguan semester yang bertumpuk rentang, sebesar rombel kali jam pelajaran\n;";
 /// Penanganan tercatat `?1..?2` milik pengajuan yang masih Menunggu/berlaku.
-pub const PENANGANAN_SQL: &str = "SELECT h.id_penanganan, h.id_pengajuan, h.tanggal, h.id_jadwal, COALESCE(h.jam_ke, '') AS jam_ke, h.status, COALESCE(h.id_guru_pengganti, '') AS id_guru_pengganti, COALESCE(mg.nama, h.id_guru_pengganti, '') AS nama_pengganti, COALESCE(h.catatan, '') AS catatan, h.dicatat_oleh, h.waktu_perangkat FROM hr_jp_penanganan h JOIN hr_pengajuan p ON p.id_pengajuan = h.id_pengajuan LEFT JOIN master_data mg ON mg.id_unik = h.id_guru_pengganti WHERE h.tanggal >= ?1 AND h.tanggal <= ?2 AND NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan b WHERE b.id_pengajuan = p.id_pengajuan AND b.jenis = 'Batal') AND COALESCE((SELECT k.jenis FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent') ORDER BY k.diterima_cloud IS NULL, k.diterima_cloud, k.waktu_perangkat, k.id_keputusan LIMIT 1), '') <> 'Tolak' ORDER BY h.tanggal, h.id_penanganan\n-- batas: satu baris per JP terdampak dalam rentang\n;";
+pub const PENANGANAN_SQL: &str = "SELECT h.id_penanganan, h.id_pengajuan, h.tanggal, h.id_jadwal, COALESCE(h.jam_ke, '') AS jam_ke, h.status, COALESCE(h.id_guru_pengganti, '') AS id_guru_pengganti, COALESCE(mg.nama, h.id_guru_pengganti, '') AS nama_pengganti, COALESCE(h.catatan, '') AS catatan, h.dicatat_oleh, h.waktu_perangkat FROM hr_jp_penanganan h JOIN hr_pengajuan p ON p.id_pengajuan = h.id_pengajuan LEFT JOIN master_data mg ON mg.id_unik = h.id_guru_pengganti WHERE h.tanggal >= ?1 AND h.tanggal <= ?2 AND h.tanggal BETWEEN p.tanggal_mulai AND p.tanggal_selesai AND EXISTS (SELECT 1 FROM jadwal_mengajar jm WHERE jm.id_jadwal = h.id_jadwal AND jm.id_guru = p.id_karyawan AND jm.is_aktif = 1) AND NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan b WHERE b.id_pengajuan = p.id_pengajuan AND b.jenis = 'Batal') AND COALESCE((SELECT k.jenis FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent') ORDER BY k.diterima_cloud IS NULL, k.diterima_cloud, k.waktu_perangkat, k.id_keputusan LIMIT 1), '') <> 'Tolak' ORDER BY h.tanggal, h.id_penanganan\n-- batas: satu baris per JP terdampak dalam rentang\n;";
 /// Presensi kelas yang tersimpan `?1..?2`, untuk tanda `pengganti_berbeda`.
 pub const PRESENSI_JP_SQL: &str = "SELECT id_rombel, tanggal, jam_ke, id_guru FROM presensi_mapel WHERE tanggal >= ?1 AND tanggal <= ?2 ORDER BY tanggal, id_rombel\n-- batas: sesi presensi kelas dalam rentang pengajuan\n;";
 pub const GURU_AKTIF_SQL: &str = "SELECT 1 FROM master_data m JOIN guru_data g ON g.id_guru = m.id_unik WHERE m.id_unik = ?1 AND COALESCE(m.status_aktif, 'Aktif') = 'Aktif' LIMIT 1;";
 
+pub const PESAN_SIDIK_BERUBAH: &str =
+    "Isi pengajuan berubah sejak dimuat. Muat ulang lalu tinjau kembali sebelum memutus.";
+pub const PESAN_CUTI_SENDIRI: &str =
+    "Jatah cuti diri sendiri tidak bisa Anda sesuaikan atau batalkan.";
+pub const PESAN_CAKUPAN_CUTI: &str = "Pegawai ini di luar unit yang Anda pegang.";
 pub const PESAN_JP_SENDIRI: &str = "Jam pelajaranmu sendiri harus ditangani orang lain.";
+pub const PESAN_PENGGANTI_SENDIRI: &str =
+    "Anda tidak bisa menunjuk diri sendiri sebagai guru pengganti.";
+pub const PESAN_PENGGANTI_BERHALANGAN: &str =
+    "Guru pengganti sedang mengajukan izin/cuti pada tanggal dan jam tersebut.";
 pub const PESAN_CAKUPAN_JP: &str = "Rombel ini di luar unit yang kamu pegang.";
 pub const PESAN_BENTROK_PENGGANTI: &str =
     "Guru pengganti sudah punya jadwal atau tugas pengganti lain di jam itu.";
@@ -2784,13 +2866,29 @@ pub fn validasi_penanganan(draft: &Value) -> Result<PenangananSah, String> {
     })
 }
 
+/// Cermin `periksaPenyesuaianCuti` (A2-94): bukan diri sendiri, dalam cakupan.
+pub fn periksa_penyesuaian_cuti(
+    id_karyawan: &str,
+    sesi_karyawan: &str,
+    dalam_cakupan: bool,
+) -> Result<(), String> {
+    if !sesi_karyawan.is_empty() && sesi_karyawan == id_karyawan {
+        return Err(PESAN_CUTI_SENDIRI.into());
+    }
+    if !dalam_cakupan {
+        return Err(PESAN_CAKUPAN_CUTI.into());
+    }
+    Ok(())
+}
+
 /// Cermin `periksaPenanganan` (§20.2.8, §20.2.9): bukan JP sendiri, dalam
-/// cakupan unit JP, dan pengganti bukan guru yang berhalangan.
+/// cakupan unit JP, pengganti bukan guru yang berhalangan, dan bukan diri sendiri.
 pub fn periksa_penanganan(
     guru_jp: &str,
     pengganti: &str,
     sesi_karyawan: &str,
     dalam_cakupan: bool,
+    superadmin: bool,
 ) -> Result<(), String> {
     if !sesi_karyawan.is_empty() && sesi_karyawan == guru_jp {
         return Err(PESAN_JP_SENDIRI.into());
@@ -2800,6 +2898,9 @@ pub fn periksa_penanganan(
     }
     if !pengganti.is_empty() && pengganti == guru_jp {
         return Err("Guru pengganti tidak boleh guru yang berhalangan.".into());
+    }
+    if !superadmin && !sesi_karyawan.is_empty() && !pengganti.is_empty() && sesi_karyawan == pengganti {
+        return Err(PESAN_PENGGANTI_SENDIRI.into());
     }
     Ok(())
 }
@@ -2959,7 +3060,9 @@ pub fn simpan_penanganan(
     let s = validasi_penanganan(&draft).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let id = id_penanganan(&s.id_pengajuan, &s.tanggal, &s.id_jadwal);
     let (jp, jadwal) = muat_jp(&transaction, &s.tanggal, &s.tanggal, &s.id_pengajuan)?;
     let j = jp
@@ -2971,16 +3074,41 @@ pub fn simpan_penanganan(
         &unit_akun(&transaction, operator)?,
         &j.unit,
     );
-    periksa_penanganan(&j.id_karyawan, &s.id_guru_pengganti, &tautan(operator), cakupan)
-        .map_err(invalid)?;
-    if !s.id_guru_pengganti.is_empty()
-        && transaction
+    periksa_penanganan(
+        &j.id_karyawan,
+        &s.id_guru_pengganti,
+        &tautan(operator),
+        cakupan,
+        operator.is_superadmin,
+    )
+    .map_err(invalid)?;
+    if !s.id_guru_pengganti.is_empty() {
+        if transaction
             .query_row(GURU_AKTIF_SQL, params![s.id_guru_pengganti], |_| Ok(()))
             .optional()
             .map_err(db_error)?
             .is_none()
-    {
-        return Err(invalid("Guru pengganti tidak ditemukan atau tidak aktif."));
+        {
+            return Err(invalid("Guru pengganti tidak ditemukan atau tidak aktif."));
+        }
+        let pengajuan_pengganti = rows_json_with(
+            &transaction,
+            PENGAJUAN_AKTIF_ORANG_SQL,
+            params![s.id_guru_pengganti, "", s.tanggal, s.tanggal],
+        )?;
+        let berhalangan = pengajuan_pengganti.iter().any(|r| {
+            let jm = r.get("jam_mulai_ke").and_then(Value::as_i64);
+            let js = r.get("jam_sampai_ke").and_then(Value::as_i64);
+            if jm.is_none() && js.is_none() {
+                true
+            } else {
+                let rentang = format!("{}-{}", jm.unwrap_or(1), js.unwrap_or(99));
+                beririsan(&j.jam_ke, &rentang)
+            }
+        });
+        if berhalangan {
+            return Err(invalid(PESAN_PENGGANTI_BERHALANGAN));
+        }
     }
     let (sekarang, _) = waktu(&transaction)?;
     let payload = json!({
@@ -3324,6 +3452,7 @@ mod tests {
                 m[1].as_str().expect("pengganti"),
                 m[2].as_str().expect("sesi"),
                 m[3] == true,
+                false,
             );
             assert_eq!(galat(hasil), k[1], "{k}");
         }
@@ -3378,8 +3507,12 @@ mod tests {
         assert_eq!(h.len(), 1, "upsert atas id deterministik");
         assert_eq!((h[0].status.as_str(), h[0].nama_pengganti.as_str()), ("Diganti", "Guru Dua"));
         assert_eq!(
-            periksa_penanganan(&jp[0].id_karyawan, "G2", "G1", true),
+            periksa_penanganan(&jp[0].id_karyawan, "G2", "G1", true, false),
             Err(PESAN_JP_SENDIRI.to_owned())
+        );
+        assert_eq!(
+            periksa_penanganan(&jp[0].id_karyawan, "G2", "G2", true, false),
+            Err(PESAN_PENGGANTI_SENDIRI.to_owned())
         );
     }
 

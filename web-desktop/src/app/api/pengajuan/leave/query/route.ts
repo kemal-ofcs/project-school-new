@@ -1,8 +1,6 @@
 import type { NextRequest } from "next/server";
-import {
-  requireAnyWebPermission,
-  requireWebPermission,
-} from "@/lib/server/auth/authorize";
+import { hasPermission } from "@/lib/auth/access";
+import { requireAnyWebPermission } from "@/lib/server/auth/authorize";
 import {
   ensureServerDatabaseInitialized,
   getServerDatabase,
@@ -25,6 +23,10 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
+    const actor = await requireAnyWebPermission(request, [
+      "hr.request.view",
+      "hr.org.manage",
+    ]);
     const parsed = saldoQuerySchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {
       return noStoreJson(
@@ -32,13 +34,17 @@ export async function POST(request: NextRequest) {
         400,
       );
     }
-    if ((parsed.data.id_karyawan ?? "").trim() !== "") {
-      await requireWebPermission(request, "hr.request.view");
-    } else {
-      await requireAnyWebPermission(request, [
-        "hr.request.view",
-        "hr.org.manage",
-      ]);
+    if (
+      (parsed.data.id_karyawan ?? "").trim() !== "" &&
+      !hasPermission(actor, "hr.request.view")
+    ) {
+      return noStoreJson(
+        {
+          sukses: false,
+          pesan: "Kamu tidak punya izin melihat jatah cuti pegawai.",
+        },
+        403,
+      );
     }
     await ensureServerDatabaseInitialized();
     return noStoreJson(

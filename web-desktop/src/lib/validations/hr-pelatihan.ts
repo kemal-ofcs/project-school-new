@@ -278,13 +278,13 @@ export const BERKAS_SERTIFIKAT_SQL =
 export const TAMBAH_PESERTA_SQL =
   "INSERT OR IGNORE INTO hr_pelatihan_peserta (id_peserta, id_pelatihan, id_karyawan, dicatat_oleh, created_at) SELECT ?1 || ':' || m.id_unik, ?1, m.id_unik, ?3, datetime('now') FROM master_data m WHERE m.id_unik = ?2 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik) AND m.status_aktif = 'Aktif' AND COALESCE(m.id_keluar, '') = '' AND EXISTS (SELECT 1 FROM hr_pelatihan p WHERE p.id_pelatihan = ?1 AND p.dibatalkan_pada IS NULL);";
 export const HASIL_PESERTA_SQL =
-  "UPDATE hr_pelatihan_peserta SET hasil = ?2, catatan = ?3 WHERE id_peserta = ?1;";
+  "UPDATE hr_pelatihan_peserta SET hasil = ?2, catatan = ?3 WHERE id_peserta = ?1 AND EXISTS (SELECT 1 FROM hr_pelatihan pl WHERE pl.id_pelatihan = hr_pelatihan_peserta.id_pelatihan AND pl.dibatalkan_pada IS NULL);";
 export const LEPAS_PESERTA_SQL =
-  "DELETE FROM hr_pelatihan_peserta WHERE id_peserta = ?1 AND id_dokumen IS NULL;";
+  "DELETE FROM hr_pelatihan_peserta WHERE id_peserta = ?1 AND id_dokumen IS NULL AND EXISTS (SELECT 1 FROM hr_pelatihan pl WHERE pl.id_pelatihan = hr_pelatihan_peserta.id_pelatihan AND pl.dibatalkan_pada IS NULL);";
 export const JENIS_AKTIF_SQL =
   "SELECT 1 AS ada FROM hr_dokumen_jenis WHERE id_jenis = ?1 AND is_aktif = 1 LIMIT 1;";
 export const TAUT_SERTIFIKAT_SQL =
-  "UPDATE hr_pelatihan_peserta SET id_dokumen = ?1 WHERE id_peserta = ?2 AND (id_dokumen IS NULL OR id_dokumen = ?1) AND EXISTS (SELECT 1 FROM hr_dokumen d WHERE d.id_dokumen = ?1 AND d.id_karyawan = hr_pelatihan_peserta.id_karyawan);";
+  "UPDATE hr_pelatihan_peserta SET id_dokumen = ?1 WHERE id_peserta = ?2 AND (id_dokumen IS NULL OR id_dokumen = ?1) AND EXISTS (SELECT 1 FROM hr_pelatihan pl WHERE pl.id_pelatihan = hr_pelatihan_peserta.id_pelatihan AND pl.dibatalkan_pada IS NULL) AND EXISTS (SELECT 1 FROM hr_dokumen d WHERE d.id_dokumen = ?1 AND d.id_karyawan = hr_pelatihan_peserta.id_karyawan);";
 export const BUANG_SERTIFIKAT_LEPAS_SQL =
   "DELETE FROM hr_dokumen WHERE id_dokumen = ?1 AND NOT EXISTS (SELECT 1 FROM hr_pelatihan_peserta ps WHERE ps.id_dokumen = ?1);";
 export const AMBIL_BERKAS_SERTIFIKAT_SQL =

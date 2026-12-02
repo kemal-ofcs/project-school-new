@@ -83,13 +83,13 @@ export const SIMPAN_PENGAJUAN_SQL =
 export const CLOUD_KEPUTUSAN_SQL =
   "INSERT INTO hr_pengajuan_keputusan (id_keputusan, id_pengajuan, jenis, sidik, alasan, oleh, id_karyawan_oleh, waktu_perangkat, diterima_cloud, created_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), ?6, NULLIF(?7, ''), ?8, datetime('now'), datetime('now')) ON CONFLICT(id_keputusan) DO NOTHING;";
 export const DAFTAR_PENGAJUAN_SQL =
-  "SELECT p.id_pengajuan, p.id_karyawan, COALESCE(m.nama, p.id_karyawan) AS nama, COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = p.id_karyawan) THEN 1 ELSE 0 END AS guru, p.id_jenis, COALESCE(j.nama, p.id_jenis) AS nama_jenis, p.kelompok, p.potong_jatah, p.dampak_gaji, p.izin_pemutus, p.tanggal_mulai, p.tanggal_selesai, p.jam_mulai_ke, p.jam_sampai_ke, p.setengah_hari, p.alasan, p.sidik, p.diajukan_oleh, p.waktu_perangkat FROM hr_pengajuan p LEFT JOIN master_data m ON m.id_unik = p.id_karyawan LEFT JOIN hr_jenis_pengajuan j ON j.id_jenis = p.id_jenis WHERE (p.tanggal_mulai <= ?2 AND p.tanggal_selesai >= ?1) OR NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan) ORDER BY p.tanggal_mulai DESC, p.id_pengajuan LIMIT 1000;";
+  "SELECT p.id_pengajuan, p.id_karyawan, COALESCE(m.nama, p.id_karyawan) AS nama, COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = p.id_karyawan) THEN 1 ELSE 0 END AS guru, p.id_jenis, COALESCE(j.nama, p.id_jenis) AS nama_jenis, p.kelompok, p.potong_jatah, p.dampak_gaji, p.izin_pemutus, p.tanggal_mulai, p.tanggal_selesai, p.jam_mulai_ke, p.jam_sampai_ke, p.setengah_hari, p.alasan, p.sidik, p.diajukan_oleh, p.waktu_perangkat FROM hr_pengajuan p LEFT JOIN master_data m ON m.id_unik = p.id_karyawan LEFT JOIN hr_jenis_pengajuan j ON j.id_jenis = p.id_jenis WHERE (p.tanggal_mulai <= ?2 AND p.tanggal_selesai >= ?1) OR NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND (k.jenis = 'Batal' OR (k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent')))) ORDER BY p.tanggal_mulai DESC, p.id_pengajuan LIMIT 1000;";
 export const DAFTAR_KEPUTUSAN_SQL =
   "SELECT k.id_keputusan, k.id_pengajuan, k.jenis, k.sidik, COALESCE(k.alasan, '') AS alasan, k.oleh, COALESCE(k.id_karyawan_oleh, '') AS id_karyawan_oleh, COALESCE(mo.unit, '') AS unit_oleh, k.waktu_perangkat, k.diterima_cloud FROM hr_pengajuan_keputusan k LEFT JOIN master_data mo ON mo.id_unik = k.id_karyawan_oleh WHERE k.id_pengajuan IN (SELECT value FROM json_each(?1)) ORDER BY k.id_pengajuan, k.created_at, k.id_keputusan;";
 export const PEGAWAI_PENGAJUAN_SQL =
   "SELECT m.id_unik, m.nama, COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik) THEN 1 ELSE 0 END AS guru FROM master_data m WHERE COALESCE(m.status_aktif, 'Aktif') = 'Aktif' AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik) ORDER BY m.nama, m.id_unik\n-- batas: pegawai aktif, dibatasi jumlah pegawai sekolah\n;";
 export const PEGAWAI_SATU_SQL =
-  "SELECT COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik) THEN 1 ELSE 0 END AS guru, COALESCE(m.divisi, '') AS divisi, s.hari_kerja, s.kode_shift FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik = ?1 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik);";
+  "SELECT COALESCE(m.unit, '') AS unit, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik) THEN 1 ELSE 0 END AS guru, COALESCE(m.divisi, '') AS divisi, COALESCE(m.status_aktif, 'Aktif') AS status_aktif, COALESCE(m.id_keluar, '') AS id_keluar, s.hari_kerja, s.kode_shift FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik = ?1 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik);";
 export const UNIT_PERSONIL_SQL =
   "SELECT COALESCE(unit, '') AS unit FROM master_data WHERE id_unik = ?1;";
 export const JP_MAX_SQL =
@@ -746,7 +746,7 @@ export const LAPORAN_PENGAJUAN_SQL = `SELECT json_object('id', p.id_karyawan, 'm
 export const HARI_ABSEN_SQL =
   "SELECT id_karyawan, tanggal, MAX(CASE WHEN status_kehadiran IN ('Hadir', 'PRESENT') THEN 1 ELSE 0 END) AS hadir, COALESCE(SUM(jam_kerja), 0) AS jam_kerja FROM absensi_harian WHERE tanggal >= ?1 AND tanggal <= ?2 GROUP BY id_karyawan, tanggal;";
 export const JADWAL_PEGAWAI_SQL =
-  "SELECT m.id_unik, COALESCE(m.divisi, '') AS divisi, s.hari_kerja, s.kode_shift, COALESCE(s.jam_kerja_normal_menit, 0) AS jam_normal FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik IN (SELECT value FROM json_each(?1));";
+  "SELECT m.id_unik, COALESCE(m.divisi, '') AS divisi, COALESCE(m.tanggal_selesai_aktif, '') AS tanggal_selesai_aktif, s.hari_kerja, s.kode_shift, COALESCE(s.jam_kerja_normal_menit, 0) AS jam_normal FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik IN (SELECT value FROM json_each(?1));";
 export const JATAH_PEGAWAI_SQL =
   "SELECT m.id_unik, m.nama, COALESCE(m.unit, '') AS unit, COALESCE(m.tanggal_mulai_aktif, '') AS tmt, CASE WHEN EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik) THEN 1 ELSE 0 END AS guru, COALESCE(m.divisi, '') AS divisi, COALESCE(m.id_jabatan, '') AS id_jabatan, s.hari_kerja, s.kode_shift FROM master_data m LEFT JOIN tbl_shift s ON s.id_shift = m.id_shift WHERE m.id_unik = ?1 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik);";
 export const JATAH_TERPAKAI_SQL = `SELECT p.tanggal_mulai, p.tanggal_selesai FROM hr_pengajuan p WHERE p.id_karyawan = ?1 AND p.potong_jatah = 1 AND ${PENGAJUAN_BERLAKU_SQL} ORDER BY p.tanggal_mulai, p.id_pengajuan;`;
@@ -1088,15 +1088,17 @@ export function jatahCuti(
     if (awalan <= selesai) batas.push([awalan, selesai, 0, true]);
   }
   if (a.periode === "tahunan") {
-    const tahun = Number(berhak.slice(0, 4));
-    const bulan = Number(berhak.slice(5, 7));
-    const awal = (y: number) =>
-      `${String(y).padStart(4, "0")}-${String(a.bulan_awal).padStart(2, "0")}-01`;
-    let y = (bulan >= a.bulan_awal ? tahun : tahun - 1) + 1;
-    batas.push([berhak, tambahHari(awal(y), -1), a.hak, false]);
-    while (awal(y) <= akhir && batas.length < 200) {
-      batas.push([awal(y), tambahHari(awal(y + 1), -1), a.hak, false]);
-      y += 1;
+    if (berhak <= akhir) {
+      const tahun = Number(berhak.slice(0, 4));
+      const bulan = Number(berhak.slice(5, 7));
+      const awal = (y: number) =>
+        `${String(y).padStart(4, "0")}-${String(a.bulan_awal).padStart(2, "0")}-01`;
+      let y = (bulan >= a.bulan_awal ? tahun : tahun - 1) + 1;
+      batas.push([berhak, tambahHari(awal(y), -1), a.hak, false]);
+      while (awal(y) <= akhir && batas.length < 200) {
+        batas.push([awal(y), tambahHari(awal(y + 1), -1), a.hak, false]);
+        y += 1;
+      }
     }
   } else {
     for (let k = 0; batas.length < 200; k++) {
@@ -1111,7 +1113,9 @@ export function jatahCuti(
   for (const [mulai, selesai, hak, sebelumBerhak] of batas) {
     const pakai = terpakai.filter((t) => t >= mulai && t <= selesai).length;
     const adj = penyesuaian
-      .filter(([p]) => p === mulai)
+      .filter(([p]) =>
+        sebelumBerhak ? p >= mulai && p <= selesai : p === mulai,
+      )
       .reduce((n, [, h]) => n + h, 0);
     const sebelumnya = hasil.at(-1);
     const bawaan =
@@ -1331,6 +1335,7 @@ export interface PengajuanTersusun extends BarisPengajuan {
 export function susunDaftar(
   pengajuan: readonly BarisPengajuan[],
   keputusan: readonly BarisKeputusan[],
+  lingkupSemuaOleh?: ReadonlySet<string>,
 ): PengajuanTersusun[] {
   const per = new Map<string, BarisKeputusan[]>();
   for (const k of keputusan) {
@@ -1342,9 +1347,12 @@ export function susunDaftar(
     const baris = berlaku
       ? rows.find((r) => r.id_keputusan === berlaku.id_keputusan)
       : undefined;
+    const lingkupSemua = Boolean(
+      baris && lingkupSemuaOleh?.has(baris.oleh.trim().toLowerCase()),
+    );
     const cakupan =
       baris && baris.id_karyawan_oleh !== ""
-        ? dalamCakupan(false, baris.unit_oleh, p.unit)
+        ? dalamCakupan(lingkupSemua, baris.unit_oleh, p.unit)
         : null;
     return {
       ...p,
@@ -1389,6 +1397,7 @@ export const keputusanDraftSchema = z
     id_pengajuan: z.string().min(1).max(80),
     aksi: z.enum(AKSI_KEPUTUSAN),
     alasan: z.string().max(2000),
+    sidik: z.string().max(128).optional(),
   })
   .strict();
 
@@ -1465,7 +1474,7 @@ export const JP_TERDAMPAK_SQL =
 export const JADWAL_JP_SQL =
   "SELECT j.id_jadwal, j.id_guru, j.hari, j.jam_ke, j.id_rombel, COALESCE(r.nama_rombel, j.id_rombel) AS nama_rombel, j.id_mapel, COALESCE(mp.nama_mapel, j.id_mapel) AS nama_mapel, COALESCE(u.nama_unit, '') AS unit, t.tanggal_mulai AS ta_mulai, t.tanggal_selesai AS ta_selesai FROM jadwal_mengajar j JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = j.id_tahun_ajaran LEFT JOIN akademik_rombel r ON r.id_rombel = j.id_rombel LEFT JOIN akademik_mapel mp ON mp.id_mapel = j.id_mapel LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit WHERE j.is_aktif = 1 AND t.tanggal_mulai <= ?2 AND t.tanggal_selesai >= ?1 ORDER BY j.id_guru, j.hari, CAST(j.jam_ke AS INTEGER), j.jam_ke, j.id_jadwal\n-- batas: jadwal mingguan semester yang bertumpuk rentang, sebesar rombel kali jam pelajaran\n;";
 export const PENANGANAN_SQL =
-  "SELECT h.id_penanganan, h.id_pengajuan, h.tanggal, h.id_jadwal, COALESCE(h.jam_ke, '') AS jam_ke, h.status, COALESCE(h.id_guru_pengganti, '') AS id_guru_pengganti, COALESCE(mg.nama, h.id_guru_pengganti, '') AS nama_pengganti, COALESCE(h.catatan, '') AS catatan, h.dicatat_oleh, h.waktu_perangkat FROM hr_jp_penanganan h JOIN hr_pengajuan p ON p.id_pengajuan = h.id_pengajuan LEFT JOIN master_data mg ON mg.id_unik = h.id_guru_pengganti WHERE h.tanggal >= ?1 AND h.tanggal <= ?2 AND NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan b WHERE b.id_pengajuan = p.id_pengajuan AND b.jenis = 'Batal') AND COALESCE((SELECT k.jenis FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent') ORDER BY k.diterima_cloud IS NULL, k.diterima_cloud, k.waktu_perangkat, k.id_keputusan LIMIT 1), '') <> 'Tolak' ORDER BY h.tanggal, h.id_penanganan\n-- batas: satu baris per JP terdampak dalam rentang\n;";
+  "SELECT h.id_penanganan, h.id_pengajuan, h.tanggal, h.id_jadwal, COALESCE(h.jam_ke, '') AS jam_ke, h.status, COALESCE(h.id_guru_pengganti, '') AS id_guru_pengganti, COALESCE(mg.nama, h.id_guru_pengganti, '') AS nama_pengganti, COALESCE(h.catatan, '') AS catatan, h.dicatat_oleh, h.waktu_perangkat FROM hr_jp_penanganan h JOIN hr_pengajuan p ON p.id_pengajuan = h.id_pengajuan LEFT JOIN master_data mg ON mg.id_unik = h.id_guru_pengganti WHERE h.tanggal >= ?1 AND h.tanggal <= ?2 AND h.tanggal BETWEEN p.tanggal_mulai AND p.tanggal_selesai AND EXISTS (SELECT 1 FROM jadwal_mengajar jm WHERE jm.id_jadwal = h.id_jadwal AND jm.id_guru = p.id_karyawan AND jm.is_aktif = 1) AND NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan b WHERE b.id_pengajuan = p.id_pengajuan AND b.jenis = 'Batal') AND COALESCE((SELECT k.jenis FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent') ORDER BY k.diterima_cloud IS NULL, k.diterima_cloud, k.waktu_perangkat, k.id_keputusan LIMIT 1), '') <> 'Tolak' ORDER BY h.tanggal, h.id_penanganan\n-- batas: satu baris per JP terdampak dalam rentang\n;";
 export const PRESENSI_JP_SQL =
   "SELECT id_rombel, tanggal, jam_ke, id_guru FROM presensi_mapel WHERE tanggal >= ?1 AND tanggal <= ?2 ORDER BY tanggal, id_rombel\n-- batas: sesi presensi kelas dalam rentang pengajuan\n;";
 export const GURU_AKTIF_SQL =
@@ -1473,8 +1482,17 @@ export const GURU_AKTIF_SQL =
 export const CLOUD_PENANGANAN_SQL =
   "INSERT INTO hr_jp_penanganan (id_penanganan, id_pengajuan, tanggal, id_jadwal, id_rombel, id_mapel, jam_ke, status, id_guru_pengganti, catatan, dicatat_oleh, waktu_perangkat, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), NULLIF(?6, ''), NULLIF(?7, ''), ?8, NULLIF(?9, ''), NULLIF(?10, ''), ?11, ?12, datetime('now'), datetime('now')) ON CONFLICT(id_penanganan) DO UPDATE SET id_rombel = excluded.id_rombel, id_mapel = excluded.id_mapel, jam_ke = excluded.jam_ke, status = excluded.status, id_guru_pengganti = excluded.id_guru_pengganti, catatan = excluded.catatan, dicatat_oleh = excluded.dicatat_oleh, waktu_perangkat = excluded.waktu_perangkat, updated_at = excluded.updated_at;";
 
+export const PESAN_SIDIK_BERUBAH =
+  "Isi pengajuan berubah sejak dimuat. Muat ulang lalu tinjau kembali sebelum memutus.";
+export const PESAN_CUTI_SENDIRI =
+  "Jatah cuti diri sendiri tidak bisa Anda sesuaikan atau batalkan.";
+export const PESAN_CAKUPAN_CUTI = "Pegawai ini di luar unit yang Anda pegang.";
 export const PESAN_JP_SENDIRI =
   "Jam pelajaranmu sendiri harus ditangani orang lain.";
+export const PESAN_PENGGANTI_SENDIRI =
+  "Anda tidak bisa menunjuk diri sendiri sebagai guru pengganti.";
+export const PESAN_PENGGANTI_BERHALANGAN =
+  "Guru pengganti sedang mengajukan izin/cuti pada tanggal dan jam tersebut.";
 export const PESAN_CAKUPAN_JP = "Rombel ini di luar unit yang kamu pegang.";
 export const PESAN_BENTROK_PENGGANTI =
   "Guru pengganti sudah punya jadwal atau tugas pengganti lain di jam itu.";
@@ -1558,7 +1576,7 @@ export const idPenanganan = (
 
 const jamAwal = (jamKe: string) => rentangJamKe(jamKe)?.awal ?? 0;
 
-function beririsan(a: string, b: string): boolean {
+export function beririsan(a: string, b: string): boolean {
   const x = rentangJamKe(a);
   const y = rentangJamKe(b);
   return x !== null && y !== null && x.awal <= y.akhir && y.awal <= x.akhir;
@@ -1751,12 +1769,26 @@ export function validasiPenanganan(draft: Draft): Hasil<PenangananSah> {
   });
 }
 
+/** Cermin `periksa_penyesuaian_cuti` (A2-94): bukan diri sendiri, dalam cakupan. */
+export function periksaPenyesuaianCuti(
+  idKaryawan: string,
+  sesiKaryawan: string,
+  cakupan: boolean,
+): Hasil<null> {
+  if (sesiKaryawan !== "" && sesiKaryawan === idKaryawan) {
+    return gagal(PESAN_CUTI_SENDIRI);
+  }
+  if (!cakupan) return gagal(PESAN_CAKUPAN_CUTI);
+  return ok(null);
+}
+
 /** Cermin `periksa_penanganan`. */
 export function periksaPenanganan(
   guruJp: string,
   pengganti: string,
   sesiKaryawan: string,
   cakupan: boolean,
+  superadmin = false,
 ): Hasil<null> {
   if (sesiKaryawan !== "" && sesiKaryawan === guruJp) {
     return gagal(PESAN_JP_SENDIRI);
@@ -1764,6 +1796,14 @@ export function periksaPenanganan(
   if (!cakupan) return gagal(PESAN_CAKUPAN_JP);
   if (pengganti !== "" && pengganti === guruJp) {
     return gagal("Guru pengganti tidak boleh guru yang berhalangan.");
+  }
+  if (
+    !superadmin &&
+    sesiKaryawan !== "" &&
+    pengganti !== "" &&
+    sesiKaryawan === pengganti
+  ) {
+    return gagal(PESAN_PENGGANTI_SENDIRI);
   }
   return ok(null);
 }

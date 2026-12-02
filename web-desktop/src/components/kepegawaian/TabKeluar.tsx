@@ -9,6 +9,8 @@ import {
 } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
+import { hasPermission } from "@/lib/auth/access";
+import { useAuth } from "@/lib/context/AuthContext";
 import {
   batalkanKeluar,
   berlakukanKeluar,
@@ -42,6 +44,7 @@ import {
   type Usulan,
   usulanPesangon,
 } from "@/lib/validations/hr-keluar";
+import { dalamCakupan } from "@/lib/validations/hr-pengajuan";
 import { appliesToSubject } from "@/lib/validations/payroll-policy";
 import {
   DialogCetakSurat,
@@ -114,6 +117,16 @@ export function TabKeluar({
   onAwalTerpakai: () => void;
   onPesan: (pesan: string) => void;
 }) {
+  const { user } = useAuth();
+  const sesiId = (user?.idKaryawan ?? "").trim();
+  const unitAkun = sesiId
+    ? (org.pegawai.find((p) => p.id_unik === sesiId)?.unit ?? "")
+    : "";
+  const lingkupSemua = hasPermission(user, "hr.scope.all");
+  const bolehWewenang = (idKaryawan: string, unit: string) =>
+    (sesiId === "" || sesiId !== idKaryawan) &&
+    dalamCakupan(lingkupSemua, unitAkun, unit);
+
   const [data, setData] = useState<DaftarKeluar | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
   const [saring, setSaring] = useState<StatusKeluar | "">("");
@@ -276,6 +289,7 @@ export function TabKeluar({
         <RincianKeluarModal
           idKeluar={rincian}
           boleh={boleh}
+          bolehWewenang={bolehWewenang}
           onClose={() => setRincian(null)}
           onUbah={(baris, isi) => {
             setRincian(null);
@@ -594,6 +608,7 @@ function FormKeluar({
 function RincianKeluarModal({
   idKeluar,
   boleh,
+  bolehWewenang,
   onClose,
   onUbah,
   onCetak,
@@ -601,6 +616,7 @@ function RincianKeluarModal({
 }: {
   idKeluar: string;
   boleh: (izin: Izin) => boolean;
+  bolehWewenang: (idKaryawan: string, unit: string) => boolean;
   onClose: () => void;
   onUbah: (baris: KeluarBaris, rincian: RincianTersimpan[]) => void;
   onCetak: (permintaan: PermintaanSurat) => void;
@@ -842,43 +858,59 @@ function RincianKeluarModal({
               </div>
             </form>
           ) : (
-            <div className="flex flex-wrap justify-end gap-2 border-t border-white/10 pt-3">
-              {boleh("hr.offboard.manage") && terbuka(k.status) ? (
-                <button
-                  type="button"
-                  className={TOMBOL}
-                  onClick={() => onUbah(k, data.rincian)}
-                >
-                  Ubah
-                </button>
-              ) : null}
-              {boleh("hr.offboard.decide") && k.status !== "Dibatalkan" ? (
-                <button
-                  type="button"
-                  className={TOMBOL}
-                  onClick={() => setAksi("batalkan")}
-                >
-                  Batalkan
-                </button>
-              ) : null}
-              {boleh("hr.offboard.decide") && k.status === "Jatuh tempo" ? (
-                <button
-                  type="button"
-                  className={TOMBOL_UTAMA}
-                  disabled={data.checklist.blokir > 0}
-                  title={
-                    data.checklist.blokir > 0
-                      ? "Selesaikan butir merah di checklist dulu."
-                      : undefined
-                  }
-                  onClick={() => setAksi("berlakukan")}
-                >
-                  Berlakukan
-                </button>
-              ) : null}
-            </div>
+            (() => {
+              const dalamWewenang = bolehWewenang(
+                k.id_karyawan,
+                data.pegawai.unit ?? "",
+              );
+              return (
+                <div className="flex flex-wrap justify-end gap-2 border-t border-white/10 pt-3">
+                  {dalamWewenang &&
+                  boleh("hr.offboard.manage") &&
+                  terbuka(k.status) ? (
+                    <button
+                      type="button"
+                      className={TOMBOL}
+                      onClick={() => onUbah(k, data.rincian)}
+                    >
+                      Ubah
+                    </button>
+                  ) : null}
+                  {dalamWewenang &&
+                  boleh("hr.offboard.decide") &&
+                  k.status !== "Dibatalkan" ? (
+                    <button
+                      type="button"
+                      className={TOMBOL}
+                      onClick={() => setAksi("batalkan")}
+                    >
+                      Batalkan
+                    </button>
+                  ) : null}
+                  {dalamWewenang &&
+                  boleh("hr.offboard.decide") &&
+                  k.status === "Jatuh tempo" ? (
+                    <button
+                      type="button"
+                      className={TOMBOL_UTAMA}
+                      disabled={data.checklist.blokir > 0}
+                      title={
+                        data.checklist.blokir > 0
+                          ? "Selesaikan butir merah di checklist dulu."
+                          : undefined
+                      }
+                      onClick={() => setAksi("berlakukan")}
+                    >
+                      Berlakukan
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })()
           )}
-          {k.status === "Dijadwalkan" && boleh("hr.offboard.decide") ? (
+          {k.status === "Dijadwalkan" &&
+          boleh("hr.offboard.decide") &&
+          bolehWewenang(k.id_karyawan, data.pegawai.unit ?? "") ? (
             <p className="text-xs text-slate-400">
               Berlakukan terbuka mulai {tgl(k.tanggal_terakhir)}.
             </p>

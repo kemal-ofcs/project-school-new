@@ -36,6 +36,7 @@ import { TabRekrutmen } from "@/components/kepegawaian/TabRekrutmen";
 import { TabSurat } from "@/components/kepegawaian/TabSurat";
 import { TabTugas } from "@/components/kepegawaian/TabTugas";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
+import { MemuatHalaman } from "@/components/ui/MemuatHalaman";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PilihCari } from "@/components/ui/PilihCari";
@@ -113,10 +114,7 @@ export default function KepegawaianPage() {
   const [pesan, setPesan] = useState<string | null>(null);
   const [awalKeluar, setAwalKeluar] = useState<AwalKeluar | null>(null);
   const awalTerpakai = useCallback(() => setAwalKeluar(null), []);
-
-  if (!isLoading && isAuthenticated && !canAccessArea(user, "kepegawaian")) {
-    redirect("/forbidden");
-  }
+  const bolehAkses = canAccessArea(user, "kepegawaian");
 
   const muat = useCallback(async () => {
     try {
@@ -128,8 +126,18 @@ export default function KepegawaianPage() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) void muat();
-  }, [isAuthenticated, muat]);
+    if (!isLoading && isAuthenticated && bolehAkses) void muat();
+  }, [isLoading, isAuthenticated, bolehAkses, muat]);
+
+  if (isLoading) {
+    return <MemuatHalaman />;
+  }
+  if (!isAuthenticated) {
+    redirect("/login");
+  }
+  if (!bolehAkses) {
+    redirect("/forbidden");
+  }
 
   const bolehUbah = hasPermission(user, "hr.org.manage");
   const lihatKeluar =

@@ -968,7 +968,7 @@ pub const TUGAS_KELUAR_SQL: &str = "SELECT t.id_tugas, COALESCE(j.nama, t.id_jen
 pub const PINJAMAN_PERSONIL_SQL: &str = "SELECT * FROM (SELECT p.id_mutasi, b.nama_barang, b.kode_barang, b.satuan, p.tanggal, p.jumlah, COALESCE((SELECT SUM(r.jumlah) FROM inventory_mutasi r WHERE r.id_ref = p.id_mutasi AND r.alasan = 'Pengembalian' AND NOT EXISTS (SELECT 1 FROM inventory_mutasi rb WHERE rb.id_mutasi = 'batal-' || r.id_mutasi)), 0) AS kembali, b.desimal FROM inventory_mutasi p JOIN inventory_barang b ON b.id_barang = p.id_barang WHERE p.alasan = 'Peminjaman' AND p.penerima_tipe = 'Personil' AND p.penerima_id = ?1 AND NOT EXISTS (SELECT 1 FROM inventory_mutasi pb WHERE pb.id_mutasi = 'batal-' || p.id_mutasi)) WHERE jumlah > kembali ORDER BY tanggal, id_mutasi LIMIT 200;";
 /// Tanda: kasbon Disetujui dengan sisa efektif (`pokok − BAYAR − PENDING`,
 /// salinan harfiah `loan.rs`) > 0.
-pub const KASBON_KELUAR_SQL: &str = "SELECT * FROM (SELECT p.id_pinjaman, p.pokok, p.cicilan, COALESCE(p.tanggal_cair, '') AS tanggal_cair, p.pokok - COALESCE((SELECT SUM(m.jumlah) FROM keu_pinjaman_mutasi m WHERE m.id_pinjaman = p.id_pinjaman AND m.jenis IN ('Angsuran Gaji', 'Pelunasan Tunai')), 0) - COALESCE((SELECT SUM(CAST(json_extract(k.value, '$.jumlah') AS INTEGER)) FROM payroll_items i JOIN payroll_runs r ON r.id = i.payroll_run_id, json_each(i.breakdown_snapshot, '$.kasbon') k WHERE r.status NOT IN ('PAID', 'REJECTED') AND json_extract(k.value, '$.id_pinjaman') = p.id_pinjaman), 0) AS sisa FROM keu_pinjaman p WHERE p.id_karyawan = ?1 AND p.status = 'Disetujui') WHERE sisa > 0 ORDER BY tanggal_cair, id_pinjaman LIMIT 50;";
+pub const KASBON_KELUAR_SQL: &str = "SELECT * FROM (SELECT p.id_pinjaman, p.pokok, p.cicilan, COALESCE(p.tanggal_cair, '') AS tanggal_cair, p.pokok - COALESCE((SELECT SUM(m.jumlah) FROM keu_pinjaman_mutasi m WHERE m.id_pinjaman = p.id_pinjaman AND m.jenis IN ('Angsuran Gaji', 'Pelunasan Tunai')), 0) - COALESCE((SELECT SUM(CAST(json_extract(k.value, '$.jumlah') AS INTEGER)) FROM payroll_items i JOIN payroll_runs r ON r.id = i.payroll_run_id, json_each(CASE WHEN json_valid(i.breakdown_snapshot) THEN i.breakdown_snapshot ELSE '{}' END, '$.kasbon') k WHERE r.status NOT IN ('PAID', 'REJECTED') AND json_extract(k.value, '$.id_pinjaman') = p.id_pinjaman), 0) AS sisa FROM keu_pinjaman p WHERE p.id_karyawan = ?1 AND p.status = 'Disetujui') WHERE sisa > 0 ORDER BY tanggal_cair, id_pinjaman LIMIT 50;";
 /// Tanda: rapel Menunggu (predikat salinan harfiah `rapel::MENUNGGU_SQL`).
 pub const RAPEL_KELUAR_SQL: &str = "SELECT rp.id_rapel, rp.jumlah, rp.period_start, rp.period_end FROM payroll_rapel rp WHERE rp.id_karyawan = ?1 AND rp.dibatalkan_pada IS NULL AND NOT EXISTS (SELECT 1 FROM payroll_items i JOIN payroll_runs r ON r.id = i.payroll_run_id, json_each(CASE WHEN json_valid(i.breakdown_snapshot) THEN i.breakdown_snapshot ELSE '{}' END, '$.rapel') k WHERE i.id_karyawan = rp.id_karyawan AND r.status <> 'REJECTED' AND json_extract(k.value, '$.id_rapel') = rp.id_rapel) ORDER BY rp.period_start, rp.id_rapel LIMIT 50;";
 /// Tanda: pengajuan Menunggu atau berlaku sesudah hari terakhir (predikat
@@ -999,11 +999,12 @@ pub const UBAH_KELUAR_SQL: &str = "UPDATE hr_keluar SET id_alasan = ?3, alasan_n
 /// checklist, `?4` id pegawai). Statement pertama memeriksa ulang blokir;
 /// statement berikutnya hanya berjalan bila proses itu sudah berlaku dan
 /// tidak dibatalkan, jadi tekan ganda tidak menggandakan apa pun.
-pub const BERLAKUKAN_SQL: [&str; 4] = [
+pub const BERLAKUKAN_SQL: [&str; 5] = [
     "UPDATE hr_keluar SET berlaku_oleh = ?2, berlaku_pada = datetime('now'), checklist_saat_berlaku = ?3 WHERE id_keluar = ?1 AND id_karyawan = ?4 AND berlaku_pada IS NULL AND dibatalkan_pada IS NULL AND tanggal_terakhir <= date('now', '+7 hours') AND NOT EXISTS (SELECT 1 FROM jadwal_mengajar j JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = j.id_tahun_ajaran WHERE j.id_guru = ?4 AND j.is_aktif = 1 AND t.tanggal_selesai > hr_keluar.tanggal_terakhir) AND NOT EXISTS (SELECT 1 FROM akademik_rombel r JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = r.id_tahun_ajaran WHERE r.id_wali_kelas = ?4 AND r.is_aktif = 1 AND t.tanggal_selesai > hr_keluar.tanggal_terakhir);",
     "UPDATE master_data SET status_aktif = 'Nonaktif', tanggal_selesai_aktif = (SELECT k.tanggal_terakhir FROM hr_keluar k WHERE k.id_keluar = ?1), id_keluar = ?1 WHERE id_unik = ?4 AND EXISTS (SELECT 1 FROM hr_keluar k WHERE k.id_keluar = ?1 AND k.id_karyawan = ?4 AND k.berlaku_pada IS NOT NULL AND k.dibatalkan_pada IS NULL);",
     "UPDATE master_operator SET status = 'Nonaktif', updated_at = datetime('now') WHERE id_karyawan = ?4 AND COALESCE(status, 'Aktif') = 'Aktif' AND EXISTS (SELECT 1 FROM hr_keluar k WHERE k.id_keluar = ?1 AND k.id_karyawan = ?4 AND k.berlaku_pada IS NOT NULL AND k.dibatalkan_pada IS NULL);",
     "UPDATE app_session SET revoked_at = datetime('now'), revoked_reason = 'pegawai-keluar' WHERE revoked_at IS NULL AND operator_id IN (SELECT id FROM master_operator WHERE id_karyawan = ?4) AND EXISTS (SELECT 1 FROM hr_keluar k WHERE k.id_keluar = ?1 AND k.id_karyawan = ?4 AND k.berlaku_pada IS NOT NULL AND k.dibatalkan_pada IS NULL);",
+    "INSERT INTO setting_gex_system (key, value) SELECT 'rbac_revision', '2' FROM hr_keluar k WHERE k.id_keluar = ?1 AND k.id_karyawan = ?4 AND k.berlaku_pada IS NOT NULL AND k.dibatalkan_pada IS NULL ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(COALESCE(setting_gex_system.value, '1') AS INTEGER) + 1 AS TEXT);",
 ];
 /// Batalkan (`?1` id keluar, `?2` operator, `?3` alasan): `master_data`
 /// dikembalikan hanya bila proses ITU yang menonaktifkannya; akun operator
@@ -1323,6 +1324,17 @@ pub async fn simpan_keluar(
         .ok_or_else(|| galat("Alasan keluar tidak ditemukan."))?;
     if angka(&alasan, "is_aktif") != 1 {
         return Err(galat("Alasan keluar sudah nonaktif."));
+    }
+    if let Some(id_sp) = &sah.id_sp {
+        let sp = satu(client, SP_SATU_SQL, vec![json!(id_sp)]).await?;
+        let sah_sp = sp.is_some_and(|s| {
+            teks(&s, "id_karyawan") == sah.id_karyawan && teks(&s, "dicabut_pada").is_empty()
+        });
+        if !sah_sp {
+            return Err(galat(
+                "Surat peringatan rujukan tidak ditemukan, bukan milik pegawai ini, atau sudah dicabut.",
+            ));
+        }
     }
     let id = sah.id_keluar.clone().unwrap_or_else(|| new_id("klr-"));
     let bahan = bahan_pesangon(client, &pegawai, &sah.tanggal_terakhir).await?;

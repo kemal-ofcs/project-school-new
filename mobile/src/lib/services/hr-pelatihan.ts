@@ -258,8 +258,12 @@ export async function simpanPeserta(
   const id = isian(d, "id_peserta") ?? galat(PESAN_PESERTA_TIDAK_ADA);
   if (aksi === "lepas") {
     if ((await tulis(client, LEPAS_PESERTA_SQL, [id])) === 0) {
-      await pesertaSatu(client, id);
-      galat(PESAN_LEPAS_BERSERTIFIKAT);
+      const ps = await pesertaSatu(client, id);
+      galat(
+        ps.dibatalkan_pada !== ""
+          ? PESAN_PELATIHAN_DIBATALKAN
+          : PESAN_LEPAS_BERSERTIFIKAT,
+      );
     }
     return { sukses: true };
   }
@@ -267,8 +271,11 @@ export async function simpanPeserta(
   const sah = ambil(validasiHasilPeserta(d));
   if (
     (await tulis(client, HASIL_PESERTA_SQL, [id, sah.hasil, sah.catatan])) === 0
-  )
+  ) {
+    const ps = await pesertaSatu(client, id);
+    if (ps.dibatalkan_pada !== "") galat(PESAN_PELATIHAN_DIBATALKAN);
     galat(PESAN_PESERTA_TIDAK_ADA);
+  }
   return { sukses: true };
 }
 
@@ -284,6 +291,7 @@ export async function simpanSertifikat(
   const d = draft as Draft;
   const idPeserta = isian(d, "id_peserta") ?? galat(PESAN_PESERTA_TIDAK_ADA);
   const p = await pesertaSatu(client, idPeserta);
+  if (p.dibatalkan_pada !== "") galat(PESAN_PELATIHAN_DIBATALKAN);
   const idLama = p.id_dokumen;
   const aksi = isian(d, "aksi") ?? "simpan";
   if (aksi !== "simpan" && idLama === "") galat(PESAN_BELUM_BERSERTIFIKAT);

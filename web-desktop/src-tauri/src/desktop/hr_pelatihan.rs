@@ -230,13 +230,13 @@ pub const BERKAS_SERTIFIKAT_SQL: &str = "SELECT b.id_berkas, b.id_dokumen, b.uru
 /// dibatalkan, diperiksa di statement yang sama. PK
 /// `<id_pelatihan>:<id_karyawan>` menahan peserta ganda.
 pub const TAMBAH_PESERTA_SQL: &str = "INSERT OR IGNORE INTO hr_pelatihan_peserta (id_peserta, id_pelatihan, id_karyawan, dicatat_oleh, created_at) SELECT ?1 || ':' || m.id_unik, ?1, m.id_unik, ?3, datetime('now') FROM master_data m WHERE m.id_unik = ?2 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik) AND m.status_aktif = 'Aktif' AND COALESCE(m.id_keluar, '') = '' AND EXISTS (SELECT 1 FROM hr_pelatihan p WHERE p.id_pelatihan = ?1 AND p.dibatalkan_pada IS NULL);";
-pub const HASIL_PESERTA_SQL: &str = "UPDATE hr_pelatihan_peserta SET hasil = ?2, catatan = ?3 WHERE id_peserta = ?1;";
-/// Satu-satunya hapus baris di pelatihan; ditolak selama bersertifikat.
-pub const LEPAS_PESERTA_SQL: &str = "DELETE FROM hr_pelatihan_peserta WHERE id_peserta = ?1 AND id_dokumen IS NULL;";
+pub const HASIL_PESERTA_SQL: &str = "UPDATE hr_pelatihan_peserta SET hasil = ?2, catatan = ?3 WHERE id_peserta = ?1 AND EXISTS (SELECT 1 FROM hr_pelatihan pl WHERE pl.id_pelatihan = hr_pelatihan_peserta.id_pelatihan AND pl.dibatalkan_pada IS NULL);";
+/// Satu-satunya hapus baris di pelatihan; ditolak selama bersertifikat atau dibatalkan.
+pub const LEPAS_PESERTA_SQL: &str = "DELETE FROM hr_pelatihan_peserta WHERE id_peserta = ?1 AND id_dokumen IS NULL AND EXISTS (SELECT 1 FROM hr_pelatihan pl WHERE pl.id_pelatihan = hr_pelatihan_peserta.id_pelatihan AND pl.dibatalkan_pada IS NULL);";
 pub const JENIS_AKTIF_SQL: &str = "SELECT 1 AS ada FROM hr_dokumen_jenis WHERE id_jenis = ?1 AND is_aktif = 1 LIMIT 1;";
 /// ?1 dokumen, ?2 peserta. Hanya dokumen milik pegawai peserta itu, dan tidak
 /// menimpa sertifikat lain.
-pub const TAUT_SERTIFIKAT_SQL: &str = "UPDATE hr_pelatihan_peserta SET id_dokumen = ?1 WHERE id_peserta = ?2 AND (id_dokumen IS NULL OR id_dokumen = ?1) AND EXISTS (SELECT 1 FROM hr_dokumen d WHERE d.id_dokumen = ?1 AND d.id_karyawan = hr_pelatihan_peserta.id_karyawan);";
+pub const TAUT_SERTIFIKAT_SQL: &str = "UPDATE hr_pelatihan_peserta SET id_dokumen = ?1 WHERE id_peserta = ?2 AND (id_dokumen IS NULL OR id_dokumen = ?1) AND EXISTS (SELECT 1 FROM hr_pelatihan pl WHERE pl.id_pelatihan = hr_pelatihan_peserta.id_pelatihan AND pl.dibatalkan_pada IS NULL) AND EXISTS (SELECT 1 FROM hr_dokumen d WHERE d.id_dokumen = ?1 AND d.id_karyawan = hr_pelatihan_peserta.id_karyawan);";
 /// Dokumen baru yang gagal ditautkan dibuang di transaksi yang sama.
 pub const BUANG_SERTIFIKAT_LEPAS_SQL: &str = "DELETE FROM hr_dokumen WHERE id_dokumen = ?1 AND NOT EXISTS (SELECT 1 FROM hr_pelatihan_peserta ps WHERE ps.id_dokumen = ?1);";
 /// Isi berkas hanya dari dokumen yang tertaut ke peserta (Q-148).
@@ -406,8 +406,12 @@ pub async fn simpan_peserta(client: &TursoClient, oleh: &str, draft: &Value) -> 
         "lepas" => {
             let id = id_wajib(draft, "id_peserta", PESAN_PESERTA_TIDAK_ADA)?;
             if tulis(client, LEPAS_PESERTA_SQL, vec![json!(id)]).await? == 0 {
-                peserta_satu(client, &id).await?;
-                return Err(galat(PESAN_LEPAS_BERSERTIFIKAT));
+                let ps = peserta_satu(client, &id).await?;
+                return Err(galat(if !teks(&ps, "dibatalkan_pada").is_empty() {
+                    PESAN_PELATIHAN_DIBATALKAN
+                } else {
+                    PESAN_LEPAS_BERSERTIFIKAT
+                }));
             }
             Ok(json!({ "sukses": true }))
         }
@@ -415,6 +419,10 @@ pub async fn simpan_peserta(client: &TursoClient, oleh: &str, draft: &Value) -> 
             let id = id_wajib(draft, "id_peserta", PESAN_PESERTA_TIDAK_ADA)?;
             let sah = validasi_hasil_peserta(draft).map_err(galat)?;
             if tulis(client, HASIL_PESERTA_SQL, vec![json!(id), json!(sah.hasil), json!(sah.catatan)]).await? == 0 {
+                let ps = peserta_satu(client, &id).await?;
+                if !teks(&ps, "dibatalkan_pada").is_empty() {
+                    return Err(galat(PESAN_PELATIHAN_DIBATALKAN));
+                }
                 return Err(galat(PESAN_PESERTA_TIDAK_ADA));
             }
             Ok(json!({ "sukses": true }))
@@ -431,6 +439,9 @@ pub async fn simpan_sertifikat(client: &TursoClient, oleh: &str, draft: &Value) 
     client.ensure_schema_current().await?;
     let id_peserta = id_wajib(draft, "id_peserta", PESAN_PESERTA_TIDAK_ADA)?;
     let p = peserta_satu(client, &id_peserta).await?;
+    if !teks(&p, "dibatalkan_pada").is_empty() {
+        return Err(galat(PESAN_PELATIHAN_DIBATALKAN));
+    }
     let id_lama = teks(&p, "id_dokumen");
     let aksi = payload_text(draft, "aksi").unwrap_or_else(|| "simpan".into());
     if aksi != "simpan" && id_lama.is_empty() {

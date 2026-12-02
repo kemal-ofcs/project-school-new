@@ -283,6 +283,37 @@ describe("hr-pengajuan: aturan kembar", () => {
     }
   });
 
+  test("A2-102: jatahCuti mode tahunan sebelum berhak & penyesuaian dalam periode", () => {
+    const aturan = P.aturanCuti(new Map(), "tendik");
+    // TMT 2026-06-01, masa tunggu 12 bulan -> berhak 2027-06-01; pada hariIni 2026-11-10
+    // mode `tahunan` tidak boleh menerbitkan periode masa depan berhak penuh.
+    const belumKosong = P.jatahCuti(
+      "2026-06-01",
+      { ...aturan, periode: "tahunan" },
+      [],
+      [],
+      "2026-11-10",
+    );
+    expect(belumKosong).toEqual([]);
+    // Penyesuaian tertanggal di dalam periode praberhak (bukan persis tanggal mulai) tetap dihitung.
+    const praberhak = P.jatahCuti(
+      "2026-06-01",
+      { ...aturan, periode: "tahunan" },
+      [],
+      [["2026-08-15", 2]],
+      "2026-11-10",
+    );
+    expect(praberhak).toHaveLength(1);
+    expect(praberhak[0]?.sebelum_berhak).toBe(true);
+    expect(praberhak[0]?.hak).toBe(0);
+    expect(praberhak[0]?.penyesuaian).toBe(2);
+    // A2-100: periksaPenanganan menolak non-Superadmin menunjuk diri sendiri sebagai pengganti.
+    expect(galat(P.periksaPenanganan("G1", "G3", "G3", true, false))).toBe(
+      P.PESAN_PENGGANTI_SENDIRI,
+    );
+    expect(galat(P.periksaPenanganan("G1", "G3", "G3", true, true))).toBeNull();
+  });
+
   test("SQL dan konstanta disalin harfiah ke hr_pengajuan.rs (Desktop dan Mobile)", () => {
     const sql: string[] = [
       P.PENGAJUAN_BERLAKU_SQL,
@@ -327,6 +358,11 @@ describe("hr-pengajuan: aturan kembar", () => {
       P.PESAN_JP_SENDIRI,
       P.PESAN_CAKUPAN_JP,
       P.PESAN_BENTROK_PENGGANTI,
+      P.PESAN_SIDIK_BERUBAH,
+      P.PESAN_CUTI_SENDIRI,
+      P.PESAN_CAKUPAN_CUTI,
+      P.PESAN_PENGGANTI_SENDIRI,
+      P.PESAN_PENGGANTI_BERHALANGAN,
     ];
     let diperiksa = 0;
     for (const dir of ["desktop", "mobile"]) {

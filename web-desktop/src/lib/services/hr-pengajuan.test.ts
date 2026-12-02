@@ -115,6 +115,7 @@ describe("hr-pengajuan: Web", () => {
     ).toBe("Jam ke-N hanya untuk guru.");
     const { pengajuan } = await S.simpanPengajuan(client, tu, dasar);
     const id = String(pengajuan.id_pengajuan);
+    const sidik = String(pengajuan.sidik);
     expect(
       await galat(S.simpanPengajuan(client, tu, { ...dasar, jam_mulai_ke: 1 })),
     ).toBe(
@@ -128,13 +129,29 @@ describe("hr-pengajuan: Web", () => {
       jam_sampai_ke: 2,
     });
 
+    // A2-93: sidik kosong/basi ditolak sebelum menyetujui.
     expect(
-      await galat(S.putuskanPengajuan(client, kepsekSd, id, "Setujui", "")),
+      await galat(S.putuskanPengajuan(client, kepsekSmp, id, "Setujui", "")),
+    ).toBe(
+      "Isi pengajuan berubah sejak dimuat. Muat ulang lalu tinjau kembali sebelum memutus.",
+    );
+    expect(
+      await galat(
+        S.putuskanPengajuan(client, kepsekSmp, id, "Setujui", "", "basi"),
+      ),
+    ).toBe(
+      "Isi pengajuan berubah sejak dimuat. Muat ulang lalu tinjau kembali sebelum memutus.",
+    );
+
+    expect(
+      await galat(
+        S.putuskanPengajuan(client, kepsekSd, id, "Setujui", "", sidik),
+      ),
     ).toBe("Pegawai ini di luar unit yang kamu pegang.");
     expect(
-      await galat(S.putuskanPengajuan(client, tu, id, "Setujui", "")),
+      await galat(S.putuskanPengajuan(client, tu, id, "Setujui", "", sidik)),
     ).toBe("Kamu tidak punya izin memutus jenis pengajuan ini.");
-    await S.putuskanPengajuan(client, kepsekSmp, id, "Setujui", "");
+    await S.putuskanPengajuan(client, kepsekSmp, id, "Setujui", "", sidik);
     const daftar = await S.daftarPengajuan(
       client,
       kepsekSmp,
@@ -180,6 +197,7 @@ describe("hr-pengajuan: Web", () => {
           String(pengajuan.id_pengajuan),
           "Setujui",
           "",
+          String(pengajuan.sidik),
         ),
       ),
     ).toBe("Pengajuan untuk dirimu sendiri harus diputus orang lain.");

@@ -47,6 +47,12 @@ export const PESAN_BATAL_TERBAYAR =
   "Klaim ini sudah dibayar. Batalkan pembayarannya dulu.";
 export const PESAN_DIRI_SENDIRI_REIMBURSE =
   "Klaim atas diri sendiri tidak bisa Anda putus.";
+export const PESAN_PENGAJU_SENDIRI_REIMBURSE =
+  "Klaim yang Anda ajukan sendiri tidak bisa Anda putus.";
+export const PESAN_BAYAR_SENDIRI =
+  "Pembayaran atas klaim diri sendiri tidak bisa Anda catat atau batalkan.";
+export const PESAN_BAYAR_TERLIBAT =
+  "Klaim yang Anda ajukan atau putus sendiri harus dibayar oleh operator lain.";
 export const PESAN_DI_LUAR_CAKUPAN_REIMBURSE = "Klaim ini di luar unit Anda.";
 export const PESAN_BUTUH_PEMUTUS =
   "Hanya pemutus reimbursement yang bisa melakukan ini.";
@@ -203,6 +209,8 @@ export interface KeadaanKeputusan {
   dalam_cakupan: boolean;
   /** Sesi adalah akun yang mencatat klaim (`diajukan_oleh`). */
   pengaju_sendiri: boolean;
+  /** Superadmin tetap boleh memutus klaim yang ia catat untuk pegawai lain. */
+  superadmin?: boolean;
 }
 
 export interface KeputusanSah {
@@ -213,7 +221,10 @@ export interface KeputusanSah {
 
 /** Cermin `pemutus_sah`. */
 export const pemutusSah = (k: KeadaanKeputusan) =>
-  k.boleh_putus && !k.sendiri && k.dalam_cakupan;
+  k.boleh_putus &&
+  !k.sendiri &&
+  (!k.pengaju_sendiri || Boolean(k.superadmin)) &&
+  k.dalam_cakupan;
 
 /** Cermin `periksa_keputusan` (§26.2.3). */
 export function periksaKeputusan(
@@ -230,6 +241,8 @@ export function periksaKeputusan(
   if (!batalPengaju) {
     if (!k.boleh_putus) return gagal(PESAN_BUTUH_PEMUTUS);
     if (k.sendiri) return gagal(PESAN_DIRI_SENDIRI_REIMBURSE);
+    if (k.pengaju_sendiri && !k.superadmin)
+      return gagal(PESAN_PENGAJU_SENDIRI_REIMBURSE);
     if (!k.dalam_cakupan) return gagal(PESAN_DI_LUAR_CAKUPAN_REIMBURSE);
   }
   if (aksi !== "Batal" && k.status !== "Menunggu")
@@ -401,7 +414,7 @@ export const SIMPAN_JENIS_REIMBURSE_SQL =
 export const BENTROK_JENIS_REIMBURSE_SQL =
   "SELECT 1 AS ada FROM hr_reimburse_jenis WHERE id_jenis <> ?2 AND is_aktif = 1 AND lower(trim(nama)) = lower(trim(?1)) LIMIT 1;";
 export const KLAIM_SQL =
-  "SELECT r.id_klaim, r.id_karyawan, COALESCE(m.nama, r.id_karyawan) AS nama, COALESCE(m.unit, '') AS unit, r.id_jenis, COALESCE(j.nama, r.id_jenis) AS jenis, COALESCE(j.wajib_nota, 0) AS wajib_nota, j.batas_bulanan, r.tanggal, r.nominal, r.keperluan, r.diajukan_oleh, r.created_at, COALESCE((SELECT group_concat(k.aksi, ',') FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim), '') AS aksi, (SELECT k.nominal_disetujui FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' LIMIT 1) AS nominal_disetujui, (SELECT COUNT(*) FROM hr_reimburse_berkas f WHERE f.id_klaim = r.id_klaim) AS jumlah_nota, (SELECT COUNT(*) FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar)) AS jumlah_bayar FROM hr_reimburse r LEFT JOIN master_data m ON m.id_unik = r.id_karyawan LEFT JOIN hr_reimburse_jenis j ON j.id_jenis = r.id_jenis WHERE substr(r.tanggal, 1, 7) = ?1 OR r.id_karyawan = ?2 OR r.id_klaim = ?3 ORDER BY r.tanggal DESC, r.created_at DESC, r.id_klaim\n-- batas: klaim satu bulan, atau riwayat klaim satu pegawai\n;";
+  "SELECT r.id_klaim, r.id_karyawan, COALESCE(m.nama, r.id_karyawan) AS nama, COALESCE(m.unit, '') AS unit, r.id_jenis, COALESCE(j.nama, r.id_jenis) AS jenis, COALESCE(j.wajib_nota, 0) AS wajib_nota, j.batas_bulanan, r.tanggal, r.nominal, r.keperluan, r.diajukan_oleh, COALESCE((SELECT k.diputus_oleh FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' LIMIT 1), '') AS diputus_oleh, r.created_at, COALESCE((SELECT group_concat(k.aksi, ',') FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim), '') AS aksi, (SELECT k.nominal_disetujui FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' LIMIT 1) AS nominal_disetujui, (SELECT COUNT(*) FROM hr_reimburse_berkas f WHERE f.id_klaim = r.id_klaim) AS jumlah_nota, (SELECT COUNT(*) FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar)) AS jumlah_bayar FROM hr_reimburse r LEFT JOIN master_data m ON m.id_unik = r.id_karyawan LEFT JOIN hr_reimburse_jenis j ON j.id_jenis = r.id_jenis WHERE substr(r.tanggal, 1, 7) = ?1 OR r.id_karyawan = ?2 OR r.id_klaim = ?3 ORDER BY r.tanggal DESC, r.created_at DESC, r.id_klaim\n-- batas: klaim satu bulan, atau riwayat klaim satu pegawai\n;";
 export const SIMPAN_KLAIM_SQL =
   "INSERT INTO hr_reimburse (id_klaim, id_karyawan, id_jenis, tanggal, nominal, keperluan, diajukan_oleh, created_at) SELECT ?1, m.id_unik, ?3, ?4, ?5, ?6, ?7, datetime('now') FROM master_data m WHERE m.id_unik = ?2 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik) AND EXISTS (SELECT 1 FROM hr_reimburse_jenis j WHERE j.id_jenis = ?3 AND j.is_aktif = 1);";
 export const KEPUTUSAN_SQL =
@@ -421,11 +434,11 @@ export const HAPUS_NOTA_SQL =
 export const PEMBAYARAN_SQL =
   "SELECT b.id_bayar, b.jenis, COALESCE(b.id_ref, '') AS id_ref, b.id_karyawan, b.tanggal, b.total, COALESCE(b.keterangan, '') AS keterangan, b.dicatat_oleh, b.created_at, COALESCE((SELECT group_concat(bb.id_klaim, ',') FROM hr_reimburse_bayar_baris bb WHERE bb.id_bayar = b.id_bayar), '') AS klaim, EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar) AS dibatalkan FROM hr_reimburse_bayar b WHERE b.id_karyawan = ?1 OR b.id_bayar = ?2 ORDER BY b.tanggal DESC, b.created_at DESC, b.id_bayar\n-- batas: pembayaran reimbursement satu pegawai\n;";
 export const BAYAR_SQL =
-  "INSERT INTO hr_reimburse_bayar (id_bayar, jenis, id_ref, id_karyawan, tanggal, total, keterangan, dicatat_oleh, created_at) SELECT ?1, 'Bayar', NULL, ?2, ?3, ?4, ?5, ?6, datetime('now') WHERE NOT EXISTS (SELECT 1 FROM json_each(?7) d WHERE NOT EXISTS (SELECT 1 FROM hr_reimburse r JOIN hr_reimburse_keputusan k ON k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' WHERE r.id_klaim = d.value AND r.id_karyawan = ?2 AND NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan y WHERE y.id_klaim = r.id_klaim AND y.aksi = 'Batal') AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar))));";
+  "INSERT INTO hr_reimburse_bayar (id_bayar, jenis, id_ref, id_karyawan, tanggal, total, keterangan, dicatat_oleh, created_at) SELECT ?1, 'Bayar', NULL, ?2, ?3, ?4, ?5, ?6, datetime('now') WHERE EXISTS (SELECT 1 FROM keu_akun a WHERE a.id_akun = ?8 AND a.kelompok = 'Aset' AND a.saldo_normal = 'Debit' AND a.is_aktif = 1 AND a.dihapus_pada IS NULL) AND NOT EXISTS (SELECT 1 FROM keu_tutup_buku tb WHERE tb.status = 'Aktif' AND tb.sampai_tanggal >= ?3) AND NOT EXISTS (SELECT 1 FROM json_each(?7) d WHERE NOT EXISTS (SELECT 1 FROM hr_reimburse r JOIN hr_reimburse_keputusan k ON k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' WHERE r.id_klaim = d.value AND r.id_karyawan = ?2 AND NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan y WHERE y.id_klaim = r.id_klaim AND y.aksi = 'Batal') AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar))));";
 export const BAYAR_BARIS_SQL =
   "INSERT INTO hr_reimburse_bayar_baris (id_baris, id_bayar, id_klaim, nominal) SELECT ?1 || ':' || k.id_klaim, ?1, k.id_klaim, k.nominal_disetujui FROM hr_reimburse_keputusan k JOIN json_each(?2) d ON d.value = k.id_klaim WHERE k.aksi = 'Setujui' AND EXISTS (SELECT 1 FROM hr_reimburse_bayar b WHERE b.id_bayar = ?1);";
 export const BATAL_BAYAR_SQL =
-  "INSERT INTO hr_reimburse_bayar (id_bayar, jenis, id_ref, id_karyawan, tanggal, total, keterangan, dicatat_oleh, created_at) SELECT 'batal-' || b.id_bayar, 'Pembatalan', b.id_bayar, b.id_karyawan, ?2, b.total, ?3, ?4, datetime('now') FROM hr_reimburse_bayar b WHERE b.id_bayar = ?1 AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.id_bayar = 'batal-' || b.id_bayar);";
+  "INSERT INTO hr_reimburse_bayar (id_bayar, jenis, id_ref, id_karyawan, tanggal, total, keterangan, dicatat_oleh, created_at) SELECT 'batal-' || b.id_bayar, 'Pembatalan', b.id_bayar, b.id_karyawan, ?2, b.total, ?3, ?4, datetime('now') FROM hr_reimburse_bayar b WHERE b.id_bayar = ?1 AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.id_bayar = 'batal-' || b.id_bayar) AND NOT EXISTS (SELECT 1 FROM keu_tutup_buku tb WHERE tb.status = 'Aktif' AND tb.sampai_tanggal >= ?2);";
 
 // Jurnal otomatis pembayaran reimbursement (v75, membalik Q-163). Ditulis di
 // cloud dalam batch yang SAMA dengan `BAYAR_SQL`/`BATAL_BAYAR_SQL`, bernomor
@@ -435,7 +448,7 @@ export const AKUN_BEBAN_REIMBURSE = "akun-beban-reimburse";
 export const AKUN_BAYAR_BAWAAN = "akun-kas";
 export const PESAN_AKUN_BAYAR = "Akun pembayaran harus akun aset yang aktif.";
 export const AKUN_BAYAR_SQL =
-  "SELECT 1 AS sah FROM keu_akun WHERE id_akun = ?1 AND kelompok = 'Aset' AND is_aktif = 1 AND dihapus_pada IS NULL LIMIT 1;";
+  "SELECT 1 AS sah FROM keu_akun WHERE id_akun = ?1 AND kelompok = 'Aset' AND saldo_normal = 'Debit' AND is_aktif = 1 AND dihapus_pada IS NULL LIMIT 1;";
 export const BATAS_TUTUP_SQL =
   "SELECT MAX(sampai_tanggal) AS batas FROM keu_tutup_buku WHERE status = 'Aktif';";
 /** Header: ?2 = dicatat oleh; baris kredit: ?2 = akun bayar (Aset aktif, diperiksa sebelumnya). */
@@ -567,6 +580,7 @@ export interface KlaimBaris {
   nominal: number;
   keperluan: string;
   diajukan_oleh: string;
+  diputus_oleh?: string;
   created_at: string;
   nominal_disetujui: number | null;
   jumlah_nota: number;

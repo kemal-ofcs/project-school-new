@@ -224,5 +224,20 @@ describe("hris 1c: profil dan dokumen di Web", () => {
       0,
     );
     expect((await H.getDokumen(client, "")).jenis.length).toBeGreaterThan(12);
+
+    // A2-104: jenis dokumen nonaktif tidak boleh dipakai dokumen baru.
+    await client.execute(
+      "INSERT OR IGNORE INTO hr_dokumen_jenis (id_jenis, nama, is_aktif) VALUES ('dok-nonaktif-uji', 'Arsip Lama', 0);",
+    );
+    await expect(
+      H.simpanDokumen(client, "uji", {
+        id_karyawan: "p1",
+        id_jenis: "dok-nonaktif-uji",
+        nomor: "",
+        tanggal_terbit: "2020-01-02",
+        tanggal_kedaluwarsa: "",
+        catatan: "",
+      }),
+    ).rejects.toThrow("jenis dokumennya tidak dikenal");
   });
 });

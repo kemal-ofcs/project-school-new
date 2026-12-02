@@ -24,6 +24,7 @@ import {
   simpanDataPribadi,
 } from "@/lib/gateways/hris";
 import { muatBankAktif } from "@/lib/gateways/payroll";
+import { dalamCakupan } from "@/lib/validations/hr-pengajuan";
 import { AGAMA, STATUS_NIKAH } from "@/lib/validations/hris";
 import type { BankTampil } from "@/lib/validations/transfer";
 import { CutiPegawai } from "./CutiPegawai";
@@ -129,6 +130,13 @@ export function RincianPegawai({
   const { user } = useAuth();
   const boleh = (izin: Parameters<typeof hasPermission>[1]) =>
     hasPermission(user, izin);
+  const sesiId = (user?.idKaryawan ?? "").trim();
+  const unitAkun = sesiId
+    ? (org.pegawai.find((p) => p.id_unik === sesiId)?.unit ?? "")
+    : "";
+  const bolehWewenang =
+    (sesiId === "" || sesiId !== pegawai.id_unik) &&
+    dalamCakupan(boleh("hr.scope.all"), unitAkun, pegawai.unit ?? "");
   const daftarTab: { kunci: TabRincian; label: string }[] = [
     { kunci: "kerja", label: "Kerja" },
     ...(boleh("hr.personal.view")
@@ -261,14 +269,15 @@ export function RincianPegawai({
           ) : tab === "cuti" ? (
             <CutiPegawai
               idKaryawan={id}
-              bolehSesuaikan={boleh("hr.leave.adjust")}
+              bolehSesuaikan={boleh("hr.leave.adjust") && bolehWewenang}
             />
           ) : tab === "sp" ? (
             <SuratPeringatanPegawai
               pegawai={pegawai}
               boleh={boleh}
+              dalamWewenang={bolehWewenang}
               onCetak={onCetak}
-              onMulaiKeluar={onMulaiKeluar}
+              onMulaiKeluar={bolehWewenang ? onMulaiKeluar : undefined}
             />
           ) : tab === "dokumen" ? (
             <DokumenPegawai

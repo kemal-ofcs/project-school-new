@@ -1525,8 +1525,9 @@ function RekapJam({
   const ekspor = async () => {
     if (!data) return;
     try {
+      const unitBerkas = unit.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "");
       const hasil = await exportToExcel(
-        `rekap-jam-pelatihan-${data.tahun}${unit ? `-${unit}` : ""}`,
+        `rekap-jam-pelatihan-${data.tahun}${unitBerkas ? `-${unitBerkas}` : ""}`,
         "Rekap Jam",
         [
           "Nama",

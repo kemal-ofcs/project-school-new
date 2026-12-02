@@ -8,7 +8,10 @@ import { ApiRequestError } from "@/lib/server/http/api-response";
 import { barisJadwalJp, barisPengajuanJp } from "@/lib/services/hr-pengajuan";
 import type { HolidayWhitelistEntry } from "@/lib/validations/holiday-whitelist";
 import { KEPALA_UNIT_SQL } from "@/lib/validations/hr-beban";
-import { kelompokStatus } from "@/lib/validations/hr-keluar";
+import {
+  kelompokStatus,
+  PESAN_DI_LUAR_CAKUPAN,
+} from "@/lib/validations/hr-keluar";
 import {
   AKAR_RENTANG_SQL,
   ASPEK_KINERJA_SQL,
@@ -614,9 +617,19 @@ export async function daftarKinerja(
   const hari = await hariIni(client);
   const sesi = tautan(operator);
   const view = punya(operator, "hr.performance.view");
+  const semuaUnit = view || punya(operator, "hr.scope.all");
+  const unitOperator = await unitSesi(client, operator);
   const idKaryawan = (draft.id_karyawan ?? "").trim();
 
   if (idKaryawan !== "") {
+    const sendiri = diriSendiri(operator, idKaryawan);
+    if (!sendiri && !semuaUnit) {
+      const orang = (await pegawai(client, idKaryawan))[0];
+      const unitSasaran = orang ? teks(orang, "unit") : "";
+      if (!dalamCakupan(false, unitOperator, unitSasaran)) {
+        return { penilaian: [], hari_ini: hari } as unknown as RiwayatKinerja;
+      }
+    }
     const rows = await baris(client, PENILAIAN_PEGAWAI_SQL, [idKaryawan]);
     const { keputusan } = await keputusanDanNilai(
       client,
@@ -691,8 +704,13 @@ export async function daftarKinerja(
     const id = teks(r, "id_penilaian");
     const idK = teks(r, "id_karyawan");
     const status = statusDari(keputusan, id);
-    if (!bolehBacaKinerja(diriSendiri(operator, idK), status, view)) continue;
+    const sendiri = diriSendiri(operator, idK);
+    if (!bolehBacaKinerja(sendiri, status, view)) continue;
     const p = peta.get(idK);
+    const unitTarget = p ? teks(p, "unit") : teks(r, "unit");
+    if (!sendiri && !dalamCakupan(semuaUnit, unitOperator, unitTarget)) {
+      continue;
+    }
     const bawaan = p ? penilaiBawaan(masukanPenilai(p, kepsek, katu)) : null;
     const rentang = p
       ? rentangPegawai(p, teks(r, "periode_mulai"), teks(r, "periode_selesai"))
@@ -736,6 +754,7 @@ export async function daftarKinerja(
     const rentang = rentangPegawai(p, periode.mulai, periode.selesai);
     if (
       diriSendiri(operator, id) ||
+      !dalamCakupan(semuaUnit, unitOperator, teks(p, "unit")) ||
       teks(p, "status_aktif") !== "Aktif" ||
       teks(p, "id_keluar") !== "" ||
       akar.has(id) ||
@@ -764,7 +783,7 @@ export async function daftarKinerja(
     belum_dinilai: belum,
     sesi: {
       id_karyawan: sesi,
-      unit: await unitSesi(client, operator),
+      unit: unitOperator,
       lingkup_semua: punya(operator, "hr.scope.all"),
     },
   } as unknown as DaftarKinerja;
@@ -797,6 +816,17 @@ export async function rincianKinerja(
   const mulai = teks(p, "periode_mulai");
   const selesai = teks(p, "periode_selesai");
   const orang = (await pegawai(client, idK))[0];
+  const semuaUnit = view || punya(operator, "hr.scope.all");
+  if (
+    !sendiri &&
+    !dalamCakupan(
+      semuaUnit,
+      await unitSesi(client, operator),
+      orang ? teks(orang, "unit") : "",
+    )
+  ) {
+    galat(PESAN_DI_LUAR_CAKUPAN);
+  }
   const rentang = orang ? rentangPegawai(orang, mulai, selesai) : null;
   const hitungan = orang
     ? await hitungOtomatis(client, orang, rentang, hari, atur)
@@ -871,7 +901,9 @@ export async function rincianKinerja(
   }
   const berlaku = kinerjaBerlaku(kandidat);
   for (const r of riwayat) r.berlaku = berlaku === r.id_penilaian;
-  const sp = await baris(client, KINERJA_SP_SQL, [idK, mulai, selesai]);
+  const sp = punya(operator, "hr.warning.view")
+    ? await baris(client, KINERJA_SP_SQL, [idK, mulai, selesai])
+    : [];
   return {
     penilaian: { ...p },
     status,

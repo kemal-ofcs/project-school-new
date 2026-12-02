@@ -24,6 +24,10 @@ export default function MobileJamKosongPage() {
     }
   }, [isLoading, isAuthenticated, isHydrated, allowed, router]);
 
+  if (!isHydrated || isLoading || !isAuthenticated || !allowed) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="space-y-4 pb-16">
@@ -34,7 +38,7 @@ export default function MobileJamKosongPage() {
             menggantikannya.
           </p>
         </div>
-        {isAuthenticated && allowed ? <JamKosongWorkspace /> : null}
+        <JamKosongWorkspace />
       </div>
     </MobileAppShell>
   );

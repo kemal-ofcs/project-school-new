@@ -487,6 +487,20 @@
       "galat": "Hanya pemutus reimbursement yang bisa melakukan ini."
     },
     {
+      "nama": "pemutus yang mengajukan sendiri (bukan Superadmin) ditolak",
+      "draft": { "aksi": "Setujui" },
+      "keadaan": {
+        "status": "Menunggu",
+        "dibayar": false,
+        "nominal": 150000,
+        "boleh_putus": true,
+        "sendiri": false,
+        "dalam_cakupan": true,
+        "pengaju_sendiri": true
+      },
+      "galat": "Klaim yang Anda ajukan sendiri tidak bisa Anda putus."
+    },
+    {
       "nama": "aksi asing ditolak",
       "draft": { "aksi": "Revisi" },
       "keadaan": {

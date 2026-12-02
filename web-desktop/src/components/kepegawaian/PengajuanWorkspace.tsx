@@ -856,7 +856,7 @@ function RincianPengajuan({
     isSubmittingRef.current = true;
     setMenyimpan(true);
     try {
-      await putuskanPengajuan(p.id_pengajuan, aksi, alasan);
+      await putuskanPengajuan(p.id_pengajuan, aksi, alasan, p.sidik);
       await onSelesai(`Keputusan "${aksi}" tersimpan.`);
     } catch (error) {
       setGalat(pesanGalat(error));

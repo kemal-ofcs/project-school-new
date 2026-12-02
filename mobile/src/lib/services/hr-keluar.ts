@@ -598,6 +598,18 @@ export async function simpanKeluar(
   const alasan = await satu(client, ALASAN_SATU_SQL, [sah.id_alasan]);
   if (!alasan) galat("Alasan keluar tidak ditemukan.");
   if (angka(alasan, "is_aktif") !== 1) galat("Alasan keluar sudah nonaktif.");
+  if (sah.id_sp) {
+    const sp = await satu(client, SP_SATU_SQL, [sah.id_sp]);
+    if (
+      !sp ||
+      teks(sp, "id_karyawan") !== sah.id_karyawan ||
+      teks(sp, "dicabut_pada") !== ""
+    ) {
+      galat(
+        "Surat peringatan rujukan tidak ditemukan, bukan milik pegawai ini, atau sudah dicabut.",
+      );
+    }
+  }
   const id = sah.id_keluar ?? idBaru("klr-");
   const bahan = await bahanPesangon(client, pegawai, sah.tanggal_terakhir);
   const usulanUpah = bahan.usulan_upah_pokok;

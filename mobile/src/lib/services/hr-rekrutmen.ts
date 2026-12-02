@@ -343,6 +343,15 @@ export async function simpanPelamar(
   const lowongan = await lowonganSatu(client, sah.id_lowongan);
   const tanggalBuka = teks(lowongan, "tanggal_buka");
   if (tanggalBuka > hari) galat(PESAN_LOWONGAN_BELUM_DIBUKA);
+  if (
+    statusLowongan(
+      tanggalBuka,
+      teks(lowongan, "tanggal_tutup"),
+      teks(lowongan, "ditutup_pada"),
+      hari,
+    ) === "Ditutup"
+  )
+    galat("Lowongan ini sudah ditutup.");
   if (sah.tanggal_lamaran < tanggalBuka)
     galat("Tanggal lamaran tidak boleh sebelum tanggal buka lowongan.");
   const id = idPelamarBaru();
@@ -559,6 +568,44 @@ export async function jadikanPersonil(
   } else {
     if (!p.nama.trim()) galat("Nama guru wajib diisi.");
     ambil(nomorIdentitas("nuptk", p.nuptk));
+  }
+  if (!lanjutkan) {
+    const kodeCek = karyawan ? karyawan.kode_karyawan : p.kode_karyawan.trim();
+    if (kodeCek !== "") {
+      const bentrok = await pesanBentrokIdentitasKaryawan(ids.id_unik, kodeCek);
+      if (bentrok) galat(bentrok);
+    }
+    const shiftId = karyawan ? karyawan.id_shift : (p.id_shift ?? 0);
+    if (
+      shiftId > 0 &&
+      !(await satu(
+        client,
+        "SELECT 1 AS ada FROM tbl_shift WHERE id_shift = ?1 LIMIT 1;",
+        [shiftId],
+      ))
+    ) {
+      galat("Shift kerja yang dipilih tidak ditemukan.");
+    }
+    const idBagian =
+      (karyawan ? karyawan.id_bagian : p.id_bagian?.trim()) ?? "";
+    if (
+      idBagian !== "" &&
+      !(await satu(
+        client,
+        "SELECT 1 AS ada FROM hr_bagian WHERE id_bagian = ?1 LIMIT 1;",
+        [idBagian],
+      ))
+    ) {
+      galat("Bagian yang dipilih tidak ditemukan.");
+    }
+    if (!karyawan && p.nip.trim() !== "") {
+      const bentrokNip = await satu(
+        client,
+        "SELECT 1 AS ada FROM guru_data WHERE LOWER(TRIM(COALESCE(nip, ''))) = LOWER(TRIM(?1)) AND id_guru <> ?2 LIMIT 1;",
+        [p.nip.trim(), ids.id_unik],
+      );
+      if (bentrokNip) galat("NIP sudah digunakan oleh guru lain.");
+    }
   }
 
   if (

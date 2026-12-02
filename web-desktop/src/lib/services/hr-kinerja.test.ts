@@ -543,16 +543,39 @@ describe("hr-kinerja: alur penilaian di database Web", () => {
       ),
     ).toBe("Pegawai ini sudah keluar; penilaian baru tidak bisa dibuat.");
     const periode = { periode_jenis: "Semester", periode_kunci: "ta-2" };
+    // A2-90: penilai tanpa `hr.performance.view`/`hr.scope.all` hanya melihat unit sendiri (SD),
+    // sehingga G2 (SMP) dan Y1 (Yayasan) tidak bocor ke daftar maupun rincian, dan SP tidak muncul tanpa `hr.warning.view`.
+    await client.execute(
+      "INSERT OR IGNORE INTO hr_sp (id_sp, id_karyawan, tingkat, usulan_tingkat, tanggal, masa_bulan, berlaku_sampai, pelanggaran, penanda_nama, penanda_jabatan, unit, dicatat_oleh) VALUES ('sp-g1-uji', 'G1', 'SP1', 'SP1', '2024-01-10', 6, '2024-07-10', 'Terlambat', 'Kepsek', 'Kepala Sekolah', 'SMP', 'uji');",
+    );
+    const rincianKepsek = await S.rincianKinerja(client, kepsek, id);
+    expect(rincianKepsek.sp).toEqual([]);
+    const yayasanDenganSp = {
+      ...yayasan,
+      permissions: [...yayasan.permissions, "hr.warning.view" as const],
+    };
+    const rincianYayasan = await S.rincianKinerja(client, yayasanDenganSp, id);
+    expect(rincianYayasan.sp.length).toBeGreaterThanOrEqual(1);
+    const { id_penilaian: idG2 } = await S.simpanKinerja(
+      client,
+      yayasan,
+      buat("G2", "Semester", "ta-2"),
+    );
+    expect(await galat(S.rincianKinerja(client, kepsek, idG2))).toBe(
+      PESAN_DI_LUAR_CAKUPAN,
+    );
+    await S.putuskanKinerja(client, yayasan, {
+      id_penilaian: idG2,
+      jenis: "Batal",
+      alasan: "bersihkan uji",
+    });
     const daftar = (await S.daftarKinerja(
       client,
       kepsek,
       periode,
     )) as K.DaftarKinerja;
     expect(daftar.penilaian.map((p) => p.id_karyawan)).toEqual(["G1", "G1"]);
-    expect(daftar.belum_dinilai.map((p) => p.id_karyawan)).toEqual([
-      "G2",
-      "Y1",
-    ]);
+    expect(daftar.belum_dinilai.map((p) => p.id_karyawan)).toEqual([]);
 
     const batal = (alasan: string) => ({
       id_penilaian: idK1,

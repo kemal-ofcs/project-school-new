@@ -69,5 +69,24 @@ describe("hr-pengingat: pemuat cloud", () => {
     };
     const kartu = await S.perluPerhatian(client, kepala);
     expect(ringkas(kartu.items)).toEqual(vektor.muat.kepala_smp.hasil);
+
+    // A2-109: dokumen pengganti sejenis tanpa tanggal kedaluwarsa (seumur hidup)
+    // menutup pengingat dokumen lama yang hampir habis.
+    const dokItem = items.find((i) => i.kejadian === "dokumen");
+    if (dokItem) {
+      const idDokLama = dokItem.kunci.split(":")[1];
+      const info = await client.execute({
+        sql: "SELECT id_karyawan, id_jenis FROM hr_dokumen WHERE id_dokumen = ?1;",
+        args: [idDokLama],
+      });
+      const idKar = String(info.rows[0]?.id_karyawan ?? "");
+      const idJns = String(info.rows[0]?.id_jenis ?? "");
+      await client.execute({
+        sql: "INSERT INTO hr_dokumen (id_dokumen, id_karyawan, id_jenis, tanggal_terbit, tanggal_kedaluwarsa, dicatat_oleh) VALUES ('dok-pengganti-uji', ?1, ?2, ?3, NULL, 'uji');",
+        args: [idKar, idJns, hariIni],
+      });
+      const sesudah = await S.muatPengingat(client);
+      expect(sesudah.items.some((i) => i.kunci === dokItem.kunci)).toBe(false);
+    }
   });
 });

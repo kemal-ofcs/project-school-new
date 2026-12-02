@@ -8,9 +8,11 @@ import type { PermissionKey } from "@/lib/rbac/catalog";
 import { ApiRequestError } from "@/lib/server/http/api-response";
 import {
   type BarisJenis,
+  dalamCakupan,
   JENIS_BAWAAN,
   JENIS_SQL,
   samaOrang,
+  UNIT_PERSONIL_SQL,
 } from "@/lib/validations/hr-pengajuan";
 import {
   AMBIL_BERKAS_SQL,
@@ -95,6 +97,7 @@ import {
   PESAN_DOKUMEN_DITOLAK,
   PESAN_LAMPIRAN_DITOLAK,
   PESAN_LAMPIRAN_PENUH,
+  PESAN_LAMPIRAN_TERKUNCI,
   PESAN_PEGAWAI_BELUM_DI_CLOUD,
   PESAN_PENGAJUAN_BELUM_DI_CLOUD,
   type PegawaiKepegawaian,
@@ -536,7 +539,10 @@ export async function simpanJenisTugas(client: Client, draft: JenisTugasDraft) {
     } else {
       id = idBaru("tgs-");
     }
-    if (await ada(tx, BENTROK_JENIS_TUGAS_SQL, [valid.nilai.nama, id]))
+    if (
+      isAktif === 1 &&
+      (await ada(tx, BENTROK_JENIS_TUGAS_SQL, [valid.nilai.nama, id]))
+    )
       galat(`Nama "${valid.nilai.nama}" sudah dipakai jenis tugas lain.`);
     await tx.execute({
       sql: SIMPAN_JENIS_TUGAS_SQL,
@@ -723,7 +729,10 @@ export async function simpanBagian(client: Client, draft: MasterDraft) {
     } else {
       id = idBaru("bag-");
     }
-    if (await ada(tx, BENTROK_BAGIAN_SQL, [valid.nama, id])) {
+    if (
+      isAktif === 1 &&
+      (await ada(tx, BENTROK_BAGIAN_SQL, [valid.nama, id]))
+    ) {
       galat(
         `Nama "${valid.nama}" sudah dipakai bagian lain (nama sekarang atau nama lamanya).`,
       );
@@ -799,7 +808,10 @@ export async function simpanJabatan(client: Client, draft: MasterDraft) {
     } else {
       id = idBaru("jab-");
     }
-    if (await ada(tx, BENTROK_JABATAN_SQL, [valid.nama, id])) {
+    if (
+      isAktif === 1 &&
+      (await ada(tx, BENTROK_JABATAN_SQL, [valid.nama, id]))
+    ) {
       galat(`Nama "${valid.nama}" sudah dipakai jabatan lain.`);
     }
     await tx.execute({
@@ -1280,12 +1292,38 @@ export async function getLaporanPtk(client: Client): Promise<LaporanPtk> {
 
 // Lampiran pengajuan (HRIS Fase 2 §20.3, Q-51), cermin `hris_cloud.rs`.
 
-/** Cermin `boleh_ubah_lampiran`: pengaju atau pemegang izin pemutus jenis. */
-function bolehUbahLampiran(operator: OperatorUser, baris: Row | undefined) {
+async function unitOperatorCloud(
+  client: Client,
+  operator: OperatorUser,
+): Promise<string> {
+  const id = (operator.idKaryawan ?? "").trim();
+  if (!id) return "";
+  const baris = (await client.execute({ sql: UNIT_PERSONIL_SQL, args: [id] }))
+    .rows[0];
+  return teks(baris, "unit");
+}
+
+/**
+ * Cermin `boleh_ubah_lampiran`: pengaju (atau Superadmin), atau pemutus
+ * jenisnya dalam cakupan unit dan bukan atas diri sendiri.
+ */
+async function bolehUbahLampiran(
+  client: Client,
+  operator: OperatorUser,
+  baris: Row | undefined,
+): Promise<boolean> {
   if (!baris) return false;
-  return (
-    samaOrang(teks(baris, "diajukan_oleh"), operator.username) ||
-    hasPermission(operator, teks(baris, "izin_pemutus") as PermissionKey)
+  if (operator.isSuperadmin) return true;
+  if (samaOrang(teks(baris, "diajukan_oleh"), operator.username)) return true;
+  const izinPemutus = teks(baris, "izin_pemutus") as PermissionKey;
+  if (!izinPemutus || !hasPermission(operator, izinPemutus)) return false;
+  const sesi = (operator.idKaryawan ?? "").trim();
+  const idKaryawan = teks(baris, "id_karyawan");
+  if (sesi !== "" && sesi === idKaryawan) return false;
+  return dalamCakupan(
+    hasPermission(operator, "hr.scope.all"),
+    await unitOperatorCloud(client, operator),
+    teks(baris, "unit"),
   );
 }
 
@@ -1302,9 +1340,10 @@ export async function getLampiran(
   const p = pengajuan.rows[0];
   if (!p) return { ada: false, boleh_ubah: false, berkas: [], tanda: [] };
   const daftar = objek(berkas) as unknown as BarisLampiran[];
+  const terkunci = Number(p.terkunci ?? 0) === 1;
   return {
     ada: true,
-    boleh_ubah: bolehUbahLampiran(operator, p),
+    boleh_ubah: !terkunci && (await bolehUbahLampiran(client, operator, p)),
     tanda: tandaLampiran(Number(p.wajib_dokumen ?? 0) === 1, daftar.length),
     berkas: daftar,
   };
@@ -1333,12 +1372,14 @@ export async function tambahLampiran(
   const p = (await client.execute({ sql: PENGAJUAN_LAMPIRAN_SQL, args: [id] }))
     .rows[0];
   if (!p) galat(PESAN_PENGAJUAN_BELUM_DI_CLOUD);
-  if (!bolehUbahLampiran(operator, p)) galat(PESAN_LAMPIRAN_DITOLAK);
+  if (!(await bolehUbahLampiran(client, operator, p))) {
+    throw new ApiRequestError(PESAN_LAMPIRAN_DITOLAK, 403);
+  }
+  if (Number(p.terkunci ?? 0) === 1) galat(PESAN_LAMPIRAN_TERKUNCI);
   const idBerkas = idBaru("pgb-");
-  await tulisPegawai(
-    client,
-    TAMBAH_LAMPIRAN_SQL,
-    [
+  const hasil = await client.execute({
+    sql: TAMBAH_LAMPIRAN_SQL,
+    args: [
       idBerkas,
       id,
       berkas.nama_berkas,
@@ -1346,8 +1387,15 @@ export async function tambahLampiran(
       berkas.data_base64,
       operator.username,
     ],
-    PESAN_LAMPIRAN_PENUH,
-  );
+  });
+  if ((hasil.rowsAffected ?? 0) === 0) {
+    const kini = (
+      await client.execute({ sql: PENGAJUAN_LAMPIRAN_SQL, args: [id] })
+    ).rows[0];
+    if (kini && Number(kini.terkunci ?? 0) === 1)
+      galat(PESAN_LAMPIRAN_TERKUNCI);
+    galat(PESAN_LAMPIRAN_PENUH);
+  }
   return { id_berkas: idBerkas };
 }
 
@@ -1361,6 +1409,11 @@ export async function hapusLampiran(
     await client.execute({ sql: PEMILIK_LAMPIRAN_SQL, args: [id] })
   ).rows[0];
   if (!pemilik) throw new ApiRequestError("Berkas tidak ditemukan.", 404);
-  if (!bolehUbahLampiran(operator, pemilik)) galat(PESAN_LAMPIRAN_DITOLAK);
-  return hapusBaris(client, HAPUS_LAMPIRAN_SQL, id);
+  if (!(await bolehUbahLampiran(client, operator, pemilik))) {
+    throw new ApiRequestError(PESAN_LAMPIRAN_DITOLAK, 403);
+  }
+  if (Number(pemilik.terkunci ?? 0) === 1) galat(PESAN_LAMPIRAN_TERKUNCI);
+  const hasil = await client.execute({ sql: HAPUS_LAMPIRAN_SQL, args: [id] });
+  if ((hasil.rowsAffected ?? 0) === 0) galat(PESAN_LAMPIRAN_TERKUNCI);
+  return { sukses: true };
 }

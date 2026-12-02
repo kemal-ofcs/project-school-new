@@ -439,6 +439,7 @@ describe("hris 1c: data cloud-only (kembar hris_cloud.rs)", () => {
       H.HAPUS_LAMPIRAN_SQL,
       H.PESAN_PENGAJUAN_BELUM_DI_CLOUD,
       H.PESAN_LAMPIRAN_PENUH,
+      H.PESAN_LAMPIRAN_TERKUNCI,
       H.PESAN_LAMPIRAN_DITOLAK,
     ];
     let diperiksa = 0;

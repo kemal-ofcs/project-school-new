@@ -1396,7 +1396,9 @@ pub fn simpan_kontrak_id(state: &DesktopState, oleh: &str, draft: Value, id: &st
         serde_json::from_value(draft).map_err(|_| invalid("Data kontrak tidak valid."))?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let guru = pegawai_guru(&transaction, &id_karyawan)?
         .ok_or_else(|| invalid("Kontrak hanya untuk pegawai (guru dan tendik)."))?;
     let k = validasi_kontrak(&isian, guru).map_err(invalid)?;
@@ -1413,7 +1415,9 @@ pub fn batal_kontrak(state: &DesktopState, oleh: &str, id_kontrak: &str, alasan:
     let alasan = validasi_alasan(alasan).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let (id_karyawan, mulai): (String, String) = transaction
         .query_row(
             "SELECT id_karyawan, tanggal_mulai FROM hr_kontrak WHERE id_kontrak = ?1 AND status <> 'Pembatalan';",
@@ -1457,7 +1461,9 @@ pub fn simpan_pengaturan(state: &DesktopState, draft: Value) -> Result<Value, Co
         validasi_angka_pengaturan(&teks(&draft, "pensiun_usia"), ATURAN_PENSIUN, "Usia pensiun").map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     tulis_setting(&transaction, &client_id, KUNCI_PERCOBAAN_MAKS, &percobaan)?;
     tulis_setting(&transaction, &client_id, KUNCI_PKWT_MAKS, &pkwt)?;
     tulis_setting(&transaction, &client_id, KUNCI_BEBAN_MIN_JP, &beban_min)?;
@@ -1490,7 +1496,9 @@ pub fn simpan_jenis_tugas(state: &DesktopState, draft: Value) -> Result<Value, C
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let id = match draft.id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
         Some(id) => {
             if !ada(&transaction, "SELECT 1 FROM hr_tugas_jenis WHERE id_jenis = ?1;", params![id])? {
@@ -1500,7 +1508,7 @@ pub fn simpan_jenis_tugas(state: &DesktopState, draft: Value) -> Result<Value, C
         }
         None => new_id("tgs-"),
     };
-    if ada(&transaction, BENTROK_JENIS_TUGAS_SQL, params![nama, id])? {
+    if draft.is_aktif == 1 && ada(&transaction, BENTROK_JENIS_TUGAS_SQL, params![nama, id])? {
         return Err(invalid(format!("Nama \"{nama}\" sudah dipakai jenis tugas lain.")));
     }
     transaction
@@ -1583,7 +1591,9 @@ pub fn simpan_tugas(state: &DesktopState, oleh: &str, draft: Value) -> Result<Va
     let t = validasi_tugas(&isian).map_err(invalid)?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let jenis_lama = if id_lama.is_empty() {
         None
     } else {
@@ -1641,7 +1651,9 @@ pub fn batal_tugas(state: &DesktopState, oleh: &str, id_tugas: &str, alasan: &st
     let id = id_tugas.trim();
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let batal: Option<String> = transaction
         .query_row(
             "SELECT dibatalkan_pada FROM hr_tugas_tambahan WHERE id_tugas = ?1;",
@@ -1694,7 +1706,9 @@ pub fn simpan_bagian(state: &DesktopState, draft: Value) -> Result<Value, Comman
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let id = match draft.id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
         Some(id) => {
             if !ada(&transaction, "SELECT 1 FROM hr_bagian WHERE id_bagian = ?1;", params![id])? {
@@ -1704,7 +1718,7 @@ pub fn simpan_bagian(state: &DesktopState, draft: Value) -> Result<Value, Comman
         }
         None => new_id("bag-"),
     };
-    if ada(&transaction, BENTROK_BAGIAN_SQL, params![nama, id])? {
+    if draft.is_aktif == 1 && ada(&transaction, BENTROK_BAGIAN_SQL, params![nama, id])? {
         return Err(invalid(format!(
             "Nama \"{nama}\" sudah dipakai bagian lain (nama sekarang atau nama lamanya)."
         )));
@@ -1732,7 +1746,9 @@ pub fn gabung_bagian(state: &DesktopState, id_asal: &str, id_tujuan: &str) -> Re
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     if !ada(&transaction, "SELECT 1 FROM hr_bagian WHERE id_bagian = ?1;", params![asal])? {
         return Err(invalid("Bagian asal tidak ditemukan."));
     }
@@ -1762,7 +1778,9 @@ pub fn hapus_master(state: &DesktopState, jenis: &str, id: &str) -> Result<Value
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     if !ada(&transaction, master.ada_sql, params![id])? {
         return Err(invalid(format!("{} tidak ditemukan.", master.label)));
     }
@@ -1791,7 +1809,9 @@ pub fn simpan_jabatan(state: &DesktopState, draft: Value) -> Result<Value, Comma
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     let id = match draft.id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
         Some(id) => {
             if !ada(&transaction, "SELECT 1 FROM hr_jabatan WHERE id_jabatan = ?1;", params![id])? {
@@ -1801,7 +1821,7 @@ pub fn simpan_jabatan(state: &DesktopState, draft: Value) -> Result<Value, Comma
         }
         None => new_id("jab-"),
     };
-    if ada(&transaction, BENTROK_JABATAN_SQL, params![nama, id])? {
+    if draft.is_aktif == 1 && ada(&transaction, BENTROK_JABATAN_SQL, params![nama, id])? {
         return Err(invalid(format!("Nama \"{nama}\" sudah dipakai jabatan lain.")));
     }
     transaction

@@ -194,7 +194,9 @@ pub fn letter_settings_save(state: &DesktopState, draft: Value) -> Result<Value,
     let nilai = validasi_pengaturan_surat(&draft).map_err(|galat| invalid(&galat))?;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
-    let transaction = connection.transaction().map_err(db_error)?;
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)?;
     for (kunci, isi) in &nilai {
         hris::tulis_setting(&transaction, &client_id, kunci, isi)?;
     }

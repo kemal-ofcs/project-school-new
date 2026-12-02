@@ -52,6 +52,9 @@ const hitung = async (sql: string) =>
 
 beforeAll(async () => {
   await initDatabaseSchema(client);
+  await client.execute(
+    "INSERT OR IGNORE INTO tbl_shift (id_shift, kode_shift, nama_shift, jam_masuk, jam_pulang, jam_kerja_normal_menit, hari_kerja) VALUES (1, 1, 'Pagi', '07:00', '15:00', 420, '1,2,3,4,5');",
+  );
 }, 60_000);
 
 afterAll(async () => {
@@ -343,6 +346,37 @@ describe("hr-rekrutmen: alur di database Web", () => {
     );
     expect(await klaim(budi)).toBe("");
 
+    // A2-106: shift tidak dikenal ditolak SEBELUM klaim agar pelamar tidak terkunci.
+    expect(
+      await galat(
+        jadikan(
+          hire(
+            budi,
+            "jadikan",
+            { nama: "Budi", id_shift: 99999, divisi: "Tata Usaha" },
+            "PTT",
+          ),
+        ),
+      ),
+    ).toBe("Shift kerja yang dipilih tidak ditemukan.");
+    expect(await klaim(budi)).toBe("");
+
+    // A2-109: lowongan yang sudah ditutup menolak pelamar baru.
+    const lowTutup = await lowongan("Admin Arsip", "Tendik");
+    await S.simpanLowongan(client, "uji", {
+      aksi: "tutup",
+      id_lowongan: lowTutup,
+    });
+    expect(
+      await galat(
+        S.simpanPelamar(client, "uji", {
+          id_lowongan: lowTutup,
+          nama: "Pelamar Terlambat",
+          tanggal_lamaran: "2020-02-05",
+        }),
+      ),
+    ).toBe("Lowongan ini sudah ditutup.");
+
     // Tendik: master_data + id_card + QR id|token + kontrak, tanpa guru_data.
     expect((await jadikan(budiDraft("PTT"))).id_karyawan).toBe(tendik.id_unik);
     const t = tendik.id_unik;
@@ -394,13 +428,19 @@ describe("hr-rekrutmen: alur di database Web", () => {
       ),
     ).toBe(1);
 
-    // Guru: klaim lalu gagal (shift tidak ada), lalu Lanjutkan.
+    // A2-106: Guru dengan shift tak ada ditolak SEBELUM klaim, tidak mengunci pelamar.
     expect(
       await galat(
         jadikan(hire(ani, "jadikan", { nama: "Ani", id_shift: 999 }, "GTY")),
       ),
-    ).not.toBeNull();
+    ).toBe("Shift kerja yang dipilih tidak ditemukan.");
     const g = guru.id_unik;
+    expect(await klaim(ani)).toBe("");
+    // Simulasikan putus tengah jalan sesudah klaim, lalu Lanjutkan menyelesaikan.
+    await client.execute({
+      sql: "UPDATE hr_pelamar SET id_karyawan = ?1, dijadikan_oleh = 'uji', dijadikan_pada = datetime('now') WHERE id_pelamar = ?2;",
+      args: [g, ani],
+    });
     expect(await klaim(ani)).toBe(g);
     expect(
       await hitung(`SELECT COUNT(*) FROM master_data WHERE id_unik = '${g}';`),

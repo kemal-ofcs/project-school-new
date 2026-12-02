@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { PengajuanWorkspace } from "@/components/kepegawaian/PengajuanWorkspace";
+import { MemuatHalaman } from "@/components/ui/MemuatHalaman";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { canAccessArea } from "@/lib/auth/access";
 import { useAuth } from "@/lib/context/AuthContext";
@@ -10,7 +11,13 @@ import { useAuth } from "@/lib/context/AuthContext";
 export default function PengajuanPage() {
   const { user, isAuthenticated, isLoading } = useAuth();
 
-  if (!isLoading && isAuthenticated && !canAccessArea(user, "pengajuan")) {
+  if (isLoading) {
+    return <MemuatHalaman />;
+  }
+  if (!isAuthenticated) {
+    redirect("/login");
+  }
+  if (!canAccessArea(user, "pengajuan")) {
     redirect("/forbidden");
   }
 
@@ -21,7 +28,7 @@ export default function PengajuanPage() {
         title="Cuti & Izin"
         description="Pengajuan cuti, izin, sakit, dan dinas luar pegawai beserta keputusannya."
       />
-      {isAuthenticated ? <PengajuanWorkspace user={user} /> : null}
+      <PengajuanWorkspace user={user} />
     </AppShell>
   );
 }

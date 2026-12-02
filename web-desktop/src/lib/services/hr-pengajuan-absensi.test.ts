@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { type Client, createClient } from "@libsql/client";
 import type { OperatorUser } from "@/lib/auth/operator-user";
 import { initDatabaseSchema } from "@/lib/db-schema";
-import { LAPORAN_PENGAJUAN_SQL } from "@/lib/validations/hr-pengajuan";
+import {
+  LAPORAN_PENGAJUAN_SQL,
+  PESAN_CAKUPAN_CUTI,
+  PESAN_CUTI_SENDIRI,
+} from "@/lib/validations/hr-pengajuan";
 
 mock.module("server-only", () => ({}));
 
@@ -29,9 +33,28 @@ const hrd: OperatorUser = {
   roleId: 9,
   roleKey: "uji",
   isSuperadmin: false,
-  permissions: ["hr.request.view", "hr.leave.adjust", "hr.org.manage"],
+  permissions: [
+    "hr.request.view",
+    "hr.leave.adjust",
+    "hr.org.manage",
+    "hr.scope.all",
+  ],
   permissionRevision: 1,
   idKaryawan: null,
+};
+
+const kepalaSd: OperatorUser = {
+  id: 2,
+  kode_operator: "KSD",
+  nama_operator: "Kepala SD",
+  username: "kepala-sd",
+  role: "Uji",
+  roleId: 10,
+  roleKey: "uji-sd",
+  isSuperadmin: false,
+  permissions: ["hr.leave.adjust"],
+  permissionRevision: 1,
+  idKaryawan: "P1",
 };
 
 const galat = async (janji: Promise<unknown>) => {
@@ -147,6 +170,29 @@ describe("hr-pengajuan 2b: absensi, gaji, jatah", () => {
         (s) => s.pegawai?.periode.find((p) => p.mulai === "2026-01-01")?.sisa,
       );
     expect(await periode()).toBe(11);
+    // A2-94: tidak boleh menyesuaikan cuti diri sendiri maupun unit lain.
+    expect(
+      await galat(
+        S.sesuaikanCuti(client, kepalaSd, {
+          id_karyawan: "P1",
+          periode: "2026-01-01",
+          jenis: "Koreksi",
+          hari: 1,
+          alasan: "diri sendiri",
+        }),
+      ),
+    ).toBe(PESAN_CUTI_SENDIRI);
+    expect(
+      await galat(
+        S.sesuaikanCuti(client, kepalaSd, {
+          id_karyawan: "P2",
+          periode: "2026-01-01",
+          jenis: "Koreksi",
+          hari: 1,
+          alasan: "unit lain",
+        }),
+      ),
+    ).toBe(PESAN_CAKUPAN_CUTI);
     expect(
       await galat(
         S.sesuaikanCuti(client, hrd, {

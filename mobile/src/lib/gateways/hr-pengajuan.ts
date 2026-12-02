@@ -88,12 +88,18 @@ export function putuskanPengajuan(
   idPengajuan: string,
   aksi: string,
   alasan: string,
+  sidik?: string,
 ) {
   return mutasi(
     "desktop_hr_request_decide",
-    { idPengajuan, aksi, alasan },
+    { idPengajuan, aksi, alasan, sidik: sidik ?? null },
     "/api/pengajuan/decide",
-    { id_pengajuan: idPengajuan, aksi, alasan },
+    {
+      id_pengajuan: idPengajuan,
+      aksi,
+      alasan,
+      ...(sidik !== undefined ? { sidik } : {}),
+    },
   );
 }
 

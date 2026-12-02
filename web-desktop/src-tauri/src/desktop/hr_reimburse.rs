@@ -48,6 +48,9 @@ pub const PESAN_KLAIM_TERKUNCI: &str = "Klaim ini sudah diputus. Batalkan lalu a
 pub const PESAN_KLAIM_SELESAI: &str = "Klaim ini sudah ditolak atau dibatalkan.";
 pub const PESAN_BATAL_TERBAYAR: &str = "Klaim ini sudah dibayar. Batalkan pembayarannya dulu.";
 pub const PESAN_DIRI_SENDIRI_REIMBURSE: &str = "Klaim atas diri sendiri tidak bisa Anda putus.";
+pub const PESAN_PENGAJU_SENDIRI_REIMBURSE: &str = "Klaim yang Anda ajukan sendiri tidak bisa Anda putus.";
+pub const PESAN_BAYAR_SENDIRI: &str = "Pembayaran atas klaim diri sendiri tidak bisa Anda catat atau batalkan.";
+pub const PESAN_BAYAR_TERLIBAT: &str = "Klaim yang Anda ajukan atau putus sendiri harus dibayar oleh operator lain.";
 pub const PESAN_DI_LUAR_CAKUPAN_REIMBURSE: &str = "Klaim ini di luar unit Anda.";
 pub const PESAN_BUTUH_PEMUTUS: &str = "Hanya pemutus reimbursement yang bisa melakukan ini.";
 pub const PESAN_KLAIM_BERUBAH: &str = "Klaim berubah sejak dimuat. Muat ulang lalu coba lagi.";
@@ -173,6 +176,9 @@ pub struct KeadaanKeputusan {
     pub dalam_cakupan: bool,
     /// Sesi adalah akun yang mencatat klaim (`diajukan_oleh`).
     pub pengaju_sendiri: bool,
+    /// Superadmin tetap boleh memutus klaim yang ia catat untuk pegawai lain.
+    #[serde(default)]
+    pub superadmin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -182,9 +188,10 @@ pub struct KeputusanSah {
     pub alasan: Option<String>,
 }
 
-/// Cermin `pemutusSah`: pemegang izin, bukan diri sendiri, dalam cakupan.
+/// Cermin `pemutusSah`: pemegang izin, bukan diri sendiri, bukan pengaju sendiri
+/// (kecuali Superadmin), dalam cakupan.
 pub fn pemutus_sah(k: &KeadaanKeputusan) -> bool {
-    k.boleh_putus && !k.sendiri && k.dalam_cakupan
+    k.boleh_putus && !k.sendiri && (!k.pengaju_sendiri || k.superadmin) && k.dalam_cakupan
 }
 
 /// Cermin `periksaKeputusan` (§26.2.3). Pengaju boleh membatalkan klaim yang
@@ -201,6 +208,9 @@ pub fn periksa_keputusan(draft: &Value, k: &KeadaanKeputusan) -> Result<Keputusa
         }
         if k.sendiri {
             return Err(PESAN_DIRI_SENDIRI_REIMBURSE.into());
+        }
+        if k.pengaju_sendiri && !k.superadmin {
+            return Err(PESAN_PENGAJU_SENDIRI_REIMBURSE.into());
         }
         if !k.dalam_cakupan {
             return Err(PESAN_DI_LUAR_CAKUPAN_REIMBURSE.into());
@@ -392,7 +402,7 @@ pub const BENTROK_JENIS_REIMBURSE_SQL: &str = "SELECT 1 AS ada FROM hr_reimburse
 
 /// ?1 bulan `YYYY-MM`, ?2 pegawai (riwayat), ?3 satu klaim. `aksi` =
 /// keputusan dipisah koma, bahan `status_klaim`.
-pub const KLAIM_SQL: &str = "SELECT r.id_klaim, r.id_karyawan, COALESCE(m.nama, r.id_karyawan) AS nama, COALESCE(m.unit, '') AS unit, r.id_jenis, COALESCE(j.nama, r.id_jenis) AS jenis, COALESCE(j.wajib_nota, 0) AS wajib_nota, j.batas_bulanan, r.tanggal, r.nominal, r.keperluan, r.diajukan_oleh, r.created_at, COALESCE((SELECT group_concat(k.aksi, ',') FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim), '') AS aksi, (SELECT k.nominal_disetujui FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' LIMIT 1) AS nominal_disetujui, (SELECT COUNT(*) FROM hr_reimburse_berkas f WHERE f.id_klaim = r.id_klaim) AS jumlah_nota, (SELECT COUNT(*) FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar)) AS jumlah_bayar FROM hr_reimburse r LEFT JOIN master_data m ON m.id_unik = r.id_karyawan LEFT JOIN hr_reimburse_jenis j ON j.id_jenis = r.id_jenis WHERE substr(r.tanggal, 1, 7) = ?1 OR r.id_karyawan = ?2 OR r.id_klaim = ?3 ORDER BY r.tanggal DESC, r.created_at DESC, r.id_klaim\n-- batas: klaim satu bulan, atau riwayat klaim satu pegawai\n;";
+pub const KLAIM_SQL: &str = "SELECT r.id_klaim, r.id_karyawan, COALESCE(m.nama, r.id_karyawan) AS nama, COALESCE(m.unit, '') AS unit, r.id_jenis, COALESCE(j.nama, r.id_jenis) AS jenis, COALESCE(j.wajib_nota, 0) AS wajib_nota, j.batas_bulanan, r.tanggal, r.nominal, r.keperluan, r.diajukan_oleh, COALESCE((SELECT k.diputus_oleh FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' LIMIT 1), '') AS diputus_oleh, r.created_at, COALESCE((SELECT group_concat(k.aksi, ',') FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim), '') AS aksi, (SELECT k.nominal_disetujui FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' LIMIT 1) AS nominal_disetujui, (SELECT COUNT(*) FROM hr_reimburse_berkas f WHERE f.id_klaim = r.id_klaim) AS jumlah_nota, (SELECT COUNT(*) FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar)) AS jumlah_bayar FROM hr_reimburse r LEFT JOIN master_data m ON m.id_unik = r.id_karyawan LEFT JOIN hr_reimburse_jenis j ON j.id_jenis = r.id_jenis WHERE substr(r.tanggal, 1, 7) = ?1 OR r.id_karyawan = ?2 OR r.id_klaim = ?3 ORDER BY r.tanggal DESC, r.created_at DESC, r.id_klaim\n-- batas: klaim satu bulan, atau riwayat klaim satu pegawai\n;";
 /// Hanya pegawai (`PEGAWAI_SQL`), termasuk yang sudah keluar, dan jenis aktif.
 pub const SIMPAN_KLAIM_SQL: &str = "INSERT INTO hr_reimburse (id_klaim, id_karyawan, id_jenis, tanggal, nominal, keperluan, diajukan_oleh, created_at) SELECT ?1, m.id_unik, ?3, ?4, ?5, ?6, ?7, datetime('now') FROM master_data m WHERE m.id_unik = ?2 AND LOWER(TRIM(COALESCE(m.jenis_personil, ''))) <> 'siswa' AND NOT EXISTS (SELECT 1 FROM siswa_data sd WHERE sd.id_siswa = m.id_unik) AND EXISTS (SELECT 1 FROM hr_reimburse_jenis j WHERE j.id_jenis = ?3 AND j.is_aktif = 1);";
 pub const KEPUTUSAN_SQL: &str = "SELECT id_keputusan, aksi, nominal_disetujui, COALESCE(alasan, '') AS alasan, diputus_oleh, created_at FROM hr_reimburse_keputusan WHERE id_klaim = ?1 ORDER BY created_at, id_keputusan\n-- batas: keputusan satu klaim, paling banyak dua\n;";
@@ -415,11 +425,11 @@ pub const PEMBAYARAN_SQL: &str = "SELECT b.id_bayar, b.jenis, COALESCE(b.id_ref,
 /// Kepala pembayaran; ?7 = larik JSON id klaim. Ditulis hanya bila SETIAP
 /// klaim milik pegawai ?2, Disetujui, tidak dibatalkan, dan tanpa pembayaran
 /// aktif, dinilai di transaksi yang sama.
-pub const BAYAR_SQL: &str = "INSERT INTO hr_reimburse_bayar (id_bayar, jenis, id_ref, id_karyawan, tanggal, total, keterangan, dicatat_oleh, created_at) SELECT ?1, 'Bayar', NULL, ?2, ?3, ?4, ?5, ?6, datetime('now') WHERE NOT EXISTS (SELECT 1 FROM json_each(?7) d WHERE NOT EXISTS (SELECT 1 FROM hr_reimburse r JOIN hr_reimburse_keputusan k ON k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' WHERE r.id_klaim = d.value AND r.id_karyawan = ?2 AND NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan y WHERE y.id_klaim = r.id_klaim AND y.aksi = 'Batal') AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar))));";
+pub const BAYAR_SQL: &str = "INSERT INTO hr_reimburse_bayar (id_bayar, jenis, id_ref, id_karyawan, tanggal, total, keterangan, dicatat_oleh, created_at) SELECT ?1, 'Bayar', NULL, ?2, ?3, ?4, ?5, ?6, datetime('now') WHERE EXISTS (SELECT 1 FROM keu_akun a WHERE a.id_akun = ?8 AND a.kelompok = 'Aset' AND a.saldo_normal = 'Debit' AND a.is_aktif = 1 AND a.dihapus_pada IS NULL) AND NOT EXISTS (SELECT 1 FROM keu_tutup_buku tb WHERE tb.status = 'Aktif' AND tb.sampai_tanggal >= ?3) AND NOT EXISTS (SELECT 1 FROM json_each(?7) d WHERE NOT EXISTS (SELECT 1 FROM hr_reimburse r JOIN hr_reimburse_keputusan k ON k.id_klaim = r.id_klaim AND k.aksi = 'Setujui' WHERE r.id_klaim = d.value AND r.id_karyawan = ?2 AND NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan y WHERE y.id_klaim = r.id_klaim AND y.aksi = 'Batal') AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar))));";
 /// Baris pembayaran; nominal disalin dari keputusan Setujui saat dicatat.
 pub const BAYAR_BARIS_SQL: &str = "INSERT INTO hr_reimburse_bayar_baris (id_baris, id_bayar, id_klaim, nominal) SELECT ?1 || ':' || k.id_klaim, ?1, k.id_klaim, k.nominal_disetujui FROM hr_reimburse_keputusan k JOIN json_each(?2) d ON d.value = k.id_klaim WHERE k.aksi = 'Setujui' AND EXISTS (SELECT 1 FROM hr_reimburse_bayar b WHERE b.id_bayar = ?1);";
 /// Append-only: pembatalan berid `batal-<id>`, PK menahan pembatalan ganda.
-pub const BATAL_BAYAR_SQL: &str = "INSERT INTO hr_reimburse_bayar (id_bayar, jenis, id_ref, id_karyawan, tanggal, total, keterangan, dicatat_oleh, created_at) SELECT 'batal-' || b.id_bayar, 'Pembatalan', b.id_bayar, b.id_karyawan, ?2, b.total, ?3, ?4, datetime('now') FROM hr_reimburse_bayar b WHERE b.id_bayar = ?1 AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.id_bayar = 'batal-' || b.id_bayar);";
+pub const BATAL_BAYAR_SQL: &str = "INSERT INTO hr_reimburse_bayar (id_bayar, jenis, id_ref, id_karyawan, tanggal, total, keterangan, dicatat_oleh, created_at) SELECT 'batal-' || b.id_bayar, 'Pembatalan', b.id_bayar, b.id_karyawan, ?2, b.total, ?3, ?4, datetime('now') FROM hr_reimburse_bayar b WHERE b.id_bayar = ?1 AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.id_bayar = 'batal-' || b.id_bayar) AND NOT EXISTS (SELECT 1 FROM keu_tutup_buku tb WHERE tb.status = 'Aktif' AND tb.sampai_tanggal >= ?2);";
 
 // Jurnal otomatis pembayaran reimbursement (v75, membalik Q-163). Ditulis di
 // cloud dalam batch yang SAMA dengan `BAYAR_SQL`/`BATAL_BAYAR_SQL`, bernomor
@@ -428,7 +438,7 @@ pub const BATAL_BAYAR_SQL: &str = "INSERT INTO hr_reimburse_bayar (id_bayar, jen
 pub const AKUN_BEBAN_REIMBURSE: &str = "akun-beban-reimburse";
 pub const AKUN_BAYAR_BAWAAN: &str = "akun-kas";
 pub const PESAN_AKUN_BAYAR: &str = "Akun pembayaran harus akun aset yang aktif.";
-pub const AKUN_BAYAR_SQL: &str = "SELECT 1 AS sah FROM keu_akun WHERE id_akun = ?1 AND kelompok = 'Aset' AND is_aktif = 1 AND dihapus_pada IS NULL LIMIT 1;";
+pub const AKUN_BAYAR_SQL: &str = "SELECT 1 AS sah FROM keu_akun WHERE id_akun = ?1 AND kelompok = 'Aset' AND saldo_normal = 'Debit' AND is_aktif = 1 AND dihapus_pada IS NULL LIMIT 1;";
 pub const BATAS_TUTUP_SQL: &str = "SELECT MAX(sampai_tanggal) AS batas FROM keu_tutup_buku WHERE status = 'Aktif';";
 /// Header: ?2 = dicatat oleh; baris kredit: ?2 = akun bayar.
 pub const JURNAL_BAYAR_SQL: [&str; 3] = [
@@ -694,6 +704,7 @@ pub async fn putus_klaim(client: &TursoClient, operator: &OperatorUser, draft: &
             &teks(&klaim, "unit"),
         ),
         pengaju_sendiri: sama_orang(&teks(&klaim, "diajukan_oleh"), &operator.username),
+        superadmin: operator.is_superadmin,
     };
     let sah = periksa_keputusan(draft, &keadaan).map_err(galat)?;
     let hanya_menunggu = i64::from(!pemutus_sah(&keadaan));
@@ -773,12 +784,16 @@ pub async fn ambil_nota(client: &TursoClient, operator: &OperatorUser, id_berkas
 
 /// `desktop_hr_reimburse_pay`: satu pembayaran untuk satu pegawai. Total dari
 /// nominal disetujui (bukan isian), dijaga ulang di transaksi cloud.
-pub async fn bayar_klaim(client: &TursoClient, oleh: &str, draft: &Value) -> Result<Value, CommandError> {
+pub async fn bayar_klaim(client: &TursoClient, operator: &OperatorUser, draft: &Value) -> Result<Value, CommandError> {
     client.ensure_schema_current().await?;
     let hari = hari_ini(client).await?;
     let sah = validasi_bayar(draft, &hari).map_err(galat)?;
-    let bahan: Vec<KlaimBayar> = klaim_pegawai(client, &sah.id_karyawan)
-        .await?
+    let sesi = tautan(operator);
+    if !sesi.is_empty() && sesi == sah.id_karyawan {
+        return Err(galat(PESAN_BAYAR_SENDIRI));
+    }
+    let daftar_klaim = klaim_pegawai(client, &sah.id_karyawan).await?;
+    let bahan: Vec<KlaimBayar> = daftar_klaim
         .iter()
         .map(|k| KlaimBayar {
             id_klaim: teks(k, "id_klaim"),
@@ -789,7 +804,18 @@ pub async fn bayar_klaim(client: &TursoClient, oleh: &str, draft: &Value) -> Res
         })
         .collect();
     let total = periksa_bayar(&sah.id_karyawan, &sah.id_klaim, &bahan).map_err(galat)?;
-    // Jurnal otomatis (v75): akun bayar dan periode diperiksa SEBELUM batch.
+    if !operator.is_superadmin {
+        let terlibat = daftar_klaim.iter().any(|k| {
+            let id_k = teks(k, "id_klaim");
+            sah.id_klaim.iter().any(|p| p == &id_k)
+                && (sama_orang(&teks(k, "diajukan_oleh"), &operator.username)
+                    || (!teks(k, "diputus_oleh").is_empty()
+                        && sama_orang(&teks(k, "diputus_oleh"), &operator.username)))
+        });
+        if terlibat {
+            return Err(galat(PESAN_BAYAR_TERLIBAT));
+        }
+    }
     let akun_bayar = Some(teks(draft, "id_akun_bayar").trim().to_owned())
         .filter(|a| !a.is_empty())
         .unwrap_or_else(|| AKUN_BAYAR_BAWAAN.to_owned());
@@ -803,8 +829,8 @@ pub async fn bayar_klaim(client: &TursoClient, oleh: &str, draft: &Value) -> Res
     super::tutup_buku::cek_periode_terbuka(&sah.tanggal, batas.as_deref()).map_err(galat)?;
     let id = new_id("rbb-");
     let daftar = json!(sah.id_klaim).to_string();
-    client
-        .execute_atomic(vec![
+    let hasil = client
+        .execute_atomic_results(vec![
             Statement::new(
                 BAYAR_SQL,
                 vec![
@@ -813,24 +839,33 @@ pub async fn bayar_klaim(client: &TursoClient, oleh: &str, draft: &Value) -> Res
                     json!(sah.tanggal),
                     json!(total),
                     json!(sah.keterangan),
-                    json!(oleh),
+                    json!(operator.username),
                     json!(daftar),
+                    json!(akun_bayar),
                 ],
             ),
             Statement::new(BAYAR_BARIS_SQL, vec![json!(id), json!(daftar)]),
-            Statement::new(JURNAL_BAYAR_SQL[0], vec![json!(id), json!(oleh)]),
+            Statement::new(JURNAL_BAYAR_SQL[0], vec![json!(id), json!(operator.username)]),
             Statement::new(JURNAL_BAYAR_SQL[1], vec![json!(id)]),
             Statement::new(JURNAL_BAYAR_SQL[2], vec![json!(id), json!(akun_bayar)]),
         ])
         .await?;
-    if pembayaran(client, "", &id).await?.is_empty() {
+    if hasil.first().map(|r| r.rows_affected).unwrap_or(0) == 0 {
+        if satu(client, AKUN_BAYAR_SQL, vec![json!(akun_bayar)]).await?.is_none() {
+            return Err(galat(PESAN_AKUN_BAYAR));
+        }
+        let batas_kini = satu(client, BATAS_TUTUP_SQL, vec![])
+            .await?
+            .map(|b| teks(&b, "batas"))
+            .filter(|b| !b.is_empty());
+        super::tutup_buku::cek_periode_terbuka(&sah.tanggal, batas_kini.as_deref()).map_err(galat)?;
         return Err(galat(PESAN_KLAIM_BERUBAH));
     }
     Ok(json!({ "sukses": true, "id_bayar": id, "total": total }))
 }
 
 /// `desktop_hr_reimburse_pay_cancel`: baris pembatalan `batal-<id>` beralasan.
-pub async fn batal_bayar(client: &TursoClient, oleh: &str, draft: &Value) -> Result<Value, CommandError> {
+pub async fn batal_bayar(client: &TursoClient, operator: &OperatorUser, draft: &Value) -> Result<Value, CommandError> {
     client.ensure_schema_current().await?;
     let id = id_wajib(draft, "id_bayar", PESAN_BAYAR_TIDAK_ADA)?;
     let alasan = teks_opsional(draft, "alasan", "Alasan pembatalan", MAKS_ALASAN_REIMBURSE).map_err(galat)?;
@@ -841,19 +876,36 @@ pub async fn batal_bayar(client: &TursoClient, oleh: &str, draft: &Value) -> Res
         .ok_or_else(|| galat(PESAN_BAYAR_TIDAK_ADA))?;
     periksa_batal_bayar(&teks(&bayar, "jenis"), bayar["dibatalkan"] == json!(true), alasan.as_deref())
         .map_err(galat)?;
+    let sesi = tautan(operator);
+    if !sesi.is_empty() && sesi == teks(&bayar, "id_karyawan") {
+        return Err(galat(PESAN_BAYAR_SENDIRI));
+    }
+    if let Some(pesan) = super::billing::pembatal_ditolak(
+        &operator.username,
+        &teks(&bayar, "dicatat_oleh"),
+        operator.is_superadmin,
+    ) {
+        return Err(galat(pesan));
+    }
     let hari = hari_ini(client).await?;
-    // Pembalik jurnal di batch yang sama; dijaga baris `batal-<id>` (v75).
-    client
-        .execute_atomic(vec![
-            Statement::new(BATAL_BAYAR_SQL, vec![json!(id), json!(hari), json!(alasan), json!(oleh)]),
-            Statement::new(JURNAL_BATAL_BAYAR_SQL[0], vec![json!(id), json!(hari), json!(oleh)]),
+    let batas = satu(client, BATAS_TUTUP_SQL, vec![])
+        .await?
+        .map(|b| teks(&b, "batas"))
+        .filter(|b| !b.is_empty());
+    super::tutup_buku::cek_periode_terbuka(&hari, batas.as_deref()).map_err(galat)?;
+    let hasil = client
+        .execute_atomic_results(vec![
+            Statement::new(BATAL_BAYAR_SQL, vec![json!(id), json!(hari), json!(alasan), json!(operator.username)]),
+            Statement::new(JURNAL_BATAL_BAYAR_SQL[0], vec![json!(id), json!(hari), json!(operator.username)]),
             Statement::new(JURNAL_BATAL_BAYAR_SQL[1], vec![json!(id)]),
         ])
         .await?;
-    if satu(client, "SELECT 1 FROM hr_reimburse_bayar WHERE id_bayar = ?1;", vec![json!(format!("batal-{id}"))])
-        .await?
-        .is_none()
-    {
+    if hasil.first().map(|r| r.rows_affected).unwrap_or(0) == 0 {
+        let batas_kini = satu(client, BATAS_TUTUP_SQL, vec![])
+            .await?
+            .map(|b| teks(&b, "batas"))
+            .filter(|b| !b.is_empty());
+        super::tutup_buku::cek_periode_terbuka(&hari, batas_kini.as_deref()).map_err(galat)?;
         return Err(galat(PESAN_BAYAR_SUDAH_BATAL));
     }
     Ok(json!({ "sukses": true, "id_bayar": format!("batal-{id}") }))
@@ -974,6 +1026,11 @@ mod tests {
             let kepala_smp = operator("kepsmp", Some("rb-kp"), &["hr.reimburse.decide"]);
             let ani = operator("ani", Some("rb-g1"), &["hr.reimburse.decide", "hr.scope.all"]);
             let yayasan = operator("yayasan", None, &["hr.reimburse.decide", "hr.scope.all"]);
+            let bendahara = operator("bendahara", None, &["hr.reimburse.pay"]);
+            let bendahara2 = operator("bendahara2", None, &["hr.reimburse.pay"]);
+            let ani_pay = operator("ani_pay", Some("rb-g1"), &["hr.reimburse.pay"]);
+            let staf_decide = operator("staf", None, &["hr.reimburse.submit", "hr.reimburse.decide", "hr.scope.all"]);
+            let yayasan_pay = operator("yayasan", None, &["hr.reimburse.pay"]);
 
             // Jenis: nama aktif kembar ditolak; jenis nonaktif menolak klaim.
             let ganda = json!({ "nama": " transport " });
@@ -1005,6 +1062,7 @@ mod tests {
             assert_eq!(galat_dari(putus_klaim(&client, &kepala_smp, &setujui(&k1, 100000)).await), PESAN_DI_LUAR_CAKUPAN_REIMBURSE);
             assert_eq!(galat_dari(putus_klaim(&client, &ani, &setujui(&k1, 100000)).await), PESAN_DIRI_SENDIRI_REIMBURSE);
             assert_eq!(galat_dari(putus_klaim(&client, &staf, &setujui(&k1, 100000)).await), PESAN_BUTUH_PEMUTUS);
+            assert_eq!(galat_dari(putus_klaim(&client, &staf_decide, &setujui(&k1, 100000)).await), PESAN_PENGAJU_SENDIRI_REIMBURSE);
             let hasil = putus_klaim(&client, &yayasan, &setujui(&k1, 100000)).await.expect("yayasan setujui");
             assert_eq!(hasil["status"], json!("Disetujui"));
             assert_eq!(galat_dari(putus_klaim(&client, &yayasan, &setujui(&k1, 100000)).await), PESAN_KLAIM_TERKUNCI);
@@ -1017,17 +1075,24 @@ mod tests {
 
             // Bayar: total dari nominal disetujui (100000 + 80000), bukan pengajuan.
             let bayar = json!({ "id_karyawan": "rb-g1", "id_klaim": [k1, k2], "tanggal": "2026-11-05" });
-            let dibayar = bayar_klaim(&client, "bendahara", &bayar).await.expect("bayar");
+            assert_eq!(galat_dari(bayar_klaim(&client, &ani_pay, &bayar).await), PESAN_BAYAR_SENDIRI);
+            assert_eq!(galat_dari(bayar_klaim(&client, &yayasan_pay, &bayar).await), PESAN_BAYAR_TERLIBAT);
+            let dibayar = bayar_klaim(&client, &bendahara, &bayar).await.expect("bayar");
             assert_eq!(dibayar["total"], json!(180000));
             assert_eq!(hitung("SELECT SUM(nominal) FROM hr_reimburse_bayar_baris;"), 180000);
-            assert_eq!(galat_dari(bayar_klaim(&client, "bendahara", &bayar).await), PESAN_BAYAR_TIDAK_SAH);
+            assert_eq!(galat_dari(bayar_klaim(&client, &bendahara, &bayar).await), PESAN_BAYAR_TIDAK_SAH);
             assert_eq!(galat_dari(putus_klaim(&client, &yayasan, &batal(&k1)).await), PESAN_BATAL_TERBAYAR);
 
             // Batal bayar sekali, lalu klaim bisa dibatalkan.
             let id_bayar = dibayar["id_bayar"].as_str().unwrap();
             let batal_b = json!({ "id_bayar": id_bayar, "alasan": "Salah transfer" });
-            batal_bayar(&client, "bendahara", &batal_b).await.expect("batal bayar");
-            assert_eq!(galat_dari(batal_bayar(&client, "bendahara", &batal_b).await), PESAN_BAYAR_SUDAH_BATAL);
+            assert_eq!(
+                galat_dari(batal_bayar(&client, &bendahara, &batal_b).await),
+                super::super::billing::PESAN_BATAL_SENDIRI
+            );
+            assert_eq!(galat_dari(batal_bayar(&client, &ani_pay, &batal_b).await), PESAN_BAYAR_SENDIRI);
+            batal_bayar(&client, &bendahara2, &batal_b).await.expect("batal bayar");
+            assert_eq!(galat_dari(batal_bayar(&client, &bendahara2, &batal_b).await), PESAN_BAYAR_SUDAH_BATAL);
             assert_eq!(putus_klaim(&client, &yayasan, &batal(&k1)).await.expect("batal k1")["status"], json!("Dibatalkan"));
 
             // Daftar: pengaju lain tidak melihat klaim staf; staf melihat tiga.

@@ -173,8 +173,10 @@ export function TabBebanMengajar({
         keterangan(r),
         bidang(r),
       ]);
+      const unitBerkas =
+        unit.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "semua-unit";
       const hasil = await exportToExcel(
-        `beban-mengajar-${namaSemester.replace(/[^\w-]+/g, "-")}-${unit || "semua-unit"}`,
+        `beban-mengajar-${namaSemester.replace(/[^\w-]+/g, "-")}-${unitBerkas}`,
         "Beban Mengajar",
         KOLOM,
         [

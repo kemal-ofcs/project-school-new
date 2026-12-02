@@ -47,7 +47,9 @@ import {
   PEMBAYARAN_SQL,
   PEMILIK_NOTA_SQL,
   PESAN_AKUN_BAYAR,
+  PESAN_BAYAR_SENDIRI,
   PESAN_BAYAR_SUDAH_BATAL,
+  PESAN_BAYAR_TERLIBAT,
   PESAN_BAYAR_TIDAK_ADA,
   PESAN_JENIS_GANDA,
   PESAN_KLAIM_BERUBAH,
@@ -75,6 +77,7 @@ import {
   validasiKlaim,
 } from "@/lib/validations/hr-reimburse";
 import { uraiBerkasDokumen } from "@/lib/validations/hris";
+import { pembatalDitolak } from "@/lib/validations/pemisahan-tugas";
 import { cekPeriodeTerbuka } from "@/lib/validations/tutup-buku";
 import {
   ambil,
@@ -304,6 +307,7 @@ export async function putusKlaim(
       klaim.unit,
     ),
     pengaju_sendiri: samaOrang(klaim.diajukan_oleh, operator.username),
+    superadmin: operator.isSuperadmin,
   };
   const sah = ambil(periksaKeputusan(draft as Draft, keadaan));
   const idKeputusan = idBaru("rmk-");
@@ -388,19 +392,27 @@ export async function ambilNota(
 /** Cermin `bayar_klaim`: total dari nominal disetujui, dijaga di transaksi. */
 export async function bayarKlaim(
   client: Client,
-  oleh: string,
+  operator: OperatorUser,
   draft: BayarDraft,
 ) {
   const sah = ambil(validasiBayar(draft as Draft, await hariIni(client)));
+  const sesi = tautan(operator);
+  if (sesi !== "" && sesi === sah.id_karyawan) galat(PESAN_BAYAR_SENDIRI);
+  const daftarKlaimPegawai = await klaimPegawai(client, sah.id_karyawan);
   const total = ambil(
-    periksaBayar(
-      sah.id_karyawan,
-      sah.id_klaim,
-      await klaimPegawai(client, sah.id_karyawan),
-    ),
+    periksaBayar(sah.id_karyawan, sah.id_klaim, daftarKlaimPegawai),
   );
-  // Jurnal otomatis (v75): akun bayar dan periode diperiksa SEBELUM batch,
-  // cermin `bayar_klaim`.
+  if (!operator.isSuperadmin) {
+    const dipilih = new Set(sah.id_klaim);
+    const terlibat = daftarKlaimPegawai.some(
+      (k) =>
+        dipilih.has(k.id_klaim) &&
+        (samaOrang(k.diajukan_oleh, operator.username) ||
+          (Boolean(k.diputus_oleh) &&
+            samaOrang(k.diputus_oleh ?? "", operator.username))),
+    );
+    if (terlibat) galat(PESAN_BAYAR_TERLIBAT);
+  }
   const akunBayar =
     (typeof draft.id_akun_bayar === "string"
       ? draft.id_akun_bayar.trim()
@@ -412,7 +424,7 @@ export async function bayarKlaim(
   if (!periode.ok) galat(periode.error);
   const id = idBaru("rbb-");
   const daftar = JSON.stringify(sah.id_klaim);
-  await client.batch(
+  const [hasil] = await client.batch(
     [
       {
         sql: BAYAR_SQL,
@@ -422,26 +434,36 @@ export async function bayarKlaim(
           sah.tanggal,
           total,
           sah.keterangan,
-          oleh,
+          operator.username,
           daftar,
+          akunBayar,
         ],
       },
       { sql: BAYAR_BARIS_SQL, args: [id, daftar] },
-      { sql: JURNAL_BAYAR_SQL[0], args: [id, oleh] },
+      { sql: JURNAL_BAYAR_SQL[0], args: [id, operator.username] },
       { sql: JURNAL_BAYAR_SQL[1], args: [id] },
       { sql: JURNAL_BAYAR_SQL[2], args: [id, akunBayar] },
     ],
     "write",
   );
-  if ((await pembayaran(client, "", id)).length === 0)
+  if ((hasil?.rowsAffected ?? 0) === 0) {
+    if (!(await satu(client, AKUN_BAYAR_SQL, [akunBayar])))
+      galat(PESAN_AKUN_BAYAR);
+    const batasKini = teks(
+      (await satu(client, BATAS_TUTUP_SQL)) ?? {},
+      "batas",
+    );
+    const periodeKini = cekPeriodeTerbuka(sah.tanggal, batasKini || null);
+    if (!periodeKini.ok) galat(periodeKini.error);
     galat(PESAN_KLAIM_BERUBAH);
+  }
   return { sukses: true, id_bayar: id, total };
 }
 
 /** Cermin `batal_bayar`. */
 export async function batalBayar(
   client: Client,
-  oleh: string,
+  operator: OperatorUser,
   draft: BatalBayarDraft,
 ) {
   const d = draft as Draft;
@@ -452,16 +474,34 @@ export async function batalBayar(
   const [bayar] = await pembayaran(client, "", id);
   if (!bayar) galat(PESAN_BAYAR_TIDAK_ADA);
   ambil(periksaBatalBayar(bayar.jenis, bayar.dibatalkan, alasan));
-  // Pembalik jurnal di batch yang sama; dijaga baris `batal-<id>` (v75).
+  const sesi = tautan(operator);
+  if (sesi !== "" && sesi === bayar.id_karyawan) galat(PESAN_BAYAR_SENDIRI);
+  const tolakSendiri = pembatalDitolak({
+    pembatal: operator.username,
+    pencatat: bayar.dicatat_oleh,
+    superadmin: operator.isSuperadmin,
+  });
+  if (tolakSendiri) galat(tolakSendiri);
   const hari = await hariIni(client);
+  const batas = teks((await satu(client, BATAS_TUTUP_SQL)) ?? {}, "batas");
+  const periode = cekPeriodeTerbuka(hari, batas || null);
+  if (!periode.ok) galat(periode.error);
   const [hasil] = await client.batch(
     [
-      { sql: BATAL_BAYAR_SQL, args: [id, hari, alasan, oleh] },
-      { sql: JURNAL_BATAL_BAYAR_SQL[0], args: [id, hari, oleh] },
+      { sql: BATAL_BAYAR_SQL, args: [id, hari, alasan, operator.username] },
+      { sql: JURNAL_BATAL_BAYAR_SQL[0], args: [id, hari, operator.username] },
       { sql: JURNAL_BATAL_BAYAR_SQL[1], args: [id] },
     ],
     "write",
   );
-  if (hasil.rowsAffected === 0) galat(PESAN_BAYAR_SUDAH_BATAL);
+  if ((hasil?.rowsAffected ?? 0) === 0) {
+    const batasKini = teks(
+      (await satu(client, BATAS_TUTUP_SQL)) ?? {},
+      "batas",
+    );
+    const periodeKini = cekPeriodeTerbuka(hari, batasKini || null);
+    if (!periodeKini.ok) galat(periodeKini.error);
+    galat(PESAN_BAYAR_SUDAH_BATAL);
+  }
   return { sukses: true, id_bayar: `batal-${id}` };
 }

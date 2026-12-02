@@ -10,6 +10,8 @@ import {
   PESAN_BENTROK_PENGGANTI,
   PESAN_CAKUPAN_JP,
   PESAN_JP_SENDIRI,
+  PESAN_PENGGANTI_BERHALANGAN,
+  PESAN_PENGGANTI_SENDIRI,
   tambahHari,
 } from "@/lib/validations/hr-pengajuan";
 
@@ -140,6 +142,26 @@ describe("hr-pengajuan 2c: JP terdampak dan pengganti", () => {
         }),
       ),
     ).toBe("Guru pengganti tidak boleh guru yang berhalangan.");
+    // A2-100: non-Superadmin tidak boleh menunjuk dirinya sendiri sebagai pengganti.
+    expect(
+      await galat(
+        S.simpanPenanganan(client, operator("G3", KELOLA), {
+          ...draft,
+          id_guru_pengganti: "G3",
+        }),
+      ),
+    ).toBe(PESAN_PENGGANTI_SENDIRI);
+    // A2-100: guru yang sedang cuti/izin aktif pada tanggal itu tidak boleh ditunjuk jadi pengganti.
+    await client.execute({
+      sql: "INSERT INTO hr_pengajuan (id_pengajuan, id_karyawan, id_jenis, kelompok, potong_jatah, dampak_gaji, izin_pemutus, tanggal_mulai, tanggal_selesai, setengah_hari, alasan, sidik, diajukan_oleh, waktu_perangkat) VALUES ('pgn-g2-cuti', 'G2', 'jns-cuti-tahunan', 'Cuti', 1, 'Dibayar', 'hr.request.decide', ?1, ?1, 0, 'cuti', 'sg2', 'u', ?1 || ' 07:00:00');",
+      args: [hariIni],
+    });
+    expect(
+      await galat(S.simpanPenanganan(client, operator("G3", KELOLA), draft)),
+    ).toBe(PESAN_PENGGANTI_BERHALANGAN);
+    await client.execute(
+      "DELETE FROM hr_pengajuan WHERE id_pengajuan = 'pgn-g2-cuti';",
+    );
     expect(
       await galat(
         S.simpanPenanganan(client, operator("G3", KELOLA), {

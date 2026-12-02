@@ -235,6 +235,47 @@ describe("hr-pelatihan: alur di database Web", () => {
     })) as RekapPelatihan;
     expect(tendik.rekap).toEqual([]);
 
+    // A2-107: pelatihan yang dibatalkan menolak ubah hasil, lepas peserta, dan unggah sertifikat.
+    const batalUji = (
+      await S.simpanPelatihan(client, "uji", {
+        nama: "Pelatihan Uji Batal",
+        jenis_penyelenggara: "Internal",
+        tanggal_mulai: "2024-08-01",
+        tanggal_selesai: "2024-08-01",
+        jumlah_jam: 4,
+      })
+    ).id_pelatihan;
+    const { id_peserta: pBatal } = await tambah(batalUji, "T1");
+    await S.simpanPelatihan(client, "uji", {
+      aksi: "batal",
+      id_pelatihan: batalUji,
+      alasan: "batal uji",
+    });
+    expect(
+      await galat(
+        S.simpanPeserta(client, "uji", {
+          aksi: "hasil",
+          id_peserta: pBatal,
+          hasil: "Lulus",
+        }),
+      ),
+    ).toBe("Pelatihan ini sudah dibatalkan.");
+    expect(
+      await galat(
+        S.simpanPeserta(client, "uji", { aksi: "lepas", id_peserta: pBatal }),
+      ),
+    ).toBe("Pelatihan ini sudah dibatalkan.");
+    expect(
+      await galat(
+        S.simpanSertifikat(client, "uji", {
+          id_peserta: pBatal,
+          nama_berkas: "batal.png",
+          mime_type: "image/png",
+          data_base64: PNG,
+        }),
+      ),
+    ).toBe("Pelatihan ini sudah dibatalkan.");
+
     // Riwayat tetap terbaca sesudah pegawai keluar.
     await client.execute(
       "UPDATE master_data SET status_aktif = 'Nonaktif', id_keluar = 'klr-2' WHERE id_unik = 'G1';",

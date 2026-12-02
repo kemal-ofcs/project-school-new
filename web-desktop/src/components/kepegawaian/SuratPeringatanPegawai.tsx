@@ -54,6 +54,7 @@ const NOMOR_KEMBAR =
 export function SuratPeringatanPegawai({
   pegawai,
   boleh,
+  dalamWewenang = true,
   onCetak,
   onMulaiKeluar,
 }: {
@@ -61,6 +62,8 @@ export function SuratPeringatanPegawai({
   boleh: (
     izin: "hr.warning.manage" | "hr.warning.sp3" | "hr.warning.cancel",
   ) => boolean;
+  /** False bila pegawai adalah diri sendiri atau di luar cakupan unit sesi. */
+  dalamWewenang?: boolean;
   onCetak: (permintaan: PermintaanSurat) => void;
   /** Hanya bila sesi memegang `hr.offboard.manage` (4b). */
   onMulaiKeluar?: (idSp: string) => void;
@@ -99,7 +102,8 @@ export function SuratPeringatanPegawai({
   }
   if (!data) return <p className="text-sm text-slate-400">Memuat…</p>;
 
-  const bolehBuat = boleh("hr.warning.manage");
+  const bolehBuat = dalamWewenang && boleh("hr.warning.manage");
+  const bolehCabut = dalamWewenang && boleh("hr.warning.cancel");
   const bolehSp3 = boleh("hr.warning.sp3");
   const bolehUbah = (sp: SpBaris) =>
     bolehBuat && sp.status !== "Dicabut" && (sp.tingkat !== "SP3" || bolehSp3);
@@ -237,7 +241,7 @@ export function SuratPeringatanPegawai({
                     Ubah
                   </button>
                 ) : null}
-                {boleh("hr.warning.cancel") && sp.status !== "Dicabut" ? (
+                {bolehCabut && sp.status !== "Dicabut" ? (
                   <button
                     type="button"
                     className={TOMBOL}

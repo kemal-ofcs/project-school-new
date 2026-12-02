@@ -4674,7 +4674,7 @@ pub async fn desktop_hr_reimburse_pay(
     draft: Value,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "hr.reimburse.pay")?;
-    hr_reimburse::bayar_klaim(&klien_cloud(&state)?, &operator.username, &draft)
+    hr_reimburse::bayar_klaim(&klien_cloud(&state)?, &operator, &draft)
         .await
         .map_err(hris_cloud::luring)
 }
@@ -4686,7 +4686,7 @@ pub async fn desktop_hr_reimburse_pay_cancel(
     draft: Value,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "hr.reimburse.pay")?;
-    hr_reimburse::batal_bayar(&klien_cloud(&state)?, &operator.username, &draft)
+    hr_reimburse::batal_bayar(&klien_cloud(&state)?, &operator, &draft)
         .await
         .map_err(hris_cloud::luring)
 }
@@ -4811,12 +4811,20 @@ pub fn desktop_hr_request_decide(
     id_pengajuan: String,
     aksi: String,
     alasan: String,
+    sidik: Option<String>,
 ) -> Result<Value, CommandError> {
     let operator = require_any_permission(
         &state,
         &["hr.request.submit", "hr.request.decide", "hr.request.decide_major"],
     )?;
-    hr_pengajuan::putuskan(&state, &operator, &id_pengajuan, &aksi, &alasan)
+    hr_pengajuan::putuskan(
+        &state,
+        &operator,
+        &id_pengajuan,
+        &aksi,
+        &alasan,
+        sidik.as_deref(),
+    )
 }
 
 /// Jenis pengajuan baru atau sunting (tab Organisasi).

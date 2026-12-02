@@ -39,6 +39,7 @@ export async function POST(request: NextRequest) {
         parsed.data.id_pengajuan,
         parsed.data.aksi,
         parsed.data.alasan,
+        parsed.data.sidik,
       ),
     );
   } catch (error) {
