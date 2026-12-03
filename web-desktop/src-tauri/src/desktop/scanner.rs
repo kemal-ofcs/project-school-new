@@ -994,11 +994,156 @@ fn is_check_in_window_matched(time_str: &str, shift: &Shift) -> bool {
     )
 }
 
-fn find_effective_backup(
+/// Keadaan sesi normal karyawan saat memutuskan sesi `PENGGANTI` vs `NORMAL`.
+/// Cerminan `KeadaanNormalUntukBackup` di `attendance/backup-sesi.ts`.
+pub struct KeadaanNormalUntukBackup {
+    pub selesai: bool,
+    pub ada_shift_lanjutan_cocok: bool,
+    pub cocok_masuk: bool,
+    pub cocok_pulang_tanpa_masuk: bool,
+    pub jarak_masuk_menit: i64,
+}
+
+/// Satu kandidat penugasan backup aktif milik karyawan pengganti.
+/// Cerminan `KandidatBackupSesi` di `attendance/backup-sesi.ts`.
+pub struct KandidatBackupSesi {
+    pub selesai: bool,
+    pub sama_shift_normal: bool,
+    pub cocok_masuk: bool,
+    pub cocok_pulang_tanpa_masuk: bool,
+    pub jarak_masuk_menit: i64,
+}
+
+/// Indeks kandidat backup terpilih (`0..n-1`), atau `None` bila scan diarahkan
+/// ke jalur `NORMAL`. Cerminan `pilihSesiBackupAtauNormal` (`attendance/backup-sesi.ts`);
+/// vektor kembar di `validations/backup-sesi.vektor.json`.
+pub fn pilih_sesi_backup_atau_normal(
+    normal: &KeadaanNormalUntukBackup,
+    kandidat: &[KandidatBackupSesi],
+) -> Option<usize> {
+    if kandidat.is_empty() {
+        return None;
+    }
+
+    if let Some(idx) = kandidat
+        .iter()
+        .position(|k| !k.selesai && (k.cocok_masuk || k.cocok_pulang_tanpa_masuk))
+    {
+        return Some(idx);
+    }
+
+    let belum_selesai: Vec<usize> = kandidat
+        .iter()
+        .enumerate()
+        .filter_map(|(i, k)| (!k.selesai).then_some(i))
+        .collect();
+    if !belum_selesai.is_empty() {
+        let pilih_terdekat = || {
+            let mut terbaik = belum_selesai[0];
+            for &idx in &belum_selesai[1..] {
+                if kandidat[idx].jarak_masuk_menit < kandidat[terbaik].jarak_masuk_menit {
+                    terbaik = idx;
+                }
+            }
+            terbaik
+        };
+        if normal.selesai {
+            return Some(pilih_terdekat());
+        }
+        if normal.cocok_masuk || normal.cocok_pulang_tanpa_masuk {
+            return None;
+        }
+        let terdekat = pilih_terdekat();
+        return (kandidat[terdekat].jarak_masuk_menit <= normal.jarak_masuk_menit)
+            .then_some(terdekat);
+    }
+
+    if let Some(idx) = kandidat
+        .iter()
+        .position(|k| k.selesai && k.sama_shift_normal)
+    {
+        return if normal.ada_shift_lanjutan_cocok {
+            None
+        } else {
+            Some(idx)
+        };
+    }
+
+    if !normal.selesai && !normal.cocok_masuk && normal.cocok_pulang_tanpa_masuk {
+        return Some(0);
+    }
+
+    None
+}
+
+fn load_session_closed(
+    transaction: &Transaction<'_>,
+    session_id: &str,
+) -> Result<bool, CommandError> {
+    let row: Option<(String, String, String, String)> = transaction
+        .query_row(
+            "SELECT COALESCE(jam_masuk, ''), COALESCE(jam_pulang, ''), COALESCE(sumber, ''), COALESCE(status_kehadiran, '') FROM absensi_harian WHERE id_sesi = ? LIMIT 1;",
+            [session_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    let Some((jam_masuk, jam_pulang, sumber, status_kehadiran)) = row else {
+        return Ok(false);
+    };
+    let has_masuk = !jam_masuk.trim().is_empty();
+    let has_pulang = !jam_pulang.trim().is_empty();
+    let koreksi_non_hadir = sumber == "Koreksi Admin" && status_kehadiran != "Hadir";
+    Ok(has_pulang || has_masuk || koreksi_non_hadir)
+}
+
+fn parse_clock_minutes(val: &str) -> i64 {
+    let clean = if val.contains(' ') {
+        val.split(' ').nth(1).unwrap_or(val)
+    } else if val.contains('T') {
+        val.split('T').nth(1).unwrap_or(val)
+    } else {
+        val
+    };
+    clean
+        .split(':')
+        .filter_map(|p| p.parse::<i64>().ok())
+        .take(2)
+        .enumerate()
+        .map(|(idx, v)| if idx == 0 { v * 60 } else { v })
+        .sum()
+}
+
+fn evaluate_shift_window(moment: &LocalMoment, shift: Option<&Shift>) -> (bool, bool, i64) {
+    let Some(shift) = shift else {
+        return (false, false, 720);
+    };
+    let empty_history = ScanHistory {
+        check_in: None,
+        check_out: None,
+        last_scan: None,
+        last_scan_kind: None,
+    };
+    let Ok(decision) = decide_scan(moment, &shift.policy, &empty_history, 0) else {
+        return (false, false, 720);
+    };
+    let cocok_masuk = decision.allowed && decision.reason != DecisionReason::CheckoutWithoutEntry;
+    let cocok_pulang_tanpa_masuk =
+        decision.allowed && decision.reason == DecisionReason::CheckoutWithoutEntry;
+    if shift.policy.kind == ShiftKind::Flexible {
+        return (cocok_masuk, cocok_pulang_tanpa_masuk, 0);
+    }
+    let scan_min = parse_clock_minutes(&moment.time);
+    let shift_in = parse_clock_minutes(&shift.policy.start);
+    let diff = (scan_min - shift_in).abs();
+    (cocok_masuk, cocok_pulang_tanpa_masuk, diff.min(1440 - diff))
+}
+
+fn find_active_backups(
     transaction: &Transaction<'_>,
     employee_id: &str,
     moment: &LocalMoment,
-) -> Result<Option<Backup>, CommandError> {
+) -> Result<Vec<Backup>, CommandError> {
     let previous_date: String = transaction
         .query_row("SELECT date(?, '-1 day');", [&moment.date], |row| {
             row.get(0)
@@ -1035,9 +1180,21 @@ fn find_effective_backup(
         .map_err(|_| CommandError::internal())?;
     drop(statement);
 
+    let mut matched = Vec::new();
     for (id, task_date, original_id, replacement_name, replacement_id, shift_id) in candidates {
         let shift = load_shift(transaction, shift_id)?;
         let Some(shift_val) = shift.as_ref() else {
+            if task_date == moment.date {
+                matched.push(Backup {
+                    id,
+                    task_date,
+                    original_id,
+                    replacement_name,
+                    replacement_id,
+                    shift_id,
+                    shift: None,
+                });
+            }
             continue;
         };
 
@@ -1046,7 +1203,7 @@ fn find_effective_backup(
                 .map(|date| date == task_date)
                 .unwrap_or(task_date == moment.date);
             if matches {
-                return Ok(Some(Backup {
+                matched.push(Backup {
                     id,
                     task_date,
                     original_id,
@@ -1054,46 +1211,14 @@ fn find_effective_backup(
                     replacement_id,
                     shift_id,
                     shift,
-                }));
+                });
             }
             continue;
         }
 
-        // Employee is replacement_id (pengganti)
-        let backup_session_id = format!("{id}-PENGGANTI-{employee_id}");
-        let has_open_checkin: bool = transaction
-            .query_row(
-                "SELECT 1 FROM absensi_harian WHERE id_sesi = ? AND jam_masuk != '' AND (jam_pulang IS NULL OR jam_pulang = '') LIMIT 1;",
-                [&backup_session_id],
-                |_| Ok(true),
-            )
-            .optional()
-            .unwrap_or(None)
-            .unwrap_or(false);
-
-        if has_open_checkin {
-            let expired = is_checkout_window_expired(&task_date, moment, &shift_val.policy);
-            if !expired {
-                let work_date = determine_work_date(moment, &shift_val.policy)
-                    .unwrap_or_else(|_| task_date.clone());
-                if work_date == task_date || task_date == moment.date {
-                    return Ok(Some(Backup {
-                        id,
-                        task_date,
-                        original_id,
-                        replacement_name,
-                        replacement_id,
-                        shift_id,
-                        shift,
-                    }));
-                }
-            }
-        }
-
-        let calculated_work_date = determine_work_date(moment, &shift_val.policy);
-        if let Ok(calc_date) = calculated_work_date {
+        if let Ok(calc_date) = determine_work_date(moment, &shift_val.policy) {
             if calc_date == task_date {
-                return Ok(Some(Backup {
+                matched.push(Backup {
                     id,
                     task_date,
                     original_id,
@@ -1101,12 +1226,12 @@ fn find_effective_backup(
                     replacement_id,
                     shift_id,
                     shift,
-                }));
+                });
             }
         }
     }
 
-    Ok(None)
+    Ok(matched)
 }
 
 fn rejected_decision_message(reason: DecisionReason) -> &'static str {
@@ -1610,34 +1735,35 @@ fn submit_internal(
         None
     };
 
-    let backup = find_effective_backup(&transaction, &employee.id, &moment)?;
-    if let Some(backup) = backup.as_ref() {
-        if backup.original_id == employee.id {
-            let mut log = rejected_log(
-                &moment.timestamp,
-                &backup.task_date,
-                &moment.time,
-                &employee,
-                operator_code,
-                format!("Karyawan asal sedang digantikan. ID Backup: {}", backup.id),
-                "",
-            );
-            log.id_referensi = backup.id.clone();
-            persist_rejection(&transaction, &client_id, &log)?;
-            transaction.commit().map_err(|_| CommandError::internal())?;
-            return Ok(failure_with_context(
-                format!(
-                    "Scan ditolak: Anda sedang digantikan oleh {} (ID Backup: {}).",
-                    backup.replacement_name, backup.id
-                ),
-                &employee,
-                format!("Karyawan asal sedang digantikan. ID Backup: {}", backup.id),
-                "",
-                None,
-                None,
-                None,
-            ));
-        }
+    let backup_candidates = find_active_backups(&transaction, &employee.id, &moment)?;
+    if let Some(backup) = backup_candidates
+        .iter()
+        .find(|item| item.original_id == employee.id)
+    {
+        let mut log = rejected_log(
+            &moment.timestamp,
+            &backup.task_date,
+            &moment.time,
+            &employee,
+            operator_code,
+            format!("Karyawan asal sedang digantikan. ID Backup: {}", backup.id),
+            "",
+        );
+        log.id_referensi = backup.id.clone();
+        persist_rejection(&transaction, &client_id, &log)?;
+        transaction.commit().map_err(|_| CommandError::internal())?;
+        return Ok(failure_with_context(
+            format!(
+                "Scan ditolak: Anda sedang digantikan oleh {} (ID Backup: {}).",
+                backup.replacement_name, backup.id
+            ),
+            &employee,
+            format!("Karyawan asal sedang digantikan. ID Backup: {}", backup.id),
+            "",
+            None,
+            None,
+            None,
+        ));
     }
 
     // Terisi ketika scan jatuh pada hari libur DAN karyawan lolos whitelist.
@@ -1645,86 +1771,198 @@ fn submit_internal(
     // kenapa ada absensi pada tanggal yang terdaftar sebagai hari libur.
     let mut holiday_clearance: Option<String> = None;
 
-    let (session, shift) = if let Some(backup) = backup
-        .as_ref()
-        .filter(|value| value.replacement_id == employee.id && value.original_id != employee.id)
-    {
-        (
-            Session {
-                mode: "PENGGANTI",
-                shift_id: backup.shift_id,
-                backup_id: backup.id.clone(),
-                original_employee_id: backup.original_id.clone(),
-                task_date: backup.task_date.clone(),
-            },
-            backup.shift.clone(),
+    // Dahulukan penutupan sesi yang masih terbuka (baik NORMAL maupun PENGGANTI)
+    // agar shift pertama tidak menggantung Belum Pulang saat jam pergantian shift.
+    let mut open_stmt = transaction
+        .prepare(
+            r#"
+            SELECT id_sesi, id_shift, tanggal, jam_masuk, mode_tugas, id_backup, id_karyawan_asal,
+                   COALESCE(NULLIF(tanggal_tugas, ''), tanggal)
+            FROM absensi_harian
+            WHERE id_karyawan = ? AND jam_masuk != '' AND (jam_pulang IS NULL OR jam_pulang = '')
+            ORDER BY tanggal DESC, jam_masuk DESC;
+            "#,
         )
-    } else {
-        let open_session: Option<(String, i64, String, String, String, String, String)> = transaction
-            .query_row(
-                r#"
-                SELECT id_sesi, id_shift, tanggal, jam_masuk, mode_tugas, id_backup, id_karyawan_asal
-                FROM absensi_harian
-                WHERE id_karyawan = ? AND jam_masuk != '' AND (jam_pulang IS NULL OR jam_pulang = '')
-                ORDER BY tanggal DESC LIMIT 1;
-                "#,
-                params![employee.id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get::<_, Option<String>>(4)?.unwrap_or_else(|| "NORMAL".to_owned()),
-                        row.get::<_, Option<String>>(5)?.unwrap_or_default(),
-                        row.get::<_, Option<String>>(6)?.unwrap_or_default(),
-                    ))
+        .map_err(|_| CommandError::internal())?;
+    let open_rows = open_stmt
+        .query_map(params![employee.id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?
+                    .unwrap_or_else(|| "NORMAL".to_owned()),
+                row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                row.get::<_, String>(7)?,
+            ))
+        })
+        .map_err(|_| CommandError::internal())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| CommandError::internal())?;
+    drop(open_stmt);
+
+    let mut open_valid = None;
+    for open in open_rows {
+        let open_shift = load_shift(&transaction, open.1)?;
+        let expired = open_shift
+            .as_ref()
+            .map(|s| is_checkout_window_expired(&open.2, &moment, &s.policy))
+            .unwrap_or(true);
+        if expired {
+            let now: String = transaction
+                .query_row(
+                    "SELECT strftime('%Y-%m-%d %H:%M:%S','now','+7 hours');",
+                    [],
+                    |result| result.get(0),
+                )
+                .unwrap_or_default();
+            let _ = transaction.execute(
+                "UPDATE absensi_harian SET status_absen = 'Belum Pulang', keterangan = CASE WHEN keterangan IS NULL OR keterangan = '' OR keterangan = '-' THEN 'Belum Pulang' ELSE keterangan END, update_terakhir = ? WHERE id_sesi = ?;",
+                params![now, &open.0],
+            );
+            continue;
+        }
+        open_valid = Some((
+            Session {
+                mode: if open.4 == "PENGGANTI" {
+                    "PENGGANTI"
+                } else {
+                    "NORMAL"
                 },
-            )
-            .optional()
-            .map_err(|_| CommandError::internal())?;
+                shift_id: open.1,
+                backup_id: open.5,
+                original_employee_id: open.6,
+                task_date: open.7,
+            },
+            open_shift,
+        ));
+        break;
+    }
 
-        let open_valid = if let Some(open) = open_session {
-            let open_shift = load_shift(&transaction, open.1)?;
-            let expired = open_shift
-                .as_ref()
-                .map(|s| is_checkout_window_expired(&open.2, &moment, &s.policy))
-                .unwrap_or(true);
-            if expired {
-                let now: String = transaction
-                    .query_row(
-                        "SELECT strftime('%Y-%m-%d %H:%M:%S','now','+7 hours');",
-                        [],
-                        |result| result.get(0),
-                    )
-                    .unwrap_or_default();
-                let _ = transaction.execute(
-                    "UPDATE absensi_harian SET status_absen = 'Belum Pulang', keterangan = CASE WHEN keterangan IS NULL OR keterangan = '' OR keterangan = '-' THEN 'Belum Pulang' ELSE keterangan END, update_terakhir = ? WHERE id_sesi = ?;",
-                    params![now, &open.0],
-                );
-                None
-            } else {
-                Some((
-                    Session {
-                        mode: if open.4 == "PENGGANTI" {
-                            "PENGGANTI"
-                        } else {
-                            "NORMAL"
-                        },
-                        shift_id: open.1,
-                        backup_id: open.5,
-                        original_employee_id: open.6,
-                        task_date: open.2,
-                    },
-                    open_shift,
-                ))
+    let (session, shift) = if let Some((valid_session, valid_shift)) = open_valid {
+        (valid_session, valid_shift)
+    } else {
+        let replacement_backups: Vec<&Backup> = backup_candidates
+            .iter()
+            .filter(|value| {
+                value.replacement_id == employee.id && value.original_id != employee.id
+            })
+            .collect();
+        let mut selected_backup: Option<&Backup> = None;
+        let mut backup_same_shift_closed = false;
+
+        if !replacement_backups.is_empty() {
+            let base_date = match base_shift.as_ref() {
+                Some(s) => determine_work_date(&moment, &s.policy)
+                    .unwrap_or_else(|_| moment.date.clone()),
+                None => moment.date.clone(),
+            };
+            let base_session_id = format!(
+                "NORMAL-{}-{}-{}",
+                base_date.replace('-', ""),
+                employee.id,
+                employee.shift_id
+            );
+            let normal_selesai = load_session_closed(&transaction, &base_session_id)?;
+            let (normal_cocok_masuk, normal_cocok_pulang, normal_jarak_masuk) =
+                evaluate_shift_window(&moment, base_shift.as_ref());
+
+            let mut kandidat_backup = Vec::with_capacity(replacement_backups.len());
+            for item in &replacement_backups {
+                let backup_session_id = format!("{}-PENGGANTI-{}", item.id, employee.id);
+                let selesai = load_session_closed(&transaction, &backup_session_id)?;
+                let (cocok_masuk, cocok_pulang_tanpa_masuk, jarak_masuk_menit) =
+                    evaluate_shift_window(&moment, item.shift.as_ref());
+                let sama_shift_normal = item.shift_id == employee.shift_id;
+                if selesai && sama_shift_normal {
+                    backup_same_shift_closed = true;
+                }
+                kandidat_backup.push(KandidatBackupSesi {
+                    selesai,
+                    sama_shift_normal,
+                    cocok_masuk,
+                    cocok_pulang_tanpa_masuk,
+                    jarak_masuk_menit,
+                });
             }
-        } else {
-            None
-        };
 
-        if let Some((valid_session, valid_shift)) = open_valid {
-            (valid_session, valid_shift)
+            let mut ada_shift_lanjutan_cocok = false;
+            if backup_same_shift_closed {
+                let (base_multi_raw, continuation_shift_id): (String, i64) = transaction
+                    .query_row(
+                        "SELECT CAST(COALESCE(izinkan_multi_sesi, 0) AS TEXT), COALESCE(shift_lanjutan_id, 0) FROM tbl_shift WHERE id_shift = ?;",
+                        params![employee.shift_id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(|_| CommandError::internal())?
+                    .unwrap_or_else(|| ("0".to_owned(), 0));
+                let asal_selesai = KeadaanSesiAsal {
+                    id_shift: employee.shift_id,
+                    multi_sesi: matches!(
+                        base_multi_raw.as_str(),
+                        "1" | "true" | "TRUE" | "True"
+                    ),
+                    shift_lanjutan_id: continuation_shift_id,
+                    lengkap: true,
+                    dimulai: true,
+                    jendela_cocok: normal_cocok_masuk,
+                };
+                if asal_selesai.multi_sesi {
+                    let mut stmt = transaction
+                        .prepare("SELECT id_shift FROM tbl_shift WHERE id_shift != ? ORDER BY id_shift ASC;")
+                        .map_err(|_| CommandError::internal())?;
+                    let semua_shift_lain = stmt
+                        .query_map(params![employee.shift_id], |row| row.get::<_, i64>(0))
+                        .map_err(|_| CommandError::internal())?
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| CommandError::internal())?;
+                    drop(stmt);
+                    let mut kandidat_lanjutan = Vec::new();
+                    for c_id in kandidat_shift_sesi(&asal_selesai, &semua_shift_lain) {
+                        if let Ok(Some(cand_shift)) = load_shift(&transaction, c_id) {
+                            kandidat_lanjutan.push(KandidatSesi {
+                                id_shift: c_id,
+                                fleksibel: cand_shift.policy.kind == ShiftKind::Flexible,
+                                jendela_cocok: is_check_in_window_matched(
+                                    &moment.time,
+                                    &cand_shift,
+                                ),
+                            });
+                        }
+                    }
+                    ada_shift_lanjutan_cocok =
+                        pilih_shift_sesi(&asal_selesai, &kandidat_lanjutan) != employee.shift_id;
+                }
+            }
+
+            let keadaan_normal = KeadaanNormalUntukBackup {
+                selesai: normal_selesai,
+                ada_shift_lanjutan_cocok,
+                cocok_masuk: normal_cocok_masuk,
+                cocok_pulang_tanpa_masuk: normal_cocok_pulang,
+                jarak_masuk_menit: normal_jarak_masuk,
+            };
+            if let Some(chosen_idx) =
+                pilih_sesi_backup_atau_normal(&keadaan_normal, &kandidat_backup)
+            {
+                selected_backup = replacement_backups.get(chosen_idx).copied();
+            }
+        }
+
+        if let Some(backup) = selected_backup {
+            (
+                Session {
+                    mode: "PENGGANTI",
+                    shift_id: backup.shift_id,
+                    backup_id: backup.id.clone(),
+                    original_employee_id: backup.original_id.clone(),
+                    task_date: backup.task_date.clone(),
+                },
+                backup.shift.clone().or(base_shift),
+            )
         } else {
             let holiday: Option<(String, String)> = transaction
                 .query_row(
@@ -1796,7 +2034,7 @@ fn submit_internal(
                 employee.id,
                 employee.shift_id
             );
-            let (base_started, base_completed): (bool, bool) = transaction
+            let (base_started_raw, base_completed_raw): (bool, bool) = transaction
                 .query_row(
                     "SELECT COALESCE(jam_masuk, '') <> '', COALESCE(jam_masuk, '') <> '' AND COALESCE(jam_pulang, '') <> '' FROM absensi_harian WHERE id_sesi = ? LIMIT 1;",
                     params![base_session_id],
@@ -1805,6 +2043,8 @@ fn submit_internal(
                 .optional()
                 .map_err(|_| CommandError::internal())?
                 .unwrap_or((false, false));
+            let base_started = base_started_raw || backup_same_shift_closed;
+            let base_completed = base_completed_raw || backup_same_shift_closed;
 
             // Flag multi-sesi dan shift lanjutan dibaca dari shift ASAL
             // karyawan, sesuai label form Shift. Sesi lanjutan berlaku hari itu
@@ -4053,6 +4293,160 @@ mod tests {
                 "2026-08-12".into()
             )
         );
+
+        // Setelah pulang backup shift malam H-1 tercatat, scan 07:02 H+1 masuk ke shift 1 normal.
+        let masuk_normal = scan(
+            &state,
+            "K002",
+            "TOKEN-002",
+            moment("2026-08-13", "07:02:00"),
+        );
+        assert_eq!(masuk_normal["sukses"], true, "{masuk_normal}");
+        assert_eq!(masuk_normal["jenisScan"], "Masuk");
+        assert_eq!(masuk_normal["modeTugas"], "NORMAL");
+        assert_eq!(masuk_normal["shiftEfektif"], 1);
+        assert_eq!(masuk_normal["idSesi"], "NORMAL-20260813-K002-1");
+    }
+
+    #[test]
+    fn replacement_can_continue_between_backup_and_normal_shift_both_directions() {
+        let (_directory, state) = fixture();
+        let connection = storage::database(&state.data_dir).expect("local database");
+        connection
+            .execute_batch(
+                r#"
+        INSERT INTO tbl_shift (
+          id_shift, kode_shift, nama_shift, jam_masuk, jam_pulang,
+          awal_absen_menit, batas_masuk_menit, toleransi_masuk_menit,
+          jam_kerja_normal_menit, istirahat_menit, batas_pulang_menit,
+          offset_istirahat_mulai, buffer_shift_malam_menit, izinkan_multi_sesi
+        ) VALUES (2, 2, 'Shift Siang', '15:00', '23:00', 60, 15, 30,
+                  420, 60, 120, 240, 120, 0);
+
+        INSERT INTO master_data (
+          id_unik, kode_karyawan, nama, divisi, id_shift, status_aktif,
+          token_absensi, qr_code
+        ) VALUES
+          ('K002', 'K002', 'Pengganti S2', 'Dapur', 2, 'Aktif', 'TOKEN-002', 'K002|TOKEN-002'),
+          ('K003', 'K003', 'Asal S2',      'Dapur', 2, 'Aktif', 'TOKEN-003', 'K003|TOKEN-003'),
+          ('K004', 'K004', 'Pengganti S1', 'Dapur', 1, 'Aktif', 'TOKEN-004', 'K004|TOKEN-004');
+
+        INSERT INTO backup_karyawan (
+          id_backup, tanggal_tugas, id_karyawan_asal, nama_karyawan_asal,
+          divisi_asal, id_shift_asal, id_karyawan_pengganti,
+          nama_karyawan_pengganti, divisi_pengganti, id_shift_normal_pengganti,
+          id_shift_backup, status_tugas, kode_operator, waktu_input
+        ) VALUES
+          ('B-S1-BY-S2', '2026-08-12', 'K001', 'Karyawan Test', 'Dapur', 1,
+           'K002', 'Pengganti S2', 'Dapur', 2, 1, 'Aktif', 'SPD001', '2026-08-12 06:00:00'),
+          ('B-S2-BY-S1', '2026-08-12', 'K003', 'Asal S2', 'Dapur', 2,
+           'K004', 'Pengganti S1', 'Dapur', 1, 2, 'Aktif', 'SPD001', '2026-08-12 06:00:00');
+        "#,
+            )
+            .expect("seed two-way backups");
+        drop(connection);
+
+        // Arah 1: K002 (Shift 2) backup Shift 1 -> pulang 15:00 -> lanjut masuk Shift 2 15:02 -> pulang 23:00.
+        let r1 = scan(&state, "K002", "TOKEN-002", moment("2026-08-12", "07:00:00"));
+        assert_eq!(r1["sukses"], true);
+        assert_eq!(r1["modeTugas"], "PENGGANTI");
+        assert_eq!(r1["shiftEfektif"], 1);
+
+        let r2 = scan(&state, "K002", "TOKEN-002", moment("2026-08-12", "15:00:00"));
+        assert_eq!(r2["sukses"], true);
+        assert_eq!(r2["jenisScan"], "Pulang");
+        assert_eq!(r2["modeTugas"], "PENGGANTI");
+
+        let r3 = scan(&state, "K002", "TOKEN-002", moment("2026-08-12", "15:02:00"));
+        assert_eq!(r3["sukses"], true, "{r3}");
+        assert_eq!(r3["jenisScan"], "Masuk");
+        assert_eq!(r3["modeTugas"], "NORMAL");
+        assert_eq!(r3["shiftEfektif"], 2);
+        assert_eq!(r3["idSesi"], "NORMAL-20260812-K002-2");
+
+        let r4 = scan(&state, "K002", "TOKEN-002", moment("2026-08-12", "23:00:00"));
+        assert_eq!(r4["sukses"], true);
+        assert_eq!(r4["jenisScan"], "Pulang");
+        assert_eq!(r4["modeTugas"], "NORMAL");
+
+        let r5 = scan(&state, "K002", "TOKEN-002", moment("2026-08-12", "23:02:00"));
+        assert_eq!(r5["sukses"], false);
+        assert!(r5["pesan"].as_str().unwrap_or("").contains("Scan pulang sudah tercatat"));
+
+        // Arah 2: K004 (Shift 1) backup Shift 2 -> kerja Shift 1 dulu -> pulang 15:00 -> lanjut backup Shift 2 15:02 -> pulang 23:00.
+        let s1 = scan(&state, "K004", "TOKEN-004", moment("2026-08-12", "07:00:00"));
+        assert_eq!(s1["sukses"], true, "{s1}");
+        assert_eq!(s1["jenisScan"], "Masuk");
+        assert_eq!(s1["modeTugas"], "NORMAL");
+        assert_eq!(s1["shiftEfektif"], 1);
+
+        let s2 = scan(&state, "K004", "TOKEN-004", moment("2026-08-12", "15:00:00"));
+        assert_eq!(s2["sukses"], true, "{s2}");
+        assert_eq!(s2["jenisScan"], "Pulang");
+        assert_eq!(s2["modeTugas"], "NORMAL");
+        assert_eq!(s2["shiftEfektif"], 1);
+
+        let s3 = scan(&state, "K004", "TOKEN-004", moment("2026-08-12", "15:02:00"));
+        assert_eq!(s3["sukses"], true, "{s3}");
+        assert_eq!(s3["jenisScan"], "Masuk");
+        assert_eq!(s3["modeTugas"], "PENGGANTI");
+        assert_eq!(s3["shiftEfektif"], 2);
+        assert_eq!(s3["idSesi"], "B-S2-BY-S1-PENGGANTI-K004");
+
+        let s4 = scan(&state, "K004", "TOKEN-004", moment("2026-08-12", "23:00:00"));
+        assert_eq!(s4["sukses"], true, "{s4}");
+        assert_eq!(s4["jenisScan"], "Pulang");
+        assert_eq!(s4["modeTugas"], "PENGGANTI");
+        assert_eq!(s4["shiftEfektif"], 2);
+    }
+
+    #[test]
+    fn same_shift_completed_backup_rejects_rescan_without_ghost_normal_row() {
+        let (_directory, state) = fixture();
+        let connection = storage::database(&state.data_dir).expect("local database");
+        connection
+            .execute_batch(
+                r#"
+        INSERT INTO master_data (
+          id_unik, kode_karyawan, nama, divisi, id_shift, status_aktif,
+          token_absensi, qr_code
+        ) VALUES ('K002', 'K002', 'Pengganti Sama', 'Dapur', 1, 'Aktif',
+                  'TOKEN-002', 'K002|TOKEN-002');
+
+        INSERT INTO backup_karyawan (
+          id_backup, tanggal_tugas, id_karyawan_asal, nama_karyawan_asal,
+          divisi_asal, id_shift_asal, id_karyawan_pengganti,
+          nama_karyawan_pengganti, divisi_pengganti, id_shift_normal_pengganti,
+          id_shift_backup, status_tugas, kode_operator, waktu_input
+        ) VALUES ('B-SAME', '2026-08-12', 'K001', 'Karyawan Test', 'Dapur', 1,
+                  'K002', 'Pengganti Sama', 'Dapur', 1, 1, 'Aktif',
+                  'SPD001', '2026-08-12 06:00:00');
+        "#,
+            )
+            .expect("seed same-shift backup");
+        drop(connection);
+
+        assert_eq!(
+            scan(&state, "K002", "TOKEN-002", moment("2026-08-12", "07:00:00"))["modeTugas"],
+            "PENGGANTI"
+        );
+        assert_eq!(
+            scan(&state, "K002", "TOKEN-002", moment("2026-08-12", "15:00:00"))["jenisScan"],
+            "Pulang"
+        );
+        let ulang = scan(&state, "K002", "TOKEN-002", moment("2026-08-12", "15:02:00"));
+        assert_eq!(ulang["sukses"], false);
+        assert!(ulang["pesan"].as_str().unwrap_or("").contains("Scan pulang sudah tercatat"));
+
+        let connection = storage::database(&state.data_dir).expect("local database");
+        let count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM absensi_harian WHERE id_karyawan = 'K002';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("row count");
+        assert_eq!(count, 1);
     }
 
     #[test]
@@ -4147,6 +4541,57 @@ mod tests_sesi_lanjutan {
                 .collect();
             assert_eq!(
                 kandidat_shift_sesi(&asal(&kasus["asal"]), &semua),
+                harapan,
+                "{}",
+                kasus["nama"]
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests_backup_sesi {
+    use super::{
+        pilih_sesi_backup_atau_normal, KandidatBackupSesi, KeadaanNormalUntukBackup,
+    };
+    use serde_json::Value;
+
+    // Vektor kembar `backup-sesi.test.ts`.
+    const VEKTOR: &str = include_str!("../../../src/lib/validations/backup-sesi.vektor.json");
+
+    #[test]
+    fn backup_sesi_vektor() {
+        let vektor: Value = serde_json::from_str(VEKTOR).expect("vektor terbaca");
+        for kasus in vektor["kasus"].as_array().expect("kasus") {
+            let n = &kasus["normal"];
+            let normal = KeadaanNormalUntukBackup {
+                selesai: n["selesai"].as_bool().unwrap_or(false),
+                ada_shift_lanjutan_cocok: n["ada_shift_lanjutan_cocok"]
+                    .as_bool()
+                    .unwrap_or(false),
+                cocok_masuk: n["cocok_masuk"].as_bool().unwrap_or(false),
+                cocok_pulang_tanpa_masuk: n["cocok_pulang_tanpa_masuk"]
+                    .as_bool()
+                    .unwrap_or(false),
+                jarak_masuk_menit: n["jarak_masuk_menit"].as_i64().unwrap_or(720),
+            };
+            let kandidat: Vec<KandidatBackupSesi> = kasus["kandidat"]
+                .as_array()
+                .expect("kandidat")
+                .iter()
+                .map(|k| KandidatBackupSesi {
+                    selesai: k["selesai"].as_bool().unwrap_or(false),
+                    sama_shift_normal: k["sama_shift_normal"].as_bool().unwrap_or(false),
+                    cocok_masuk: k["cocok_masuk"].as_bool().unwrap_or(false),
+                    cocok_pulang_tanpa_masuk: k["cocok_pulang_tanpa_masuk"]
+                        .as_bool()
+                        .unwrap_or(false),
+                    jarak_masuk_menit: k["jarak_masuk_menit"].as_i64().unwrap_or(720),
+                })
+                .collect();
+            let harapan = kasus["hasil"].as_u64().map(|v| v as usize);
+            assert_eq!(
+                pilih_sesi_backup_atau_normal(&normal, &kandidat),
                 harapan,
                 "{}",
                 kasus["nama"]

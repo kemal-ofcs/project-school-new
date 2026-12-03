@@ -1,5 +1,10 @@
 import type { Client, Transaction } from "@libsql/client";
 import {
+  type KandidatBackupSesi,
+  type KeadaanNormalUntukBackup,
+  pilihSesiBackupAtauNormal,
+} from "@/lib/attendance/backup-sesi";
+import {
   type KandidatSesi,
   type KeadaanSesiAsal,
   kandidatShiftSesi,
@@ -418,17 +423,24 @@ async function processInTransaction(
     }
   }
 
-  const backup = await findEffectiveBackup(transaction, employee.id, waktuScan);
-  if (backup && String(backup.row.id_karyawan_asal) === employee.id) {
-    const idBackup = String(backup.row.id_backup);
+  const backupCandidates = await findActiveBackups(
+    transaction,
+    employee.id,
+    waktuScan,
+  );
+  const replacedBackup = backupCandidates.find(
+    (item) => String(item.row.id_karyawan_asal) === employee.id,
+  );
+  if (replacedBackup) {
+    const idBackup = String(replacedBackup.row.id_backup);
     return logKnownRejection(transaction, {
       waktuScan,
-      tanggalKerja: String(backup.row.tanggal_tugas),
+      tanggalKerja: String(replacedBackup.row.tanggal_tugas),
       employee,
       sumberData,
       kodeOperator,
       catatanSistem: `Karyawan asal sedang digantikan. ID Backup: ${idBackup}`,
-      pesan: `Scan ditolak: Anda sedang digantikan oleh ${backup.row.nama_karyawan_pengganti} (ID Backup: ${idBackup}).`,
+      pesan: `Scan ditolak: Anda sedang digantikan oleh ${replacedBackup.row.nama_karyawan_pengganti} (ID Backup: ${idBackup}).`,
       idReferensi: idBackup,
     });
   }
@@ -442,62 +454,154 @@ async function processInTransaction(
   };
   let shiftRow: Row | null = baseShiftRow;
 
-  if (backup) {
+  // Dahulukan penutupan sesi yang masih terbuka (baik NORMAL maupun PENGGANTI)
+  // agar shift pertama tidak menggantung Belum Pulang saat jam pergantian shift.
+  const openRes = await transaction.execute({
+    sql: `SELECT id_sesi, id_shift, tanggal, jam_masuk, mode_tugas, id_backup, id_karyawan_asal, tanggal_tugas
+          FROM absensi_harian
+          WHERE id_karyawan = ? AND jam_masuk != '' AND (jam_pulang IS NULL OR jam_pulang = '')
+            AND (sumber IS NULL OR sumber != 'Koreksi Admin')
+          ORDER BY tanggal DESC, jam_masuk DESC;`,
+    args: [employee.id],
+  });
+  let openSession: Row | undefined;
+  let openShiftRow: Row | null = null;
+  for (const candidateOpen of openRes.rows as Row[]) {
+    const openShiftId = Number(candidateOpen.id_shift);
+    const candidateShiftRow = await getShiftRow(transaction, openShiftId);
+    const expired = isCheckoutWindowExpired(
+      String(candidateOpen.tanggal),
+      waktuScan,
+      candidateShiftRow,
+    );
+    if (expired) {
+      await transaction.execute({
+        sql: `UPDATE absensi_harian
+              SET status_absen = 'Belum Pulang',
+                  keterangan = CASE WHEN keterangan IS NULL OR keterangan = '' OR keterangan = '-' THEN 'Belum Pulang' ELSE keterangan END,
+                  update_terakhir = strftime('%Y-%m-%d %H:%M:%S', 'now', '+7 hours')
+              WHERE id_sesi = ?;`,
+        args: [String(candidateOpen.id_sesi)],
+      });
+      continue;
+    }
+    openSession = candidateOpen;
+    openShiftRow = candidateShiftRow;
+    break;
+  }
+
+  if (openSession) {
     session = {
-      modeTugas: "PENGGANTI",
-      shiftEfektif: Number(backup.row.id_shift_backup),
-      idBackup: String(backup.row.id_backup),
-      idKaryawanAsal: String(backup.row.id_karyawan_asal),
-      tanggalTugas: String(backup.row.tanggal_tugas),
+      modeTugas: (openSession.mode_tugas as "NORMAL" | "PENGGANTI") || "NORMAL",
+      shiftEfektif: Number(openSession.id_shift),
+      idBackup: String(openSession.id_backup || ""),
+      idKaryawanAsal: String(openSession.id_karyawan_asal || ""),
+      tanggalTugas: String(
+        openSession.tanggal_tugas || openSession.tanggal || "",
+      ),
     };
-    shiftRow = backup.shiftRow ?? baseShiftRow;
+    shiftRow = openShiftRow;
   } else {
-    const openRes = await transaction.execute({
-      sql: `SELECT id_sesi, id_shift, tanggal, jam_masuk, mode_tugas, id_backup, id_karyawan_asal, tanggal_tugas
-            FROM absensi_harian
-            WHERE id_karyawan = ? AND jam_masuk != '' AND (jam_pulang IS NULL OR jam_pulang = '')
-              AND (sumber IS NULL OR sumber != 'Koreksi Admin')
-            ORDER BY tanggal DESC LIMIT 1;`,
-      args: [employee.id],
-    });
-    let openSession = openRes.rows[0] as Row | undefined;
+    const replacementBackups = backupCandidates.filter(
+      (item) =>
+        String(item.row.id_karyawan_pengganti) === employee.id &&
+        String(item.row.id_karyawan_asal) !== employee.id,
+    );
+    let selectedBackup: BackupContext | null = null;
+    let backupShiftSamaSelesai = false;
 
-    if (openSession) {
-      const openShiftId = Number(openSession.id_shift);
-      const openShiftRow = await getShiftRow(transaction, openShiftId);
-      const expired = isCheckoutWindowExpired(
-        String(openSession.tanggal),
-        waktuScan,
-        openShiftRow,
-      );
+    if (replacementBackups.length > 0) {
+      const baseDate = safeWorkDate(waktuScan, baseShiftRow);
+      const baseIdSesi = `NORMAL-${baseDate.replaceAll("-", "")}-${employee.id}-${employee.idShift}`;
+      const baseAttendance = await loadSessionStatus(transaction, baseIdSesi);
+      const normalWindow = evaluateShiftWindow(waktuScan, baseShiftRow);
 
-      if (expired) {
-        // Auto-seal expired session as Belum Pulang
-        await transaction.execute({
-          sql: `UPDATE absensi_harian
-                SET status_absen = 'Belum Pulang',
-                    keterangan = CASE WHEN keterangan IS NULL OR keterangan = '' OR keterangan = '-' THEN 'Belum Pulang' ELSE keterangan END,
-                    update_terakhir = strftime('%Y-%m-%d %H:%M:%S', 'now', '+7 hours')
-                WHERE id_sesi = ?;`,
-          args: [String(openSession.id_sesi)],
+      const kandidatBackup: KandidatBackupSesi[] = [];
+      for (const item of replacementBackups) {
+        const backupSessionId = `${item.row.id_backup}-PENGGANTI-${employee.id}`;
+        const backupAttendance = await loadSessionStatus(
+          transaction,
+          backupSessionId,
+        );
+        const backupWindow = evaluateShiftWindow(waktuScan, item.shiftRow);
+        const samaShiftNormal =
+          Number(item.row.id_shift_backup) === employee.idShift;
+        if (backupAttendance.selesai && samaShiftNormal) {
+          backupShiftSamaSelesai = true;
+        }
+        kandidatBackup.push({
+          selesai: backupAttendance.selesai,
+          sama_shift_normal: samaShiftNormal,
+          cocok_masuk: backupWindow.cocokMasuk,
+          cocok_pulang_tanpa_masuk: backupWindow.cocokPulangTanpaMasuk,
+          jarak_masuk_menit: backupWindow.jarakMasukMenit,
         });
-        openSession = undefined;
-      } else {
-        session = {
-          modeTugas:
-            (openSession.mode_tugas as "NORMAL" | "PENGGANTI") || "NORMAL",
-          shiftEfektif: openShiftId,
-          idBackup: String(openSession.id_backup || ""),
-          idKaryawanAsal: String(openSession.id_karyawan_asal || ""),
-          tanggalTugas: String(
-            openSession.tanggal_tugas || openSession.tanggal || "",
-          ),
+      }
+
+      let adaShiftLanjutanCocok = false;
+      if (backupShiftSamaSelesai) {
+        const multiSesiRaw = String(
+          baseShiftRow?.izinkan_multi_sesi ?? "0",
+        ).trim();
+        const asalSelesai: KeadaanSesiAsal = {
+          id_shift: employee.idShift,
+          multi_sesi: ["1", "true", "TRUE", "True"].includes(multiSesiRaw),
+          shift_lanjutan_id: Number(baseShiftRow?.shift_lanjutan_id ?? 0) || 0,
+          lengkap: true,
+          dimulai: true,
+          jendela_cocok: normalWindow.cocokMasuk,
         };
-        shiftRow = openShiftRow;
+        if (asalSelesai.multi_sesi) {
+          const semuaShiftLain = (
+            await transaction.execute({
+              sql: "SELECT id_shift FROM tbl_shift WHERE id_shift != ? ORDER BY id_shift ASC;",
+              args: [employee.idShift],
+            })
+          ).rows.map((row) => Number(row.id_shift));
+          const kandidatLanjutan: KandidatSesi[] = [];
+          for (const idKandidat of kandidatShiftSesi(
+            asalSelesai,
+            semuaShiftLain,
+          )) {
+            const row = await getShiftRow(transaction, idKandidat);
+            if (!row) continue;
+            kandidatLanjutan.push({
+              id_shift: idKandidat,
+              fleksibel: mapShiftPolicy(row).kind === "flexible",
+              jendela_cocok: isCheckInWindowMatch(waktuScan, row),
+            });
+          }
+          adaShiftLanjutanCocok =
+            pilihShiftSesi(asalSelesai, kandidatLanjutan) !== employee.idShift;
+        }
+      }
+
+      const keadaanNormal: KeadaanNormalUntukBackup = {
+        selesai: baseAttendance.selesai,
+        ada_shift_lanjutan_cocok: adaShiftLanjutanCocok,
+        cocok_masuk: normalWindow.cocokMasuk,
+        cocok_pulang_tanpa_masuk: normalWindow.cocokPulangTanpaMasuk,
+        jarak_masuk_menit: normalWindow.jarakMasukMenit,
+      };
+      const chosenIdx = pilihSesiBackupAtauNormal(
+        keadaanNormal,
+        kandidatBackup,
+      );
+      if (chosenIdx !== null) {
+        selectedBackup = replacementBackups[chosenIdx] ?? null;
       }
     }
 
-    if (!openSession) {
+    if (selectedBackup) {
+      session = {
+        modeTugas: "PENGGANTI",
+        shiftEfektif: Number(selectedBackup.row.id_shift_backup),
+        idBackup: String(selectedBackup.row.id_backup),
+        idKaryawanAsal: String(selectedBackup.row.id_karyawan_asal),
+        tanggalTugas: String(selectedBackup.row.tanggal_tugas),
+      };
+      shiftRow = selectedBackup.shiftRow ?? baseShiftRow;
+    } else {
       const holidayRes = await transaction.execute({
         sql: "SELECT nama_libur, jenis_libur FROM tbl_hari_libur WHERE tanggal = ? AND status_aktif = 1 LIMIT 1;",
         args: [tanggalLogAwal],
@@ -579,9 +683,12 @@ async function processInTransaction(
         sql: "SELECT jam_masuk, jam_pulang FROM absensi_harian WHERE id_sesi = ? LIMIT 1;",
         args: [baseIdSesi],
       });
-      const baseDimulai = Boolean(baseSessionRes.rows[0]?.jam_masuk);
+      const baseDimulai =
+        Boolean(baseSessionRes.rows[0]?.jam_masuk) || backupShiftSamaSelesai;
       const baseCompleted =
-        baseDimulai && Boolean(baseSessionRes.rows[0]?.jam_pulang);
+        (Boolean(baseSessionRes.rows[0]?.jam_masuk) &&
+          Boolean(baseSessionRes.rows[0]?.jam_pulang)) ||
+        backupShiftSamaSelesai;
 
       // Flag multi-sesi dan shift lanjutan dibaca dari shift ASAL karyawan,
       // dan sesi lanjutan berlaku hari itu saja: shift tetap di `master_data`
@@ -941,11 +1048,78 @@ function isCheckoutWindowExpired(
   return currentMinuteOnTimeline > batasAkhirPulang;
 }
 
-async function findEffectiveBackup(
+async function loadSessionStatus(
+  transaction: Transaction,
+  idSesi: string,
+): Promise<{ selesai: boolean }> {
+  const res = await transaction.execute({
+    sql: "SELECT jam_masuk, jam_pulang, sumber, status_kehadiran FROM absensi_harian WHERE id_sesi = ? LIMIT 1;",
+    args: [idSesi],
+  });
+  const row = res.rows[0] as Row | undefined;
+  if (!row) return { selesai: false };
+  const hasMasuk = String(row.jam_masuk ?? "").trim() !== "";
+  const hasPulang = String(row.jam_pulang ?? "").trim() !== "";
+  const koreksiNonHadir =
+    String(row.sumber ?? "") === "Koreksi Admin" &&
+    String(row.status_kehadiran ?? "") !== "Hadir";
+  return { selesai: hasPulang || hasMasuk || koreksiNonHadir };
+}
+
+function evaluateShiftWindow(
+  waktuScan: Date,
+  shiftRow: Row | null,
+): {
+  cocokMasuk: boolean;
+  cocokPulangTanpaMasuk: boolean;
+  jarakMasukMenit: number;
+} {
+  if (!shiftRow) {
+    return {
+      cocokMasuk: false,
+      cocokPulangTanpaMasuk: false,
+      jarakMasukMenit: 720,
+    };
+  }
+  try {
+    const policy = mapShiftPolicy(shiftRow);
+    const keputusan = putuskanScanWaktu({
+      waktuScan,
+      shift: policy,
+      riwayat: {},
+      batasMultiScanMenit: 0,
+    });
+    const cocokMasuk =
+      keputusan.boleh && keputusan.alasan !== "CHECKOUT_WITHOUT_ENTRY";
+    const cocokPulangTanpaMasuk =
+      keputusan.boleh && keputusan.alasan === "CHECKOUT_WITHOUT_ENTRY";
+    if (policy.kind === "flexible") {
+      return { cocokMasuk, cocokPulangTanpaMasuk, jarakMasukMenit: 0 };
+    }
+    const scanParts = formatJamOperasional(waktuScan).split(":");
+    const scanMin = Number(scanParts[0] || 0) * 60 + Number(scanParts[1] || 0);
+    const inParts = policy.jamMasuk.split(":");
+    const shiftIn = Number(inParts[0] || 0) * 60 + Number(inParts[1] || 0);
+    const diff = Math.abs(scanMin - shiftIn);
+    return {
+      cocokMasuk,
+      cocokPulangTanpaMasuk,
+      jarakMasukMenit: Math.min(diff, 1440 - diff),
+    };
+  } catch {
+    return {
+      cocokMasuk: false,
+      cocokPulangTanpaMasuk: false,
+      jarakMasukMenit: 720,
+    };
+  }
+}
+
+async function findActiveBackups(
   transaction: Transaction,
   employeeId: string,
   waktuScan: Date,
-): Promise<BackupContext | null> {
+): Promise<BackupContext[]> {
   const calendarDate = formatTanggalOperasional(waktuScan);
   const previousDate = addDays(calendarDate, -1);
   const result = await transaction.execute({
@@ -957,6 +1131,7 @@ async function findEffectiveBackup(
     args: [calendarDate, previousDate, employeeId, employeeId],
   });
 
+  const matched: BackupContext[] = [];
   for (const candidate of result.rows as Row[]) {
     const shiftRow = await getShiftRow(
       transaction,
@@ -965,7 +1140,7 @@ async function findEffectiveBackup(
 
     if (!shiftRow) {
       if (String(candidate.tanggal_tugas) === calendarDate) {
-        return { row: candidate, shiftRow: null };
+        matched.push({ row: candidate, shiftRow: null });
       }
       continue;
     }
@@ -974,47 +1149,27 @@ async function findEffectiveBackup(
       try {
         const date = tentukanTanggalKerja(waktuScan, mapShiftPolicy(shiftRow));
         if (date === String(candidate.tanggal_tugas)) {
-          return { row: candidate, shiftRow };
+          matched.push({ row: candidate, shiftRow });
         }
       } catch {
         if (String(candidate.tanggal_tugas) === calendarDate) {
-          return { row: candidate, shiftRow };
+          matched.push({ row: candidate, shiftRow });
         }
       }
       continue;
     }
 
-    // Employee is replacement (pengganti)
-    const backupSessionId = `${candidate.id_backup}-PENGGANTI-${employeeId}`;
-    const openRes = await transaction.execute({
-      sql: "SELECT 1 FROM absensi_harian WHERE id_sesi = ? AND jam_masuk != '' AND (jam_pulang IS NULL OR jam_pulang = '') LIMIT 1;",
-      args: [backupSessionId],
-    });
-    if (openRes.rows.length > 0) {
-      if (
-        !isCheckoutWindowExpired(
-          String(candidate.tanggal_tugas),
-          waktuScan,
-          shiftRow,
-        )
-      ) {
-        return { row: candidate, shiftRow };
-      }
-    }
-
     try {
       const date = tentukanTanggalKerja(waktuScan, mapShiftPolicy(shiftRow));
       if (date === String(candidate.tanggal_tugas)) {
-        return { row: candidate, shiftRow };
+        matched.push({ row: candidate, shiftRow });
       }
     } catch {
-      // Kandidat backup yang barisnya cacat dilewati, bukan menggagalkan
-      // pencarian. Absensi tetap harus bisa diproses meski satu baris
-      // penugasan pengganti tidak terbaca.
+      // Kandidat backup yang barisnya cacat dilewati agar absensi tetap jalan.
     }
   }
 
-  return null;
+  return matched;
 }
 
 async function getScanHistory(

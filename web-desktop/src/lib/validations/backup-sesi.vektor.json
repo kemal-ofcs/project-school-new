@@ -1,0 +1,304 @@
+{
+  "catatan": "Vektor kembar pilihSesiBackupAtauNormal (TS) dan pilih_sesi_backup_atau_normal (Rust).",
+  "kasus": [
+    {
+      "nama": "tanpa kandidat backup selalu jatuh ke normal",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": true,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 0
+      },
+      "kandidat": [],
+      "hasil": null
+    },
+    {
+      "nama": "normal shift 2 backup shift 1: jam 07:00 masuk backup shift 1",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 480
+      },
+      "kandidat": [
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": true,
+          "cocok_pulang_tanpa_masuk": false,
+          "jarak_masuk_menit": 0
+        }
+      ],
+      "hasil": 0
+    },
+    {
+      "nama": "normal shift 2 backup shift 1: setelah backup pulang jam 15:02 lanjut masuk normal shift 2",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": true,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 2
+      },
+      "kandidat": [
+        {
+          "selesai": true,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": true,
+          "jarak_masuk_menit": 482
+        }
+      ],
+      "hasil": null
+    },
+    {
+      "nama": "normal shift 1 backup shift 2: jam 07:00 masuk normal shift 1 dulu",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": true,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 0
+      },
+      "kandidat": [
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": false,
+          "jarak_masuk_menit": 480
+        }
+      ],
+      "hasil": null
+    },
+    {
+      "nama": "normal shift 1 backup shift 2: setelah normal pulang jam 15:02 lanjut masuk backup shift 2",
+      "normal": {
+        "selesai": true,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": true,
+        "jarak_masuk_menit": 482
+      },
+      "kandidat": [
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": true,
+          "cocok_pulang_tanpa_masuk": false,
+          "jarak_masuk_menit": 2
+        }
+      ],
+      "hasil": 0
+    },
+    {
+      "nama": "normal shift 1 backup shift 2: langsung datang jam 15:00 tanpa masuk normal",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": true,
+        "jarak_masuk_menit": 480
+      },
+      "kandidat": [
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": true,
+          "cocok_pulang_tanpa_masuk": false,
+          "jarak_masuk_menit": 0
+        }
+      ],
+      "hasil": 0
+    },
+    {
+      "nama": "backup shift malam lupa masuk lalu scan pulang 07:00 H+1 tetap mengarah ke backup",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": true,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 0
+      },
+      "kandidat": [
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": true,
+          "jarak_masuk_menit": 480
+        }
+      ],
+      "hasil": 0
+    },
+    {
+      "nama": "dua kandidat backup (hari ini shift 2 + kemarin shift malam): jam 07:00 pilih shift malam",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": true,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 0
+      },
+      "kandidat": [
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": false,
+          "jarak_masuk_menit": 480
+        },
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": true,
+          "jarak_masuk_menit": 480
+        }
+      ],
+      "hasil": 1
+    },
+    {
+      "nama": "shift sama sudah pulang dan tanpa multi-sesi tetap kembali ke backup agar ditolak aman",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": true,
+        "jarak_masuk_menit": 482
+      },
+      "kandidat": [
+        {
+          "selesai": true,
+          "sama_shift_normal": true,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": true,
+          "jarak_masuk_menit": 482
+        }
+      ],
+      "hasil": 0
+    },
+    {
+      "nama": "shift sama sudah pulang dengan multi-sesi cocok shift lanjutan jatuh ke normal",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": true,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": true,
+        "jarak_masuk_menit": 482
+      },
+      "kandidat": [
+        {
+          "selesai": true,
+          "sama_shift_normal": true,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": true,
+          "jarak_masuk_menit": 482
+        }
+      ],
+      "hasil": null
+    },
+    {
+      "nama": "shift berbeda jam pulang sama: selesai pulang backup lalu tap ulang tidak bikin pulang hantu di normal",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": true,
+        "jarak_masuk_menit": 482
+      },
+      "kandidat": [
+        {
+          "selesai": true,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": true,
+          "jarak_masuk_menit": 482
+        }
+      ],
+      "hasil": 0
+    },
+    {
+      "nama": "normal sudah pulang cepat lalu terlalu awal untuk backup: pilih backup agar pesan akurat",
+      "normal": {
+        "selesai": true,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 270
+      },
+      "kandidat": [
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": false,
+          "jarak_masuk_menit": 210
+        }
+      ],
+      "hasil": 0
+    },
+    {
+      "nama": "keduanya belum mulai dan di luar jendela: terlambat di normal shift 1 (07:45) tetap ke normal",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 45
+      },
+      "kandidat": [
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": false,
+          "jarak_masuk_menit": 435
+        }
+      ],
+      "hasil": null
+    },
+    {
+      "nama": "keduanya belum mulai dan di luar jendela: terlambat di backup shift 1 (07:45) tetap ke backup",
+      "normal": {
+        "selesai": false,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 435
+      },
+      "kandidat": [
+        {
+          "selesai": false,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": false,
+          "jarak_masuk_menit": 45
+        }
+      ],
+      "hasil": 0
+    },
+    {
+      "nama": "kedua sesi (backup dan normal) sudah selesai jatuh ke normal untuk penolakan sudah pulang",
+      "normal": {
+        "selesai": true,
+        "ada_shift_lanjutan_cocok": false,
+        "cocok_masuk": false,
+        "cocok_pulang_tanpa_masuk": false,
+        "jarak_masuk_menit": 482
+      },
+      "kandidat": [
+        {
+          "selesai": true,
+          "sama_shift_normal": false,
+          "cocok_masuk": false,
+          "cocok_pulang_tanpa_masuk": true,
+          "jarak_masuk_menit": 482
+        }
+      ],
+      "hasil": null
+    }
+  ]
+}

@@ -593,6 +593,208 @@ describe("guard dan konsistensi integrasi Web", () => {
     });
   });
 
+  test("pengganti shift 2 yang mem-backup shift 1 bisa lanjut masuk shift 2 setelah pulang backup", async () => {
+    await insertEmployee({
+      id: "EMP_SHIFT1",
+      code: "KW_S1",
+      token: "TOKEN-S1",
+      shift: 1,
+      name: "Karyawan Shift 1",
+    });
+    await insertEmployee({
+      id: "EMP_SHIFT2",
+      code: "KW_S2",
+      token: "TOKEN-S2",
+      shift: 2,
+      name: "Karyawan Shift 2",
+    });
+    await client.execute({
+      sql: `INSERT INTO backup_karyawan (
+              id_backup, tanggal_tugas, id_karyawan_asal, nama_karyawan_asal,
+              divisi_asal, id_shift_asal, id_karyawan_pengganti,
+              nama_karyawan_pengganti, divisi_pengganti,
+              id_shift_normal_pengganti, id_shift_backup, alasan_backup,
+              status_tugas, kode_operator, waktu_input
+            ) VALUES (
+              'BKP-S1-TO-S2', '2026-08-12', 'EMP_SHIFT1', 'Karyawan Shift 1',
+              'Produksi', 1, 'EMP_SHIFT2', 'Karyawan Shift 2', 'Produksi', 2, 1,
+              'Backup shift pagi', 'Aktif', 'OP_WEB', '2026-08-12 06:00:00'
+            );`,
+      args: [],
+    });
+
+    const scanB = (time: string) =>
+      scanAt(jakarta("2026-08-12", time), { qrText: "EMP_SHIFT2|TOKEN-S2" });
+
+    const inBackup = await scanB("07:00");
+    expect(inBackup).toMatchObject({
+      sukses: true,
+      jenisScan: "Masuk",
+      modeTugas: "PENGGANTI",
+      shiftEfektif: 1,
+      idSesi: "BKP-S1-TO-S2-PENGGANTI-EMP_SHIFT2",
+    });
+
+    const outBackup = await scanB("15:00");
+    expect(outBackup).toMatchObject({
+      sukses: true,
+      jenisScan: "Pulang",
+      modeTugas: "PENGGANTI",
+      shiftEfektif: 1,
+      idSesi: "BKP-S1-TO-S2-PENGGANTI-EMP_SHIFT2",
+    });
+
+    const inNormal = await scanB("15:02");
+    expect(inNormal).toMatchObject({
+      sukses: true,
+      jenisScan: "Masuk",
+      modeTugas: "NORMAL",
+      shiftEfektif: 2,
+      idSesi: "NORMAL-20260812-EMP_SHIFT2-2",
+    });
+
+    const outNormal = await scanB("23:00");
+    expect(outNormal).toMatchObject({
+      sukses: true,
+      jenisScan: "Pulang",
+      modeTugas: "NORMAL",
+      shiftEfektif: 2,
+      idSesi: "NORMAL-20260812-EMP_SHIFT2-2",
+    });
+
+    const afterDone = await scanB("23:02");
+    expect(afterDone.sukses).toBe(false);
+    expect(afterDone.pesan).toContain("Scan pulang sudah tercatat");
+
+    const rows = await client.execute({
+      sql: "SELECT id_sesi, mode_tugas, id_shift, status_absen FROM absensi_harian WHERE id_karyawan = 'EMP_SHIFT2' ORDER BY id_shift ASC;",
+      args: [],
+    });
+    expect(rows.rows).toHaveLength(2);
+    expect(rows.rows[0]).toMatchObject({
+      mode_tugas: "PENGGANTI",
+      id_shift: 1,
+      status_absen: "Lengkap",
+    });
+    expect(rows.rows[1]).toMatchObject({
+      mode_tugas: "NORMAL",
+      id_shift: 2,
+      status_absen: "Lengkap",
+    });
+  });
+
+  test("karyawan shift 1 yang mem-backup shift 2 bisa jalani shift 1 dulu lalu lanjut backup shift 2", async () => {
+    await insertEmployee({
+      id: "EMP_ASAL_S2",
+      code: "KW_AS2",
+      token: "TOKEN-AS2",
+      shift: 2,
+      name: "Karyawan Asal S2",
+    });
+    await client.execute({
+      sql: `INSERT INTO backup_karyawan (
+              id_backup, tanggal_tugas, id_karyawan_asal, nama_karyawan_asal,
+              divisi_asal, id_shift_asal, id_karyawan_pengganti,
+              nama_karyawan_pengganti, divisi_pengganti,
+              id_shift_normal_pengganti, id_shift_backup, alasan_backup,
+              status_tugas, kode_operator, waktu_input
+            ) VALUES (
+              'BKP-S2-BY-S1', '2026-08-12', 'EMP_ASAL_S2', 'Karyawan Asal S2',
+              'Produksi', 2, ?, 'Karyawan Web', 'Produksi', 1, 2,
+              'Backup shift siang', 'Aktif', 'OP_WEB', '2026-08-12 06:00:00'
+            );`,
+      args: [EMPLOYEE.id],
+    });
+
+    const inNormal = await scanAt(jakarta("2026-08-12", "07:00"));
+    expect(inNormal).toMatchObject({
+      sukses: true,
+      jenisScan: "Masuk",
+      modeTugas: "NORMAL",
+      shiftEfektif: 1,
+      idSesi: `NORMAL-20260812-${EMPLOYEE.id}-1`,
+    });
+
+    const outNormal = await scanAt(jakarta("2026-08-12", "15:00"));
+    expect(outNormal).toMatchObject({
+      sukses: true,
+      jenisScan: "Pulang",
+      modeTugas: "NORMAL",
+      shiftEfektif: 1,
+      idSesi: `NORMAL-20260812-${EMPLOYEE.id}-1`,
+    });
+
+    const inBackup = await scanAt(jakarta("2026-08-12", "15:02"));
+    expect(inBackup).toMatchObject({
+      sukses: true,
+      jenisScan: "Masuk",
+      modeTugas: "PENGGANTI",
+      shiftEfektif: 2,
+      idSesi: `BKP-S2-BY-S1-PENGGANTI-${EMPLOYEE.id}`,
+    });
+
+    const outBackup = await scanAt(jakarta("2026-08-12", "23:00"));
+    expect(outBackup).toMatchObject({
+      sukses: true,
+      jenisScan: "Pulang",
+      modeTugas: "PENGGANTI",
+      shiftEfektif: 2,
+      idSesi: `BKP-S2-BY-S1-PENGGANTI-${EMPLOYEE.id}`,
+    });
+
+    const rows = await client.execute({
+      sql: "SELECT mode_tugas, id_shift, status_absen FROM absensi_harian WHERE id_karyawan = ? ORDER BY id_shift ASC;",
+      args: [EMPLOYEE.id],
+    });
+    expect(rows.rows).toHaveLength(2);
+    expect(rows.rows[0]).toMatchObject({
+      mode_tugas: "NORMAL",
+      id_shift: 1,
+      status_absen: "Lengkap",
+    });
+    expect(rows.rows[1]).toMatchObject({
+      mode_tugas: "PENGGANTI",
+      id_shift: 2,
+      status_absen: "Lengkap",
+    });
+  });
+
+  test("backup shift sama yang sudah pulang menolak scan ulang tanpa membuat baris normal hantu", async () => {
+    await insertEmployee({
+      id: "EMP_ASAL_S1",
+      code: "KW_AS1",
+      token: "TOKEN-AS1",
+      shift: 1,
+      name: "Karyawan Asal S1",
+    });
+    await client.execute({
+      sql: `INSERT INTO backup_karyawan (
+              id_backup, tanggal_tugas, id_karyawan_asal, nama_karyawan_asal,
+              divisi_asal, id_shift_asal, id_karyawan_pengganti,
+              nama_karyawan_pengganti, divisi_pengganti,
+              id_shift_normal_pengganti, id_shift_backup, alasan_backup,
+              status_tugas, kode_operator, waktu_input
+            ) VALUES (
+              'BKP-SAME-S1', '2026-08-12', 'EMP_ASAL_S1', 'Karyawan Asal S1',
+              'Produksi', 1, ?, 'Karyawan Web', 'Produksi', 1, 1,
+              'Backup shift sama', 'Aktif', 'OP_WEB', '2026-08-12 06:00:00'
+            );`,
+      args: [EMPLOYEE.id],
+    });
+
+    expect((await scanAt(jakarta("2026-08-12", "07:00"))).modeTugas).toBe(
+      "PENGGANTI",
+    );
+    expect((await scanAt(jakarta("2026-08-12", "15:00"))).jenisScan).toBe(
+      "Pulang",
+    );
+
+    const ulang = await scanAt(jakarta("2026-08-12", "15:02"));
+    expect(ulang.sukses).toBe(false);
+    expect(ulang.pesan).toContain("Scan pulang sudah tercatat");
+    expect(await tableCount("absensi_harian")).toBe(1);
+  });
+
   test("kegagalan ABSENSI_HARIAN menggulung balik LOG_SCAN", async () => {
     await client.execute(`
       CREATE TRIGGER test_fail_attendance
