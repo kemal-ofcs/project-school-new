@@ -23,6 +23,7 @@ import { JenisPengajuanOrganisasi } from "@/components/kepegawaian/JenisPengajua
 import { JenisReimburseOrganisasi } from "@/components/kepegawaian/JenisReimburseOrganisasi";
 import { OrganisasiTugasKontrak } from "@/components/kepegawaian/OrganisasiTugasKontrak";
 import { PengaturanSurat } from "@/components/kepegawaian/PengaturanSurat";
+import { cetakBanyakPenilaian } from "@/components/kepegawaian/PenilaianKinerja";
 import { PerluPerhatianCard } from "@/components/kepegawaian/PerluPerhatianCard";
 import { RincianPegawai } from "@/components/kepegawaian/RincianPegawai";
 import { TabBebanMengajar } from "@/components/kepegawaian/TabBebanMengajar";
@@ -114,6 +115,7 @@ export default function KepegawaianPage() {
   const [pesan, setPesan] = useState<string | null>(null);
   const [awalKeluar, setAwalKeluar] = useState<AwalKeluar | null>(null);
   const awalTerpakai = useCallback(() => setAwalKeluar(null), []);
+  const bersihGalat = useCallback(() => setGalat(null), []);
   const bolehAkses = canAccessArea(user, "kepegawaian");
 
   const muat = useCallback(async () => {
@@ -275,6 +277,7 @@ export default function KepegawaianPage() {
             bolehLihat={hasPermission(user, "hr.performance.view")}
             onPesan={setPesan}
             onGalat={setGalat}
+            onBersihGalat={bersihGalat}
           />
         ) : (
           <TabOrganisasi
@@ -495,6 +498,13 @@ function TabDaftar({
             setRincian(null);
             setCetak(permintaan);
           }}
+          onCetakKinerja={(ids) => {
+            setRincian(null);
+            void cetakBanyakPenilaian(ids).catch((error) =>
+              onGalat(pesanGalat(error)),
+            );
+          }}
+          onPesan={onPesan}
           onMulaiKeluar={
             hasPermission(user, "hr.offboard.manage")
               ? (idSp) => {

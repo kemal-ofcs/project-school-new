@@ -9,6 +9,10 @@ import {
   useState,
 } from "react";
 import { Modal } from "@/components/ui/Modal";
+import {
+  salinIsianManualDari,
+  unduhExcelKinerja,
+} from "@/lib/client/kinerja-excel";
 import { getDaftarTahunAjaran } from "@/lib/gateways/academic";
 import {
   muatDaftarKinerja,
@@ -20,17 +24,21 @@ import {
 } from "@/lib/gateways/hris";
 import { syncNow } from "@/lib/gateways/sync-status";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
+import type { SetupSurat } from "@/lib/validations/hr-beban";
 import {
   type BarisNilai,
+  type BelumDinilai,
   type DaftarKinerja,
   formatNilai,
   JENIS_PERIODE,
   type JenisKeputusan,
   type JenisPeriode,
+  type KelompokKinerja,
   kalimatRincian,
   nilaiAkhir,
   PERIODE_RENTANG,
   PESAN_OTOMATIS_BERUBAH,
+  type PenilaianDaftar,
   type RincianKinerja,
   type RiwayatKinerja,
   type SatuanMengajar,
@@ -56,7 +64,12 @@ import {
   TOMBOL,
   TOMBOL_UTAMA,
 } from "./gaya";
-import { cetakSurat, lembarKinerja, tanggalWibDari } from "./suratKepegawaian";
+import {
+  cetakSurat,
+  lembarKinerja,
+  lembarKinerjaBanyak,
+  tanggalWibDari,
+} from "./suratKepegawaian";
 
 /**
  * Alur penilaian kinerja (HRIS Fase 5b, §23.2.2–23.2.6): daftar per periode,
@@ -129,6 +142,59 @@ const nilaiTampil = (nilai: number | null, predikat: string | null) =>
 const kunciRentang = (r: { mulai: string; selesai: string }) =>
   r.mulai && r.selesai && r.mulai <= r.selesai ? `${r.mulai}_${r.selesai}` : "";
 
+const namaBerkasAman = (teks: string) =>
+  teks
+    .trim()
+    .replaceAll(/[\\/:*?"<>|]+/g, "-")
+    .replaceAll(/\s+/g, "-")
+    .replaceAll(/-+/g, "-")
+    .slice(0, 60) || "kinerja";
+
+async function muatRincianFinal(ids: readonly string[]) {
+  const rincian: RincianKinerja[] = [];
+  for (const id of ids) {
+    const r = await muatRincianKinerja(id);
+    if (r.status === STATUS_FINAL) rincian.push(r);
+  }
+  return rincian;
+}
+
+/** Muat satu atau banyak penilaian Final dan buka dialog cetak A4 multi-lembar. */
+export async function cetakBanyakPenilaian(ids: readonly string[]) {
+  const daftar = await muatRincianFinal(ids);
+  if (daftar.length === 0) {
+    throw new Error("Pilih minimal satu penilaian Final untuk dicetak.");
+  }
+  const cacheSetup = new Map<string, SetupSurat>();
+  const lembar: {
+    dasar: { setup: SetupSurat; nomor: string; tanggal: string };
+    rincian: RincianKinerja;
+  }[] = [];
+  for (const r of daftar) {
+    const final = r.keputusan.filter((k) => k.jenis === STATUS_FINAL).at(-1);
+    const tanggal = tanggalWibDari(final?.created_at ?? "");
+    let setup = cacheSetup.get(tanggal);
+    if (!setup) {
+      setup = await muatSetupSurat(tanggal);
+      cacheSetup.set(tanggal, setup);
+    }
+    lembar.push({ dasar: { setup, nomor: "", tanggal }, rincian: r });
+  }
+  cetakSurat(lembarKinerjaBanyak(lembar));
+}
+
+async function eksporExcelPenilaian(
+  ids: readonly string[],
+  labelBerkas: string,
+) {
+  const daftar = await muatRincianFinal(ids);
+  if (daftar.length === 0) {
+    throw new Error("Pilih minimal satu penilaian Final untuk diekspor.");
+  }
+  const namaBerkas = `penilaian-kinerja-${namaBerkasAman(labelBerkas)}.xlsx`;
+  return await unduhExcelKinerja(daftar, namaBerkas);
+}
+
 /** Bagian Penilaian di tab Kinerja `/kepegawaian`. */
 export function DaftarPenilaianKinerja({
   template,
@@ -136,12 +202,14 @@ export function DaftarPenilaianKinerja({
   bolehPutus,
   onPesan,
   onGalat,
+  onBersihGalat,
 }: {
   template: TemplateKinerja[];
   bolehNilai: boolean;
   bolehPutus: boolean;
   onPesan: (pesan: string) => void;
   onGalat: (pesan: string) => void;
+  onBersihGalat?: () => void;
 }) {
   const [tahun, setTahun] = useState<TahunPilihan[]>([]);
   const [jenis, setJenis] = useState<JenisPeriode>("Semester");
@@ -152,8 +220,12 @@ export function DaftarPenilaianKinerja({
   const [saring, setSaring] = useState<Saringan>("Semua");
   const [perluSaya, setPerluSaya] = useState(false);
   const [buka, setBuka] = useState<string | null>(null);
+  const [pilihFinal, setPilihFinal] = useState<string[]>([]);
+  const [pilihCepat, setPilihCepat] = useState<string[]>([]);
+  const [bukaCepat, setBukaCepat] = useState(false);
   const isSubmittingRef = useRef(false);
   const [menyimpan, setMenyimpan] = useState(false);
+  const [mengekspor, setMengekspor] = useState(false);
 
   useEffect(() => {
     getDaftarTahunAjaran()
@@ -189,12 +261,17 @@ export function DaftarPenilaianKinerja({
 
   const gantiJenis = (baru: JenisPeriode) => {
     setJenis(baru);
+    setPilihFinal([]);
+    setPilihCepat([]);
     if (baru === PERIODE_RENTANG) {
       setKunci(kunciRentang(rentang));
       return;
     }
     const aktif = tahun.find((t) => t.aktif) ?? tahun[0];
-    if (!aktif) return;
+    if (!aktif) {
+      setKunci("");
+      return;
+    }
     setKunci(baru === "Semester" ? aktif.id_tahun_ajaran : aktif.nama_tahun);
   };
 
@@ -202,17 +279,21 @@ export function DaftarPenilaianKinerja({
     const baru = { ...rentang, ...sebagian };
     setRentang(baru);
     setKunci(kunciRentang(baru));
+    setPilihFinal([]);
+    setPilihCepat([]);
   };
 
   const muat = useCallback(async () => {
     if (!kunci) return;
     try {
-      setData(await muatDaftarKinerja(jenis, kunci));
+      const hasil = await muatDaftarKinerja(jenis, kunci);
+      setData(hasil);
+      onBersihGalat?.();
     } catch (error) {
       setData(null);
       onGalat(pesanGalat(error));
     }
-  }, [jenis, kunci, onGalat]);
+  }, [jenis, kunci, onGalat, onBersihGalat]);
 
   useEffect(() => {
     void muat();
@@ -262,6 +343,70 @@ export function DaftarPenilaianKinerja({
       (saring === "Semua" || saring === "Belum dinilai") &&
       (!perluSaya || b.perlu_saya),
   );
+
+  const penilaianFinal = penilaian.filter((p) => p.status === STATUS_FINAL);
+  const setIdFinalTampil = new Set(penilaianFinal.map((p) => p.id_penilaian));
+  const idFinalTerpilih = pilihFinal.filter((id) => setIdFinalTampil.has(id));
+
+  const setIdBelumTampil = new Set(belum.map((b) => b.id_karyawan));
+  const targetCepat = belum.filter(
+    (b) =>
+      setIdBelumTampil.has(b.id_karyawan) && pilihCepat.includes(b.id_karyawan),
+  );
+  const kelompokCepat: KelompokKinerja | null =
+    targetCepat[0]?.kelompok ?? null;
+  const belumGuru = belum.filter((b) => b.kelompok === "Guru");
+  const belumTendik = belum.filter((b) => b.kelompok === "Tendik");
+
+  const toggleFinal = (id: string) =>
+    setPilihFinal((lama) =>
+      lama.includes(id) ? lama.filter((x) => x !== id) : [...lama, id],
+    );
+
+  const toggleCepat = (b: BelumDinilai) =>
+    setPilihCepat((lama) => {
+      if (lama.includes(b.id_karyawan)) {
+        return lama.filter((x) => x !== b.id_karyawan);
+      }
+      if (kelompokCepat && b.kelompok !== kelompokCepat) return lama;
+      return [...lama, b.id_karyawan];
+    });
+
+  const cetakTerpilih = async () => {
+    if (isSubmittingRef.current || idFinalTerpilih.length === 0) return;
+    isSubmittingRef.current = true;
+    setMengekspor(true);
+    try {
+      await cetakBanyakPenilaian(idFinalTerpilih);
+    } catch (error) {
+      onGalat(pesanGalat(error));
+    } finally {
+      isSubmittingRef.current = false;
+      setMengekspor(false);
+    }
+  };
+
+  const eksporTerpilih = async () => {
+    if (isSubmittingRef.current || idFinalTerpilih.length === 0) return;
+    isSubmittingRef.current = true;
+    setMengekspor(true);
+    try {
+      const hasil = await eksporExcelPenilaian(
+        idFinalTerpilih,
+        data?.periode.nama ?? kunci,
+      );
+      if (hasil.sukses && !hasil.cancelled) {
+        onPesan(
+          `Excel penilaian (${idFinalTerpilih.length} pegawai) berhasil disimpan.`,
+        );
+      }
+    } catch (error) {
+      onGalat(pesanGalat(error));
+    } finally {
+      isSubmittingRef.current = false;
+      setMengekspor(false);
+    }
+  };
 
   return (
     <section aria-labelledby="judul-penilaian-kinerja" className="space-y-3">
@@ -326,7 +471,11 @@ export function DaftarPenilaianKinerja({
             <select
               id="kinerja-kunci-periode"
               value={kunci}
-              onChange={(e) => setKunci(e.target.value)}
+              onChange={(e) => {
+                setKunci(e.target.value);
+                setPilihFinal([]);
+                setPilihCepat([]);
+              }}
               className={INPUT}
             >
               {pilihan.map((p) => (
@@ -380,86 +529,223 @@ export function DaftarPenilaianKinerja({
             {data.periode.selesai}. Penilaian bisa diajukan sejak periode
             dimulai; angka otomatis dihitung sampai hari pengajuan.
           </p>
+          {penilaianFinal.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-900/60 p-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                <span className="font-semibold text-white">
+                  Cetak &amp; Ekspor Final ({idFinalTerpilih.length}/
+                  {penilaianFinal.length})
+                </span>
+                <button
+                  type="button"
+                  className={TOMBOL}
+                  onClick={() =>
+                    setPilihFinal(penilaianFinal.map((p) => p.id_penilaian))
+                  }
+                >
+                  Pilih semua Final
+                </button>
+                {idFinalTerpilih.length > 0 ? (
+                  <button
+                    type="button"
+                    className={TOMBOL}
+                    onClick={() => setPilihFinal([])}
+                  >
+                    Bersihkan
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={TOMBOL}
+                  disabled={mengekspor || idFinalTerpilih.length === 0}
+                  onClick={() => void cetakTerpilih()}
+                >
+                  {mengekspor
+                    ? "Menyiapkan…"
+                    : `Cetak / PDF terpilih (${idFinalTerpilih.length})`}
+                </button>
+                <button
+                  type="button"
+                  className={TOMBOL}
+                  disabled={mengekspor || idFinalTerpilih.length === 0}
+                  onClick={() => void eksporTerpilih()}
+                >
+                  Ekspor Excel terpilih ({idFinalTerpilih.length})
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {bolehNilai && belum.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/20 bg-sky-950/20 p-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                <span className="font-semibold text-white">
+                  Penilaian cepat ({targetCepat.length} dipilih
+                  {kelompokCepat ? ` · ${kelompokCepat}` : ""})
+                </span>
+                {belumGuru.length > 0 ? (
+                  <button
+                    type="button"
+                    className={TOMBOL}
+                    onClick={() =>
+                      setPilihCepat(belumGuru.map((b) => b.id_karyawan))
+                    }
+                  >
+                    Pilih semua Guru ({belumGuru.length})
+                  </button>
+                ) : null}
+                {belumTendik.length > 0 ? (
+                  <button
+                    type="button"
+                    className={TOMBOL}
+                    onClick={() =>
+                      setPilihCepat(belumTendik.map((b) => b.id_karyawan))
+                    }
+                  >
+                    Pilih semua Tendik ({belumTendik.length})
+                  </button>
+                ) : null}
+                {targetCepat.length > 0 ? (
+                  <button
+                    type="button"
+                    className={TOMBOL}
+                    onClick={() => setPilihCepat([])}
+                  >
+                    Bersihkan
+                  </button>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                className={TOMBOL_UTAMA}
+                disabled={targetCepat.length === 0 || menyimpan}
+                onClick={() => setBukaCepat(true)}
+              >
+                Penilaian cepat ({targetCepat.length})
+              </button>
+            </div>
+          ) : null}
           {penilaian.length === 0 && belum.length === 0 ? (
             <p className="text-sm text-slate-400">
               Tidak ada pegawai untuk saringan ini.
             </p>
           ) : null}
           <ul className="space-y-2">
-            {penilaian.map((p) => (
-              <li
-                key={p.id_penilaian}
-                className="rounded-2xl border border-white/10 bg-slate-900 p-3"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 space-y-1">
-                    <p className="font-semibold text-white">
-                      {p.nama}{" "}
-                      <span className="text-sm font-normal text-slate-400">
-                        {p.kelompok}
-                        {p.unit ? ` · ${p.unit}` : ""}
-                        {p.id_ref ? " · koreksi" : ""}
-                      </span>
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-                      <Lencana status={p.status} />
-                      <span className="tabular-nums">
-                        {nilaiTampil(p.nilai_akhir, p.predikat)}
-                      </span>
-                      {p.perlu_saya ? (
-                        <span className="text-xs text-sky-200">
-                          Perlu Anda nilai
-                        </span>
+            {penilaian.map((p) => {
+              const bisaPilihFinal = p.status === STATUS_FINAL;
+              const terpilihFinal =
+                bisaPilihFinal && idFinalTerpilih.includes(p.id_penilaian);
+              return (
+                <li
+                  key={p.id_penilaian}
+                  className="rounded-2xl border border-white/10 bg-slate-900 p-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-start gap-3">
+                      {bisaPilihFinal ? (
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          aria-label={`Pilih cetak atau ekspor ${p.nama}`}
+                          checked={terpilihFinal}
+                          onChange={() => toggleFinal(p.id_penilaian)}
+                        />
                       ) : null}
+                      <div className="min-w-0 space-y-1">
+                        <p className="font-semibold text-white">
+                          {p.nama}{" "}
+                          <span className="text-sm font-normal text-slate-400">
+                            {p.kelompok}
+                            {p.unit ? ` · ${p.unit}` : ""}
+                            {p.id_ref ? " · koreksi" : ""}
+                          </span>
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                          <Lencana status={p.status} />
+                          <span className="tabular-nums">
+                            {nilaiTampil(p.nilai_akhir, p.predikat)}
+                          </span>
+                          {p.perlu_saya ? (
+                            <span className="text-xs text-sky-200">
+                              Perlu Anda nilai
+                            </span>
+                          ) : null}
+                        </div>
+                        <DaftarTanda tanda={p.tanda} />
+                      </div>
                     </div>
-                    <DaftarTanda tanda={p.tanda} />
-                  </div>
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    onClick={() => setBuka(p.id_penilaian)}
-                  >
-                    Buka
-                  </button>
-                </div>
-              </li>
-            ))}
-            {belum.map((b) => (
-              <li
-                key={b.id_karyawan}
-                className="rounded-2xl border border-dashed border-white/10 p-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-white">
-                      {b.nama}{" "}
-                      <span className="text-sm font-normal text-slate-400">
-                        {b.kelompok}
-                        {b.unit ? ` · ${b.unit}` : ""}
-                      </span>
-                    </p>
-                    <p className="text-sm text-slate-400">
-                      Belum dinilai
-                      {b.perlu_saya ? " · perlu Anda nilai" : ""}
-                      {b.penilai_bawaan ? "" : " · belum ada penilai bawaan"}
-                      {b.periode_tidak_penuh
-                        ? " · tidak aktif sepanjang periode"
-                        : ""}
-                    </p>
-                  </div>
-                  {bolehNilai ? (
                     <button
                       type="button"
                       className={TOMBOL}
-                      disabled={menyimpan}
-                      onClick={() => void mulaiMenilai(b.id_karyawan)}
+                      onClick={() => setBuka(p.id_penilaian)}
                     >
-                      Mulai menilai
+                      Buka
                     </button>
-                  ) : null}
-                </div>
-              </li>
-            ))}
+                  </div>
+                </li>
+              );
+            })}
+            {belum.map((b) => {
+              const terpilihCepat = pilihCepat.includes(b.id_karyawan);
+              const bedaKelompok =
+                kelompokCepat !== null && b.kelompok !== kelompokCepat;
+              return (
+                <li
+                  key={b.id_karyawan}
+                  className="rounded-2xl border border-dashed border-white/10 p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-start gap-3">
+                      {bolehNilai ? (
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          aria-label={`Pilih penilaian cepat ${b.nama}`}
+                          checked={terpilihCepat}
+                          disabled={bedaKelompok}
+                          title={
+                            bedaKelompok
+                              ? "Penilaian cepat hanya untuk satu kelompok (Guru atau Tendik) sekaligus."
+                              : undefined
+                          }
+                          onChange={() => toggleCepat(b)}
+                        />
+                      ) : null}
+                      <div className="min-w-0">
+                        <p className="font-semibold text-white">
+                          {b.nama}{" "}
+                          <span className="text-sm font-normal text-slate-400">
+                            {b.kelompok}
+                            {b.unit ? ` · ${b.unit}` : ""}
+                          </span>
+                        </p>
+                        <p className="text-sm text-slate-400">
+                          Belum dinilai
+                          {b.perlu_saya ? " · perlu Anda nilai" : ""}
+                          {b.penilai_bawaan
+                            ? ""
+                            : " · belum ada penilai bawaan"}
+                          {b.periode_tidak_penuh
+                            ? " · tidak aktif sepanjang periode"
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                    {bolehNilai ? (
+                      <button
+                        type="button"
+                        className={TOMBOL}
+                        disabled={menyimpan}
+                        onClick={() => void mulaiMenilai(b.id_karyawan)}
+                      >
+                        Mulai menilai
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
@@ -475,6 +761,27 @@ export function DaftarPenilaianKinerja({
           }}
           onCetak={cetak}
           onPesan={onPesan}
+        />
+      ) : null}
+      {bukaCepat && data && kelompokCepat && targetCepat.length > 0 ? (
+        <ModalPenilaianCepat
+          target={targetCepat}
+          kelompok={kelompokCepat}
+          periodeJenis={jenis}
+          periodeKunci={kunci}
+          periodeNama={data.periode.nama}
+          template={template}
+          sumberSalinan={data.penilaian.filter(
+            (p) =>
+              p.kelompok === kelompokCepat && p.status !== STATUS_DIBATALKAN,
+          )}
+          onClose={() => setBukaCepat(false)}
+          onSelesai={async (pesan, tutup) => {
+            setPilihCepat([]);
+            onPesan(pesan);
+            await muat();
+            if (tutup) setBukaCepat(false);
+          }}
         />
       ) : null}
     </section>
@@ -1069,10 +1376,438 @@ function ModalPenilaian({
   );
 }
 
+function ModalPenilaianCepat({
+  target,
+  kelompok,
+  periodeJenis,
+  periodeKunci,
+  periodeNama,
+  template,
+  sumberSalinan,
+  onClose,
+  onSelesai,
+}: {
+  target: BelumDinilai[];
+  kelompok: KelompokKinerja;
+  periodeJenis: JenisPeriode;
+  periodeKunci: string;
+  periodeNama: string;
+  template: TemplateKinerja[];
+  sumberSalinan: PenilaianDaftar[];
+  onClose: () => void;
+  onSelesai: (pesan: string, tutup: boolean) => Promise<void>;
+}) {
+  const templateAktif = useMemo(
+    () => template.filter((t) => t.kelompok === kelompok && t.is_aktif === 1),
+    [template, kelompok],
+  );
+  const templateAwal =
+    templateAktif.find((t) => t.is_bawaan === 1) ?? templateAktif[0] ?? null;
+
+  const [idTemplate, setIdTemplate] = useState(templateAwal?.id_template ?? "");
+  const [idSumber, setIdSumber] = useState("");
+  const [isian, setIsian] = useState<Isian>({});
+  const [catatan, setCatatan] = useState("");
+  const [langsungAjukan, setLangsungAjukan] = useState(false);
+  const [infoSalin, setInfoSalin] = useState<string | null>(null);
+  const [galat, setGalat] = useState<string | null>(null);
+  const [peringatan, setPeringatan] = useState<string | null>(null);
+  const [ringkasan, setRingkasan] = useState<{
+    dibuat: number;
+    diajukan: number;
+    tetapDraf: string[];
+    gagal: string[];
+  } | null>(null);
+  const [progres, setProgres] = useState<string | null>(null);
+  const isSubmittingRef = useRef(false);
+  const [menyimpan, setMenyimpan] = useState(false);
+
+  const templateDipilih =
+    templateAktif.find((t) => t.id_template === idTemplate) ?? null;
+  const aspekAktif = (templateDipilih?.aspek ?? []).filter(
+    (a) => a.is_aktif === 1,
+  );
+  const aspekManual = aspekAktif.filter((a) => a.tipe === TIPE_MANUAL);
+  const aspekOtomatis = aspekAktif.filter((a) => a.tipe !== TIPE_MANUAL);
+
+  const ubahIsian = (idAspek: string, isi: Partial<Isian[string]>) =>
+    setIsian((lama) => ({
+      ...lama,
+      [idAspek]: { ...KOSONG, ...lama[idAspek], ...isi },
+    }));
+
+  const pilihSumber = async (id: string) => {
+    setIdSumber(id);
+    setInfoSalin(null);
+    setGalat(null);
+    if (!id) return;
+    try {
+      const r = await muatRincianKinerja(id);
+      const hasil = salinIsianManualDari(r, aspekAktif);
+      setIsian(hasil.skor);
+      setCatatan(hasil.catatanUmum);
+      setInfoSalin(
+        `Disalin dari ${r.penilaian.nama} (${hasil.tersalin} aspek manual). Aspek otomatis tetap dihitung dari data masing-masing pegawai.`,
+      );
+    } catch (error) {
+      setGalat(pesanGalat(error));
+    }
+  };
+
+  const jalankanSimpan = async (event: FormEvent) => {
+    event.preventDefault();
+    if (isSubmittingRef.current) return;
+    if (!templateDipilih) {
+      setGalat(`Belum ada template kinerja aktif untuk kelompok ${kelompok}.`);
+      return;
+    }
+    isSubmittingRef.current = true;
+    setMenyimpan(true);
+    setGalat(null);
+    setPeringatan(null);
+    setRingkasan(null);
+
+    let dibuat = 0;
+    let diajukan = 0;
+    const tetapDraf: string[] = [];
+    const gagal: string[] = [];
+
+    try {
+      if (langsungAjukan && isDesktopRuntime()) {
+        try {
+          await syncNow();
+        } catch {
+          setPeringatan(
+            "Sinkronisasi gagal; data perangkat ini yang belum terkirim tidak ikut dihitung.",
+          );
+        }
+      }
+
+      const nilaiDraft = aspekAktif.map((a) =>
+        a.tipe === TIPE_MANUAL
+          ? {
+              id_aspek: a.id_aspek,
+              skor:
+                (isian[a.id_aspek]?.skor ?? "") === ""
+                  ? null
+                  : Number(isian[a.id_aspek]?.skor),
+              catatan: isian[a.id_aspek]?.catatan ?? "",
+            }
+          : { id_aspek: a.id_aspek, skor: null, catatan: null },
+      );
+
+      for (const [i, pegawai] of target.entries()) {
+        setProgres(`Menyimpan ${i + 1}/${target.length}: ${pegawai.nama}…`);
+        try {
+          const hasil = await simpanPenilaianKinerja({
+            aksi: "Buat",
+            id_karyawan: pegawai.id_karyawan,
+            periode_jenis: periodeJenis,
+            periode_kunci: periodeKunci,
+            id_template: templateDipilih.id_template,
+            catatan,
+            nilai: nilaiDraft,
+          });
+          dibuat++;
+          if (langsungAjukan) {
+            const detail = await muatRincianKinerja(hasil.id_penilaian);
+            const lengkap = detail.nilai.every(
+              (b) =>
+                b.skor !== null ||
+                (b.tipe !== TIPE_MANUAL && detail.hidup[b.tipe]?.skor != null),
+            );
+            if (!lengkap) {
+              tetapDraf.push(
+                `${pegawai.nama} (ada aspek yang belum punya skor)`,
+              );
+              continue;
+            }
+            const rincian = Object.fromEntries(
+              detail.nilai
+                .filter((b) => b.tipe !== TIPE_MANUAL && detail.hidup[b.tipe])
+                .map((b) => [b.id_aspek, detail.hidup[b.tipe]?.rincian ?? ""]),
+            );
+            try {
+              await putuskanPenilaianKinerja({
+                id_penilaian: hasil.id_penilaian,
+                jenis: "Ajukan",
+                rincian,
+              });
+              diajukan++;
+            } catch (error) {
+              tetapDraf.push(`${pegawai.nama} (${pesanGalat(error)})`);
+            }
+          }
+        } catch (error) {
+          gagal.push(`${pegawai.nama}: ${pesanGalat(error)}`);
+        }
+      }
+
+      const adaCatatan = tetapDraf.length > 0 || gagal.length > 0;
+      const pesan = langsungAjukan
+        ? `Penilaian cepat selesai: ${dibuat} dibuat, ${diajukan} langsung diajukan${tetapDraf.length > 0 ? `, ${tetapDraf.length} tetap Draf` : ""}${gagal.length > 0 ? `, ${gagal.length} gagal` : ""}.`
+        : `Penilaian cepat selesai: ${dibuat} draf dibuat${gagal.length > 0 ? `, ${gagal.length} gagal` : ""}.`;
+      if (adaCatatan) {
+        setRingkasan({ dibuat, diajukan, tetapDraf, gagal });
+      }
+      if (dibuat > 0) {
+        await onSelesai(pesan, !adaCatatan);
+      } else if (!adaCatatan) {
+        onClose();
+      }
+    } finally {
+      isSubmittingRef.current = false;
+      setMenyimpan(false);
+      setProgres(null);
+    }
+  };
+
+  const namaPreview = target
+    .slice(0, 8)
+    .map((t) => t.nama)
+    .join(", ");
+
+  return (
+    <Modal
+      title={`Penilaian cepat (${target.length} ${kelompok})`}
+      subtitle={periodeNama}
+      onClose={onClose}
+      hideFooter
+      maxWidth="max-w-3xl"
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-slate-300">
+          Pegawai terpilih: <span className="text-white">{namaPreview}</span>
+          {target.length > 8 ? `, dan ${target.length - 8} lainnya` : ""}.
+        </p>
+        {galat ? (
+          <p className="text-sm text-rose-300" role="alert">
+            {galat}
+          </p>
+        ) : null}
+        {peringatan ? <p className={PERINGATAN}>{peringatan}</p> : null}
+        {ringkasan ? (
+          <div className="space-y-2 rounded-xl border border-amber-300/30 bg-amber-500/10 p-3 text-sm text-amber-100">
+            <p className="font-semibold">
+              Ringkasan: {ringkasan.dibuat} dibuat
+              {langsungAjukan ? `, ${ringkasan.diajukan} diajukan` : ""}
+              {ringkasan.tetapDraf.length > 0
+                ? `, ${ringkasan.tetapDraf.length} tetap Draf`
+                : ""}
+              {ringkasan.gagal.length > 0
+                ? `, ${ringkasan.gagal.length} gagal`
+                : ""}
+              .
+            </p>
+            {ringkasan.tetapDraf.length > 0 ? (
+              <div>
+                <p className="text-xs font-semibold">
+                  Tetap Draf (perlu dibuka dan dilengkapi):
+                </p>
+                <ul className="list-disc pl-5 text-xs">
+                  {ringkasan.tetapDraf.map((teks) => (
+                    <li key={teks}>{teks}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {ringkasan.gagal.length > 0 ? (
+              <div>
+                <p className="text-xs font-semibold text-rose-200">Gagal:</p>
+                <ul className="list-disc pl-5 text-xs text-rose-200">
+                  {ringkasan.gagal.map((teks) => (
+                    <li key={teks}>{teks}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {templateAktif.length === 0 ? (
+          <p className="text-sm text-slate-400">
+            Belum ada template aktif untuk kelompok {kelompok}.
+          </p>
+        ) : (
+          <form className="space-y-3" onSubmit={jalankanSimpan}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="kinerja-cepat-template" className={LABEL}>
+                  Template {kelompok}
+                </label>
+                <select
+                  id="kinerja-cepat-template"
+                  value={idTemplate}
+                  onChange={(e) => {
+                    setIdTemplate(e.target.value);
+                    setIdSumber("");
+                    setIsian({});
+                    setInfoSalin(null);
+                  }}
+                  className={INPUT}
+                >
+                  {templateAktif.map((t) => (
+                    <option key={t.id_template} value={t.id_template}>
+                      {t.nama}
+                      {t.is_bawaan === 1 ? " (Bawaan)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="kinerja-cepat-salin" className={LABEL}>
+                  Salin isian dari penilaian di periode ini (opsional)
+                </label>
+                <select
+                  id="kinerja-cepat-salin"
+                  value={idSumber}
+                  disabled={sumberSalinan.length === 0 || menyimpan}
+                  onChange={(e) => void pilihSumber(e.target.value)}
+                  className={INPUT}
+                >
+                  <option value="">
+                    {sumberSalinan.length === 0
+                      ? "Belum ada penilaian kelompok ini di periode ini"
+                      : "Isi manual dari awal"}
+                  </option>
+                  {sumberSalinan.map((s) => (
+                    <option key={s.id_penilaian} value={s.id_penilaian}>
+                      {s.nama} ({s.status}
+                      {s.nilai_akhir !== null
+                        ? ` · ${formatNilai(s.nilai_akhir)}`
+                        : ""}
+                      )
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {infoSalin ? (
+              <p className="text-xs text-sky-200">{infoSalin}</p>
+            ) : null}
+            {aspekOtomatis.length > 0 ? (
+              <p className="rounded-xl border border-white/10 bg-slate-900/60 p-3 text-xs text-slate-300">
+                Aspek otomatis ({aspekOtomatis.map((a) => a.nama).join(", ")})
+                dihitung otomatis dari data masing-masing pegawai oleh sistem.
+              </p>
+            ) : null}
+            {aspekManual.map((a) => (
+              <fieldset
+                key={a.id_aspek}
+                className="space-y-2 rounded-xl border border-white/10 p-3"
+              >
+                <legend className="px-1 text-sm font-semibold text-white">
+                  {a.nama}{" "}
+                  <span className="font-normal text-slate-400">
+                    bobot {a.bobot}
+                  </span>
+                </legend>
+                {a.panduan ? (
+                  <p className="text-xs text-slate-400">{a.panduan}</p>
+                ) : null}
+                <div className="grid gap-2 sm:grid-cols-[12rem_1fr]">
+                  <select
+                    aria-label={`Skor cepat ${a.nama}`}
+                    value={isian[a.id_aspek]?.skor ?? ""}
+                    onChange={(e) =>
+                      ubahIsian(a.id_aspek, { skor: e.target.value })
+                    }
+                    className={INPUT}
+                  >
+                    <option value="">Belum diisi</option>
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <option key={s} value={String(s)}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                  <textarea
+                    aria-label={`Catatan cepat ${a.nama}`}
+                    rows={1}
+                    maxLength={1000}
+                    placeholder="Catatan aspek (opsional)"
+                    value={isian[a.id_aspek]?.catatan ?? ""}
+                    onChange={(e) =>
+                      ubahIsian(a.id_aspek, { catatan: e.target.value })
+                    }
+                    className={`${INPUT} py-2`}
+                  />
+                </div>
+              </fieldset>
+            ))}
+            <div>
+              <label htmlFor="kinerja-cepat-catatan" className={LABEL}>
+                Catatan penilai umum (opsional)
+              </label>
+              <textarea
+                id="kinerja-cepat-catatan"
+                rows={2}
+                maxLength={2000}
+                value={catatan}
+                onChange={(e) => setCatatan(e.target.value)}
+                className={`${INPUT} py-2`}
+              />
+            </div>
+            <label className="flex items-start gap-2 text-sm text-slate-200">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={langsungAjukan}
+                onChange={(e) => setLangsungAjukan(e.target.checked)}
+              />
+              <span>
+                Langsung ajukan setelah dibuat
+                <span className="block text-xs text-slate-400">
+                  Bawaannya disimpan sebagai Draf. Bila dicentang, pegawai yang
+                  semua skornya lengkap langsung diajukan; yang aspek
+                  otomatisnya belum bisa dihitung tetap disimpan sebagai Draf.
+                </span>
+              </span>
+            </label>
+            {progres ? <p className="text-xs text-sky-200">{progres}</p> : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className={TOMBOL}
+                disabled={menyimpan}
+                onClick={onClose}
+              >
+                Tutup
+              </button>
+              <button
+                type="submit"
+                className={TOMBOL_UTAMA}
+                disabled={menyimpan}
+              >
+                {menyimpan
+                  ? "Menyimpan…"
+                  : langsungAjukan
+                    ? `Buat & ajukan (${target.length} orang)`
+                    : `Simpan draf (${target.length} orang)`}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 /** Tab Kinerja di rincian pegawai (`hr.performance.view`): riwayat per periode. */
-export function KinerjaPegawai({ idKaryawan }: { idKaryawan: string }) {
+export function KinerjaPegawai({
+  idKaryawan,
+  namaPegawai,
+  onCetakKinerja,
+  onPesan,
+}: {
+  idKaryawan: string;
+  namaPegawai?: string;
+  onCetakKinerja?: (ids: string[]) => void;
+  onPesan?: (pesan: string) => void;
+}) {
   const [data, setData] = useState<RiwayatKinerja | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
+  const [mengekspor, setMengekspor] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   useEffect(() => {
     muatRiwayatKinerja(idKaryawan)
@@ -1080,7 +1815,25 @@ export function KinerjaPegawai({ idKaryawan }: { idKaryawan: string }) {
       .catch((error) => setGalat(pesanGalat(error)));
   }, [idKaryawan]);
 
-  if (galat) {
+  const eksporExcel = async (ids: string[], label: string) => {
+    if (isSubmittingRef.current || ids.length === 0) return;
+    isSubmittingRef.current = true;
+    setMengekspor(true);
+    setGalat(null);
+    try {
+      const hasil = await eksporExcelPenilaian(ids, label);
+      if (hasil.sukses && !hasil.cancelled) {
+        onPesan?.("Excel penilaian kinerja berhasil disimpan.");
+      }
+    } catch (error) {
+      setGalat(pesanGalat(error));
+    } finally {
+      isSubmittingRef.current = false;
+      setMengekspor(false);
+    }
+  };
+
+  if (!data && galat) {
     return (
       <p className="text-sm text-rose-300" role="alert">
         {galat}
@@ -1093,24 +1846,87 @@ export function KinerjaPegawai({ idKaryawan }: { idKaryawan: string }) {
       <p className="text-sm text-slate-400">Belum ada penilaian kinerja.</p>
     );
   }
+  const idFinal = data.penilaian
+    .filter((p) => p.status === STATUS_FINAL)
+    .map((p) => p.id_penilaian);
+  const awalanNama = namaPegawai || idKaryawan;
+
   return (
-    <ul className="space-y-2">
-      {data.penilaian.map((p) => (
-        <li
-          key={p.id_penilaian}
-          className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 p-3 text-sm text-slate-300"
-        >
-          <span className="font-semibold text-white">{p.periode_nama}</span>
-          {p.id_ref ? <span>koreksi</span> : null}
-          <Lencana status={p.status} />
-          <span className="tabular-nums">
-            {nilaiTampil(p.nilai_akhir ?? null, p.predikat ?? null)}
-          </span>
-          {p.berlaku ? (
-            <span className="text-xs text-emerald-200">Berlaku</span>
+    <div className="space-y-3">
+      {galat ? (
+        <p className="text-sm text-rose-300" role="alert">
+          {galat}
+        </p>
+      ) : null}
+      {idFinal.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onCetakKinerja ? (
+            <button
+              type="button"
+              className={TOMBOL}
+              disabled={mengekspor}
+              onClick={() => onCetakKinerja(idFinal)}
+            >
+              Cetak / PDF semua Final ({idFinal.length})
+            </button>
           ) : null}
-        </li>
-      ))}
-    </ul>
+          <button
+            type="button"
+            className={TOMBOL}
+            disabled={mengekspor}
+            onClick={() => void eksporExcel(idFinal, `${awalanNama}-semua`)}
+          >
+            {mengekspor ? "Menyiapkan…" : `Ekspor Excel (${idFinal.length})`}
+          </button>
+        </div>
+      ) : null}
+      <ul className="space-y-2">
+        {data.penilaian.map((p) => (
+          <li
+            key={p.id_penilaian}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 p-3 text-sm text-slate-300"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-white">{p.periode_nama}</span>
+              {p.id_ref ? <span>koreksi</span> : null}
+              <Lencana status={p.status} />
+              <span className="tabular-nums">
+                {nilaiTampil(p.nilai_akhir ?? null, p.predikat ?? null)}
+              </span>
+              {p.berlaku ? (
+                <span className="text-xs text-emerald-200">Berlaku</span>
+              ) : null}
+            </div>
+            {p.status === STATUS_FINAL ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {onCetakKinerja ? (
+                  <button
+                    type="button"
+                    className={TOMBOL}
+                    disabled={mengekspor}
+                    onClick={() => onCetakKinerja([p.id_penilaian])}
+                  >
+                    Cetak / PDF
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={TOMBOL}
+                  disabled={mengekspor}
+                  onClick={() =>
+                    void eksporExcel(
+                      [p.id_penilaian],
+                      `${awalanNama}-${p.periode_nama}`,
+                    )
+                  }
+                >
+                  Excel
+                </button>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

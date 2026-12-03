@@ -114,6 +114,8 @@ export function RincianPegawai({
   onClose,
   onCetakKeterangan,
   onCetak,
+  onCetakKinerja,
+  onPesan,
   onMulaiKeluar,
 }: {
   pegawai: PegawaiKepegawaian;
@@ -124,6 +126,9 @@ export function RincianPegawai({
   onCetakKeterangan?: () => void;
   /** Cetak SP: pemanggil menutup rincian lalu membuka dialog cetak. */
   onCetak: (permintaan: PermintaanSurat) => void;
+  /** Cetak lembar kinerja Final: pemanggil menutup rincian lalu mencetak. */
+  onCetakKinerja?: (ids: string[]) => void;
+  onPesan?: (pesan: string) => void;
   /** SP3 berlaku: pemanggil menutup rincian lalu membuka tab Keluar (4b). */
   onMulaiKeluar?: (idSp: string) => void;
 }) {
@@ -287,7 +292,12 @@ export function RincianPegawai({
           ) : tab === "pelatihan" ? (
             <RiwayatPelatihanPegawai idKaryawan={id} />
           ) : tab === "kinerja" ? (
-            <KinerjaPegawai idKaryawan={id} />
+            <KinerjaPegawai
+              idKaryawan={id}
+              namaPegawai={pegawai.nama}
+              onCetakKinerja={onCetakKinerja}
+              onPesan={onPesan}
+            />
           ) : (
             panelProfil()
           )}

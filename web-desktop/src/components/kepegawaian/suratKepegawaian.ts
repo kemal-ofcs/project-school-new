@@ -925,6 +925,28 @@ export function lembarKinerja(d: DasarCetak, r: IsianLembarKinerja): string {
     </div>`;
 }
 
+/**
+ * Gabungkan beberapa Lembar Hasil Penilaian Kinerja Final ke satu dokumen A4
+ * multi-halaman (satu pegawai per halaman lewat `.lembar-cetak`).
+ */
+export function lembarKinerjaBanyak(
+  daftar: readonly { dasar: DasarCetak; rincian: IsianLembarKinerja }[],
+): string {
+  if (daftar.length === 0) {
+    throw new Error("Pilih minimal satu penilaian Final untuk dicetak.");
+  }
+  if (daftar.length === 1) {
+    const satu = daftar[0];
+    return satu ? lembarKinerja(satu.dasar, satu.rincian) : "";
+  }
+  return daftar
+    .map(
+      ({ dasar, rincian }) =>
+        `<section class="lembar-cetak">${lembarKinerja(dasar, rincian)}</section>`,
+    )
+    .join("");
+}
+
 /** Cetak salah satu surat di atas lewat dialog cetak (`cetak-a4.ts`). */
 export function cetakSurat(html: string): void {
   cetakA4(html, GAYA_SURAT);

@@ -105,6 +105,8 @@ export const GAYA_A4 = `
   #${ROOT_ID} .ttd { flex: 1; text-align: center; }
   #${ROOT_ID} .ruang { height: 64px; }
   #${ROOT_ID} .garis { border-top: 1px solid #000; padding-top: 2px; }
+  #${ROOT_ID} .lembar-cetak { page-break-after: always; break-after: page; }
+  #${ROOT_ID} .lembar-cetak:last-child { page-break-after: auto; break-after: auto; }
 `;
 
 /** Pasang `isi` (sudah membawa `<style>`) di akar cetak lalu buka dialog cetak. */

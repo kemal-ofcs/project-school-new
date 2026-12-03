@@ -41,6 +41,7 @@ export function TabKinerja({
   bolehLihat,
   onPesan,
   onGalat,
+  onBersihGalat,
 }: {
   bolehAtur: boolean;
   /** `hr.performance.assess`. */
@@ -51,6 +52,7 @@ export function TabKinerja({
   bolehLihat: boolean;
   onPesan: (pesan: string) => void;
   onGalat: (pesan: string) => void;
+  onBersihGalat?: () => void;
 }) {
   const [data, setData] = useState<DataTemplateKinerja | null>(null);
   const [sunting, setSunting] = useState<TemplateKinerja | "baru" | null>(null);
@@ -79,6 +81,7 @@ export function TabKinerja({
           bolehPutus={bolehPutus}
           onPesan={onPesan}
           onGalat={onGalat}
+          onBersihGalat={onBersihGalat}
         />
       ) : null}
       <section aria-labelledby="judul-template-kinerja" className="space-y-3">

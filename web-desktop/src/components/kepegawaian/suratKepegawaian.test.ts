@@ -14,6 +14,7 @@ import {
   kepalaUnit,
   ketuaYayasan,
   lembarKinerja,
+  lembarKinerjaBanyak,
   nomorSurat,
   romawi,
   suratKeteranganAktif,
@@ -673,6 +674,31 @@ describe("lembarKinerja (Fase 5c)", () => {
     );
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;&quot;&amp;");
+  });
+
+  test("lembarKinerjaBanyak menggabungkan beberapa lembar Final dengan pemisah halaman", () => {
+    expect(() => lembarKinerjaBanyak([])).toThrow(
+      "Pilih minimal satu penilaian Final untuk dicetak.",
+    );
+    const satu = lembarKinerjaBanyak([{ dasar: dasar(), rincian: isian() }]);
+    expect(satu).not.toContain('class="lembar-cetak"');
+
+    const banyak = lembarKinerjaBanyak([
+      { dasar: dasar(), rincian: isian() },
+      {
+        dasar: dasar(),
+        rincian: isian({
+          penilaian: penilaian({
+            id_penilaian: "knj-2",
+            id_karyawan: "G2",
+            nama: "Guru Dua",
+          }),
+        }),
+      },
+    ]);
+    expect(banyak.match(/class="lembar-cetak"/g)?.length).toBe(2);
+    expect(banyak).toContain("Guru Satu");
+    expect(banyak).toContain("Guru Dua");
   });
 });
 
