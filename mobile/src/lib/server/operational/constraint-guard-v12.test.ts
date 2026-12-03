@@ -119,7 +119,16 @@ describe("migrasi database versi 11 ke versi 12", () => {
       "UPDATE app_role SET require_totp = 1 WHERE role_key = 'admin';",
     );
 
-    // Kembalikan ke bentuk versi 11.
+    // Kembalikan ke bentuk versi 11. Buang trigger jejak yang merujuk kolom
+    // sasaran lebih dulu; `runDatabaseMigrations` akan memasangnya kembali.
+    for (const trg of [
+      "trg_jejak_master_operator_upd",
+      "trg_jejak_master_operator_del",
+      "trg_jejak_app_role_upd",
+      "trg_jejak_app_role_del",
+    ]) {
+      await client.execute(`DROP TRIGGER IF EXISTS ${trg};`);
+    }
     for (const column of [
       "totp_secret",
       "totp_enabled",

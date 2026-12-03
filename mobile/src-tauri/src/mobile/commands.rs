@@ -2721,11 +2721,12 @@ mod pemulihan_superadmin_tests {
             );
         }
 
-        // A2-03: `desktop_get_roles` memakai `wajib_superadmin` + `roles.manage`,
+        // A2-03 & A2-43 (keputusan E2): `desktop_get_roles` memakai
+        // `require_superadmin_read_only_allowed` (memanggil `wajib_superadmin`),
         // dan tidak ada izin hantu `roles.view` / `settings.view`.
         let badan_roles = badan_fn("pub async fn desktop_get_roles(");
-        assert!(badan_roles.contains("wajib_superadmin("));
-        assert!(badan_roles.contains("\"roles.manage\""));
+        assert!(badan_roles.contains("require_superadmin_read_only_allowed(&state)?;"));
+        assert!(badan_fn("fn require_superadmin_read_only_allowed(").contains("wajib_superadmin("));
         assert!(!sumber.contains("\"roles.view\""));
         assert!(!sumber.contains("\"settings.view\""));
 

@@ -147,7 +147,10 @@ describe("migrasi database versi 12 ke versi 13", () => {
       "UPDATE app_role SET require_totp = 1 WHERE role_key = 'admin';",
     );
 
-    // Kembalikan ke bentuk versi 12.
+    // Kembalikan ke bentuk versi 12. Buang trigger jejak yang merujuk kolom
+    // sasaran lebih dulu; `runDatabaseMigrations` akan memasangnya kembali.
+    await client.execute("DROP TRIGGER IF EXISTS trg_jejak_app_role_upd;");
+    await client.execute("DROP TRIGGER IF EXISTS trg_jejak_app_role_del;");
     await client.execute(
       "ALTER TABLE app_role DROP COLUMN require_scan_photo;",
     );

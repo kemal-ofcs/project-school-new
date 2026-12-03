@@ -347,7 +347,7 @@ export async function simpanPelamar(
     statusLowongan(
       tanggalBuka,
       teks(lowongan, "tanggal_tutup"),
-      teks(lowongan, "ditutup_pada"),
+      teks(lowongan, "ditutup_pada") !== "",
       hari,
     ) === "Ditutup"
   )

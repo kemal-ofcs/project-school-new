@@ -236,16 +236,18 @@ describe("hr-pelatihan: alur di database Web", () => {
     expect(tendik.rekap).toEqual([]);
 
     // A2-107: pelatihan yang dibatalkan menolak ubah hasil, lepas peserta, dan unggah sertifikat.
-    const batalUji = (
-      await S.simpanPelatihan(client, "uji", {
-        nama: "Pelatihan Uji Batal",
-        jenis_penyelenggara: "Internal",
-        tanggal_mulai: "2024-08-01",
-        tanggal_selesai: "2024-08-01",
-        jumlah_jam: 4,
-      })
-    ).id_pelatihan;
-    const { id_peserta: pBatal } = await tambah(batalUji, "T1");
+    const batalUji = String(
+      (
+        await S.simpanPelatihan(client, "uji", {
+          nama: "Pelatihan Uji Batal",
+          jenis_penyelenggara: "Internal",
+          tanggal_mulai: "2024-08-01",
+          tanggal_selesai: "2024-08-01",
+          jumlah_jam: 4,
+        })
+      ).id_pelatihan,
+    );
+    const pBatal = String((await tambah(batalUji, "T1")).id_peserta);
     await S.simpanPelatihan(client, "uji", {
       aksi: "batal",
       id_pelatihan: batalUji,

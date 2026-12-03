@@ -219,7 +219,6 @@ describe("tautan akun ke personil (HRIS Fase 2, Q-53)", () => {
       username: "opt",
       email: "opt@sekolah.id",
       noHp: "081277778888",
-      password: "Rahasia-2026!",
       roleId: Number(role.rows[0]?.id),
       status: "Aktif" as const,
       idKaryawan,
@@ -232,7 +231,10 @@ describe("tautan akun ke personil (HRIS Fase 2, Q-53)", () => {
           )
         ).rows[0]?.value ?? 0,
       );
-    const { id } = await insertOperator(client, draft());
+    const { id } = await insertOperator(client, {
+      ...draft(),
+      password: "Rahasia-2026!",
+    });
     const awal = await revisi();
     await editOperator(client, id, id, draft("p9"));
     expect(await revisi()).toBe(awal + 1);

@@ -127,9 +127,7 @@ pub fn format_rupiah(nilai: i64) -> String {
     format!("{tanda}Rp{}", kelompok.join("."))
 }
 
-/// Cermin `saldoNormalBawaan`: Aset dan Beban bertambah di debit. Di Rust
-/// hanya dipakai tes untuk memeriksa berkas seed; UI memakai versi TS.
-#[cfg(test)]
+/// Cermin `saldoNormalBawaan`: Aset dan Beban bertambah di debit.
 pub fn saldo_normal_bawaan(kelompok: &str) -> &'static str {
     if kelompok == "Aset" || kelompok == "Beban" {
         "Debit"

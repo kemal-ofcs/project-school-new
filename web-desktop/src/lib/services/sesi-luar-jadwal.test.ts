@@ -53,6 +53,10 @@ beforeAll(async () => {
   await sesi("S-pengganti", "G2", "1");
   await sesi("S-libur", "G1", "1", SENIN_LIBUR);
   await sesi("S-tanpa-scan", "G1", "1", SENIN_TANPA_SCAN);
+  await client.execute({
+    sql: "INSERT INTO hr_pengajuan (id_pengajuan, id_karyawan, id_jenis, kelompok, dampak_gaji, izin_pemutus, tanggal_mulai, tanggal_selesai, alasan, sidik, diajukan_oleh, waktu_perangkat) VALUES ('AJ1', 'G1', 'j-izin', 'Izin', 'Dibayar', 'hr.request.decide', ?, ?, 'Izin uji', 's1', 'G1', 'x');",
+    args: [SENIN, SENIN],
+  });
   await client.execute(
     "INSERT INTO hr_jp_penanganan (id_penanganan, id_pengajuan, tanggal, id_jadwal, id_rombel, jam_ke, id_guru_pengganti, status, dicatat_oleh, waktu_perangkat) VALUES ('P1', 'AJ1', ?, 'JD1', 'R1', '1', 'G2', 'Diganti', 'kepala', 'x');",
     [SENIN],

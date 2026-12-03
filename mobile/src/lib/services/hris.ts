@@ -4,6 +4,7 @@ import type { Client, ResultSet, Row, Transaction } from "@libsql/client";
 import type { z } from "zod";
 import { hasPermission } from "@/lib/auth/access";
 import type { OperatorUser } from "@/lib/auth/operator-user";
+import { AuthorizationError } from "@/lib/auth/permission-assertion";
 import type { PermissionKey } from "@/lib/rbac/catalog";
 import { ApiRequestError } from "@/lib/server/http/api-response";
 import {
@@ -1373,7 +1374,7 @@ export async function tambahLampiran(
     .rows[0];
   if (!p) galat(PESAN_PENGAJUAN_BELUM_DI_CLOUD);
   if (!(await bolehUbahLampiran(client, operator, p))) {
-    throw new ApiRequestError(PESAN_LAMPIRAN_DITOLAK, 403);
+    throw new AuthorizationError(PESAN_LAMPIRAN_DITOLAK, 403);
   }
   if (Number(p.terkunci ?? 0) === 1) galat(PESAN_LAMPIRAN_TERKUNCI);
   const idBerkas = idBaru("pgb-");
@@ -1410,7 +1411,7 @@ export async function hapusLampiran(
   ).rows[0];
   if (!pemilik) throw new ApiRequestError("Berkas tidak ditemukan.", 404);
   if (!(await bolehUbahLampiran(client, operator, pemilik))) {
-    throw new ApiRequestError(PESAN_LAMPIRAN_DITOLAK, 403);
+    throw new AuthorizationError(PESAN_LAMPIRAN_DITOLAK, 403);
   }
   if (Number(pemilik.terkunci ?? 0) === 1) galat(PESAN_LAMPIRAN_TERKUNCI);
   const hasil = await client.execute({ sql: HAPUS_LAMPIRAN_SQL, args: [id] });

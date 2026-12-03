@@ -1223,7 +1223,7 @@ export default function SettingsPage() {
   const isSuperadmin = Boolean(user?.isSuperadmin);
   const canAccessSettings = canAccessArea(user, "settings");
   const canAccessSync = canAccessArea(user, "sync");
-  const canAccessAcademic = canAccessArea(user, "academic");
+  const canAccessAcademic = canAccessArea(user, "akademik");
   const canManage = hasPermission(user, "settings.manage");
   const canManageBranding = hasPermission(user, "branding.manage");
   const showSyncCard = isDesktopSyncAvailable() && canAccessSync;

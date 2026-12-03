@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import type { Client, Row, Transaction } from "@libsql/client";
 import { hasPermission } from "@/lib/auth/access";
 import type { OperatorUser } from "@/lib/auth/operator-user";
+import { AuthorizationError } from "@/lib/auth/permission-assertion";
 import type { PermissionKey } from "@/lib/rbac/catalog";
 import { ApiRequestError } from "@/lib/server/http/api-response";
 import { parseJpMaxForUnit } from "@/lib/validations/class-attendance";
@@ -450,7 +451,7 @@ export async function simpanPengajuan(
     const sidik = sidikPengajuan(isi);
     if (p.urgent) {
       if (!punya(operator, "hr.request.urgent")) {
-        throw new ApiRequestError(
+        throw new AuthorizationError(
           "Kamu tidak punya izin pengajuan urgent.",
           403,
         );

@@ -229,9 +229,16 @@ describe("migrasi database lama", () => {
       ) VALUES ('OLD001', 'Operator Lama', 'lama', 'hash-lama', 'Operator', 'Aktif');
     `);
 
-    // Kembalikan tabel ke bentuknya sebelum schema versi 11. Indeksnya dibuang
-    // lebih dulu karena ia bergantung pada kolom yang akan dihapus.
+    // Kembalikan tabel ke bentuknya sebelum schema versi 11. Indeks dan trigger
+    // jejak dibuang lebih dulu karena bergantung pada kolom yang akan dihapus;
+    // `runDatabaseMigrations` di bawah akan memasang ulang keduanya.
     await client.execute("DROP INDEX IF EXISTS idx_master_operator_email;");
+    await client.execute(
+      "DROP TRIGGER IF EXISTS trg_jejak_master_operator_upd;",
+    );
+    await client.execute(
+      "DROP TRIGGER IF EXISTS trg_jejak_master_operator_del;",
+    );
     await client.execute("ALTER TABLE master_operator DROP COLUMN email;");
     await client.execute("ALTER TABLE master_operator DROP COLUMN no_hp;");
     const sebelum = await client.execute("PRAGMA table_info(master_operator);");

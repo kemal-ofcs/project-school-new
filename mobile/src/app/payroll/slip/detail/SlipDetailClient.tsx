@@ -98,7 +98,8 @@ function infoStatusRun(status?: string): {
         badge: "DITINJAU",
         shareLabel: "DITINJAU",
         footer: "Batch sedang ditinjau sebelum persetujuan",
-        badgeClass: "bg-indigo-500/10 text-indigo-300 border border-indigo-500/30",
+        badgeClass:
+          "bg-indigo-500/10 text-indigo-300 border border-indigo-500/30",
       };
     case "SUBMITTED":
       return {
@@ -211,11 +212,10 @@ export default function SlipDetailClient() {
   const totalPotongan = slip
     ? slip.total_deductions + slip.bpjs_employee_total + slip.pph21_amount
     : 0;
-  const holidayHours = slip?.total_holiday_hours ?? breakdown.holiday_hours ?? 0;
+  const holidayHours =
+    slip?.total_holiday_hours ?? breakdown.holiday_hours ?? 0;
   const holidayIndex =
-    slip?.total_holiday_overtime_index ??
-    breakdown.holiday_overtime_index ??
-    0;
+    slip?.total_holiday_overtime_index ?? breakdown.holiday_overtime_index ?? 0;
   const statusInfo = infoStatusRun(slip?.status);
 
   const handleShare = async () => {

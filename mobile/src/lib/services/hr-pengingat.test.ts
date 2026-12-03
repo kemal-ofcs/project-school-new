@@ -72,7 +72,9 @@ describe("hr-pengingat: pemuat cloud", () => {
 
     // A2-109: dokumen pengganti sejenis tanpa tanggal kedaluwarsa (seumur hidup)
     // menutup pengingat dokumen lama yang hampir habis.
-    const dokItem = items.find((i) => i.kejadian === "dokumen");
+    const dokItem = items.find(
+      (i) => i.kejadian === "dokumen_kedaluwarsa" && i.kunci.startsWith("dok:"),
+    );
     if (dokItem) {
       const idDokLama = dokItem.kunci.split(":")[1];
       const info = await client.execute({

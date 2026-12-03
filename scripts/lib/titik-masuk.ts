@@ -458,7 +458,14 @@ function fungsiTs(sumber: string, topeng: string): FungsiTs[] {
 }
 
 function tsKhususSuperadmin(badanAsli: string): boolean {
-  return /requireWebPermission\s*\(\s*\w+\s*,\s*(?:"[^"]*"|[\w.]+)\s*,\s*true\s*\)/.test(
+  if (
+    /requireWebPermission\s*\(\s*\w+\s*,\s*(?:"[^"]*"|[\w.]+)\s*,\s*true\s*,?\s*\)/.test(
+      badanAsli,
+    )
+  ) {
+    return true;
+  }
+  return /\bif\s*\(\s*!\s*[a-zA-Z_$][\w$]*\.isSuperadmin\s*\)\s*\{\s*throw\s+new\s+AuthorizationError\s*\(/.test(
     badanAsli,
   );
 }
