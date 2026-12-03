@@ -1,6 +1,7 @@
 "use client";
 
-import type { Human } from "@vladmandic/human";
+import type { FaceResult, Human } from "@vladmandic/human";
+import type { FacePoseSample } from "@/lib/client/face-enrollment";
 import {
   FACE_MODEL_ID,
   FACE_VECTOR_DIM,
@@ -74,20 +75,91 @@ export function loadFaceEngine(): Promise<Human> {
 
 type FaceSource = HTMLVideoElement | HTMLCanvasElement | HTMLImageElement;
 
+const DEFAULT_DETECT_TIMEOUT_MS = 4000;
+
+function isFaceSourceReady(source: FaceSource): boolean {
+  if (
+    typeof HTMLVideoElement !== "undefined" &&
+    source instanceof HTMLVideoElement
+  ) {
+    return (
+      source.readyState >= 2 && source.videoWidth > 0 && source.videoHeight > 0
+    );
+  }
+  if (
+    typeof HTMLImageElement !== "undefined" &&
+    source instanceof HTMLImageElement
+  ) {
+    return (
+      source.complete && source.naturalWidth > 0 && source.naturalHeight > 0
+    );
+  }
+  return source.width > 0 && source.height > 0;
+}
+
+async function detectPrimaryFace(
+  source: FaceSource,
+  timeoutMs = DEFAULT_DETECT_TIMEOUT_MS,
+): Promise<FaceResult | null> {
+  if (!isFaceSourceReady(source)) return null;
+  const human = await loadFaceEngine();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const detection = human.detect(source).catch(() => null);
+  try {
+    const result = await Promise.race([
+      detection,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+    if (!result) return null;
+    const face = [...result.face].sort(
+      (a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3],
+    )[0];
+    return face && face.faceScore >= MIN_FACE_SCORE ? face : null;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 /** Vektor mentah wajah terbesar di gambar, atau `null` bila tidak terbaca. */
 export async function readFaceEmbedding(
   source: FaceSource,
+  timeoutMs = DEFAULT_DETECT_TIMEOUT_MS,
 ): Promise<number[] | null> {
-  const human = await loadFaceEngine();
-  const result = await human.detect(source);
-  const face = [...result.face].sort(
-    (a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3],
-  )[0];
-  if (!face || face.faceScore < MIN_FACE_SCORE) return null;
-  const embedding = face.embedding;
+  const face = await detectPrimaryFace(source, timeoutMs);
+  const embedding = face?.embedding;
   return embedding && embedding.length === FACE_VECTOR_DIM
     ? Array.from(embedding)
     : null;
+}
+
+/** Vektor wajah beserta sudut 3D kepala (yaw, pitch, roll) untuk pendaftaran terpandu. */
+export async function readFacePoseSample(
+  source: FaceSource,
+  timeoutMs = DEFAULT_DETECT_TIMEOUT_MS,
+): Promise<FacePoseSample | null> {
+  const face = await detectPrimaryFace(source, timeoutMs);
+  const embedding = face?.embedding;
+  const angle = face?.rotation?.angle;
+  if (
+    !embedding ||
+    embedding.length !== FACE_VECTOR_DIM ||
+    !angle ||
+    !Number.isFinite(angle.yaw) ||
+    !Number.isFinite(angle.pitch) ||
+    !Number.isFinite(angle.roll)
+  ) {
+    return null;
+  }
+  return {
+    embedding: Array.from(embedding),
+    angles: {
+      yaw: angle.yaw,
+      pitch: angle.pitch,
+      roll: angle.roll,
+    },
+  };
 }
 
 /** Rata-rata beberapa sampel setelah masing-masing dinormalkan panjangnya. */
@@ -112,15 +184,10 @@ export function toFaceVector(embedding: readonly number[]): FaceVector | null {
  */
 export async function scanFaceVector(
   source: FaceSource,
-  timeoutMs = 4000,
+  timeoutMs = DEFAULT_DETECT_TIMEOUT_MS,
 ): Promise<FaceVector | null> {
   try {
-    const embedding = await Promise.race([
-      readFaceEmbedding(source),
-      new Promise<null>((resolve) =>
-        setTimeout(() => resolve(null), timeoutMs),
-      ),
-    ]);
+    const embedding = await readFaceEmbedding(source, timeoutMs);
     return embedding ? toFaceVector(embedding) : null;
   } catch {
     return null;

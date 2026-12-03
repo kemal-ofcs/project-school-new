@@ -440,23 +440,24 @@ export default function AuditAbsensiPage() {
                 Log Audit Tanggal Ini
               </h2>
               <div className="space-y-2">
-                {audit.logAudit.map((log) => (
+                {audit.logAudit.map((log, index) => (
                   <div
-                    key={`${log.waktu}-${log.jenis}-${log.nama}`}
-                    className="flex flex-wrap items-start gap-3 rounded-xl border border-white/10 bg-slate-950/60 p-3 text-xs"
+                    key={`${log.waktu}-${log.jenis}-${log.nama}-${index}`}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-white/10 bg-slate-950/60 px-3.5 py-2.5 text-xs"
                   >
-                    <span className="font-mono text-slate-500">
+                    <span className="shrink-0 font-mono tabular-nums text-slate-500">
                       {log.waktu}
                     </span>
                     <StatusBadge
                       tone={log.status === "Gagal" ? "danger" : "neutral"}
+                      className="shrink-0"
                     >
                       {log.jenis}
                     </StatusBadge>
                     <span className="font-semibold text-slate-200">
                       {log.nama || "-"}
                     </span>
-                    <span className="min-w-0 flex-1 text-slate-400">
+                    <span className="min-w-0 basis-full break-words leading-5 text-slate-400 sm:min-w-[220px] sm:flex-1 sm:basis-0">
                       {log.detail}
                     </span>
                   </div>
