@@ -11,7 +11,9 @@ import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import {
   deleteAcademicClass,
   saveAcademicClass,
+  saveAcademicClassesBatch,
 } from "@/lib/services/academic";
+import { academicClassRouteBodySchema } from "@/lib/validations/rombel";
 
 export const runtime = "nodejs";
 
@@ -21,34 +23,20 @@ export async function POST(request: NextRequest) {
     await requireWebPermission(request, "academic.manage");
     await ensureServerDatabaseInitialized();
 
-    const body = await readJsonBody<{
-      action?: string;
-      draft?: {
-        id_rombel?: string;
-        id_tahun_ajaran: string;
-        tingkat: number;
-        id_jurusan?: string | null;
-        nama_rombel: string;
-        id_wali_kelas?: string | null;
-        kapasitas?: number;
-        ruang_kelas?: string | null;
-        is_aktif?: number;
-        id_unit?: string | null;
-      };
-      id?: string;
-    }>(request);
+    const rawBody = await readJsonBody<unknown>(request);
+    const parsed = academicClassRouteBodySchema.safeParse(rawBody);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message;
+      throw new ApiRequestError(firstIssue || "Draft rombel tidak valid.", 400);
+    }
 
-    if (body.action === "delete") {
-      if (!body.id) {
-        throw new ApiRequestError("ID rombel wajib disertakan.", 400);
-      }
+    const body = parsed.data;
+    if ("action" in body && body.action === "delete") {
       return noStoreJson(await deleteAcademicClass(body.id));
     }
-
-    if (!body.draft || !body.draft.id_tahun_ajaran || !body.draft.nama_rombel) {
-      throw new ApiRequestError("Draft rombel tidak valid.", 400);
+    if ("action" in body && body.action === "batch") {
+      return noStoreJson(await saveAcademicClassesBatch(body.drafts));
     }
-
     return noStoreJson(await saveAcademicClass(body.draft));
   } catch (error) {
     return toApiErrorResponse(error);

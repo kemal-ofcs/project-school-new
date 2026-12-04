@@ -280,6 +280,7 @@ pub fn run() {
             mobile::commands::desktop_delete_academic_department,
             mobile::commands::desktop_get_academic_classes,
             mobile::commands::desktop_save_academic_class,
+            mobile::commands::desktop_save_academic_classes_batch,
             mobile::commands::desktop_delete_academic_class,
             mobile::commands::desktop_get_academic_subjects,
             mobile::commands::desktop_save_academic_subject,

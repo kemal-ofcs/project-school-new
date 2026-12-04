@@ -882,6 +882,36 @@ pub fn list_academic_classes(
     Ok(json!(rows))
 }
 
+/// Cerminan konstanta rombel di `web-desktop/src/lib/validations/rombel.ts`.
+pub const MAX_ROMBEL_BATCH: usize = 60;
+pub const MIN_KAPASITAS_ROMBEL: i64 = 1;
+pub const MAX_KAPASITAS_ROMBEL: i64 = 60;
+pub const MAX_NAMA_ROMBEL_LEN: usize = 80;
+
+/// Rapikan nama rombel: buang spasi tepi dan ringkas spasi berulang menjadi satu.
+/// Cerminan `cleanRombelName` di `web-desktop/src/lib/validations/rombel.ts`.
+pub fn clean_rombel_name(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Kunci pembanding duplikat nama rombel dalam satu tahun ajaran.
+/// Cerminan `rombelNameKey` di `web-desktop/src/lib/validations/rombel.ts`.
+pub fn rombel_name_key(value: &str) -> String {
+    clean_rombel_name(value).to_lowercase()
+}
+
+fn validate_rombel_capacity(kapasitas: i64) -> Result<i64, CommandError> {
+    if !(MIN_KAPASITAS_ROMBEL..=MAX_KAPASITAS_ROMBEL).contains(&kapasitas) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            format!(
+                "Kapasitas rombel harus bilangan bulat {MIN_KAPASITAS_ROMBEL}–{MAX_KAPASITAS_ROMBEL}."
+            ),
+        ));
+    }
+    Ok(kapasitas)
+}
+
 pub fn save_academic_class(state: &DesktopState, draft: &Value) -> Result<Value, CommandError> {
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
@@ -896,11 +926,15 @@ pub fn save_academic_class(state: &DesktopState, draft: &Value) -> Result<Value,
     let id_ta = text(draft, "id_tahun_ajaran");
     let tingkat = integer(draft, "tingkat", 10);
     let id_jurusan = optional_text(draft, "id_jurusan");
-    let nama_rombel = text(draft, "nama_rombel");
+    let nama_rombel = clean_rombel_name(text(draft, "nama_rombel"));
     let id_wali_kelas = optional_text(draft, "id_wali_kelas");
-    let kapasitas = integer(draft, "kapasitas", 36);
+    let kapasitas = validate_rombel_capacity(integer(draft, "kapasitas", 36))?;
     let ruang_kelas = optional_text(draft, "ruang_kelas");
-    let is_aktif = integer(draft, "is_aktif", 1);
+    let is_aktif = if integer(draft, "is_aktif", 1) != 0 {
+        1
+    } else {
+        0
+    };
     // Unit rombel (v60); kosong = belum diatur, memakai pengaturan sekolah.
     let id_unit = optional_text(draft, "id_unit");
 
@@ -910,8 +944,34 @@ pub fn save_academic_class(state: &DesktopState, draft: &Value) -> Result<Value,
             "Tahun ajaran dan nama rombel wajib diisi.",
         ));
     }
+    if nama_rombel.chars().count() > MAX_NAMA_ROMBEL_LEN {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            format!("Nama rombel maksimal {MAX_NAMA_ROMBEL_LEN} karakter."),
+        ));
+    }
     if let Some(unit) = id_unit.as_deref() {
         assert_unit_exists(&tx, unit)?;
+    }
+
+    let target_key = rombel_name_key(&nama_rombel);
+    {
+        let mut stmt = tx
+            .prepare(
+                "SELECT nama_rombel FROM akademik_rombel WHERE id_tahun_ajaran = ?1 AND id_rombel <> ?2;",
+            )
+            .map_err(|_| CommandError::internal())?;
+        let existing_names = stmt
+            .query_map(params![id_ta, &id], |row| row.get::<_, String>(0))
+            .map_err(|_| CommandError::internal())?;
+        for existing in existing_names.flatten() {
+            if rombel_name_key(&existing) == target_key {
+                return Err(CommandError::new(
+                    "CONFLICT",
+                    format!("Rombel \"{nama_rombel}\" sudah ada pada tahun ajaran ini."),
+                ));
+            }
+        }
     }
 
     tx.execute(
@@ -965,6 +1025,169 @@ pub fn save_academic_class(state: &DesktopState, draft: &Value) -> Result<Value,
     tx.commit().map_err(|_| CommandError::internal())?;
 
     Ok(json!({ "sukses": true, "id_rombel": id }))
+}
+
+/// Simpan banyak rombel sekaligus dalam satu transaksi lokal + outbox.
+/// Duplikat pada tahun ajaran yang sama (baik yang sudah ada maupun kembar
+/// di dalam daftar masukan) dilewati secara otomatis — cerminan
+/// `saveAcademicClassesBatch` di `web-desktop/src/lib/services/academic/structure.ts`.
+pub fn save_academic_classes_batch(
+    state: &DesktopState,
+    drafts: &[Value],
+) -> Result<Value, CommandError> {
+    if drafts.is_empty() {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Minimal satu rombel wajib disertakan.",
+        ));
+    }
+    if drafts.len() > MAX_ROMBEL_BATCH {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            format!("Maksimal {MAX_ROMBEL_BATCH} rombel dalam sekali simpan."),
+        ));
+    }
+
+    let mut conn = storage::database(&state.data_dir)?;
+    let tx = conn.transaction().map_err(|_| CommandError::internal())?;
+
+    struct NormalizedRombel {
+        id_ta: String,
+        tingkat: i64,
+        id_jurusan: Option<String>,
+        nama_rombel: String,
+        key: String,
+        id_wali_kelas: Option<String>,
+        kapasitas: i64,
+        ruang_kelas: Option<String>,
+        is_aktif: i64,
+        id_unit: Option<String>,
+    }
+
+    let mut verified_units = std::collections::HashSet::<String>::new();
+    let mut normalized = Vec::with_capacity(drafts.len());
+
+    for draft in drafts {
+        let id_ta = text(draft, "id_tahun_ajaran").to_owned();
+        let nama_rombel = clean_rombel_name(text(draft, "nama_rombel"));
+        if id_ta.is_empty() || nama_rombel.is_empty() {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Tahun ajaran dan nama rombel wajib diisi.",
+            ));
+        }
+        if nama_rombel.chars().count() > MAX_NAMA_ROMBEL_LEN {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                format!("Nama rombel maksimal {MAX_NAMA_ROMBEL_LEN} karakter."),
+            ));
+        }
+        let kapasitas = validate_rombel_capacity(integer(draft, "kapasitas", 36))?;
+        let id_unit = optional_text(draft, "id_unit");
+        if let Some(unit) = id_unit.as_deref() {
+            if !verified_units.contains(unit) {
+                assert_unit_exists(&tx, unit)?;
+                verified_units.insert(unit.to_owned());
+            }
+        }
+        normalized.push(NormalizedRombel {
+            id_ta,
+            tingkat: integer(draft, "tingkat", 10),
+            id_jurusan: optional_text(draft, "id_jurusan"),
+            key: rombel_name_key(&nama_rombel),
+            nama_rombel,
+            id_wali_kelas: optional_text(draft, "id_wali_kelas"),
+            kapasitas,
+            ruang_kelas: optional_text(draft, "ruang_kelas"),
+            is_aktif: if integer(draft, "is_aktif", 1) != 0 {
+                1
+            } else {
+                0
+            },
+            id_unit,
+        });
+    }
+
+    let mut existing_by_ta =
+        std::collections::HashMap::<String, std::collections::HashSet<String>>::new();
+    for item in &normalized {
+        if existing_by_ta.contains_key(&item.id_ta) {
+            continue;
+        }
+        let mut stmt = tx
+            .prepare("SELECT nama_rombel FROM akademik_rombel WHERE id_tahun_ajaran = ?1;")
+            .map_err(|_| CommandError::internal())?;
+        let rows = stmt
+            .query_map(params![&item.id_ta], |row| row.get::<_, String>(0))
+            .map_err(|_| CommandError::internal())?;
+        let mut keys = std::collections::HashSet::new();
+        for existing in rows.flatten() {
+            keys.insert(rombel_name_key(&existing));
+        }
+        existing_by_ta.insert(item.id_ta.clone(), keys);
+    }
+
+    let client_id = sync::ensure_client_id(state)?;
+    let mut ids = Vec::new();
+    let mut nama_dilewati = Vec::new();
+
+    for item in normalized {
+        let keys = existing_by_ta
+            .get_mut(&item.id_ta)
+            .expect("set tahun ajaran sudah disiapkan");
+        if keys.contains(&item.key) {
+            nama_dilewati.push(item.nama_rombel);
+            continue;
+        }
+        keys.insert(item.key);
+        let id = new_academic_id("rom_");
+        tx.execute(
+            r#"
+            INSERT INTO akademik_rombel (
+                id_rombel, id_tahun_ajaran, tingkat, id_jurusan, nama_rombel,
+                id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
+            "#,
+            params![
+                &id,
+                &item.id_ta,
+                item.tingkat,
+                &item.id_jurusan,
+                &item.nama_rombel,
+                &item.id_wali_kelas,
+                item.kapasitas,
+                &item.ruang_kelas,
+                item.is_aktif,
+                &item.id_unit
+            ],
+        )
+        .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menyimpan rombel: {e}")))?;
+
+        let payload = json!({
+            "id_rombel": id,
+            "id_tahun_ajaran": item.id_ta,
+            "tingkat": item.tingkat,
+            "id_jurusan": item.id_jurusan,
+            "nama_rombel": item.nama_rombel,
+            "id_wali_kelas": item.id_wali_kelas,
+            "kapasitas": item.kapasitas,
+            "ruang_kelas": item.ruang_kelas,
+            "is_aktif": item.is_aktif,
+            "id_unit": item.id_unit,
+        });
+        sync::enqueue(&tx, &client_id, "academic-class", "create", &id, &payload, None)?;
+        ids.push(id);
+    }
+
+    tx.commit().map_err(|_| CommandError::internal())?;
+
+    Ok(json!({
+        "sukses": true,
+        "dibuat": ids.len(),
+        "dilewati": nama_dilewati.len(),
+        "ids": ids,
+        "nama_dilewati": nama_dilewati,
+    }))
 }
 
 pub fn delete_academic_class(state: &DesktopState, id: &str) -> Result<Value, CommandError> {
@@ -3461,5 +3684,110 @@ mod tests {
         assert_eq!(daftar[0]["id_tahun_ajaran"], json!("ta-1"));
         assert_eq!(daftar[0]["nama_tahun"], json!("2026/2027"));
         assert_eq!(daftar[0]["semester"], json!("Ganjil"));
+    }
+
+    /// Vektor kembar `normalisasi nama rombel` di `web-desktop/src/lib/validations/rombel.test.ts`.
+    #[test]
+    fn normalisasi_nama_rombel_kembar_ts() {
+        let vectors = [
+            ("  X   RPL   1  ", "X RPL 1", "x rpl 1"),
+            ("1A", "1A", "1a"),
+            ("  \tVII\n  A ", "VII A", "vii a"),
+            ("   ", "", ""),
+        ];
+        for (input, expected_clean, expected_key) in vectors {
+            assert_eq!(clean_rombel_name(input), expected_clean);
+            assert_eq!(rombel_name_key(input), expected_key);
+        }
+    }
+
+    /// Vektor integrasi kembar dengan `structure.rombel.test.ts`:
+    /// satuan menolak duplikat di tahun ajaran sama, batch melewati duplikat DB
+    /// maupun intra-batch dan menulis outbox `academic-class` per baris dibuat.
+    #[test]
+    fn rombel_satuan_menolak_duplikat_dan_batch_melewati_duplikat() {
+        let (_dir, state) = fixture();
+        let unit = save_academic_unit(&state, &json!({ "nama_unit": "SD" }))
+            .expect("unit tersimpan");
+        let id_unit = unit["id_unit"].as_str().expect("id unit").to_owned();
+
+        let pertama = save_academic_class(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta-1",
+                "tingkat": 1,
+                "nama_rombel": "  1   A ",
+                "id_unit": id_unit,
+            }),
+        )
+        .expect("rombel pertama");
+        let id_pertama = pertama["id_rombel"].as_str().expect("id rombel").to_owned();
+
+        let konflik = save_academic_class(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta-1",
+                "tingkat": 1,
+                "nama_rombel": "1 a",
+                "id_unit": id_unit,
+            }),
+        )
+        .expect_err("duplikat ditolak");
+        assert_eq!(konflik.code, "CONFLICT");
+
+        // Ubah baris milik sendiri tetap diperbolehkan.
+        save_academic_class(
+            &state,
+            &json!({
+                "id_rombel": id_pertama,
+                "id_tahun_ajaran": "ta-1",
+                "tingkat": 1,
+                "nama_rombel": "1 A",
+                "kapasitas": 32,
+                "id_unit": id_unit,
+            }),
+        )
+        .expect("ubah diri sendiri");
+
+        // Tahun ajaran berbeda boleh memakai nama sama.
+        save_academic_class(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta-2",
+                "tingkat": 1,
+                "nama_rombel": "1 A",
+                "id_unit": id_unit,
+            }),
+        )
+        .expect("tahun ajaran berbeda");
+
+        let batch = save_academic_classes_batch(
+            &state,
+            &[
+                json!({ "id_tahun_ajaran": "ta-1", "tingkat": 1, "nama_rombel": "1 a", "id_unit": id_unit }),
+                json!({ "id_tahun_ajaran": "ta-1", "tingkat": 1, "nama_rombel": "1 B", "id_unit": id_unit }),
+                json!({ "id_tahun_ajaran": "ta-1", "tingkat": 1, "nama_rombel": "1  b", "id_unit": id_unit }),
+                json!({ "id_tahun_ajaran": "ta-1", "tingkat": 2, "nama_rombel": "2 A", "id_unit": id_unit }),
+            ],
+        )
+        .expect("batch rombel");
+
+        assert_eq!(batch["dibuat"], json!(2));
+        assert_eq!(batch["dilewati"], json!(2));
+        assert_eq!(batch["nama_dilewati"], json!(["1 a", "1 b"]));
+
+        let conn = storage::database(&state.data_dir).expect("database");
+        let outbox_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM desktop_sync_outbox WHERE domain = 'academic-class';",
+                [],
+                |row| row.get(0),
+            )
+            .expect("hitung outbox");
+        // 1 create + 1 update + 1 create (ta-2) + 2 create (batch) = 5 event outbox.
+        assert_eq!(outbox_count, 5);
+
+        let kosong = save_academic_classes_batch(&state, &[]).expect_err("kosong ditolak");
+        assert_eq!(kosong.code, "VALIDATION_ERROR");
     }
 }

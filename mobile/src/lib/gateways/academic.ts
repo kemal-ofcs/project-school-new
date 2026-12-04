@@ -216,6 +216,14 @@ export async function getDaftarRombel(id_tahun_ajaran?: string) {
   return response.classes;
 }
 
+export interface RombelBatchResult {
+  sukses: boolean;
+  dibuat: number;
+  dilewati: number;
+  ids: string[];
+  nama_dilewati: string[];
+}
+
 export async function simpanRombel(draft: RombelInput) {
   if (isDesktopRuntime()) {
     const result = await invokeDesktop<{ sukses: boolean; id_rombel: string }>(
@@ -230,6 +238,23 @@ export async function simpanRombel(draft: RombelInput) {
     "POST",
     { draft },
   );
+}
+
+export async function simpanRombelMassal(drafts: RombelInput[]) {
+  if (isDesktopRuntime()) {
+    const result = await invokeDesktop<RombelBatchResult>(
+      "desktop_save_academic_classes_batch",
+      { drafts },
+    );
+    if (result.dibuat > 0) {
+      kickDesktopSync();
+    }
+    return result;
+  }
+  return requestWebApi<RombelBatchResult>("/api/academic/classes", "POST", {
+    action: "batch",
+    drafts,
+  });
 }
 
 export async function hapusRombel(id: string) {

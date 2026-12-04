@@ -3,6 +3,14 @@ import "server-only";
 import { db, ensureDbInitialized } from "@/lib/db";
 import { ApiRequestError } from "@/lib/server/http/api-response";
 import {
+  cleanRombelName,
+  MAX_KAPASITAS_ROMBEL,
+  MAX_NAMA_ROMBEL_LEN,
+  MAX_ROMBEL_BATCH,
+  MIN_KAPASITAS_ROMBEL,
+  rombelNameKey,
+} from "@/lib/validations/rombel";
+import {
   ACADEMIC_USAGE,
   assertAcademicUnused,
   assertUniqueValue,
@@ -237,11 +245,16 @@ export async function deleteAcademicUnit(id: string) {
   return { sukses: true };
 }
 
+type DbExecutor = Pick<typeof db, "execute" | "batch">;
+
 /** Unit yang dirujuk mapel/rombel (v60) wajib ada; kosong menjadi `null`. */
-async function assertUnitExists(raw: string | null | undefined) {
+async function assertUnitExists(
+  raw: string | null | undefined,
+  executor: DbExecutor = db,
+) {
   const idUnit = String(raw ?? "").trim() || null;
   if (!idUnit) return null;
-  const unit = await db.execute({
+  const unit = await executor.execute({
     sql: "SELECT 1 FROM akademik_unit WHERE id_unit = ? LIMIT 1;",
     args: [idUnit],
   });
@@ -366,26 +379,72 @@ export async function getAcademicClasses(id_tahun_ajaran?: string | null) {
   return res.rows;
 }
 
-export async function saveAcademicClass(draft: {
-  id_rombel?: string;
-  id_tahun_ajaran: string;
-  tingkat: number;
-  id_jurusan?: string | null;
-  nama_rombel: string;
-  id_wali_kelas?: string | null;
-  kapasitas?: number;
-  ruang_kelas?: string | null;
-  is_aktif?: number;
-  id_unit?: string | null;
-}) {
-  await ensureDbInitialized();
-  const id = draft.id_rombel || `rom_${crypto.randomUUID().replace(/-/g, "")}`;
-  const isAktif = draft.is_aktif !== undefined ? draft.is_aktif : 1;
-  const kapasitas = draft.kapasitas || 36;
-  // Unit rombel (v60); kosong = belum diatur, memakai pengaturan sekolah.
-  const idUnit = await assertUnitExists(draft.id_unit);
+function validateRombelCapacity(raw: number | undefined): number {
+  const kapasitas = raw === undefined ? 36 : Number(raw);
+  if (
+    !Number.isInteger(kapasitas) ||
+    kapasitas < MIN_KAPASITAS_ROMBEL ||
+    kapasitas > MAX_KAPASITAS_ROMBEL
+  ) {
+    throw new ApiRequestError(
+      `Kapasitas rombel harus bilangan bulat ${MIN_KAPASITAS_ROMBEL}–${MAX_KAPASITAS_ROMBEL}.`,
+      400,
+    );
+  }
+  return kapasitas;
+}
 
-  await db.execute({
+export async function saveAcademicClass(
+  draft: {
+    id_rombel?: string;
+    id_tahun_ajaran: string;
+    tingkat: number;
+    id_jurusan?: string | null;
+    nama_rombel: string;
+    id_wali_kelas?: string | null;
+    kapasitas?: number;
+    ruang_kelas?: string | null;
+    is_aktif?: number;
+    id_unit?: string | null;
+  },
+  executor: DbExecutor = db,
+) {
+  if (executor === db) await ensureDbInitialized();
+  const idTa = String(draft.id_tahun_ajaran ?? "").trim();
+  const namaRombel = cleanRombelName(String(draft.nama_rombel ?? ""));
+  if (!idTa || !namaRombel) {
+    throw new ApiRequestError("Tahun ajaran dan nama rombel wajib diisi.", 400);
+  }
+  if (namaRombel.length > MAX_NAMA_ROMBEL_LEN) {
+    throw new ApiRequestError(
+      `Nama rombel maksimal ${MAX_NAMA_ROMBEL_LEN} karakter.`,
+      400,
+    );
+  }
+
+  const id = draft.id_rombel || `rom_${crypto.randomUUID().replace(/-/g, "")}`;
+  const isAktif = draft.is_aktif !== undefined ? (draft.is_aktif ? 1 : 0) : 1;
+  const kapasitas = validateRombelCapacity(draft.kapasitas);
+  // Unit rombel (v60); kosong = belum diatur, memakai pengaturan sekolah.
+  const idUnit = await assertUnitExists(draft.id_unit, executor);
+
+  const existing = await executor.execute({
+    sql: `SELECT nama_rombel FROM akademik_rombel
+          WHERE id_tahun_ajaran = ? AND id_rombel <> ?;`,
+    args: [idTa, id],
+  });
+  const targetKey = rombelNameKey(namaRombel);
+  const bentrok = existing.rows.some(
+    (row) => rombelNameKey(String(row.nama_rombel ?? "")) === targetKey,
+  );
+  if (bentrok) {
+    throw new ApiRequestError(
+      `Rombel "${namaRombel}" sudah ada pada tahun ajaran ini.`,
+      409,
+    );
+  }
+
+  await executor.execute({
     sql: `
       INSERT INTO akademik_rombel (
         id_rombel, id_tahun_ajaran, tingkat, id_jurusan, nama_rombel,
@@ -404,10 +463,10 @@ export async function saveAcademicClass(draft: {
     `,
     args: [
       id,
-      draft.id_tahun_ajaran,
+      idTa,
       draft.tingkat,
       draft.id_jurusan || null,
-      draft.nama_rombel,
+      namaRombel,
       draft.id_wali_kelas || null,
       kapasitas,
       draft.ruang_kelas || null,
@@ -417,6 +476,146 @@ export async function saveAcademicClass(draft: {
   });
 
   return { sukses: true, id_rombel: id };
+}
+
+export async function saveAcademicClassesBatch(
+  drafts: Array<{
+    id_tahun_ajaran: string;
+    tingkat: number;
+    id_jurusan?: string | null;
+    nama_rombel: string;
+    id_wali_kelas?: string | null;
+    kapasitas?: number;
+    ruang_kelas?: string | null;
+    is_aktif?: number;
+    id_unit?: string | null;
+  }>,
+  executor: DbExecutor = db,
+) {
+  if (executor === db) await ensureDbInitialized();
+  if (!Array.isArray(drafts) || drafts.length === 0) {
+    throw new ApiRequestError("Minimal satu rombel wajib disertakan.", 400);
+  }
+  if (drafts.length > MAX_ROMBEL_BATCH) {
+    throw new ApiRequestError(
+      `Maksimal ${MAX_ROMBEL_BATCH} rombel dalam sekali simpan.`,
+      400,
+    );
+  }
+
+  const unitCache = new Map<string, string | null>();
+  const normalized: Array<{
+    idTa: string;
+    tingkat: number;
+    idJurusan: string | null;
+    namaRombel: string;
+    key: string;
+    idWaliKelas: string | null;
+    kapasitas: number;
+    ruangKelas: string | null;
+    isAktif: number;
+    idUnit: string | null;
+  }> = [];
+
+  for (const draft of drafts) {
+    const idTa = String(draft.id_tahun_ajaran ?? "").trim();
+    const namaRombel = cleanRombelName(String(draft.nama_rombel ?? ""));
+    if (!idTa || !namaRombel) {
+      throw new ApiRequestError(
+        "Tahun ajaran dan nama rombel wajib diisi.",
+        400,
+      );
+    }
+    if (namaRombel.length > MAX_NAMA_ROMBEL_LEN) {
+      throw new ApiRequestError(
+        `Nama rombel maksimal ${MAX_NAMA_ROMBEL_LEN} karakter.`,
+        400,
+      );
+    }
+    const kapasitas = validateRombelCapacity(draft.kapasitas);
+    const rawUnit = String(draft.id_unit ?? "").trim();
+    let idUnit: string | null = null;
+    if (rawUnit) {
+      if (!unitCache.has(rawUnit)) {
+        unitCache.set(rawUnit, await assertUnitExists(rawUnit, executor));
+      }
+      idUnit = unitCache.get(rawUnit) ?? null;
+    }
+    normalized.push({
+      idTa,
+      tingkat: draft.tingkat,
+      idJurusan: String(draft.id_jurusan ?? "").trim() || null,
+      namaRombel,
+      key: rombelNameKey(namaRombel),
+      idWaliKelas: String(draft.id_wali_kelas ?? "").trim() || null,
+      kapasitas,
+      ruangKelas: String(draft.ruang_kelas ?? "").trim() || null,
+      isAktif: draft.is_aktif !== undefined ? (draft.is_aktif ? 1 : 0) : 1,
+      idUnit,
+    });
+  }
+
+  const existingByTa = new Map<string, Set<string>>();
+  for (const item of normalized) {
+    if (existingByTa.has(item.idTa)) continue;
+    const rows = await executor.execute({
+      sql: "SELECT nama_rombel FROM akademik_rombel WHERE id_tahun_ajaran = ?;",
+      args: [item.idTa],
+    });
+    const keys = new Set<string>();
+    for (const row of rows.rows) {
+      keys.add(rombelNameKey(String(row.nama_rombel ?? "")));
+    }
+    existingByTa.set(item.idTa, keys);
+  }
+
+  const statements: Array<{ sql: string; args: (string | number | null)[] }> =
+    [];
+  const ids: string[] = [];
+  const namaDilewati: string[] = [];
+
+  for (const item of normalized) {
+    const keys = existingByTa.get(item.idTa);
+    if (keys?.has(item.key)) {
+      namaDilewati.push(item.namaRombel);
+      continue;
+    }
+    keys?.add(item.key);
+    const id = `rom_${crypto.randomUUID().replace(/-/g, "")}`;
+    ids.push(id);
+    statements.push({
+      sql: `
+        INSERT INTO akademik_rombel (
+          id_rombel, id_tahun_ajaran, tingkat, id_jurusan, nama_rombel,
+          id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      `,
+      args: [
+        id,
+        item.idTa,
+        item.tingkat,
+        item.idJurusan,
+        item.namaRombel,
+        item.idWaliKelas,
+        item.kapasitas,
+        item.ruangKelas,
+        item.isAktif,
+        item.idUnit,
+      ],
+    });
+  }
+
+  if (statements.length > 0) {
+    await executor.batch(statements, "write");
+  }
+
+  return {
+    sukses: true,
+    dibuat: ids.length,
+    dilewati: namaDilewati.length,
+    ids,
+    nama_dilewati: namaDilewati,
+  };
 }
 
 export async function deleteAcademicClass(id: string) {

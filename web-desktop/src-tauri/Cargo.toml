@@ -81,5 +81,18 @@ opt-level = 3
 opt-level = 3
 
 [profile.release]
+# Hindari thin-local LTO & rebuild penuh pada crate besar ini agar build Desktop
+# jauh lebih cepat di CPU 2-4 core; installer NSIS/MSI tetap mengompresi .exe.
+opt-level = "s"
+lto = "off"
+codegen-units = 64
+incremental = true
 panic = "abort"
 strip = "symbols"
+
+# `tauri::generate_context!()` menjalankan kompresi Brotli atas seluruh folder
+# `out/` (>20 MB termasuk model wajah) di dalam proc-macro. Tanpa override ini,
+# Cargo mengompilasi dependensi proc-macro di `opt-level = 0`, sehingga
+# kompilasi `main.rs` saja bisa menyita ~15 menit.
+[profile.release.package.brotli]
+opt-level = 3

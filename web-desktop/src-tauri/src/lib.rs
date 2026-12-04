@@ -181,6 +181,7 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             desktop::commands::desktop_delete_academic_department,
             desktop::commands::desktop_get_academic_classes,
             desktop::commands::desktop_save_academic_class,
+            desktop::commands::desktop_save_academic_classes_batch,
             desktop::commands::desktop_delete_academic_class,
             desktop::commands::desktop_get_academic_subjects,
             desktop::commands::desktop_save_academic_subject,

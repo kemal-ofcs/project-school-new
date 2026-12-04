@@ -175,6 +175,10 @@ const filesToCopy = [
   // Bilah "Ubah massal" halaman Karyawan, Guru, dan Siswa.
   "components/personnel/UbahMassal.tsx",
   "components/personnel/aturanUbahMassal.ts",
+  // Generator rombel massal 3 kolom (Kelas | Jurusan/Kode | Akhiran), identik di kedua build.
+  "components/akademik/RombelMassalFields.tsx",
+  // Daftar centang multi-rombel per tingkat (Penugasan Guru & Penilaian Baru).
+  "components/akademik/PilihRombelBanyak.tsx",
 ];
 
 for (const file of filesToCopy) {

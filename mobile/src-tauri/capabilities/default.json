@@ -229,6 +229,7 @@
     "allow-desktop-delete-academic-department",
     "allow-desktop-get-academic-classes",
     "allow-desktop-save-academic-class",
+    "allow-desktop-save-academic-classes-batch",
     "allow-desktop-delete-academic-class",
     "allow-desktop-get-academic-subjects",
     "allow-desktop-save-academic-subject",

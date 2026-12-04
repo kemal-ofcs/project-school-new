@@ -164,6 +164,7 @@ const DESKTOP_COMMANDS: &[&str] = &[
     "desktop_delete_academic_department",
     "desktop_get_academic_classes",
     "desktop_save_academic_class",
+    "desktop_save_academic_classes_batch",
     "desktop_delete_academic_class",
     "desktop_get_academic_subjects",
     "desktop_save_academic_subject",

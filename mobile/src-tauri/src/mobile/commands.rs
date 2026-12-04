@@ -2892,6 +2892,17 @@ pub fn desktop_save_academic_class(
     academic::save_academic_class(&state, &draft)
 }
 
+/// Simpan banyak rombel sekaligus dalam satu transaksi lokal + outbox;
+/// duplikat nama pada tahun ajaran yang sama dilewati otomatis.
+#[tauri::command]
+pub fn desktop_save_academic_classes_batch(
+    state: State<'_, MobileState>,
+    drafts: Vec<Value>,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "academic.manage")?;
+    academic::save_academic_classes_batch(&state, &drafts)
+}
+
 #[tauri::command]
 pub fn desktop_delete_academic_class(
     state: State<'_, MobileState>,
@@ -2980,7 +2991,7 @@ pub fn desktop_get_academic_assignments(
     state: State<'_, MobileState>,
     id_rombel: Option<String>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "academic.view")?;
+    require_any_permission(&state, &["academic.view", "grades.view"])?;
     academic::list_academic_assignments(&state, id_rombel.as_deref())
 }
 

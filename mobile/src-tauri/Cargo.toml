@@ -24,7 +24,9 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.12.5", features = [] }
 tauri-plugin-log = "2"
-reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls", "gzip", "brotli", "deflate"] }
+# `rustls-no-provider` mencegah reqwest menarik `aws-lc-rs`/`aws-lc-sys` (CMake C)
+# yang bentrok dengan aturan TLS Android (wajib `ring` + `webpki-roots`).
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider", "gzip", "brotli", "deflate"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
 rusqlite = { version = "0.41.0", features = ["bundled"] }
@@ -61,6 +63,9 @@ windows-registry = "0.6"
 # dibangun manual sudah cukup. Tidak ikut ke binary rilis.
 tokio = { version = "1", features = ["rt"] }
 tempfile = "3.23.0"
+# Unit test memanggil `reqwest::Client::new()` tanpa melewati `lib::run()`.
+# Resolver Cargo edisi 2021 tidak menyatukan fitur dev-dependencies ke build Android.
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls"] }
 
 [profile.dev.package.argon2]
 opt-level = 3
@@ -75,11 +80,20 @@ opt-level = 3
 opt-level = 3
 
 [profile.release]
-opt-level = "z"
-lto = "thin"
-codegen-units = 16
+# Hindari ThinLTO & `-Oz` pada crate besar ini agar build Android tidak tembus
+# puluhan menit di CPU 2-4 core; `.so` tetap terkompresi ZIP di dalam APK.
+opt-level = "s"
+lto = "off"
+codegen-units = 64
+incremental = true
 panic = "abort"
 strip = true
+
+# `tauri::generate_context!()` menjalankan kompresi Brotli atas seluruh folder
+# `out/` (~17 MB termasuk model wajah) di dalam proc-macro. Tanpa override ini,
+# Cargo mengompilasi `brotli` di `opt-level = 0` dan memperlambat kompilasi crate.
+[profile.release.package.brotli]
+opt-level = 3
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-android-fs = "29.0.0"

@@ -16,6 +16,11 @@ import {
   KIND_LABEL,
   toAcademicInput,
 } from "@/components/akademik/AkademikForm";
+import {
+  createInitialRombelMassalState,
+  evaluateRombelMassal,
+  resolveUniqueTingkatOptions,
+} from "@/components/akademik/RombelMassalFields";
 import { MobileAppShell } from "@/components/MobileAppShell";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
@@ -48,6 +53,7 @@ import {
   simpanMapel,
   simpanPenugasanGuru,
   simpanRombel,
+  simpanRombelMassal,
   simpanTahunAjaran,
   simpanUnit,
 } from "@/lib/gateways/academic";
@@ -238,6 +244,15 @@ export default function AkademikMobilePage() {
     const sixMonths = new Date(
       Date.now() + 180 * 86_400_000,
     ).toLocaleDateString("en-CA");
+    const defaultRombelTingkat = resolveTingkatOptions(unit)[0]?.tingkat ?? 10;
+    const defaultRombelUnit =
+      unit.length === 1
+        ? String(unit[0]?.id_unit ?? "")
+        : (unitDariTingkat(unit, defaultRombelTingkat) ?? "");
+    const defaultRombelMode =
+      resolveUniqueTingkatOptions(unit, defaultRombelUnit || null).length > 0
+        ? "massal"
+        : "satuan";
     const drafts: Record<AcademicKind, AcademicDraft> = {
       tahun_ajaran: {
         kind: "tahun_ajaran",
@@ -266,16 +281,17 @@ export default function AkademikMobilePage() {
       },
       rombel: {
         kind: "rombel",
+        mode: defaultRombelMode,
+        massal: createInitialRombelMassalState(unit, defaultRombelUnit || null),
         id_tahun_ajaran: selectedTa,
-        tingkat: String(resolveTingkatOptions(unit)[0]?.tingkat ?? 10),
+        tingkat: String(defaultRombelTingkat),
         id_jurusan: "",
         nama_rombel: "",
         id_wali_kelas: "",
         kapasitas: "36",
         ruang_kelas: "",
         is_aktif: 1,
-        id_unit:
-          unitDariTingkat(unit, resolveTingkatOptions(unit)[0]?.tingkat) ?? "",
+        id_unit: defaultRombelUnit,
       },
       mapel: {
         kind: "mapel",
@@ -364,7 +380,7 @@ export default function AkademikMobilePage() {
 
   const submitDraft = async () => {
     if (!draft || !canManage || isSubmittingRef.current) return;
-    const parsed = toAcademicInput(draft);
+    const parsed = toAcademicInput(draft, { unit, jurusan, rombel });
     if ("error" in parsed) {
       setFormError(parsed.error);
       return;
@@ -391,7 +407,23 @@ export default function AkademikMobilePage() {
       else if (parsed.kind === "unit") await simpanUnit(parsed.input);
       else if (parsed.kind === "jurusan") await simpanJurusan(parsed.input);
       else if (parsed.kind === "rombel") await simpanRombel(parsed.input);
-      else if (parsed.kind === "mapel") await simpanMapel(parsed.input);
+      else if (parsed.kind === "rombel_batch") {
+        const hasil = await simpanRombelMassal(parsed.inputs);
+        triggerHaptic("success");
+        const message =
+          hasil.dibuat > 0 && hasil.dilewati > 0
+            ? `${hasil.dibuat} rombel berhasil dibuat, ${hasil.dilewati} sudah ada dan dilewati.`
+            : hasil.dibuat > 0
+              ? `${hasil.dibuat} rombel berhasil dibuat.`
+              : `Semua rombel (${hasil.dilewati}) sudah ada pada tahun ajaran ini.`;
+        setFeedback({
+          tone: hasil.dibuat > 0 ? "success" : "warning",
+          message,
+        });
+        setDraft(null);
+        await loadData(true);
+        return;
+      } else if (parsed.kind === "mapel") await simpanMapel(parsed.input);
       else await simpanPenugasanGuru(parsed.input);
       triggerHaptic("success");
       setFeedback({
@@ -975,14 +1007,49 @@ export default function AkademikMobilePage() {
             >
               Batal
             </button>
-            <button
-              type="submit"
-              form={formId}
-              disabled={busy}
-              className="min-h-11 flex-1 rounded-xl bg-sky-700 text-xs font-black text-on-accent shadow-lg active:scale-95 disabled:opacity-50"
-            >
-              {busy ? "Menyimpan..." : "Simpan"}
-            </button>
+            {(() => {
+              const isMassal =
+                draft?.kind === "rombel" &&
+                !draft.id &&
+                draft.mode === "massal";
+              const evalMassal = isMassal
+                ? evaluateRombelMassal(
+                    draft.massal ??
+                      createInitialRombelMassalState(
+                        unit,
+                        draft.id_unit || null,
+                      ),
+                    unit,
+                    jurusan,
+                    draft.id_unit || null,
+                    rombel
+                      .filter(
+                        (r) =>
+                          String(r.id_tahun_ajaran ?? "") ===
+                          draft.id_tahun_ajaran,
+                      )
+                      .map((r) => String(r.nama_rombel ?? "")),
+                  )
+                : null;
+              const massalDisabled =
+                evalMassal !== null &&
+                (evalMassal.aktifBaru.length === 0 ||
+                  evalMassal.melebihiBatasAktif);
+              return (
+                <button
+                  type="submit"
+                  form={formId}
+                  disabled={busy || massalDisabled}
+                  className="min-h-11 flex-1 rounded-xl bg-sky-700 text-xs font-black text-on-accent shadow-lg active:scale-95 disabled:opacity-50"
+                >
+                  {busy
+                    ? "Menyimpan..."
+                    : evalMassal
+                      ? `Simpan ${evalMassal.aktifBaru.length} Rombel`
+                      : "Simpan"}
+                </button>
+              );
+            })()}
           </div>
         }
       >

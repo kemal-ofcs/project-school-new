@@ -1,7 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { PilihRombelBanyak } from "@/components/akademik/PilihRombelBanyak";
 import { MobileAppShell } from "@/components/MobileAppShell";
 import { PengaturanNilai } from "@/components/nilai/PengaturanNilai";
 import { RekapNilai } from "@/components/nilai/RekapNilai";
@@ -13,6 +21,7 @@ import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { useAuth } from "@/lib/context/AuthContext";
 import {
   getDaftarMapel,
+  getDaftarPenugasanGuru,
   getDaftarRombel,
   getDaftarTahunAjaran,
 } from "@/lib/gateways/academic";
@@ -29,6 +38,12 @@ import {
 } from "@/lib/gateways/grades";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { useHydrated } from "@/lib/hooks/useHydrated";
+import {
+  filterRombelTambahanPenilaian,
+  type GagalRombelPenilaian,
+  ringkasHasilPenilaianBanyak,
+  susunSasaranRombelPenilaian,
+} from "@/lib/validations/penilaian-rombel";
 import {
   BATAS_DAFTAR_PENILAIAN,
   SEMESTER_LIST,
@@ -81,6 +96,10 @@ export default function NilaiMobilePage() {
 
   const [tahunAjaran, setTahunAjaran] = useState<Opsi[]>([]);
   const [rombel, setRombel] = useState<Opsi[]>([]);
+  const [rombelRows, setRombelRows] = useState<Record<string, unknown>[]>([]);
+  const [penugasanRows, setPenugasanRows] = useState<Record<string, unknown>[]>(
+    [],
+  );
   const [mapel, setMapel] = useState<Opsi[]>([]);
 
   const [idTahunAjaran, setIdTahunAjaran] = useState("");
@@ -99,7 +118,40 @@ export default function NilaiMobilePage() {
   const [cari, setCari] = useState("");
   const [modalBaru, setModalBaru] = useState(false);
   const [draft, setDraft] = useState(DRAFT_KOSONG);
+  const [rombelTambahan, setRombelTambahan] = useState<Set<string>>(new Set());
   const { konfirmasi, dialogKonfirmasi } = useConfirmDialog();
+
+  const bisaSemuaGuru = hasPermission(user, "grades.manage_all");
+  const idGuruAkun = (user?.idKaryawan ?? "").trim();
+
+  const kandidatRombelTambahan = useMemo(
+    () =>
+      filterRombelTambahanPenilaian({
+        rombelList: rombelRows,
+        assignments: penugasanRows,
+        idTahunAjaran,
+        idRombelUtama: idRombel,
+        idMapel,
+        idGuruAkun,
+        semuaGuru: bisaSemuaGuru,
+      }),
+    [
+      rombelRows,
+      penugasanRows,
+      idTahunAjaran,
+      idRombel,
+      idMapel,
+      idGuruAkun,
+      bisaSemuaGuru,
+    ],
+  );
+
+  const rombelTambahanAktif = useMemo(() => {
+    const sah = new Set(
+      kandidatRombelTambahan.map((r) => String(r.id_rombel ?? "")),
+    );
+    return [...rombelTambahan].filter((idRom) => sah.has(idRom));
+  }, [kandidatRombelTambahan, rombelTambahan]);
 
   // Penjaga klik ganda. Pada perangkat lambat — dan ponsel guru sering begitu —
   // dua ketukan cepat menghasilkan dua batch outbox untuk kelas yang sama, dan
@@ -120,8 +172,13 @@ export default function NilaiMobilePage() {
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    Promise.all([getDaftarTahunAjaran(), getDaftarRombel(), getDaftarMapel()])
-      .then(([ta, rb, mp]) => {
+    Promise.all([
+      getDaftarTahunAjaran(),
+      getDaftarRombel(),
+      getDaftarMapel(),
+      getDaftarPenugasanGuru().catch(() => [] as Record<string, unknown>[]),
+    ])
+      .then(([ta, rb, mp, penugasan]) => {
         const petakan = (rows: unknown[], idKey: string, namaKey: string) =>
           (rows as Record<string, unknown>[]).map((row) => ({
             id: String(row[idKey] ?? ""),
@@ -133,6 +190,8 @@ export default function NilaiMobilePage() {
           "nama_tahun",
         );
         setTahunAjaran(daftarTa);
+        setRombelRows((rb as Record<string, unknown>[]) ?? []);
+        setPenugasanRows((penugasan as Record<string, unknown>[]) ?? []);
         setRombel(petakan(rb as unknown[], "id_rombel", "nama_rombel"));
         setMapel(petakan(mp as unknown[], "id_mapel", "nama_mapel"));
         if (daftarTa[0]) setIdTahunAjaran(daftarTa[0].id);
@@ -264,20 +323,56 @@ export default function NilaiMobilePage() {
     setGalat("");
 
     try {
-      await simpanPenilaian({
-        id_tahun_ajaran: idTahunAjaran,
-        semester,
-        id_rombel: idRombel,
-        id_mapel: idMapel,
-        id_guru: String(user?.username ?? ""),
-        id_jenis: draft.id_jenis,
-        nama_penilaian: draft.nama_penilaian,
-        tanggal: draft.tanggal,
-        bobot: draft.bobot,
-        nilai_maks: draft.nilai_maks,
+      const idGuruSimpan =
+        idGuruAkun ||
+        (bisaSemuaGuru ? String(user?.username ?? "").trim() : "");
+      const sasaran = susunSasaranRombelPenilaian(
+        idRombel,
+        rombelTambahanAktif,
+      );
+      const gagal: GagalRombelPenilaian[] = [];
+      for (const targetRombel of sasaran) {
+        try {
+          await simpanPenilaian({
+            id_tahun_ajaran: idTahunAjaran,
+            semester,
+            id_rombel: targetRombel,
+            id_mapel: idMapel,
+            id_guru: idGuruSimpan,
+            id_jenis: draft.id_jenis,
+            nama_penilaian: draft.nama_penilaian,
+            tanggal: draft.tanggal,
+            bobot: draft.bobot,
+            nilai_maks: draft.nilai_maks,
+          });
+        } catch (error) {
+          const namaRombel =
+            rombel.find((r) => r.id === targetRombel)?.nama ?? targetRombel;
+          gagal.push({
+            namaRombel,
+            alasan:
+              error instanceof Error
+                ? error.message
+                : "Penilaian gagal dibuat.",
+          });
+        }
+      }
+
+      const ringkas = ringkasHasilPenilaianBanyak({
+        total: sasaran.length,
+        gagal,
       });
-      setKabar("Penilaian dibuat.");
+      if (ringkas.status === "semua_gagal") {
+        setGalat(ringkas.pesan);
+        return;
+      }
+      if (ringkas.status === "sebagian_berhasil") {
+        setGalat(ringkas.pesan);
+      } else {
+        setKabar(ringkas.pesan);
+      }
       setModalBaru(false);
+      setRombelTambahan(new Set());
       setDraft((d) => ({ ...DRAFT_KOSONG, id_jenis: d.id_jenis }));
       await muatPenilaian();
     } catch (error) {
@@ -357,7 +452,10 @@ export default function NilaiMobilePage() {
           {tab === "penilaian" && bolehKelola && idRombel && idMapel ? (
             <button
               className="mt-3 w-full rounded-xl bg-amber-500 px-4 py-2.5 font-semibold text-slate-950 text-sm"
-              onClick={() => setModalBaru(true)}
+              onClick={() => {
+                setRombelTambahan(new Set());
+                setModalBaru(true);
+              }}
               type="button"
             >
               Penilaian Baru
@@ -704,10 +802,23 @@ export default function NilaiMobilePage() {
 
       <Modal
         isOpen={modalBaru}
-        onClose={() => setModalBaru(false)}
+        onClose={() => {
+          setModalBaru(false);
+          setRombelTambahan(new Set());
+        }}
         title="Penilaian Baru"
       >
         <form className="space-y-3 text-sm" onSubmit={buatPenilaian}>
+          <div className="rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">
+            Rombel utama:{" "}
+            <strong className="text-white">
+              {rombel.find((r) => r.id === idRombel)?.nama ?? "-"}
+            </strong>{" "}
+            · Mapel:{" "}
+            <strong className="text-white">
+              {mapel.find((m) => m.id === idMapel)?.nama ?? "-"}
+            </strong>
+          </div>
           <div>
             <label
               className="block text-slate-400 text-xs"
@@ -815,6 +926,34 @@ export default function NilaiMobilePage() {
               />
             </div>
           </div>
+          <div className="rounded-xl border border-white/10 bg-slate-950/40 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-300">
+                Terapkan juga ke rombel lain (opsional)
+              </span>
+              {rombelTambahanAktif.length > 0 ? (
+                <span className="rounded-md bg-sky-500/20 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+                  +{rombelTambahanAktif.length} rombel
+                </span>
+              ) : null}
+            </div>
+            {kandidatRombelTambahan.length > 0 ? (
+              <div className="mt-2 max-h-40 overflow-y-auto pr-1">
+                <PilihRombelBanyak
+                  kecuali={idRombel}
+                  onChange={setRombelTambahan}
+                  rombelList={kandidatRombelTambahan}
+                  terpilih={rombelTambahan}
+                />
+              </div>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-400">
+                {bisaSemuaGuru
+                  ? "Tidak ada rombel lain pada tahun ajaran ini."
+                  : "Tidak ada rombel lain pada penugasan Anda untuk mapel ini."}
+              </p>
+            )}
+          </div>
           <p className="text-slate-400 text-xs leading-relaxed">
             KKTP diambil dari mata pelajaran dan dibekukan saat penilaian
             dibuat, sehingga perubahan KKTP di kemudian hari tidak mengubah
@@ -824,7 +963,9 @@ export default function NilaiMobilePage() {
             className="w-full rounded-xl bg-amber-500 px-4 py-3 font-semibold text-slate-950"
             type="submit"
           >
-            Buat penilaian
+            {rombelTambahanAktif.length > 0
+              ? `Buat penilaian (${1 + rombelTambahanAktif.length} rombel)`
+              : "Buat penilaian"}
           </button>
         </form>
       </Modal>
