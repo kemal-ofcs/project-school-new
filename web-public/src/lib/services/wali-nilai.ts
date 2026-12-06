@@ -42,6 +42,13 @@ export interface NilaiPerMapel {
   item: NilaiAnakItem[];
 }
 
+export const JENIS_EFEKTIF_SQL = `COALESCE(NULLIF(TRIM(p.id_jenis), ''), CASE p.jenis
+  WHEN 'Tugas' THEN 'jns-tugas'
+  WHEN 'Ulangan Harian' THEN 'jns-uh'
+  WHEN 'Praktik' THEN 'jns-praktik'
+  WHEN 'UTS' THEN 'jns-uts'
+  WHEN 'UAS' THEN 'jns-uas' END)`;
+
 /**
  * Nilai anak, dikelompokkan per mata pelajaran.
  *
@@ -62,19 +69,45 @@ export async function bacaNilaiAnak(
   idSiswa: string,
   batas = 300,
 ): Promise<NilaiPerMapel[]> {
-  const hasil = await client.execute({
-    sql: `SELECT p.id_penilaian, p.nama_penilaian, p.jenis, p.tanggal,
-                 p.kkm, p.nilai_maks,
-                 COALESCE(m.nama_mapel, '') AS nama_mapel,
-                 n.skor, n.keterangan
-            FROM nilai_siswa n
-            JOIN nilai_penilaian p ON p.id_penilaian = n.id_penilaian
-            LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
-           WHERE n.id_siswa = ?
-        ORDER BY nama_mapel ASC, p.tanggal DESC
-           LIMIT ?;`,
-    args: [idSiswa, batas],
-  });
+  const dukunganJenis = await client.execute(
+    `SELECT
+       EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'nilai_jenis') AS ada_tabel,
+       EXISTS(SELECT 1 FROM pragma_table_info('nilai_penilaian') WHERE name = 'id_jenis') AS ada_kolom;`,
+  );
+  const barisDukungan = dukunganJenis.rows[0];
+  const pakaiNilaiJenis =
+    Number(barisDukungan?.ada_tabel ?? 0) === 1 &&
+    Number(barisDukungan?.ada_kolom ?? 0) === 1;
+
+  const hasil = pakaiNilaiJenis
+    ? await client.execute({
+        sql: `SELECT p.id_penilaian, p.nama_penilaian, p.jenis,
+                     COALESCE(NULLIF(TRIM(j.nama), ''), p.jenis) AS nama_jenis,
+                     p.tanggal, p.kkm, p.nilai_maks,
+                     COALESCE(m.nama_mapel, '') AS nama_mapel,
+                     n.skor, n.keterangan
+                FROM nilai_siswa n
+                JOIN nilai_penilaian p ON p.id_penilaian = n.id_penilaian
+                LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
+                LEFT JOIN nilai_jenis j ON j.id_jenis = ${JENIS_EFEKTIF_SQL}
+               WHERE n.id_siswa = ?
+            ORDER BY nama_mapel ASC, p.tanggal DESC
+               LIMIT ?;`,
+        args: [idSiswa, batas],
+      })
+    : await client.execute({
+        sql: `SELECT p.id_penilaian, p.nama_penilaian, p.jenis, p.tanggal,
+                     p.kkm, p.nilai_maks,
+                     COALESCE(m.nama_mapel, '') AS nama_mapel,
+                     n.skor, n.keterangan
+                FROM nilai_siswa n
+                JOIN nilai_penilaian p ON p.id_penilaian = n.id_penilaian
+                LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
+               WHERE n.id_siswa = ?
+            ORDER BY nama_mapel ASC, p.tanggal DESC
+               LIMIT ?;`,
+        args: [idSiswa, batas],
+      });
 
   const perMapel = new Map<string, NilaiAnakItem[]>();
 
@@ -83,7 +116,7 @@ export async function bacaNilaiAnak(
     const item: NilaiAnakItem = {
       idPenilaian: String(baris.id_penilaian),
       namaPenilaian: String(baris.nama_penilaian ?? ""),
-      jenis: String(baris.jenis ?? ""),
+      jenis: String(baris.nama_jenis ?? baris.jenis ?? ""),
       namaMapel,
       tanggal: String(baris.tanggal ?? ""),
       kkm: Number(baris.kkm ?? 0),

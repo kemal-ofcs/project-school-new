@@ -6339,6 +6339,64 @@ pub async fn desktop_delete_counseling_session(
         .await
 }
 
+pub const PORTAL_WALI_BK_KEY: &str = "portal_wali_bk";
+
+fn counseling_portal_get_inner(state: &MobileState) -> Result<Value, CommandError> {
+    use rusqlite::OptionalExtension as _;
+    let connection = storage::database(&state.data_dir)?;
+    let val: Option<String> = connection
+        .query_row(
+            "SELECT value FROM setting_gex_system WHERE key = ?1 LIMIT 1;",
+            rusqlite::params![PORTAL_WALI_BK_KEY],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| CommandError::new("DB_ERROR", e.to_string()))?;
+    Ok(json!({
+        "portal_wali_bk": val.is_some_and(|v| v.trim().eq_ignore_ascii_case("true")),
+    }))
+}
+
+fn counseling_portal_save_inner(
+    state: &MobileState,
+    aktif: bool,
+) -> Result<Value, CommandError> {
+    let client_id = sync::ensure_client_id(state)?;
+    let mut connection = storage::database(&state.data_dir)?;
+    let transaction = connection
+        .transaction()
+        .map_err(|e| CommandError::new("DB_ERROR", e.to_string()))?;
+    super::nilai_akhir::tulis_setting(
+        &transaction,
+        &client_id,
+        PORTAL_WALI_BK_KEY,
+        if aktif { "true" } else { "false" },
+    )?;
+    transaction
+        .commit()
+        .map_err(|e| CommandError::new("DB_ERROR", e.to_string()))?;
+    Ok(json!({ "sukses": true, "portal_wali_bk": aktif }))
+}
+
+/// Membaca status sakelar halaman Bimbingan Konseling di Portal Wali.
+#[tauri::command]
+pub fn desktop_counseling_get_portal(
+    state: State<'_, MobileState>,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "counseling.view")?;
+    counseling_portal_get_inner(&state)
+}
+
+/// Membuka atau menutup halaman Bimbingan Konseling di Portal Wali (rute kanonik `setting/update`).
+#[tauri::command]
+pub fn desktop_counseling_save_portal(
+    state: State<'_, MobileState>,
+    aktif: bool,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "counseling.manage")?;
+    counseling_portal_save_inner(&state, aktif)
+}
+
 /// Daftar gelombang PMB (Cloud-Only).
 #[tauri::command]
 pub async fn desktop_list_pmb_waves(
@@ -7352,5 +7410,57 @@ mod tests_password_baru {
                 kasus["baru"]
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_counseling_portal {
+    use super::{counseling_portal_get_inner, counseling_portal_save_inner, storage, MobileState};
+    use serde_json::json;
+
+    fn state_uji() -> (tempfile::TempDir, MobileState) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        storage::initialize(dir.path()).expect("skema lokal");
+        let state = MobileState {
+            server_origin: std::sync::RwLock::new("http://localhost:3000".to_string()),
+            offline_max_age_hours: 24,
+            data_dir: dir.path().to_path_buf(),
+            http: reqwest::Client::new(),
+            turso_config: std::sync::RwLock::new(None),
+            session: std::sync::Mutex::new(None),
+            vault_lock: std::sync::Mutex::new(()),
+        };
+        (dir, state)
+    }
+
+    #[test]
+    fn sakelar_portal_wali_bk_masuk_outbox() {
+        let (_dir, state) = state_uji();
+        assert_eq!(
+            counseling_portal_get_inner(&state).expect("get awal")["portal_wali_bk"],
+            json!(false)
+        );
+        counseling_portal_save_inner(&state, true).expect("buka portal");
+        assert_eq!(
+            counseling_portal_get_inner(&state).expect("get aktif")["portal_wali_bk"],
+            json!(true)
+        );
+        counseling_portal_save_inner(&state, false).expect("tutup portal");
+        assert_eq!(
+            counseling_portal_get_inner(&state).expect("get nonaktif")["portal_wali_bk"],
+            json!(false)
+        );
+
+        let connection = storage::database(&state.data_dir).expect("db");
+        let (jumlah, payload): (i64, String) = connection
+            .query_row(
+                "SELECT COUNT(*), MAX(payload_json) FROM desktop_sync_outbox
+                 WHERE domain = 'setting' AND entity_key = 'portal_wali_bk';",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("outbox");
+        assert_eq!(jumlah, 1);
+        assert!(payload.contains("\"false\""), "{payload}");
     }
 }

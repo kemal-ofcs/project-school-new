@@ -173,6 +173,8 @@ pub fn run() {
             mobile::commands::desktop_add_counseling_session,
             mobile::commands::desktop_delete_counseling_case,
             mobile::commands::desktop_delete_counseling_session,
+            mobile::commands::desktop_counseling_get_portal,
+            mobile::commands::desktop_counseling_save_portal,
             mobile::commands::desktop_list_assessments,
             mobile::commands::desktop_get_assessment,
             mobile::commands::desktop_save_assessment,

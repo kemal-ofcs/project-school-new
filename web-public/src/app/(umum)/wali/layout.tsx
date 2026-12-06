@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { ambilSesiWali } from "@/lib/server/wali-session";
+import { portalBkAktif } from "@/lib/services/wali-bk";
 import { portalTagihanAktif } from "@/lib/services/wali-tagihan";
 import { TombolKeluar } from "./TombolKeluar";
 
@@ -40,20 +41,32 @@ export default async function WaliLayout({
   // yang gagal dibaca cukup menyembunyikan menunya; halamannya sendiri yang
   // mengatakan kegagalan itu.
   let tagihanAktif = false;
+  let bkAktif = false;
   if (sesi) {
     try {
-      tagihanAktif = await portalTagihanAktif(await getReadyPublicDatabase());
+      const client = await getReadyPublicDatabase();
+      const [tagihan, bk] = await Promise.all([
+        portalTagihanAktif(client).catch((error) => {
+          console.error("[web-public] gagal memeriksa menu tagihan:", error);
+          return false;
+        }),
+        portalBkAktif(client).catch((error) => {
+          console.error("[web-public] gagal memeriksa menu BK:", error);
+          return false;
+        }),
+      ]);
+      tagihanAktif = tagihan;
+      bkAktif = bk;
     } catch (error) {
-      console.error("[web-public] gagal memeriksa menu tagihan:", error);
+      console.error("[web-public] gagal memuat koneksi menu wali:", error);
     }
   }
-  const menu = tagihanAktif
-    ? [
-        ...MENU.slice(0, 4),
-        { href: "/wali/tagihan", label: "Tagihan" },
-        ...MENU.slice(4),
-      ]
-    : MENU;
+  const menu = [
+    ...MENU.slice(0, 4),
+    ...(bkAktif ? [{ href: "/wali/bk", label: "Bimbingan Konseling" }] : []),
+    ...(tagihanAktif ? [{ href: "/wali/tagihan", label: "Tagihan" }] : []),
+    ...MENU.slice(4),
+  ];
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-10">

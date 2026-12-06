@@ -453,6 +453,8 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             desktop::commands::desktop_delete_counseling_case,
             desktop::commands::desktop_add_counseling_session,
             desktop::commands::desktop_delete_counseling_session,
+            desktop::commands::desktop_counseling_get_portal,
+            desktop::commands::desktop_counseling_save_portal,
             desktop::commands::desktop_list_pmb_waves,
             desktop::commands::desktop_save_pmb_wave,
             desktop::commands::desktop_delete_pmb_wave,

@@ -8,6 +8,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PilihCari } from "@/components/ui/PilihCari";
+import { Sakelar } from "@/components/ui/Sakelar";
 import { formatTanggalOperasional } from "@/lib/attendance/time-policy";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { companyInitials } from "@/lib/constants/branding";
@@ -27,7 +28,9 @@ import {
   deleteCounselingCaseGateway,
   deleteCounselingSessionGateway,
   getCounselingCaseGateway,
+  getCounselingPortalGateway,
   listCounselingCasesGateway,
+  saveCounselingPortalGateway,
   updateCounselingCaseGateway,
 } from "@/lib/gateways/counseling";
 import { getDaftarSiswa } from "@/lib/gateways/student";
@@ -108,6 +111,9 @@ export default function BimbinganKonselingPage() {
     message: string;
   } | null>(null);
 
+  const [portalWaliBk, setPortalWaliBk] = useState(false);
+  const [savingPortal, setSavingPortal] = useState(false);
+
   // Penjaga anti klik ganda. Sebuah `useState` tidak cukup: pembaruannya
   // dijadwalkan, sehingga dua klik dalam satu tick React sama-sama membaca
   // nilai lama dan keduanya lolos. `useRef` berubah seketika.
@@ -119,7 +125,17 @@ export default function BimbinganKonselingPage() {
   // Wajib berada di ATAS, sebelum setiap early return: hook yang dilewati pada
   // sebagian render mengubah urutan hook dan menjatuhkan seluruh halaman.
   const isSubmittingRef = useRef(false);
+  const portalSubmittingRef = useRef(false);
   const { konfirmasi, dialogKonfirmasi } = useConfirmDialog();
+
+  const loadPortalSetting = useCallback(async () => {
+    try {
+      const res = await getCounselingPortalGateway();
+      setPortalWaliBk(Boolean(res.portal_wali_bk));
+    } catch {
+      // Abaikan bila setting lokal belum tersedia
+    }
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -176,15 +192,17 @@ export default function BimbinganKonselingPage() {
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
       void loadData();
+      void loadPortalSetting();
     }
-  }, [authLoading, isAuthenticated, loadData]);
+  }, [authLoading, isAuthenticated, loadData, loadPortalSetting]);
 
   // Real-time auto-sync listener
   useEffect(() => {
     return subscribeSyncCompleted(() => {
       void loadData();
+      void loadPortalSetting();
     });
-  }, [loadData]);
+  }, [loadData, loadPortalSetting]);
 
   if (authLoading) {
     return (
@@ -207,6 +225,33 @@ export default function BimbinganKonselingPage() {
 
   const canManage = hasPermission(user, "counseling.manage");
   const canDelete = hasPermission(user, "counseling.delete");
+
+  const handleTogglePortalWaliBk = async (aktif: boolean) => {
+    if (portalSubmittingRef.current || !canManage) return;
+    portalSubmittingRef.current = true;
+    setSavingPortal(true);
+    try {
+      const res = await saveCounselingPortalGateway(aktif);
+      setPortalWaliBk(Boolean(res.portal_wali_bk));
+      setFeedback({
+        tone: "success",
+        message: res.portal_wali_bk
+          ? "Ringkasan Bimbingan Konseling di Portal Wali dibuka."
+          : "Ringkasan Bimbingan Konseling di Portal Wali ditutup.",
+      });
+    } catch (err) {
+      setFeedback({
+        tone: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Gagal menyimpan pengaturan Portal Wali BK.",
+      });
+    } finally {
+      portalSubmittingRef.current = false;
+      setSavingPortal(false);
+    }
+  };
 
   const handleRefresh = async () => {
     setLoading(true);
@@ -623,6 +668,33 @@ export default function BimbinganKonselingPage() {
             </p>
             <p className="mt-1 text-xs text-slate-500">Tuntas terbimbing</p>
           </div>
+        </div>
+
+        {/* Sakelar Portal Wali BK */}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-sm font-semibold text-slate-100">
+              Portal Wali: Ringkasan Bimbingan Konseling
+            </p>
+            <p className="text-xs text-slate-400">
+              Orang tua hanya melihat statistik jumlah kasus dan sesi, kategori,
+              status, ringkasan kasus, serta tindak lanjut. Kronologi dan
+              catatan konseling internal tetap disembunyikan.
+            </p>
+          </div>
+          {canManage ? (
+            <Sakelar
+              id="sakelar-portal-wali-bk"
+              checked={portalWaliBk}
+              disabled={savingPortal}
+              label="Tampilkan ringkasan BK di Portal Wali"
+              onChange={(aktif) => void handleTogglePortalWaliBk(aktif)}
+            />
+          ) : (
+            <span className="text-xs font-medium text-slate-300">
+              {portalWaliBk ? "Ditampilkan" : "Tidak ditampilkan"}
+            </span>
+          )}
         </div>
 
         {/* Filter Panel */}

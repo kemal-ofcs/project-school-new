@@ -2,15 +2,17 @@ import "server-only";
 
 import crypto from "node:crypto";
 import type { Client } from "@libsql/client";
-import type {
-  CounselingCaseDetail,
-  CounselingCaseDraft,
-  CounselingCaseFilter,
-  CounselingCaseItem,
-  CounselingCategory,
-  CounselingSessionDraft,
-  CounselingSessionItem,
-  CounselingStatus,
+import {
+  type CounselingCaseDetail,
+  type CounselingCaseDraft,
+  type CounselingCaseFilter,
+  type CounselingCaseItem,
+  type CounselingCategory,
+  type CounselingPortalSetting,
+  type CounselingSessionDraft,
+  type CounselingSessionItem,
+  type CounselingStatus,
+  PORTAL_WALI_BK_KEY,
 } from "@/types/counseling";
 
 export async function listCounselingCases(
@@ -351,4 +353,31 @@ export async function deleteCounselingSession(
   });
 
   return { sukses: true };
+}
+
+export async function getCounselingPortalSetting(
+  client: Client,
+): Promise<CounselingPortalSetting> {
+  const res = await client.execute({
+    sql: "SELECT value FROM setting_gex_system WHERE key = ? LIMIT 1;",
+    args: [PORTAL_WALI_BK_KEY],
+  });
+  return {
+    portal_wali_bk:
+      String(res.rows[0]?.value ?? "")
+        .trim()
+        .toLowerCase() === "true",
+  };
+}
+
+export async function saveCounselingPortalSetting(
+  client: Client,
+  aktif: boolean,
+): Promise<{ sukses: true; portal_wali_bk: boolean }> {
+  await client.execute({
+    sql: `INSERT INTO setting_gex_system (key, value) VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
+    args: [PORTAL_WALI_BK_KEY, aktif ? "true" : "false"],
+  });
+  return { sukses: true, portal_wali_bk: aktif };
 }

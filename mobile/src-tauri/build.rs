@@ -122,6 +122,8 @@ const MOBILE_COMMANDS: &[&str] = &[
     "desktop_delete_counseling_case",
     "desktop_add_counseling_session",
     "desktop_delete_counseling_session",
+    "desktop_counseling_get_portal",
+    "desktop_counseling_save_portal",
     "desktop_list_assessments",
     "desktop_get_assessment",
     "desktop_save_assessment",

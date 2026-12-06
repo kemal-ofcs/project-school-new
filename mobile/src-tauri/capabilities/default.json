@@ -130,6 +130,8 @@
     "allow-desktop-delete-counseling-case",
     "allow-desktop-add-counseling-session",
     "allow-desktop-delete-counseling-session",
+    "allow-desktop-counseling-get-portal",
+    "allow-desktop-counseling-save-portal",
     "allow-desktop-list-assessments",
     "allow-desktop-get-assessment",
     "allow-desktop-save-assessment",

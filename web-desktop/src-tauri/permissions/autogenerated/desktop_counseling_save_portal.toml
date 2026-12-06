@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-counseling-save-portal"
+description = "Enables the desktop_counseling_save_portal command without any pre-configured scope."
+commands.allow = ["desktop_counseling_save_portal"]
+
+[[permission]]
+identifier = "deny-desktop-counseling-save-portal"
+description = "Denies the desktop_counseling_save_portal command without any pre-configured scope."
+commands.deny = ["desktop_counseling_save_portal"]

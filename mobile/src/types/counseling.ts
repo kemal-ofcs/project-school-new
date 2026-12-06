@@ -1,3 +1,9 @@
+export const PORTAL_WALI_BK_KEY = "portal_wali_bk";
+
+export interface CounselingPortalSetting {
+  portal_wali_bk: boolean;
+}
+
 export type CounselingCategory =
   | "kedisiplinan"
   | "akademik"

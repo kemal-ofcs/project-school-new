@@ -8,18 +8,21 @@ import type {
   CounselingCaseDraft,
   CounselingCaseFilter,
   CounselingCaseItem,
+  CounselingPortalSetting,
   CounselingSessionDraft,
 } from "@/types/counseling";
 
-export type {
-  CounselingCaseDetail,
-  CounselingCaseDraft,
-  CounselingCaseFilter,
-  CounselingCaseItem,
-  CounselingCategory,
-  CounselingSessionDraft,
-  CounselingSessionItem,
-  CounselingStatus,
+export {
+  type CounselingCaseDetail,
+  type CounselingCaseDraft,
+  type CounselingCaseFilter,
+  type CounselingCaseItem,
+  type CounselingCategory,
+  type CounselingPortalSetting,
+  type CounselingSessionDraft,
+  type CounselingSessionItem,
+  type CounselingStatus,
+  PORTAL_WALI_BK_KEY,
 } from "@/types/counseling";
 
 export async function listCounselingCasesGateway(
@@ -146,5 +149,36 @@ export async function deleteCounselingSessionGateway(
     "/api/academic/counseling/sessions/delete",
     "POST",
     { idSesi },
+  );
+}
+
+export async function getCounselingPortalGateway(): Promise<CounselingPortalSetting> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop<CounselingPortalSetting>(
+      "desktop_counseling_get_portal",
+    );
+  }
+
+  return requestWebApi<CounselingPortalSetting>(
+    "/api/academic/counseling/portal/query",
+    "POST",
+    {},
+  );
+}
+
+export async function saveCounselingPortalGateway(
+  aktif: boolean,
+): Promise<{ sukses: boolean; portal_wali_bk: boolean }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop<{ sukses: boolean; portal_wali_bk: boolean }>(
+      "desktop_counseling_save_portal",
+      { aktif },
+    );
+  }
+
+  return requestWebApi<{ sukses: boolean; portal_wali_bk: boolean }>(
+    "/api/academic/counseling/portal/save",
+    "POST",
+    { aktif },
   );
 }

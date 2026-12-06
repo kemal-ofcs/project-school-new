@@ -438,6 +438,8 @@ const DESKTOP_COMMANDS: &[&str] = &[
     "desktop_delete_counseling_case",
     "desktop_add_counseling_session",
     "desktop_delete_counseling_session",
+    "desktop_counseling_get_portal",
+    "desktop_counseling_save_portal",
     "desktop_list_pmb_waves",
     "desktop_save_pmb_wave",
     "desktop_delete_pmb_wave",

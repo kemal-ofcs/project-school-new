@@ -7,6 +7,7 @@ import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
+import { Sakelar } from "@/components/ui/Sakelar";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { triggerHaptic } from "@/lib/client/haptics";
 import { useAuth } from "@/lib/context/AuthContext";
@@ -21,7 +22,9 @@ import {
   deleteCounselingCaseGateway,
   deleteCounselingSessionGateway,
   getCounselingCaseGateway,
+  getCounselingPortalGateway,
   listCounselingCasesGateway,
+  saveCounselingPortalGateway,
   updateCounselingCaseGateway,
 } from "@/lib/gateways/counseling";
 import { getDaftarSiswa } from "@/lib/gateways/student";
@@ -131,11 +134,14 @@ export default function BimbinganKonselingMobilePage() {
   const [tanggalSesi, setTanggalSesi] = useState("");
   const [catatanSesi, setCatatanSesi] = useState("");
   const [tindakLanjut, setTindakLanjut] = useState("");
+  const [portalWaliBk, setPortalWaliBk] = useState(false);
+  const [savingPortal, setSavingPortal] = useState(false);
 
   // Rule 5: penjaga klik ganda. Dideklarasikan SEBELUM early return apa pun —
   // hook yang dilewati pada sebagian render mengubah urutan hook dan
   // menjatuhkan seluruh halaman.
   const isSubmittingRef = useRef(false);
+  const portalSubmittingRef = useRef(false);
   const [menyimpan, setMenyimpan] = useState(false);
 
   // Mobile memakai static export dan tidak punya rute `/forbidden`, jadi
@@ -178,7 +184,37 @@ export default function BimbinganKonselingMobilePage() {
   useEffect(() => {
     if (authLoading || !isAuthenticated || !canView) return;
     void muatKasus();
+    void getCounselingPortalGateway()
+      .then((res) => setPortalWaliBk(Boolean(res.portal_wali_bk)))
+      .catch(() => undefined);
   }, [authLoading, isAuthenticated, canView, muatKasus]);
+
+  const ubahPortalWaliBk = async (aktif: boolean) => {
+    if (portalSubmittingRef.current || !canManage) return;
+    portalSubmittingRef.current = true;
+    setSavingPortal(true);
+    try {
+      const res = await saveCounselingPortalGateway(aktif);
+      setPortalWaliBk(Boolean(res.portal_wali_bk));
+      triggerHaptic("success");
+      setFeedback(
+        res.portal_wali_bk
+          ? "Ringkasan Bimbingan Konseling di Portal Wali dibuka."
+          : "Ringkasan Bimbingan Konseling di Portal Wali ditutup.",
+      );
+      setError(null);
+    } catch (err) {
+      triggerHaptic("error");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Gagal menyimpan pengaturan Portal Wali BK.",
+      );
+    } finally {
+      portalSubmittingRef.current = false;
+      setSavingPortal(false);
+    }
+  };
 
   const bukaDetail = useCallback(async (idKasus: string) => {
     setDetailLoading(true);
@@ -667,6 +703,31 @@ export default function BimbinganKonselingMobilePage() {
                 Catat Kasus Baru
               </button>
             ) : null}
+
+            <div className="flex items-center justify-between gap-3 rounded-3xl border border-white/10 bg-slate-900/80 p-3.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-white">
+                  Portal Wali: Ringkasan BK
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-400 leading-relaxed">
+                  Tampilkan statistik, kategori, status, ringkasan, dan tindak
+                  lanjut ke orang tua (tanpa kronologi internal).
+                </p>
+              </div>
+              {canManage ? (
+                <Sakelar
+                  id="sakelar-portal-wali-bk-mobile"
+                  checked={portalWaliBk}
+                  disabled={savingPortal}
+                  label="Tampilkan ringkasan BK di Portal Wali"
+                  onChange={(aktif) => void ubahPortalWaliBk(aktif)}
+                />
+              ) : (
+                <span className="text-xs font-medium text-slate-300">
+                  {portalWaliBk ? "Aktif" : "Nonaktif"}
+                </span>
+              )}
+            </div>
 
             <div className="rounded-3xl border border-white/10 bg-slate-900/80 p-3">
               <label

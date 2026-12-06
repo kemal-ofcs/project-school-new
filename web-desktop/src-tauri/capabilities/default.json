@@ -444,6 +444,8 @@
     "allow-desktop-delete-counseling-case",
     "allow-desktop-add-counseling-session",
     "allow-desktop-delete-counseling-session",
+    "allow-desktop-counseling-get-portal",
+    "allow-desktop-counseling-save-portal",
     "allow-desktop-list-pmb-waves",
     "allow-desktop-save-pmb-wave",
     "allow-desktop-delete-pmb-wave",
