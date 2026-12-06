@@ -80,6 +80,7 @@ function teksWajib(nilai: unknown, pesan: string): string {
 export async function listAssessments(
   client: Client,
   filter: PenilaianFilter,
+  opsi?: { idGuruCakupan?: string },
 ): Promise<{ items: PenilaianItem[] }> {
   let query = `
     SELECT p.id_penilaian, p.id_tahun_ajaran, p.semester, p.id_rombel,
@@ -118,6 +119,12 @@ export async function listAssessments(
   if (jenis) {
     query += ` AND ${JENIS_EFEKTIF_SQL} = ?`;
     args.push(jenisSaringan(jenis));
+  }
+  const idGuruCakupan = String(opsi?.idGuruCakupan ?? "").trim();
+  if (idGuruCakupan) {
+    query +=
+      " AND EXISTS (SELECT 1 FROM akademik_guru_mapel gm WHERE gm.id_guru = ? AND gm.id_mapel = p.id_mapel AND gm.id_rombel = p.id_rombel)";
+    args.push(idGuruCakupan);
   }
   query += " ORDER BY p.tanggal DESC, p.created_at DESC LIMIT 300;";
 

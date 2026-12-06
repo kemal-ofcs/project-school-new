@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { PilihCari } from "@/components/ui/PilihCari";
 
@@ -26,6 +27,7 @@ type TabKey =
 export interface PenugasanPanelProps {
   penugasanList: Record<string, unknown>[];
   rombelList: Record<string, unknown>[];
+  guruList?: Record<string, unknown>[];
   selectedRombelForPenugasan: string;
   loading: boolean;
   canManage: boolean;
@@ -36,15 +38,25 @@ export interface PenugasanPanelProps {
 export function PenugasanPanel({
   penugasanList,
   rombelList,
+  guruList = [],
   selectedRombelForPenugasan,
   loading,
   canManage,
   handleRombelFilterChange,
   handleDeleteItem,
 }: PenugasanPanelProps) {
+  const [selectedGuru, setSelectedGuru] = useState("");
+
+  const penugasanTersaring = useMemo(() => {
+    if (!selectedGuru) return penugasanList;
+    return penugasanList.filter(
+      (item) => String(item.id_guru ?? "").trim() === selectedGuru,
+    );
+  }, [penugasanList, selectedGuru]);
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <label
           htmlFor="rombel-filter-penugasan"
           className="text-xs font-semibold text-slate-400"
@@ -57,6 +69,9 @@ export function PenugasanPanel({
           onChange={(e) => void handleRombelFilterChange(e.target.value)}
           className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 shadow-inner focus:border-sky-500 focus:outline-none"
         >
+          <option value="" className="bg-slate-900 text-slate-100">
+            Semua Rombel
+          </option>
           {rombelList.map((rom) => (
             <option
               key={String(rom.id_rombel)}
@@ -64,6 +79,32 @@ export function PenugasanPanel({
               className="bg-slate-900 text-slate-100"
             >
               Kelas {String(rom.tingkat)} - {String(rom.nama_rombel)}
+            </option>
+          ))}
+        </PilihCari>
+
+        <label
+          htmlFor="guru-filter-penugasan"
+          className="text-xs font-semibold text-slate-400"
+        >
+          Filter Guru:
+        </label>
+        <PilihCari
+          id="guru-filter-penugasan"
+          value={selectedGuru}
+          onChange={(e) => setSelectedGuru(e.target.value)}
+          className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 shadow-inner focus:border-sky-500 focus:outline-none"
+        >
+          <option value="" className="bg-slate-900 text-slate-100">
+            Semua Guru
+          </option>
+          {guruList.map((g) => (
+            <option
+              key={String(g.id_guru)}
+              value={String(g.id_guru)}
+              className="bg-slate-900 text-slate-100"
+            >
+              {String(g.nama ?? g.id_guru)}
             </option>
           ))}
         </PilihCari>
@@ -91,17 +132,17 @@ export function PenugasanPanel({
                     Memuat data penugasan guru...
                   </td>
                 </tr>
-              ) : penugasanList.length === 0 ? (
+              ) : penugasanTersaring.length === 0 ? (
                 <tr>
                   <td
                     colSpan={5}
                     className="px-6 py-8 text-center text-slate-400"
                   >
-                    Belum ada penugasan guru pengajar untuk rombel ini.
+                    Belum ada penugasan guru pengajar untuk filter ini.
                   </td>
                 </tr>
               ) : (
-                penugasanList.map((item) => {
+                penugasanTersaring.map((item) => {
                   const id = String(item.id_penugasan);
                   return (
                     <tr key={id} className="transition hover:bg-white/[0.02]">

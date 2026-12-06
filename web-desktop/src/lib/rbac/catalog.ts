@@ -738,9 +738,11 @@ export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
   // sinkronisasi. Ia juga menerbitkan token QR yang langsung bisa dipakai
   // memindai absensi. Bukan aksi yang pantas ikut paket bawaan Admin.
   "pmb.promote",
+  // Mengisi nilai untuk mapel dan rombel milik guru mana pun, termasuk pada
+  // semester terkunci, harus diberikan sadar lewat Role & Akses.
+  "grades.manage_all",
   // Menghapus satu penilaian memusnahkan skor SELURUH kelas untuk peristiwa itu,
-  // dan tidak ada jalan memulihkannya selain menilai ulang. Alasan yang sama
-  // dengan .
+  // dan tidak ada jalan memulihkannya selain menilai ulang.
   "grades.delete",
   "grades.configure",
   // Reset password wali menerbitkan kredensial login baru dan mencabut sesi wali yang sedang aktif.

@@ -11,6 +11,7 @@ import {
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import { idGuruCakupanBacaNilai } from "@/lib/services/cakupan-guru";
 import { listAssessments } from "@/lib/services/grades";
 import { SEMESTER_LIST } from "@/types/grades";
 
@@ -31,7 +32,7 @@ const bodySchema = z
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "grades.view");
+    const actor = await requireWebPermission(request, "grades.view");
     await ensureServerDatabaseInitialized();
 
     const parsed = bodySchema.safeParse(await readJsonBody(request));
@@ -41,7 +42,17 @@ export async function POST(request: NextRequest) {
         400,
       );
     }
-    const hasil = await listAssessments(getServerDatabase(), parsed.data);
+    const cakupan = idGuruCakupanBacaNilai(actor);
+    if (cakupan.dibatasi && !cakupan.idGuru) {
+      return noStoreJson({ sukses: true, items: [] });
+    }
+    const hasil = await listAssessments(
+      getServerDatabase(),
+      parsed.data,
+      cakupan.dibatasi
+        ? { idGuruCakupan: cakupan.idGuru ?? undefined }
+        : undefined,
+    );
     return noStoreJson({ sukses: true, items: hasil.items });
   } catch (error) {
     return toApiErrorResponse(error);

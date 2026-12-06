@@ -11,6 +11,7 @@ export interface PilihKelasRombelDropdownProps {
   bobotDiminta?: number;
   id?: string;
   label?: string;
+  pesanKosong?: string;
 }
 
 /**
@@ -26,6 +27,7 @@ export function PilihKelasRombelDropdown({
   bobotDiminta = 0,
   id,
   label = "Kelas & Rombel sasaran",
+  pesanKosong,
 }: PilihKelasRombelDropdownProps) {
   const autoId = useId();
   const triggerId = id ?? `${autoId}-pemicu`;
@@ -189,7 +191,8 @@ export function PilihKelasRombelDropdown({
           {terkelompok.length === 0 ? (
             <p className="py-2 text-center text-xs text-slate-400">
               {rombelList.length === 0
-                ? "Tidak ada rombel yang tersedia untuk mapel & tahun ajaran ini."
+                ? pesanKosong?.trim() ||
+                  "Tidak ada rombel yang tersedia untuk mapel & tahun ajaran ini."
                 : "Tidak ada kelas atau rombel yang cocok dengan pencarian."}
             </p>
           ) : (

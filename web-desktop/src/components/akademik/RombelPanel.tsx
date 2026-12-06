@@ -35,6 +35,7 @@ export interface RombelPanelProps {
   canManage: boolean;
   setFormRombel: Dispatch<SetStateAction<RombelInput>>;
   setModalType: Dispatch<SetStateAction<TabKey | null>>;
+  onEditRombel?: (item: Record<string, unknown>) => void;
   handleTaFilterChange: (taId: string) => Promise<void>;
   handleDeleteItem: (type: TabKey, id: string) => Promise<void>;
   /** Mengisi unit rombel lama dari tingkatnya (v60). */
@@ -50,6 +51,7 @@ export function RombelPanel({
   canManage,
   setFormRombel,
   setModalType,
+  onEditRombel,
   handleTaFilterChange,
   handleDeleteItem,
   handleIsiUnitOtomatis,
@@ -169,6 +171,10 @@ export function RombelPanel({
                             <button
                               type="button"
                               onClick={() => {
+                                if (onEditRombel) {
+                                  onEditRombel(item);
+                                  return;
+                                }
                                 setFormRombel({
                                   id_rombel: id,
                                   id_tahun_ajaran: String(item.id_tahun_ajaran),

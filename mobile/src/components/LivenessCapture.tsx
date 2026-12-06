@@ -454,14 +454,14 @@ export function LivenessCapture({
         ))}
       </ol>
 
-      <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
+      <div className="theme-invariant relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
         {/* Cermin: orang melihat dirinya seperti di cermin, jadi instruksi
             "tengok kiri" terasa alami. Analisis tetap pada piksel asli. */}
         <video
           ref={videoRef}
           playsInline
           muted
-          className="aspect-[4/3] w-full scale-x-[-1] object-cover"
+          className="aspect-[4/3] w-full scale-x-[-1] bg-black object-cover"
         >
           <track kind="captions" />
         </video>
@@ -493,14 +493,14 @@ export function LivenessCapture({
         ) : null}
 
         {active && phase !== "confirmed" ? (
-          <div className="absolute inset-x-0 bottom-0 space-y-2 bg-gradient-to-t from-slate-950 to-transparent p-4">
-            <p className="text-center text-xs font-bold uppercase tracking-wider text-emerald-300">
+          <div className="absolute inset-x-0 bottom-0 space-y-1.5 bg-gradient-to-t from-slate-950/95 via-slate-950/80 to-transparent px-4 pt-10 pb-4">
+            <p className="text-center text-xs font-bold uppercase tracking-wider text-emerald-300 drop-shadow-sm">
               Langkah {challengeIndex + 1} dari {challenges.length}
             </p>
-            <p className="text-center text-lg font-black text-white">
+            <p className="text-center text-lg font-black text-white drop-shadow-sm">
               {challenge ? LIVENESS_CHALLENGE_LABEL[challenge] : ""}
             </p>
-            <p className="text-center text-xs text-slate-300">
+            <p className="text-center text-xs text-slate-200 drop-shadow-sm">
               {phase === "aiming"
                 ? faceVisible
                   ? "Wajah terdeteksi..."

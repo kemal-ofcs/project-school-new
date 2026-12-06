@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  apakahPenilaianDalamCakupan,
+  diagnostikKosongPenilaian,
+  filterMapelUntukPenilaian,
+  filterRombelFilterPenilaian,
   filterRombelSasaranPenilaian,
   filterRombelTambahanPenilaian,
   filterRombelUntukTahunAjaran,
@@ -284,5 +288,93 @@ describe("filterRombelSasaranPenilaian & kelompokkanRombelPerUnitDanKelas", () =
       "7.1",
       "7.2",
     ]);
+  });
+
+  test("filterMapelUntukPenilaian dan filterRombelFilterPenilaian membatasi guru biasa sesuai penugasan", () => {
+    const mapelList = [
+      { id_mapel: "m1", nama_mapel: "Matematika" },
+      { id_mapel: "m2", nama_mapel: "IPA" },
+      { id_mapel: "m3", nama_mapel: "PPKn" },
+    ];
+    expect(
+      filterMapelUntukPenilaian({
+        mapelList,
+        assignments,
+        idTahunAjaran: "ta1",
+        idGuruAkun: "g1",
+        semuaGuru: false,
+      }).map((m) => m.id_mapel),
+    ).toEqual(["m1"]);
+
+    expect(
+      filterMapelUntukPenilaian({
+        mapelList,
+        assignments,
+        idTahunAjaran: "ta1",
+        idGuruAkun: "",
+        semuaGuru: true,
+      }).map((m) => m.id_mapel),
+    ).toEqual(["m1", "m2", "m3"]);
+
+    expect(
+      filterRombelFilterPenilaian({
+        rombelAktifRows: lintasUnit,
+        assignments,
+        idTahunAjaran: "ta1",
+        idMapel: "m1",
+        idGuruAkun: "g1",
+        semuaGuru: false,
+      }).map((r) => r.id_rombel),
+    ).toEqual(["smp-7a"]);
+
+    expect(
+      apakahPenilaianDalamCakupan({
+        idMapel: "m1",
+        idRombel: "smp-7a",
+        idTahunAjaran: "ta1",
+        assignments,
+        idGuruAkun: "g1",
+        semuaGuru: false,
+      }),
+    ).toBe(true);
+    expect(
+      apakahPenilaianDalamCakupan({
+        idMapel: "m3",
+        idRombel: "smp-7a",
+        idTahunAjaran: "ta1",
+        assignments,
+        idGuruAkun: "g1",
+        semuaGuru: false,
+      }),
+    ).toBe(false);
+  });
+
+  test("diagnostikKosongPenilaian menjelaskan penyebab spesifik", () => {
+    expect(
+      diagnostikKosongPenilaian({
+        semuaGuru: false,
+        idGuruAkun: "",
+        jumlahPenugasanTahunIni: 0,
+        jumlahRombelTahunIni: 5,
+      }),
+    ).toContain("belum ditautkan ke data personil Guru");
+
+    expect(
+      diagnostikKosongPenilaian({
+        semuaGuru: false,
+        idGuruAkun: "g1",
+        jumlahPenugasanTahunIni: 0,
+        jumlahRombelTahunIni: 5,
+      }),
+    ).toContain("belum memiliki Penugasan Guru");
+
+    expect(
+      diagnostikKosongPenilaian({
+        semuaGuru: false,
+        idGuruAkun: "g1",
+        jumlahPenugasanTahunIni: 2,
+        jumlahRombelTahunIni: 0,
+      }),
+    ).toContain("Belum ada data Rombel");
   });
 });

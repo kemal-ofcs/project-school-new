@@ -312,6 +312,34 @@ export async function periksaCakupanNilai(
 }
 
 /**
+ * Guru yang memegang `grades.manage` tanpa `grades.manage_all` hanya boleh
+ * melihat penilaian pada mapel & rombel tugasnya. Pemegang `grades.view` murni
+ * (tanpa `grades.manage`) tetap bisa memantau rekap seluruh sekolah.
+ */
+export function perluBatasiBacaNilai(actor: OperatorUser): boolean {
+  return !punya(actor, IZIN_NILAI_SEMUA_GURU) && punya(actor, "grades.manage");
+}
+
+/** Mengembalikan identitas guru pembatas daftar penilaian, jika berlaku. */
+export function idGuruCakupanBacaNilai(
+  actor: OperatorUser,
+): { dibatasi: false } | { dibatasi: true; idGuru: string | null } {
+  if (!perluBatasiBacaNilai(actor)) return { dibatasi: false };
+  const idGuruAkun = (actor.idKaryawan ?? "").trim();
+  return { dibatasi: true, idGuru: idGuruAkun || null };
+}
+
+/** Cakupan baca satu penilaian beserta daftar skor siswanya. */
+export async function periksaCakupanBacaNilai(
+  client: Client,
+  actor: OperatorUser,
+  idPenilaian: string,
+) {
+  if (!perluBatasiBacaNilai(actor)) return;
+  await periksaCakupanNilai(client, actor, idPenilaian);
+}
+
+/**
  * Tolak perubahan penilaian/nilai di semester terkunci (T-40). Periode
  * penilaian lama ikut diperiksa supaya penilaian tidak bisa dipindah keluar
  * dari semester terkunci. Padanan `grades::tolak_nilai_terkunci`.

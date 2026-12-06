@@ -181,6 +181,8 @@ const filesToCopy = [
   "components/akademik/RombelMassalFields.tsx",
   // Daftar centang multi-rombel per tingkat (Penugasan Guru & Penilaian Baru).
   "components/akademik/PilihRombelBanyak.tsx",
+  // Dropdown multi-pilih mata pelajaran untuk Penugasan Guru Cepat.
+  "components/akademik/PilihMapelDropdown.tsx",
 ];
 
 for (const file of filesToCopy) {

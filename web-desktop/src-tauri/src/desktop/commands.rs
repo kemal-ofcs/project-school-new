@@ -7007,7 +7007,12 @@ pub fn desktop_list_assessments(
     id_mapel: Option<String>,
     jenis: Option<String>,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "grades.view")?;
+    let operator = require_permission(&state, "grades.view")?;
+    let id_guru_cakupan = match super::grades::id_guru_cakupan_baca(&operator) {
+        None => None,
+        Some(None) => return Ok(serde_json::json!({ "items": [] })),
+        Some(Some(id)) => Some(id),
+    };
     super::grades::list_assessments(
         &state,
         &id_tahun_ajaran,
@@ -7015,6 +7020,7 @@ pub fn desktop_list_assessments(
         id_rombel.as_deref(),
         id_mapel.as_deref(),
         jenis.as_deref(),
+        id_guru_cakupan.as_deref(),
     )
 }
 
@@ -7024,7 +7030,8 @@ pub fn desktop_get_assessment(
     state: State<'_, DesktopState>,
     id_penilaian: String,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "grades.view")?;
+    let operator = require_permission(&state, "grades.view")?;
+    super::grades::cakupkan_baca_penilaian(&state, &id_penilaian, &operator)?;
     super::grades::get_assessment(&state, &id_penilaian)
 }
 
@@ -7073,6 +7080,7 @@ pub fn desktop_delete_assessment(
     id_penilaian: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "grades.delete")?;
+    super::grades::cakupkan_hapus_penilaian(&state, &id_penilaian, &operator)?;
     super::grades::tolak_nilai_terkunci(&state, &operator, &id_penilaian, None)?;
     super::grades::delete_assessment(&state, &id_penilaian)
 }

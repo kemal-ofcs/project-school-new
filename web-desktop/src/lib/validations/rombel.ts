@@ -194,9 +194,202 @@ export interface TingkatPilihan {
   label: string;
 }
 
+export type PemisahRombel = "spasi" | "rapat" | "titik";
+
 export interface JurusanPilihan {
   id_jurusan: string;
   kode_jurusan: string;
+}
+
+export interface RombelSatuanSpec {
+  tingkat: number;
+  labelTingkat?: string;
+  formatTingkat: "angka" | "romawi";
+  kodeTengah?: string;
+  akhiran?: string;
+  pemisah: PemisahRombel;
+}
+
+/** Merakit satu nama rombel dari komponen 3 kolom (Tingkat + Kode/Jurusan + Akhiran). */
+export function buildRombelSatuanName(spec: RombelSatuanSpec): string {
+  const prefix = formatTingkatToken(
+    spec.tingkat,
+    spec.labelTingkat ?? "",
+    spec.formatTingkat,
+  );
+  const mid = cleanRombelName(spec.kodeTengah ?? "");
+  const suffix = cleanRombelName(spec.akhiran ?? "");
+  let raw = "";
+  if (spec.pemisah === "titik") {
+    raw = [prefix, mid, suffix].filter(Boolean).join(".");
+  } else if (spec.pemisah === "rapat") {
+    raw = mid
+      ? suffix
+        ? `${prefix} ${mid}${suffix}`
+        : `${prefix} ${mid}`
+      : `${prefix}${suffix}`;
+  } else {
+    raw = [prefix, mid, suffix].filter(Boolean).join(" ");
+  }
+  return cleanRombelName(raw);
+}
+
+export interface RombelSatuanState {
+  tingkat: number;
+  tingkatManual: boolean;
+  formatTingkat: "angka" | "romawi";
+  idJurusan: string;
+  kodeManual: string;
+  tipeAkhiran: "huruf" | "angka";
+  akhiran: string;
+  pemisah: PemisahRombel;
+  namaManualAktif: boolean;
+  namaManual: string;
+}
+
+/**
+ * Mengurai baris rombel yang sudah ada ke state editor 3 kolom. Bila nama lama
+ * tidak mengikuti pola 3 kolom (mis. "Kelas Tahfidz"), otomatis mengaktifkan
+ * mode nama manual agar nama lama tidak tertimpa.
+ */
+export function parseRombelToSatuanState(
+  rombel: {
+    tingkat?: unknown;
+    id_jurusan?: unknown;
+    nama_rombel?: unknown;
+    id_unit?: unknown;
+  },
+  tingkatOptions: ReadonlyArray<TingkatPilihan>,
+  jurusanList: ReadonlyArray<Record<string, unknown>>,
+): RombelSatuanState {
+  const tingkatNum = Number(rombel.tingkat) || 1;
+  const idJurusan = String(rombel.id_jurusan ?? "").trim();
+  const nama = cleanRombelName(String(rombel.nama_rombel ?? ""));
+  const tingkatOpt = tingkatOptions.find((t) => t.tingkat === tingkatNum);
+  const tingkatManual = !tingkatOpt;
+  const labelTingkat = tingkatOpt?.label ?? "";
+
+  const jurusanObj = idJurusan
+    ? jurusanList.find((j) => String(j.id_jurusan ?? "").trim() === idJurusan)
+    : undefined;
+  const kodeJurusan = jurusanObj
+    ? cleanRombelName(String(jurusanObj.kode_jurusan ?? ""))
+    : "";
+
+  const base: RombelSatuanState = {
+    tingkat: tingkatNum,
+    tingkatManual,
+    formatTingkat: "angka",
+    idJurusan: jurusanObj ? idJurusan : "",
+    kodeManual: "",
+    tipeAkhiran: "huruf",
+    akhiran: "A",
+    pemisah: "spasi",
+    namaManualAktif: false,
+    namaManual: nama,
+  };
+
+  if (!nama) {
+    return { ...base, akhiran: "" };
+  }
+
+  const kandidatFormat: Array<"romawi" | "angka"> = ["romawi", "angka"];
+  for (const fmt of kandidatFormat) {
+    const prefix = formatTingkatToken(tingkatNum, labelTingkat, fmt);
+    if (!prefix) continue;
+    if (!nama.toLowerCase().startsWith(prefix.toLowerCase())) continue;
+    const sisaSetelahPrefix = nama.slice(prefix.length);
+
+    let pemisah: PemisahRombel = "spasi";
+    let sisa = sisaSetelahPrefix;
+    if (sisa.startsWith(".")) {
+      pemisah = "titik";
+      sisa = sisa.slice(1);
+    } else if (sisa.startsWith(" ")) {
+      pemisah = "spasi";
+      sisa = sisa.slice(1);
+    } else {
+      pemisah = "rapat";
+    }
+
+    let kodeTengah = "";
+    let kodeManual = "";
+    if (kodeJurusan) {
+      if (!sisa.toLowerCase().startsWith(kodeJurusan.toLowerCase())) continue;
+      kodeTengah = kodeJurusan;
+      sisa = sisa.slice(kodeJurusan.length);
+      if (pemisah === "titik" && sisa.startsWith(".")) sisa = sisa.slice(1);
+      else if (pemisah === "spasi" && sisa.startsWith(" "))
+        sisa = sisa.slice(1);
+      else if (
+        pemisah === "spasi" &&
+        sisa.length > 0 &&
+        !sisa.startsWith(" ")
+      ) {
+        pemisah = "rapat";
+      }
+    } else if (pemisah !== "rapat") {
+      const sepChar = pemisah === "titik" ? "." : " ";
+      const idx = sisa.lastIndexOf(sepChar);
+      if (idx > 0) {
+        kodeManual = sisa.slice(0, idx).trim();
+        kodeTengah = kodeManual;
+        sisa = sisa.slice(idx + 1).trim();
+      }
+    }
+
+    const akhiranClean = sisa.trim();
+    let tipeAkhiran: "huruf" | "angka" = "huruf";
+    let akhiranValid = "";
+    if (!akhiranClean) {
+      akhiranValid = "";
+    } else if (
+      AKHIRAN_HURUF.includes(
+        akhiranClean.toUpperCase() as (typeof AKHIRAN_HURUF)[number],
+      )
+    ) {
+      tipeAkhiran = "huruf";
+      akhiranValid = akhiranClean.toUpperCase();
+    } else if (
+      /^\d+$/.test(akhiranClean) &&
+      Number(akhiranClean) >= 1 &&
+      Number(akhiranClean) <= MAX_AKHIRAN_ANGKA
+    ) {
+      tipeAkhiran = "angka";
+      akhiranValid = String(Number(akhiranClean));
+    } else {
+      continue;
+    }
+
+    const rebuilt = buildRombelSatuanName({
+      tingkat: tingkatNum,
+      labelTingkat,
+      formatTingkat: fmt,
+      kodeTengah,
+      akhiran: akhiranValid,
+      pemisah,
+    });
+    if (rombelNameKey(rebuilt) === rombelNameKey(nama)) {
+      return {
+        tingkat: tingkatNum,
+        tingkatManual,
+        formatTingkat: fmt,
+        idJurusan: jurusanObj ? idJurusan : "",
+        kodeManual,
+        tipeAkhiran,
+        akhiran: akhiranValid,
+        pemisah,
+        namaManualAktif: false,
+        namaManual: nama,
+      };
+    }
+  }
+
+  return {
+    ...base,
+    namaManualAktif: true,
+    namaManual: nama,
+  };
 }
 
 export interface RombelMassalSpec {
@@ -207,7 +400,7 @@ export interface RombelMassalSpec {
   tipeAkhiran: "huruf" | "angka";
   akhiranDari: string;
   akhiranSampai: string;
-  pemisah: "spasi" | "rapat";
+  pemisah: PemisahRombel;
   existingNames?: string[];
 }
 
@@ -279,16 +472,16 @@ export function generateRombelMassal(
   const seenKeys = new Set<string>();
 
   for (const t of spec.tingkatList) {
-    const prefix = formatTingkatToken(t.tingkat, t.label, spec.formatTingkat);
     for (const mid of middleSegments) {
       for (const suffix of akhiran.items) {
-        const rawName =
-          spec.pemisah === "rapat"
-            ? mid.kode
-              ? `${prefix} ${mid.kode}${suffix}`
-              : `${prefix}${suffix}`
-            : [prefix, mid.kode, suffix].filter(Boolean).join(" ");
-        const nama = cleanRombelName(rawName);
+        const nama = buildRombelSatuanName({
+          tingkat: t.tingkat,
+          labelTingkat: t.label,
+          formatTingkat: spec.formatTingkat,
+          kodeTengah: mid.kode,
+          akhiran: suffix,
+          pemisah: spec.pemisah,
+        });
         if (!nama) continue;
         const key = rombelNameKey(nama);
         if (seenKeys.has(key)) continue;

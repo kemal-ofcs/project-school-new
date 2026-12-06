@@ -740,6 +740,7 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "counseling.delete",
     "pmb.delete",
     "pmb.promote",
+    "grades.manage_all",
     "grades.delete",
     "grades.configure",
     "students.reset_wali_password",

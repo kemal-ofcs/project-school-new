@@ -1402,7 +1402,7 @@ pub fn list_academic_assignments(
         FROM akademik_guru_mapel gm
         JOIN akademik_mapel m ON m.id_mapel = gm.id_mapel
         JOIN akademik_rombel r ON r.id_rombel = gm.id_rombel
-        JOIN guru_data g ON g.id_guru = gm.id_guru
+        LEFT JOIN guru_data g ON g.id_guru = gm.id_guru
         LEFT JOIN master_data p ON p.id_unik = gm.id_guru
         WHERE (?1 IS NULL OR gm.id_rombel = ?1)
         ORDER BY r.nama_rombel ASC, m.nama_mapel ASC;
@@ -1435,6 +1435,128 @@ pub fn list_academic_assignments(
     Ok(json!(rows))
 }
 
+/// Meringkas daftar nama mata pelajaran menjadi teks terurut unik untuk kolom
+/// `guru_data.spesialisasi_mapel`. Kembar harfiah dengan `ringkasSpesialisasiMapel` di TS.
+pub(crate) fn ringkas_spesialisasi_mapel(names: &[String], max_len: usize) -> String {
+    let mut unik: Vec<(String, String)> = Vec::new();
+    for raw in names {
+        let bersih: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        if bersih.is_empty() {
+            continue;
+        }
+        let kunci = bersih.to_lowercase();
+        if !unik.iter().any(|(k, _)| k == &kunci) {
+            unik.push((kunci, bersih));
+        }
+    }
+    unik.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    if unik.is_empty() || max_len == 0 {
+        return String::new();
+    }
+    let mut hasil = String::new();
+    for (_, item) in unik {
+        let kandidat = if hasil.is_empty() {
+            item.clone()
+        } else {
+            format!("{hasil}, {item}")
+        };
+        if kandidat.chars().count() <= max_len {
+            hasil = kandidat;
+        } else if hasil.is_empty() {
+            hasil = item.chars().take(max_len).collect();
+            break;
+        } else {
+            break;
+        }
+    }
+    hasil
+}
+
+fn sync_teacher_specialization(
+    tx: &rusqlite::Transaction<'_>,
+    client_id: &str,
+    id_guru: &str,
+) -> Result<(), CommandError> {
+    let guru = id_guru.trim();
+    if guru.is_empty() {
+        return Ok(());
+    }
+    let existing: Option<(
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+    )> = tx
+        .query_row(
+            "SELECT nip, nuptk, gelar, spesialisasi_mapel, status_kepegawaian, created_at
+             FROM guru_data WHERE id_guru = ?1 LIMIT 1;",
+            params![guru],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+
+    let Some((nip, nuptk, gelar, spesialisasi_lama, status_peg, created_at)) = existing else {
+        return Ok(());
+    };
+
+    let mut stmt = tx
+        .prepare(
+            "SELECT DISTINCT m.nama_mapel
+             FROM akademik_guru_mapel gm
+             JOIN akademik_mapel m ON m.id_mapel = gm.id_mapel
+             JOIN akademik_tahun_ajaran ta ON ta.id_tahun_ajaran = gm.id_tahun_ajaran
+             WHERE gm.id_guru = ?1 AND ta.is_aktif = 1
+             ORDER BY m.nama_mapel ASC;",
+        )
+        .map_err(|_| CommandError::internal())?;
+    let names: Vec<String> = stmt
+        .query_map(params![guru], |row| row.get::<_, String>(0))
+        .map_err(|_| CommandError::internal())?
+        .filter_map(Result::ok)
+        .collect();
+    drop(stmt);
+
+    if names.is_empty() {
+        return Ok(());
+    }
+    let baru = ringkas_spesialisasi_mapel(&names, 200);
+    if baru.is_empty() || spesialisasi_lama.as_deref() == Some(baru.as_str()) {
+        return Ok(());
+    }
+
+    let now = sqlite_now(tx);
+    tx.execute(
+        "UPDATE guru_data SET spesialisasi_mapel = ?1, updated_at = ?2 WHERE id_guru = ?3;",
+        params![baru, now, guru],
+    )
+    .map_err(|_| CommandError::internal())?;
+
+    let payload = json!({
+        "id_guru": guru,
+        "nip": nip,
+        "nuptk": nuptk,
+        "gelar": gelar,
+        "spesialisasi_mapel": baru,
+        "status_kepegawaian": status_peg,
+        "created_at": created_at,
+        "updated_at": now,
+    });
+    sync::enqueue(tx, client_id, "teacher", "update", guru, &payload, None)?;
+    Ok(())
+}
+
 pub fn save_academic_assignment(
     state: &DesktopState,
     draft: &Value,
@@ -1447,6 +1569,18 @@ pub fn save_academic_assignment(
         new_academic_id("gm_")
     } else {
         text(draft, "id_penugasan").to_owned()
+    };
+
+    let guru_lama: Option<String> = if !is_new {
+        tx.query_row(
+            "SELECT id_guru FROM akademik_guru_mapel WHERE id_penugasan = ?1 LIMIT 1;",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?
+    } else {
+        None
     };
 
     let id_ta = text(draft, "id_tahun_ajaran");
@@ -1511,6 +1645,12 @@ pub fn save_academic_assignment(
         &payload,
         None,
     )?;
+    sync_teacher_specialization(&tx, &client_id, id_guru)?;
+    if let Some(lama) = guru_lama.as_deref() {
+        if lama.trim() != id_guru.trim() {
+            sync_teacher_specialization(&tx, &client_id, lama)?;
+        }
+    }
     tx.commit().map_err(|_| CommandError::internal())?;
 
     Ok(json!({ "sukses": true, "id_penugasan": id }))
@@ -1519,6 +1659,15 @@ pub fn save_academic_assignment(
 pub fn delete_academic_assignment(state: &DesktopState, id: &str) -> Result<Value, CommandError> {
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
+
+    let guru_lama: Option<String> = tx
+        .query_row(
+            "SELECT id_guru FROM akademik_guru_mapel WHERE id_penugasan = ?1 LIMIT 1;",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
 
     tx.execute(
         "DELETE FROM akademik_guru_mapel WHERE id_penugasan = ?1;",
@@ -1536,6 +1685,9 @@ pub fn delete_academic_assignment(state: &DesktopState, id: &str) -> Result<Valu
         &json!({ "id_penugasan": id }),
         None,
     )?;
+    if let Some(lama) = guru_lama.as_deref() {
+        sync_teacher_specialization(&tx, &client_id, lama)?;
+    }
     tx.commit().map_err(|_| CommandError::internal())?;
 
     Ok(json!({ "sukses": true }))
@@ -3789,5 +3941,103 @@ mod tests {
 
         let kosong = save_academic_classes_batch(&state, &[]).expect_err("kosong ditolak");
         assert_eq!(kosong.code, "VALIDATION_ERROR");
+    }
+
+    #[test]
+    fn penugasan_guru_sinkron_spesialisasi_dan_left_join() {
+        assert_eq!(
+            ringkas_spesialisasi_mapel(
+                &[
+                    " Matematika ".to_owned(),
+                    "IPA".to_owned(),
+                    "matematika".to_owned(),
+                    "Bahasa Indonesia".to_owned(),
+                ],
+                200,
+            ),
+            "Bahasa Indonesia, IPA, Matematika"
+        );
+        assert_eq!(
+            ringkas_spesialisasi_mapel(&["Pendidikan Agama Islam".to_owned()], 10),
+            "Pendidikan"
+        );
+
+        let (_dir, state) = fixture();
+        let conn = storage::database(&state.data_dir).expect("db");
+        conn.execute_batch(
+            "INSERT INTO akademik_tahun_ajaran (id_tahun_ajaran, nama_tahun, semester, tanggal_mulai, tanggal_selesai, is_aktif, created_at, updated_at)
+             VALUES ('ta1', '2026/2027', 'Ganjil', '2026-07-01', '2026-12-31', 1, 'x', 'x');
+             INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel, is_aktif)
+             VALUES ('r1', 'ta1', 7, '7.1', 1);
+             INSERT INTO akademik_mapel (id_mapel, kode_mapel, nama_mapel, kelompok, beban_jam, kkm, is_aktif)
+             VALUES ('m1', 'MTK', 'Matematika', 'Wajib', 4, 75, 1),
+                    ('m2', 'IPA', 'IPA', 'Wajib', 4, 75, 1);
+             INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp, status_aktif, tanggal_daftar)
+             VALUES ('g1', 'G1', 'Andi', 'Pendidik', 'Guru', '', 'L', 'Aktif', '2026-01-01');
+             INSERT INTO guru_data (id_guru, nip, nuptk, gelar, spesialisasi_mapel, status_kepegawaian, created_at, updated_at)
+             VALUES ('g1', '123', NULL, 'S.Pd.', 'Manual Awal', 'GTY', 'x', 'x');",
+        )
+        .expect("seed");
+
+        let p1 = save_academic_assignment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "id_rombel": "r1",
+                "id_mapel": "m1",
+                "id_guru": "g1",
+            }),
+        )
+        .expect("save p1");
+        let id_p1 = p1["id_penugasan"].as_str().unwrap().to_owned();
+
+        let spes: String = conn
+            .query_row(
+                "SELECT spesialisasi_mapel FROM guru_data WHERE id_guru = 'g1';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("spes");
+        assert_eq!(spes, "Matematika");
+
+        let teacher_outbox: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM desktop_sync_outbox WHERE domain = 'teacher' AND operation = 'update' AND entity_key = 'g1';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("outbox");
+        assert_eq!(teacher_outbox, 1);
+
+        // Hapus penugasan -> spesialisasi terakhir dipertahankan (tidak dikosongkan).
+        delete_academic_assignment(&state, &id_p1).expect("del p1");
+        let spes_setelah: String = conn
+            .query_row(
+                "SELECT spesialisasi_mapel FROM guru_data WHERE id_guru = 'g1';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("spes setelah");
+        assert_eq!(spes_setelah, "Matematika");
+
+        // Personil tanpa baris guru_data tetap terbaca oleh list_academic_assignments (LEFT JOIN).
+        conn.execute(
+            "INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp, status_aktif, tanggal_daftar)
+             VALUES ('g2', 'G2', 'Tanpa GuruData', 'Pendidik', 'Guru', '', 'P', 'Aktif', '2026-01-01');",
+            [],
+        )
+        .expect("seed g2");
+        save_academic_assignment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "id_rombel": "r1",
+                "id_mapel": "m2",
+                "id_guru": "g2",
+            }),
+        )
+        .expect("save p2");
+        let daftar = list_academic_assignments(&state, Some("r1")).expect("list");
+        assert_eq!(daftar.as_array().unwrap().len(), 1);
     }
 }

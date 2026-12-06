@@ -1,18 +1,22 @@
 "use client";
 
+import { PilihMapelDropdown } from "@/components/akademik/PilihMapelDropdown";
 import {
   createInitialRombelMassalState,
+  createInitialRombelSatuanState,
   evaluateRombelMassal,
   RombelMassalFields,
   type RombelMassalState,
+  RombelSatuanFields,
+  resolveUniqueTingkatOptions,
 } from "@/components/akademik/RombelMassalFields";
+import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import { PilihCari } from "@/components/ui/PilihCari";
 import {
   PRESET_TINGKAT_TEMPLATES,
   parseUnitKeterangan,
   resolveTingkatOptions,
   serializeUnitKeterangan,
-  unitDariTingkat,
 } from "@/lib/constants/academic-levels";
 import type {
   GuruMapelInput,
@@ -22,9 +26,12 @@ import type {
   TahunAjaranInput,
   UnitInput,
 } from "@/lib/gateways/academic";
+import { susunKombinasiPenugasan } from "@/lib/validations/penugasan-guru";
 import {
   filterJurusanByUnit,
   MAX_ROMBEL_BATCH,
+  parseRombelToSatuanState,
+  type RombelSatuanState,
 } from "@/lib/validations/rombel";
 
 /*
@@ -85,6 +92,7 @@ export type AcademicDraft =
       id?: string;
       mode?: "massal" | "satuan";
       massal?: RombelMassalState;
+      satuan?: RombelSatuanState;
       id_tahun_ajaran: string;
       tingkat: string;
       id_jurusan: string;
@@ -113,9 +121,9 @@ export type AcademicDraft =
   | {
       kind: "penugasan";
       id_tahun_ajaran: string;
-      id_rombel: string;
-      id_mapel: string;
       id_guru: string;
+      mapelIds: string[];
+      rombelIds: string[];
     };
 
 export const KIND_LABEL: Record<AcademicKind, string> = {
@@ -134,12 +142,18 @@ type AcademicInput =
   | { kind: "rombel"; input: RombelInput }
   | { kind: "rombel_batch"; inputs: RombelInput[] }
   | { kind: "mapel"; input: MapelInput }
-  | { kind: "penugasan"; input: GuruMapelInput };
+  | {
+      kind: "penugasan_batch";
+      inputs: GuruMapelInput[];
+      sudahSama: number;
+      bentrok: number;
+    };
 
 export interface AcademicInputContext {
   unit?: Record<string, unknown>[];
   jurusan?: Record<string, unknown>[];
   rombel?: Record<string, unknown>[];
+  penugasan?: Record<string, unknown>[];
 }
 
 function wholeNumberIn(value: string, min: number, max: number) {
@@ -295,21 +309,31 @@ export function toAcademicInput(
       };
     }
     case "penugasan": {
-      if (
-        !draft.id_tahun_ajaran ||
-        !draft.id_rombel ||
-        !draft.id_mapel ||
-        !draft.id_guru
-      )
-        return { error: "Lengkapi rombel, mata pelajaran, dan guru." };
+      if (!draft.id_tahun_ajaran || !draft.id_guru) {
+        return { error: "Tahun ajaran dan guru pengampu wajib dipilih." };
+      }
+      if (draft.mapelIds.length === 0 || draft.rombelIds.length === 0) {
+        return { error: "Pilih minimal 1 mata pelajaran dan 1 rombel." };
+      }
+      const kombinasi = susunKombinasiPenugasan({
+        idTahunAjaran: draft.id_tahun_ajaran,
+        idGuru: draft.id_guru,
+        mapelIds: draft.mapelIds,
+        rombelIds: draft.rombelIds,
+        penugasanSaatIni: context?.penugasan ?? [],
+      });
+      if (kombinasi.akanDibuat.length === 0) {
+        const alasan =
+          kombinasi.bentrokGuruLain.length > 0
+            ? `${kombinasi.bentrokGuruLain.length} pasangan sudah diampu guru lain.`
+            : `${kombinasi.sudahSama} pasangan sudah ditugaskan ke guru ini.`;
+        return { error: alasan };
+      }
       return {
-        kind: draft.kind,
-        input: {
-          id_tahun_ajaran: draft.id_tahun_ajaran,
-          id_rombel: draft.id_rombel,
-          id_mapel: draft.id_mapel,
-          id_guru: draft.id_guru,
-        },
+        kind: "penugasan_batch",
+        inputs: kombinasi.akanDibuat,
+        sudahSama: kombinasi.sudahSama,
+        bentrok: kombinasi.bentrokGuruLain.length,
       };
     }
   }
@@ -328,6 +352,7 @@ export interface AcademicFormOptions {
   mapel: Rows;
   guru: Rows;
   unit?: Rows;
+  penugasan?: Rows;
 }
 
 function ActiveToggle({
@@ -710,19 +735,28 @@ export function AkademikFormFields({
     case "rombel": {
       const unitList = options.unit ?? [];
       const isMassal = !draft.id && draft.mode === "massal";
-      const filteredJurusan = filterJurusanByUnit(
-        options.jurusan,
-        draft.id_unit || null,
-        draft.id && draft.id_jurusan ? [draft.id_jurusan] : undefined,
-      );
       const existingNames = options.rombel
         .filter(
-          (r) => String(r.id_tahun_ajaran ?? "") === draft.id_tahun_ajaran,
+          (r) =>
+            String(r.id_tahun_ajaran ?? "") === draft.id_tahun_ajaran &&
+            (!draft.id || String(r.id_rombel ?? "") !== draft.id),
         )
         .map((r) => String(r.nama_rombel ?? ""));
       const massalState =
         draft.massal ??
         createInitialRombelMassalState(unitList, draft.id_unit || null);
+      const satuanState =
+        draft.satuan ??
+        parseRombelToSatuanState(
+          {
+            tingkat: draft.tingkat,
+            id_jurusan: draft.id_jurusan,
+            nama_rombel: draft.nama_rombel,
+            id_unit: draft.id_unit || null,
+          },
+          resolveUniqueTingkatOptions(unitList, draft.id_unit || null),
+          options.jurusan,
+        );
 
       const handleUnitChange = (nextUnit: string) => {
         const nextTingkatOpts = resolveTingkatOptions(
@@ -754,6 +788,12 @@ export function AkademikFormFields({
           id_unit: nextUnit,
           tingkat: nextTingkat,
           id_jurusan: nextJurusan,
+          satuan: {
+            ...satuanState,
+            tingkat: Number(nextTingkat) || 10,
+            tingkatManual: nextTingkatOpts.length === 0,
+            idJurusan: nextJurusan,
+          },
           massal: {
             ...massalState,
             tingkatDipilih: freshMassal.tingkatDipilih,
@@ -890,79 +930,23 @@ export function AkademikFormFields({
             </>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label htmlFor="ak-rom-tingkat" className={LABEL}>
-                    Tingkat
-                  </label>
-                  <select
-                    id="ak-rom-tingkat"
-                    value={draft.tingkat}
-                    onChange={(e) =>
-                      onChange({
-                        ...draft,
-                        tingkat: e.target.value,
-                        id_unit:
-                          draft.id_unit ||
-                          unitDariTingkat(unitList, e.target.value) ||
-                          "",
-                      })
-                    }
-                    className={INPUT}
-                  >
-                    {resolveTingkatOptions(
-                      unitList,
-                      draft.id_unit || "all",
-                      draft.tingkat,
-                    ).map((opt) => (
-                      <option
-                        key={`${opt.tingkat}-${opt.label}-${opt.unitNama || ""}`}
-                        value={String(opt.tingkat)}
-                      >
-                        {opt.label} {opt.unitNama ? `(${opt.unitNama})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="ak-rom-jur" className={LABEL}>
-                    Jurusan
-                  </label>
-                  <PilihCari
-                    id="ak-rom-jur"
-                    value={draft.id_jurusan}
-                    onChange={(e) =>
-                      onChange({ ...draft, id_jurusan: e.target.value })
-                    }
-                    className={INPUT}
-                  >
-                    <option value="">Umum / tanpa jurusan</option>
-                    {filteredJurusan.map((j) => (
-                      <option
-                        key={String(j.id_jurusan)}
-                        value={String(j.id_jurusan)}
-                      >
-                        {String(j.kode_jurusan)} · {String(j.nama_jurusan)}
-                      </option>
-                    ))}
-                  </PilihCari>
-                </div>
-              </div>
-              <div>
-                <label htmlFor="ak-rom-nama" className={LABEL}>
-                  Nama rombel
-                </label>
-                <input
-                  id="ak-rom-nama"
-                  value={draft.nama_rombel}
-                  onChange={(e) =>
-                    onChange({ ...draft, nama_rombel: e.target.value })
-                  }
-                  placeholder="X TKJ 1"
-                  required
-                  className={INPUT}
-                />
-              </div>
+              <RombelSatuanFields
+                state={satuanState}
+                onChange={(next, namaTersusun) =>
+                  onChange({
+                    ...draft,
+                    satuan: next,
+                    tingkat: String(next.tingkat),
+                    id_jurusan: next.idJurusan,
+                    nama_rombel: namaTersusun,
+                  })
+                }
+                unitList={unitList}
+                jurusanList={options.jurusan}
+                selectedUnitId={draft.id_unit || null}
+                existingNames={existingNames}
+                idPrefix="ak-rom-satuan"
+              />
               <div>
                 <label htmlFor="ak-rom-wali" className={LABEL}>
                   Wali kelas
@@ -1169,6 +1153,15 @@ export function AkademikFormFields({
       const ta = options.tahunAjaran.find(
         (t) => String(t.id_tahun_ajaran) === draft.id_tahun_ajaran,
       );
+      const mapelSet = new Set(draft.mapelIds);
+      const rombelSet = new Set(draft.rombelIds);
+      const kombinasi = susunKombinasiPenugasan({
+        idTahunAjaran: draft.id_tahun_ajaran,
+        idGuru: draft.id_guru,
+        mapelIds: draft.mapelIds,
+        rombelIds: draft.rombelIds,
+        penugasanSaatIni: options.penugasan ?? [],
+      });
       return (
         <>
           <p className="rounded-xl border border-white/10 bg-slate-950/60 p-2.5 text-[11px] text-slate-400">
@@ -1178,46 +1171,6 @@ export function AkademikFormFields({
             </strong>{" "}
             — mengikuti filter di tab Rombel.
           </p>
-          <div>
-            <label htmlFor="ak-pen-rombel" className={LABEL}>
-              Rombel
-            </label>
-            <PilihCari
-              id="ak-pen-rombel"
-              value={draft.id_rombel}
-              onChange={(e) =>
-                onChange({ ...draft, id_rombel: e.target.value })
-              }
-              required
-              className={INPUT}
-            >
-              <option value="">-- Pilih rombel --</option>
-              {options.rombel.map((r) => (
-                <option key={String(r.id_rombel)} value={String(r.id_rombel)}>
-                  {String(r.nama_rombel)}
-                </option>
-              ))}
-            </PilihCari>
-          </div>
-          <div>
-            <label htmlFor="ak-pen-mapel" className={LABEL}>
-              Mata pelajaran
-            </label>
-            <PilihCari
-              id="ak-pen-mapel"
-              value={draft.id_mapel}
-              onChange={(e) => onChange({ ...draft, id_mapel: e.target.value })}
-              required
-              className={INPUT}
-            >
-              <option value="">-- Pilih mapel --</option>
-              {options.mapel.map((m) => (
-                <option key={String(m.id_mapel)} value={String(m.id_mapel)}>
-                  {String(m.kode_mapel)} · {String(m.nama_mapel)}
-                </option>
-              ))}
-            </PilihCari>
-          </div>
           <div>
             <label htmlFor="ak-pen-guru" className={LABEL}>
               Guru pengampu
@@ -1237,6 +1190,43 @@ export function AkademikFormFields({
               ))}
             </PilihCari>
           </div>
+          <PilihMapelDropdown
+            id="ak-pen-mapel-banyak"
+            label="Mata pelajaran (boleh lebih dari satu)"
+            mapelList={options.mapel}
+            onChange={(next) => onChange({ ...draft, mapelIds: [...next] })}
+            terpilih={mapelSet}
+          />
+          <PilihKelasRombelDropdown
+            id="ak-pen-rombel-banyak"
+            label="Kelas & Rombel (boleh lintas jenjang)"
+            onChange={(next) => onChange({ ...draft, rombelIds: [...next] })}
+            pesanKosong="Belum ada rombel pada tahun ajaran yang dipilih."
+            rombelList={options.rombel}
+            terpilih={rombelSet}
+          />
+          {kombinasi.totalDipilih > 0 ? (
+            <div className="space-y-1 rounded-xl border border-white/10 bg-slate-950/60 p-2.5 text-[11px] text-slate-300">
+              <p>
+                Pratinjau:{" "}
+                <strong className="text-sky-300">
+                  {kombinasi.akanDibuat.length} penugasan baru
+                </strong>{" "}
+                dari {kombinasi.totalDipilih} pasangan.
+              </p>
+              {kombinasi.sudahSama > 0 ? (
+                <p className="text-slate-400">
+                  {kombinasi.sudahSama} sudah sama (dilewati).
+                </p>
+              ) : null}
+              {kombinasi.bentrokGuruLain.length > 0 ? (
+                <p className="text-amber-300">
+                  {kombinasi.bentrokGuruLain.length} diampu guru lain (tidak
+                  ditimpa).
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </>
       );
     }

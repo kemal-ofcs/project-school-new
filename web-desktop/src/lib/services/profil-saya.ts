@@ -4,12 +4,14 @@ import type { OperatorUser } from "@/lib/auth/operator-user";
 import {
   klasifikasiTautanProfil,
   PROFIL_ABSENSI_HARI_INI_SQL,
+  PROFIL_MENGAJAR_SQL,
   PROFIL_PERSONIL_SQL,
   PROFIL_TUGAS_SQL,
   PROFIL_WAJAH_SQL,
   type ProfilAbsensiHariIni,
   type ProfilAkun,
   type ProfilFoto,
+  type ProfilMengajar,
   type ProfilSaya,
   type ProfilTugasTambahan,
   type ProfilWajah,
@@ -48,6 +50,7 @@ export async function muatProfilSaya(
       shift: null,
       guru: null,
       tugasTambahan: [],
+      mengajar: [],
       wajah: { terdaftar: false, jumlahSampel: 0, updatedAt: null },
       foto: null,
       absensiHariIni: null,
@@ -75,6 +78,7 @@ export async function muatProfilSaya(
       shift: null,
       guru: null,
       tugasTambahan: [],
+      mengajar: [],
       wajah: { terdaftar: false, jumlahSampel: 0, updatedAt: null },
       foto: null,
       absensiHariIni: null,
@@ -83,9 +87,10 @@ export async function muatProfilSaya(
 
   const { personil, shift, guru } = rakitBagianPersonil(personilRow);
 
-  const [tugasResult, wajahResult, fotoResult, absensiResult] =
+  const [tugasResult, mengajarResult, wajahResult, fotoResult, absensiResult] =
     await Promise.all([
       db.execute({ sql: PROFIL_TUGAS_SQL, args: [idKaryawanTertaut] }),
+      db.execute({ sql: PROFIL_MENGAJAR_SQL, args: [idKaryawanTertaut] }),
       db.execute({ sql: PROFIL_WAJAH_SQL, args: [idKaryawanTertaut] }),
       db.execute({
         sql: "SELECT foto_mime, foto_base64, updated_at FROM personil_foto WHERE id_unik = ?1 LIMIT 1;",
@@ -101,6 +106,17 @@ export async function muatProfilSaya(
     namaTugas: String(row.nama_tugas ?? "").trim(),
     unit: String(row.unit ?? "").trim() || null,
     keterangan: String(row.keterangan ?? "").trim() || null,
+  }));
+
+  const mengajar: ProfilMengajar[] = mengajarResult.rows.map((row) => ({
+    idMapel: String(row.id_mapel ?? "").trim(),
+    namaMapel: String(row.nama_mapel ?? "").trim(),
+    kodeMapel: String(row.kode_mapel ?? "").trim(),
+    bebanJam: Number(row.beban_jam ?? 0),
+    namaRombel: String(row.nama_rombel ?? "").trim(),
+    tingkat: Number(row.tingkat ?? 0),
+    namaTahun: String(row.nama_tahun ?? "").trim(),
+    semester: String(row.semester ?? "").trim(),
   }));
 
   const wajahRow = wajahResult.rows[0];
@@ -144,6 +160,7 @@ export async function muatProfilSaya(
     shift,
     guru,
     tugasTambahan,
+    mengajar,
     wajah,
     foto,
     absensiHariIni,

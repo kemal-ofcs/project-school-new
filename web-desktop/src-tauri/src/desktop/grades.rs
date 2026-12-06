@@ -110,9 +110,16 @@ pub fn list_assessments(
     id_rombel: Option<&str>,
     id_mapel: Option<&str>,
     jenis: Option<&str>,
+    id_guru_cakupan: Option<&str>,
 ) -> Result<Value, CommandError> {
-    let (sql, args) =
-        assessment_list_query(id_tahun_ajaran, semester_filter, id_rombel, id_mapel, jenis)?;
+    let (sql, args) = assessment_list_query(
+        id_tahun_ajaran,
+        semester_filter,
+        id_rombel,
+        id_mapel,
+        jenis,
+        id_guru_cakupan,
+    )?;
     let conn = storage::database(&state.data_dir)?;
 
     let mut stmt = conn.prepare(&sql).map_err(|e| {
@@ -162,6 +169,7 @@ fn assessment_list_query(
     id_rombel: Option<&str>,
     id_mapel: Option<&str>,
     jenis: Option<&str>,
+    id_guru_cakupan: Option<&str>,
 ) -> Result<(String, Vec<String>), CommandError> {
     let isi = |nilai: Option<&str>| {
         nilai
@@ -207,6 +215,12 @@ fn assessment_list_query(
     if let Some(raw) = isi(jenis) {
         sql.push_str(&format!(" AND {JENIS_EFEKTIF_SQL} = ?"));
         args.push(jenis_saringan(&raw)?);
+    }
+    if let Some(guru) = isi(id_guru_cakupan) {
+        sql.push_str(
+            " AND EXISTS (SELECT 1 FROM akademik_guru_mapel gm WHERE gm.id_guru = ? AND gm.id_mapel = p.id_mapel AND gm.id_rombel = p.id_rombel)",
+        );
+        args.push(guru);
     }
     // Berbatas meski `nilai_penilaian` tumbuh per semester, bukan per hari:
     // tanpa rombel, satu semester seluruh sekolah bisa ribuan penilaian dan
@@ -433,10 +447,30 @@ pub fn cakupkan_penilaian(
     penilaian_dalam_tugas(state, text(draft, "id_penilaian"), &id_guru)
 }
 
-/// Cakupan untuk simpan nilai siswa: penilaiannya termasuk tugas pemanggil.
-pub fn cakupkan_nilai(
+fn perlu_batasi_baca_nilai(operator: &super::models::OperatorUser) -> bool {
+    !semua_guru(operator) && operator.permissions.iter().any(|p| p == "grades.manage")
+}
+
+/// Mengembalikan `None` bila bebas membaca semua nilai, `Some(None)` bila dibatasi
+/// namun akun belum tertaut ke personil guru, atau `Some(Some(id_guru))`.
+pub fn id_guru_cakupan_baca(operator: &super::models::OperatorUser) -> Option<Option<String>> {
+    if !perlu_batasi_baca_nilai(operator) {
+        return None;
+    }
+    let id = operator
+        .id_karyawan
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Some(id)
+}
+
+/// Cakupan hapus/akses penilaian berdasarkan id: penilaiannya harus ada dan
+/// termasuk tugas pemanggil (kecuali pemegang `grades.manage_all`).
+pub fn cakupkan_hapus_penilaian(
     state: &DesktopState,
-    draft: &Value,
+    id_penilaian: &str,
     operator: &super::models::OperatorUser,
 ) -> Result<(), CommandError> {
     if semua_guru(operator) {
@@ -444,7 +478,6 @@ pub fn cakupkan_nilai(
     }
     let id_guru = super::class_attendance::id_guru_efektif("", false, operator.id_karyawan.as_deref())
         .map_err(|pesan| CommandError::new("VALIDATION_ERROR", pesan))?;
-    let id_penilaian = text(draft, "id_penilaian");
     let ada: bool = storage::database(&state.data_dir)?
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM nilai_penilaian WHERE id_penilaian = ?);",
@@ -456,6 +489,29 @@ pub fn cakupkan_nilai(
         return Err(CommandError::new("VALIDATION_ERROR", PESAN_NILAI_DI_LUAR_TUGAS));
     }
     penilaian_dalam_tugas(state, id_penilaian, &id_guru)
+}
+
+/// Cakupan baca satu penilaian beserta skor siswanya: pemegang `grades.view`
+/// murni (tanpa `grades.manage`) tidak dibatasi; guru pengelola dibatasi ke
+/// mapel & rombel tugasnya.
+pub fn cakupkan_baca_penilaian(
+    state: &DesktopState,
+    id_penilaian: &str,
+    operator: &super::models::OperatorUser,
+) -> Result<(), CommandError> {
+    if !perlu_batasi_baca_nilai(operator) {
+        return Ok(());
+    }
+    cakupkan_hapus_penilaian(state, id_penilaian, operator)
+}
+
+/// Cakupan untuk simpan nilai siswa: penilaiannya termasuk tugas pemanggil.
+pub fn cakupkan_nilai(
+    state: &DesktopState,
+    draft: &Value,
+    operator: &super::models::OperatorUser,
+) -> Result<(), CommandError> {
+    cakupkan_hapus_penilaian(state, text(draft, "id_penilaian"), operator)
 }
 
 // Kunci nilai per tahun ajaran + semester (audit keamanan Fase 6, T-40).
@@ -1124,7 +1180,7 @@ mod tests {
 
         let ids = |rombel: Option<&str>, mapel: Option<&str>, jenis: Option<&str>| {
             let hasil =
-                list_assessments(&state, "ta1", "Ganjil", rombel, mapel, jenis).expect("daftar");
+                list_assessments(&state, "ta1", "Ganjil", rombel, mapel, jenis, None).expect("daftar");
             hasil["items"]
                 .as_array()
                 .expect("items")
@@ -1146,7 +1202,7 @@ mod tests {
         assert_eq!(ids(None, None, Some("UTS")), ["p3:VII B", "p1:VII A"]);
         assert_eq!(ids(Some("r7b"), Some("mtk"), Some("Tugas")), ["p2:VII B"]);
 
-        let galat = list_assessments(&state, "ta1", "Ganjil", None, None, Some("Kuis"))
+        let galat = list_assessments(&state, "ta1", "Ganjil", None, None, Some("Kuis"), None)
             .expect_err("jenis asing harus ditolak");
         assert_eq!(galat.code, "VALIDATION_ERROR");
     }
@@ -1318,5 +1374,98 @@ mod tests {
         )
         .expect_err("nilai_maks terlalu kecil");
         assert!(err_maks.message.contains("skor siswa yang sudah tercatat (95)"));
+    }
+
+    #[test]
+    fn cakupan_baca_daftar_dan_hapus_penilaian_sesuai_penugasan() {
+        let (_dir, state) = state_uji();
+        let conn = storage::database(&state.data_dir).expect("db");
+        conn.execute(
+            "INSERT INTO akademik_guru_mapel (id_penugasan, id_tahun_ajaran, id_rombel, id_mapel, id_guru)
+             VALUES ('gm-1', 'ta1', 'r7a', 'mtk', 'g1'), ('gm-2', 'ta1', 'r8a', 'ipa', 'g2')",
+            [],
+        )
+        .expect("seed penugasan");
+
+        let p1 = save_assessment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r7a",
+                "id_mapel": "mtk",
+                "id_guru": "g1",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas MTK",
+                "tanggal": "2026-09-01",
+                "bobot": 20,
+            }),
+        )
+        .expect("p1")["id_penilaian"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let p2 = save_assessment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "ipa",
+                "id_guru": "g2",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas IPA",
+                "tanggal": "2026-09-01",
+                "bobot": 20,
+            }),
+        )
+        .expect("p2")["id_penilaian"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let guru_biasa = super::super::models::OperatorUser {
+            id: 1,
+            kode_operator: "G1".to_owned(),
+            nama_operator: "Guru 1".to_owned(),
+            username: "g1".to_owned(),
+            role: "Guru".to_owned(),
+            role_id: 2,
+            role_key: "guru".to_owned(),
+            is_superadmin: false,
+            permissions: vec![
+                "grades.view".to_owned(),
+                "grades.manage".to_owned(),
+                "grades.delete".to_owned(),
+            ],
+            permission_revision: 1,
+            require_scan_photo: false,
+            totp_enabled: false,
+            require_totp: false,
+            password_fingerprint: String::new(),
+            require_scan_ip_allowlist: false,
+            id_karyawan: Some("g1".to_owned()),
+            login_at: None,
+        };
+
+        let daftar = list_assessments(&state, "ta1", "Ganjil", None, None, None, Some("g1"))
+            .expect("daftar g1");
+        let items = daftar["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["id_penilaian"].as_str(), Some(p1.as_str()));
+
+        assert!(cakupkan_baca_penilaian(&state, &p1, &guru_biasa).is_ok());
+        assert!(cakupkan_baca_penilaian(&state, &p2, &guru_biasa).is_err());
+        assert!(cakupkan_hapus_penilaian(&state, &p2, &guru_biasa).is_err());
+        assert!(cakupkan_hapus_penilaian(&state, &p1, &guru_biasa).is_ok());
+
+        let pemantau = super::super::models::OperatorUser {
+            permissions: vec!["grades.view".to_owned()],
+            id_karyawan: None,
+            ..guru_biasa.clone()
+        };
+        assert!(id_guru_cakupan_baca(&pemantau).is_none());
+        assert!(cakupkan_baca_penilaian(&state, &p2, &pemantau).is_ok());
     }
 }

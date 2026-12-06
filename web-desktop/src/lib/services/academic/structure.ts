@@ -2,6 +2,7 @@ import "server-only";
 
 import { db, ensureDbInitialized } from "@/lib/db";
 import { ApiRequestError } from "@/lib/server/http/api-response";
+import { ringkasSpesialisasiMapel } from "@/lib/validations/penugasan-guru";
 import {
   cleanRombelName,
   MAX_KAPASITAS_ROMBEL,
@@ -743,7 +744,7 @@ export async function getAcademicAssignments(id_rombel?: string | null) {
     FROM akademik_guru_mapel gm
     JOIN akademik_mapel m ON m.id_mapel = gm.id_mapel
     JOIN akademik_rombel r ON r.id_rombel = gm.id_rombel
-    JOIN guru_data g ON g.id_guru = gm.id_guru
+    LEFT JOIN guru_data g ON g.id_guru = gm.id_guru
     LEFT JOIN master_data p ON p.id_unik = gm.id_guru
     WHERE (? IS NULL OR gm.id_rombel = ?)
     ORDER BY r.nama_rombel ASC, m.nama_mapel ASC;
@@ -753,6 +754,41 @@ export async function getAcademicAssignments(id_rombel?: string | null) {
     args: [id_rombel || null, id_rombel || null],
   });
   return res.rows;
+}
+
+async function syncTeacherSpecializationFromAssignments(idGuru: string) {
+  const guru = idGuru.trim();
+  if (!guru) return;
+  const cek = await db.execute({
+    sql: "SELECT spesialisasi_mapel FROM guru_data WHERE id_guru = ? LIMIT 1;",
+    args: [guru],
+  });
+  if (cek.rows.length === 0) return;
+
+  const mapelRows = await db.execute({
+    sql: `
+      SELECT DISTINCT m.nama_mapel
+      FROM akademik_guru_mapel gm
+      JOIN akademik_mapel m ON m.id_mapel = gm.id_mapel
+      JOIN akademik_tahun_ajaran ta ON ta.id_tahun_ajaran = gm.id_tahun_ajaran
+      WHERE gm.id_guru = ? AND ta.is_aktif = 1
+      ORDER BY m.nama_mapel ASC;
+    `,
+    args: [guru],
+  });
+  if (mapelRows.rows.length === 0) return;
+
+  const baru = ringkasSpesialisasiMapel(
+    mapelRows.rows.map((r) => String(r.nama_mapel ?? "")),
+  );
+  if (!baru) return;
+  const lama = String(cek.rows[0]?.spesialisasi_mapel ?? "");
+  if (baru === lama) return;
+
+  await db.execute({
+    sql: "UPDATE guru_data SET spesialisasi_mapel = ?, updated_at = datetime('now') WHERE id_guru = ?;",
+    args: [baru, guru],
+  });
 }
 
 export async function saveAcademicAssignment(draft: {
@@ -765,6 +801,15 @@ export async function saveAcademicAssignment(draft: {
   await ensureDbInitialized();
   const id =
     draft.id_penugasan || `gm_${crypto.randomUUID().replace(/-/g, "")}`;
+
+  let guruLama = "";
+  if (draft.id_penugasan) {
+    const prev = await db.execute({
+      sql: "SELECT id_guru FROM akademik_guru_mapel WHERE id_penugasan = ? LIMIT 1;",
+      args: [id],
+    });
+    guruLama = String(prev.rows[0]?.id_guru ?? "").trim();
+  }
 
   // Dulu dijaga `UNIQUE (id_tahun_ajaran, id_rombel, id_mapel)` — lihat
   // `assertUniqueValue` untuk alasan pemindahannya ke lapisan aplikasi.
@@ -800,14 +845,29 @@ export async function saveAcademicAssignment(draft: {
     ],
   });
 
+  await syncTeacherSpecializationFromAssignments(draft.id_guru);
+  if (guruLama && guruLama !== draft.id_guru.trim()) {
+    await syncTeacherSpecializationFromAssignments(guruLama);
+  }
+
   return { sukses: true, id_penugasan: id };
 }
 
 export async function deleteAcademicAssignment(id: string) {
   await ensureDbInitialized();
+  const prev = await db.execute({
+    sql: "SELECT id_guru FROM akademik_guru_mapel WHERE id_penugasan = ? LIMIT 1;",
+    args: [id],
+  });
+  const guruLama = String(prev.rows[0]?.id_guru ?? "").trim();
+
   await db.execute({
     sql: "DELETE FROM akademik_guru_mapel WHERE id_penugasan = ?;",
     args: [id],
   });
+
+  if (guruLama) {
+    await syncTeacherSpecializationFromAssignments(guruLama);
+  }
   return { sukses: true };
 }

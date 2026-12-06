@@ -4,12 +4,15 @@ import dynamic from "next/dynamic";
 import { redirect } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
-import { PilihRombelBanyak } from "@/components/akademik/PilihRombelBanyak";
+import { PilihMapelDropdown } from "@/components/akademik/PilihMapelDropdown";
+import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import {
   createInitialRombelMassalState,
+  createInitialRombelSatuanState,
   evaluateRombelMassal,
   RombelMassalFields,
   type RombelMassalState,
+  RombelSatuanFields,
   resolveUniqueTingkatOptions,
 } from "@/components/akademik/RombelMassalFields";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
@@ -59,9 +62,13 @@ import {
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { getDaftarGuru } from "@/lib/gateways/teacher";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
+import { susunKombinasiPenugasan } from "@/lib/validations/penugasan-guru";
 import {
+  buildRombelSatuanName,
   filterJurusanByUnit,
   MAX_ROMBEL_BATCH,
+  parseRombelToSatuanState,
+  type RombelSatuanState,
 } from "@/lib/validations/rombel";
 
 type TabKey =
@@ -252,16 +259,21 @@ export default function AkademikPage() {
   const [rombelMassal, setRombelMassal] = useState<RombelMassalState>(() =>
     createInitialRombelMassalState([], null),
   );
-  const [showCustomTingkatInput, setShowCustomTingkatInput] = useState(false);
+  const [rombelSatuan, setRombelSatuan] = useState<RombelSatuanState>(() =>
+    createInitialRombelSatuanState([], null),
+  );
 
   const existingRombelNamesForModal = useMemo(
     () =>
       rombelList
         .filter(
-          (r) => String(r.id_tahun_ajaran ?? "") === formRombel.id_tahun_ajaran,
+          (r) =>
+            String(r.id_tahun_ajaran ?? "") === formRombel.id_tahun_ajaran &&
+            (!formRombel.id_rombel ||
+              String(r.id_rombel ?? "") !== formRombel.id_rombel),
         )
         .map((r) => String(r.nama_rombel ?? "")),
-    [rombelList, formRombel.id_tahun_ajaran],
+    [rombelList, formRombel.id_tahun_ajaran, formRombel.id_rombel],
   );
 
   const massalEval = useMemo(
@@ -282,25 +294,37 @@ export default function AkademikPage() {
     ],
   );
 
-  const filteredJurusanForRombel = useMemo(
-    () =>
-      filterJurusanByUnit(
-        jurusanList,
-        formRombel.id_unit,
-        formRombel.id_rombel && formRombel.id_jurusan
-          ? [formRombel.id_jurusan]
-          : undefined,
-      ),
-    [
-      jurusanList,
-      formRombel.id_unit,
-      formRombel.id_rombel,
-      formRombel.id_jurusan,
-    ],
-  );
-
   const isMassalRombelActive =
     modalType === "rombel" && !formRombel.id_rombel && rombelMode === "massal";
+
+  const handleEditRombel = (item: Record<string, unknown>) => {
+    const idUnit = item.id_unit ? String(item.id_unit) : null;
+    const tingkatOpts = resolveUniqueTingkatOptions(unitList, idUnit);
+    const parsedSatuan = parseRombelToSatuanState(
+      {
+        tingkat: item.tingkat,
+        id_jurusan: item.id_jurusan,
+        nama_rombel: item.nama_rombel,
+        id_unit: idUnit,
+      },
+      tingkatOpts,
+      jurusanList,
+    );
+    setRombelSatuan(parsedSatuan);
+    setFormRombel({
+      id_rombel: String(item.id_rombel),
+      id_tahun_ajaran: String(item.id_tahun_ajaran ?? ""),
+      tingkat: Number(item.tingkat),
+      id_jurusan: item.id_jurusan ? String(item.id_jurusan) : "",
+      nama_rombel: String(item.nama_rombel ?? ""),
+      id_wali_kelas: item.id_wali_kelas ? String(item.id_wali_kelas) : "",
+      kapasitas: Number(item.kapasitas ?? 36),
+      ruang_kelas: item.ruang_kelas ? String(item.ruang_kelas) : "",
+      is_aktif: Number(item.is_aktif ?? 1),
+      id_unit: idUnit,
+    });
+    setModalType("rombel");
+  };
 
   const handleRombelUnitChange = (nextUnitId: string | null) => {
     const nextTingkatOpts = resolveTingkatOptions(
@@ -316,10 +340,7 @@ export default function AkademikPage() {
         (opt) => opt.tingkat === prev.tingkat,
       );
       const nextTingkat =
-        !prev.id_rombel &&
-        !showCustomTingkatInput &&
-        !tingkatCocok &&
-        nextTingkatOpts[0]
+        !prev.id_rombel && !tingkatCocok && nextTingkatOpts[0]
           ? nextTingkatOpts[0].tingkat
           : prev.tingkat;
       const nextJur =
@@ -333,6 +354,27 @@ export default function AkademikPage() {
         id_unit: nextUnitId,
         tingkat: nextTingkat,
         id_jurusan: nextJur,
+      };
+    });
+    setRombelSatuan((prev) => {
+      const tingkatCocok = nextTingkatOpts.some(
+        (opt) => opt.tingkat === prev.tingkat,
+      );
+      const nextTingkat =
+        !formRombel.id_rombel && !tingkatCocok && nextTingkatOpts[0]
+          ? nextTingkatOpts[0].tingkat
+          : prev.tingkat;
+      const nextJur =
+        !formRombel.id_rombel &&
+        prev.idJurusan &&
+        !nextJurusanIds.has(prev.idJurusan)
+          ? ""
+          : prev.idJurusan;
+      return {
+        ...prev,
+        tingkat: nextTingkat,
+        tingkatManual: nextTingkatOpts.length === 0,
+        idJurusan: nextJur,
       };
     });
     setRombelMassal((prev) => {
@@ -428,8 +470,36 @@ export default function AkademikPage() {
     id_mapel: "",
     id_guru: "",
   });
-  // Kelas paralel dengan mapel dan pengampu yang sama, disimpan bersama.
-  const [rombelTambahan, setRombelTambahan] = useState<Set<string>>(new Set());
+  const [mapelPenugasanDipilih, setMapelPenugasanDipilih] = useState<
+    Set<string>
+  >(new Set());
+  const [rombelPenugasanDipilih, setRombelPenugasanDipilih] = useState<
+    Set<string>
+  >(new Set());
+  const [rombelModalPenugasan, setRombelModalPenugasan] = useState<
+    Record<string, unknown>[]
+  >([]);
+  const [penugasanModalSemua, setPenugasanModalSemua] = useState<
+    Record<string, unknown>[]
+  >([]);
+
+  const kombinasiPenugasan = useMemo(
+    () =>
+      susunKombinasiPenugasan({
+        idTahunAjaran: formPenugasan.id_tahun_ajaran,
+        idGuru: formPenugasan.id_guru,
+        mapelIds: mapelPenugasanDipilih,
+        rombelIds: rombelPenugasanDipilih,
+        penugasanSaatIni: penugasanModalSemua,
+      }),
+    [
+      formPenugasan.id_tahun_ajaran,
+      formPenugasan.id_guru,
+      mapelPenugasanDipilih,
+      rombelPenugasanDipilih,
+      penugasanModalSemua,
+    ],
+  );
 
   const loadAllData = useCallback(async () => {
     setLoading(true);
@@ -473,13 +543,15 @@ export default function AkademikPage() {
         chosenRombel &&
         romData.some((r) => String(r.id_rombel) === chosenRombel)
           ? chosenRombel
-          : romData[0]
-            ? String(romData[0].id_rombel)
-            : "";
+          : "";
       setSelectedRombelForPenugasan(rId);
 
       const penData = await getDaftarPenugasanGuru(rId || undefined);
-      setPenugasanList(penData);
+      setPenugasanList(
+        rId || !taId
+          ? penData
+          : penData.filter((p) => String(p.id_tahun_ajaran ?? "") === taId),
+      );
     } catch (err) {
       setFeedback({
         tone: "error",
@@ -506,8 +578,16 @@ export default function AkademikPage() {
   const handleTaFilterChange = async (taId: string) => {
     setSelectedTaForRombel(taId);
     try {
-      const res = await getDaftarRombel(taId || undefined);
+      const [res, pen] = await Promise.all([
+        getDaftarRombel(taId || undefined),
+        getDaftarPenugasanGuru(selectedRombelForPenugasan || undefined),
+      ]);
       setRombelList(res);
+      setPenugasanList(
+        selectedRombelForPenugasan || !taId
+          ? pen
+          : pen.filter((p) => String(p.id_tahun_ajaran ?? "") === taId),
+      );
     } catch (err) {
       // Diam di sini berarti daftar LAMA tetap tampil untuk tahun ajaran yang
       // BARU dipilih — pengguna mengira sedang melihat rombel tahun itu.
@@ -527,7 +607,13 @@ export default function AkademikPage() {
     setSelectedRombelForPenugasan(rombelId);
     try {
       const res = await getDaftarPenugasanGuru(rombelId || undefined);
-      setPenugasanList(res);
+      setPenugasanList(
+        rombelId || !selectedTaForRombel
+          ? res
+          : res.filter(
+              (p) => String(p.id_tahun_ajaran ?? "") === selectedTaForRombel,
+            ),
+      );
     } catch (err) {
       // Alasan yang sama dengan filter rombel di atas: daftar basi yang
       // dibiarkan tampil lebih menyesatkan daripada daftar kosong.
@@ -665,33 +751,57 @@ export default function AkademikPage() {
       } else if (modalType === "mapel") {
         await simpanMapel(formMapel);
       } else if (modalType === "penugasan") {
-        const sasaran = [
-          formPenugasan.id_rombel,
-          ...[...rombelTambahan].filter((id) => id !== formPenugasan.id_rombel),
-        ];
+        if (!formPenugasan.id_tahun_ajaran) {
+          throw new Error("Tahun ajaran wajib dipilih.");
+        }
+        if (!formPenugasan.id_guru) {
+          throw new Error("Guru pengampu wajib dipilih.");
+        }
+        const { akanDibuat, sudahSama, bentrokGuruLain } = kombinasiPenugasan;
+        if (akanDibuat.length === 0) {
+          const alasan =
+            bentrokGuruLain.length > 0
+              ? `${bentrokGuruLain.length} pasangan sudah diampu guru lain.`
+              : sudahSama > 0
+                ? `${sudahSama} pasangan sudah ditugaskan ke guru ini.`
+                : "Pilih minimal 1 mata pelajaran dan 1 rombel.";
+          throw new Error(alasan);
+        }
         const gagal: string[] = [];
-        for (const id_rombel of sasaran) {
+        for (const item of akanDibuat) {
           try {
-            await simpanPenugasanGuru({ ...formPenugasan, id_rombel });
+            await simpanPenugasanGuru(item);
           } catch (err) {
-            const rom = rombelList.find(
-              (r) => String(r.id_rombel) === id_rombel,
+            const rom = rombelModalPenugasan.find(
+              (r) => String(r.id_rombel) === item.id_rombel,
+            );
+            const mpl = mapelList.find(
+              (m) => String(m.id_mapel) === item.id_mapel,
             );
             gagal.push(
-              `${rom ? String(rom.nama_rombel) : id_rombel}: ${err instanceof Error ? err.message : "gagal disimpan"}`,
+              `${mpl ? String(mpl.nama_mapel) : item.id_mapel} · ${rom ? String(rom.nama_rombel) : item.id_rombel}: ${err instanceof Error ? err.message : "gagal disimpan"}`,
             );
           }
         }
-        if (gagal.length === sasaran.length) throw new Error(gagal.join("; "));
-        if (gagal.length > 0) {
-          setFeedback({
-            tone: "error",
-            message: `Tersimpan di ${sasaran.length - gagal.length} dari ${sasaran.length} rombel. ${gagal.join("; ")}`,
-          });
-          setModalType(null);
-          void loadAllData();
-          return;
+        const tersimpan = akanDibuat.length - gagal.length;
+        if (gagal.length === akanDibuat.length) {
+          throw new Error(gagal.join("; "));
         }
+        const catatan: string[] = [`${tersimpan} penugasan disimpan.`];
+        if (sudahSama > 0) catatan.push(`${sudahSama} sudah sama.`);
+        if (bentrokGuruLain.length > 0) {
+          catatan.push(`${bentrokGuruLain.length} diampu guru lain.`);
+        }
+        if (gagal.length > 0) {
+          catatan.push(`Gagal: ${gagal.join("; ")}`);
+        }
+        setFeedback({
+          tone: gagal.length > 0 ? "error" : "success",
+          message: catatan.join(" "),
+        });
+        setModalType(null);
+        void loadAllData();
+        return;
       }
       setFeedback({ tone: "success", message: "Data berhasil disimpan." });
       setModalType(null);
@@ -847,10 +957,24 @@ export default function AkademikPage() {
                         unitList,
                         defaultUnit,
                       );
-                      setShowCustomTingkatInput(false);
+                      const initSatuan = createInitialRombelSatuanState(
+                        unitList,
+                        defaultUnit,
+                      );
+                      const namaSatuanAwal = buildRombelSatuanName({
+                        tingkat: initSatuan.tingkat,
+                        labelTingkat:
+                          initialOpts.find(
+                            (o) => o.tingkat === initSatuan.tingkat,
+                          )?.label ?? "",
+                        formatTingkat: initSatuan.formatTingkat,
+                        akhiran: initSatuan.akhiran,
+                        pemisah: initSatuan.pemisah,
+                      });
                       setRombelMassal(
                         createInitialRombelMassalState(unitList, defaultUnit),
                       );
+                      setRombelSatuan(initSatuan);
                       setRombelMode(
                         initialOpts.length > 0 ? "massal" : "satuan",
                       );
@@ -860,9 +984,9 @@ export default function AkademikPage() {
                           (tahunAjaranList[0]
                             ? String(tahunAjaranList[0].id_tahun_ajaran)
                             : ""),
-                        tingkat: defaultTingkat,
+                        tingkat: initSatuan.tingkat,
                         id_jurusan: "",
-                        nama_rombel: "",
+                        nama_rombel: namaSatuanAwal,
                         id_wali_kelas: "",
                         kapasitas: 36,
                         ruang_kelas: "",
@@ -881,23 +1005,32 @@ export default function AkademikPage() {
                         id_unit: null,
                       });
                     } else if (activeTab === "penugasan") {
-                      setRombelTambahan(new Set());
+                      const taAwal =
+                        selectedTaForRombel ||
+                        (tahunAjaranList[0]
+                          ? String(tahunAjaranList[0].id_tahun_ajaran)
+                          : "");
+                      setMapelPenugasanDipilih(new Set());
+                      setRombelPenugasanDipilih(
+                        selectedRombelForPenugasan
+                          ? new Set([selectedRombelForPenugasan])
+                          : new Set(),
+                      );
+                      setRombelModalPenugasan(rombelList);
                       setFormPenugasan({
-                        id_tahun_ajaran:
-                          selectedTaForRombel ||
-                          (tahunAjaranList[0]
-                            ? String(tahunAjaranList[0].id_tahun_ajaran)
-                            : ""),
-                        id_rombel:
-                          selectedRombelForPenugasan ||
-                          (rombelList[0]
-                            ? String(rombelList[0].id_rombel)
-                            : ""),
-                        id_mapel: mapelList[0]
-                          ? String(mapelList[0].id_mapel)
-                          : "",
+                        id_tahun_ajaran: taAwal,
+                        id_rombel: selectedRombelForPenugasan || "",
+                        id_mapel: "",
                         id_guru: guruList[0] ? String(guruList[0].id_guru) : "",
                       });
+                      void getDaftarPenugasanGuru()
+                        .then((all) => setPenugasanModalSemua(all))
+                        .catch(() => setPenugasanModalSemua(penugasanList));
+                      if (taAwal && taAwal !== selectedTaForRombel) {
+                        void getDaftarRombel(taAwal)
+                          .then((rows) => setRombelModalPenugasan(rows))
+                          .catch(() => setRombelModalPenugasan([]));
+                      }
                     }
                     setModalType(activeTab);
                   }}
@@ -1000,6 +1133,7 @@ export default function AkademikPage() {
               canManage={canManage}
               setFormRombel={setFormRombel}
               setModalType={setModalType}
+              onEditRombel={handleEditRombel}
               handleTaFilterChange={handleTaFilterChange}
               handleDeleteItem={handleDeleteItem}
               handleIsiUnitOtomatis={handleIsiUnitOtomatis}
@@ -1023,6 +1157,7 @@ export default function AkademikPage() {
             <PenugasanPanel
               penugasanList={penugasanList}
               rombelList={rombelList}
+              guruList={guruList}
               selectedRombelForPenugasan={selectedRombelForPenugasan}
               loading={loading}
               canManage={canManage}
@@ -1066,7 +1201,7 @@ export default function AkademikPage() {
                         ? "Kelola Mata Pelajaran"
                         : "Kelola Penugasan Guru"
             }
-            maxWidth={isMassalRombelActive ? "max-w-3xl" : "max-w-xl"}
+            maxWidth={modalType === "rombel" ? "max-w-3xl" : "max-w-xl"}
           >
             <form
               onSubmit={(e) => void handleSaveForm(e)}
@@ -1675,147 +1810,22 @@ export default function AkademikPage() {
                     </>
                   ) : (
                     <>
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <label
-                              htmlFor={
-                                showCustomTingkatInput
-                                  ? "rom-tingkat-custom"
-                                  : "rom-tingkat"
-                              }
-                              className="block text-xs font-semibold text-slate-300"
-                            >
-                              Tingkat / Kelas
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setShowCustomTingkatInput(
-                                  !showCustomTingkatInput,
-                                )
-                              }
-                              className="text-[11px] text-sky-400 underline hover:text-sky-300"
-                            >
-                              {showCustomTingkatInput
-                                ? "Pilih dari daftar"
-                                : "Ketik angka manual"}
-                            </button>
-                          </div>
-
-                          {showCustomTingkatInput ? (
-                            <input
-                              id="rom-tingkat-custom"
-                              type="number"
-                              min={0}
-                              required
-                              aria-label="Angka tingkat kustom"
-                              value={formRombel.tingkat}
-                              onChange={(e) => {
-                                const nextVal = Number(e.target.value) || 0;
-                                setFormRombel({
-                                  ...formRombel,
-                                  tingkat: nextVal,
-                                  id_unit:
-                                    formRombel.id_unit ??
-                                    unitDariTingkat(unitList, nextVal),
-                                });
-                              }}
-                              placeholder="Angka tingkat (cth: 0, 1, 10)"
-                              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                            />
-                          ) : (
-                            <select
-                              id="rom-tingkat"
-                              aria-label="Pilih tingkat rombel"
-                              value={formRombel.tingkat}
-                              onChange={(e) => {
-                                const nextVal = Number(e.target.value);
-                                setFormRombel({
-                                  ...formRombel,
-                                  tingkat: nextVal,
-                                  id_unit:
-                                    formRombel.id_unit ??
-                                    unitDariTingkat(unitList, nextVal),
-                                });
-                              }}
-                              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                            >
-                              {resolveTingkatOptions(
-                                unitList,
-                                formRombel.id_unit || "all",
-                                formRombel.tingkat,
-                              ).map((opt) => (
-                                <option
-                                  key={`${opt.tingkat}-${opt.label}-${opt.unitNama || ""}`}
-                                  value={opt.tingkat}
-                                  className="bg-slate-900 text-slate-100"
-                                >
-                                  {opt.label}{" "}
-                                  {opt.unitNama ? `(${opt.unitNama})` : ""}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-                        <div>
-                          <label
-                            htmlFor="rom-jur"
-                            className="block text-xs font-semibold text-slate-300"
-                          >
-                            Jurusan
-                          </label>
-                          <PilihCari
-                            id="rom-jur"
-                            value={formRombel.id_jurusan || ""}
-                            onChange={(e) =>
-                              setFormRombel({
-                                ...formRombel,
-                                id_jurusan: e.target.value,
-                              })
-                            }
-                            className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                          >
-                            <option
-                              value=""
-                              className="bg-slate-900 text-slate-100"
-                            >
-                              Umum / Tidak Berjurusan
-                            </option>
-                            {filteredJurusanForRombel.map((j) => (
-                              <option
-                                key={String(j.id_jurusan)}
-                                value={String(j.id_jurusan)}
-                                className="bg-slate-900 text-slate-100"
-                              >
-                                {String(j.kode_jurusan)} -{" "}
-                                {String(j.nama_jurusan)}
-                              </option>
-                            ))}
-                          </PilihCari>
-                        </div>
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="rom-nama"
-                          className="block text-xs font-semibold text-slate-300"
-                        >
-                          Nama Rombel (cth: X RPL 1)
-                        </label>
-                        <input
-                          id="rom-nama"
-                          type="text"
-                          required
-                          value={formRombel.nama_rombel}
-                          onChange={(e) =>
-                            setFormRombel({
-                              ...formRombel,
-                              nama_rombel: e.target.value,
-                            })
-                          }
-                          className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                        />
-                      </div>
+                      <RombelSatuanFields
+                        state={rombelSatuan}
+                        onChange={(next, namaTersusun) => {
+                          setRombelSatuan(next);
+                          setFormRombel((prev) => ({
+                            ...prev,
+                            tingkat: next.tingkat,
+                            id_jurusan: next.idJurusan,
+                            nama_rombel: namaTersusun,
+                          }));
+                        }}
+                        unitList={unitList}
+                        jurusanList={jurusanList}
+                        selectedUnitId={formRombel.id_unit}
+                        existingNames={existingRombelNamesForModal}
+                      />
                       <div>
                         <label
                           htmlFor="rom-wali"
@@ -2094,12 +2104,21 @@ export default function AkademikPage() {
                     <PilihCari
                       id="pen-ta"
                       value={formPenugasan.id_tahun_ajaran}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextTa = e.target.value;
                         setFormPenugasan({
                           ...formPenugasan,
-                          id_tahun_ajaran: e.target.value,
-                        })
-                      }
+                          id_tahun_ajaran: nextTa,
+                        });
+                        setRombelPenugasanDipilih(new Set());
+                        if (nextTa) {
+                          void getDaftarRombel(nextTa)
+                            .then((rows) => setRombelModalPenugasan(rows))
+                            .catch(() => setRombelModalPenugasan([]));
+                        } else {
+                          setRombelModalPenugasan([]);
+                        }
+                      }}
                       className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
                     >
                       {tahunAjaranList.map((ta) => (
@@ -2109,85 +2128,6 @@ export default function AkademikPage() {
                           className="bg-slate-900 text-slate-100"
                         >
                           {String(ta.nama_tahun)} ({String(ta.semester)})
-                        </option>
-                      ))}
-                    </PilihCari>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="pen-rombel"
-                      className="block text-xs font-semibold text-slate-300"
-                    >
-                      Rombel / Kelas
-                    </label>
-                    <PilihCari
-                      id="pen-rombel"
-                      value={formPenugasan.id_rombel}
-                      onChange={(e) =>
-                        setFormPenugasan({
-                          ...formPenugasan,
-                          id_rombel: e.target.value,
-                        })
-                      }
-                      className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                    >
-                      {rombelList.map((rom) => (
-                        <option
-                          key={String(rom.id_rombel)}
-                          value={String(rom.id_rombel)}
-                          className="bg-slate-900 text-slate-100"
-                        >
-                          Kelas {String(rom.tingkat)} -{" "}
-                          {String(rom.nama_rombel)}
-                        </option>
-                      ))}
-                    </PilihCari>
-                  </div>
-                  <details
-                    className="rounded-xl border border-white/10 bg-slate-900/60 p-3"
-                    open={rombelTambahan.size > 0}
-                  >
-                    <summary className="cursor-pointer text-xs font-semibold text-slate-300">
-                      Rombel lain dengan mapel dan guru yang sama
-                      {rombelTambahan.size > 0
-                        ? ` (${rombelTambahan.size} dipilih)`
-                        : ""}
-                    </summary>
-                    <div className="mt-3">
-                      <PilihRombelBanyak
-                        rombelList={rombelList}
-                        terpilih={rombelTambahan}
-                        onChange={setRombelTambahan}
-                        kecuali={formPenugasan.id_rombel}
-                      />
-                    </div>
-                  </details>
-                  <div>
-                    <label
-                      htmlFor="pen-mapel"
-                      className="block text-xs font-semibold text-slate-300"
-                    >
-                      Mata Pelajaran
-                    </label>
-                    <PilihCari
-                      id="pen-mapel"
-                      value={formPenugasan.id_mapel}
-                      onChange={(e) =>
-                        setFormPenugasan({
-                          ...formPenugasan,
-                          id_mapel: e.target.value,
-                        })
-                      }
-                      className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                    >
-                      {mapelList.map((m) => (
-                        <option
-                          key={String(m.id_mapel)}
-                          value={String(m.id_mapel)}
-                          className="bg-slate-900 text-slate-100"
-                        >
-                          {String(m.kode_mapel)} - {String(m.nama_mapel)} (
-                          {String(m.beban_jam)} JP)
                         </option>
                       ))}
                     </PilihCari>
@@ -2221,6 +2161,45 @@ export default function AkademikPage() {
                       ))}
                     </PilihCari>
                   </div>
+                  <PilihMapelDropdown
+                    id="pen-mapel-banyak"
+                    label="Mata Pelajaran (boleh pilih lebih dari satu)"
+                    mapelList={mapelList}
+                    onChange={setMapelPenugasanDipilih}
+                    terpilih={mapelPenugasanDipilih}
+                  />
+                  <PilihKelasRombelDropdown
+                    id="pen-rombel-banyak"
+                    label="Kelas & Rombel (boleh lintas jenjang)"
+                    onChange={setRombelPenugasanDipilih}
+                    pesanKosong="Belum ada rombel pada tahun ajaran yang dipilih."
+                    rombelList={rombelModalPenugasan}
+                    terpilih={rombelPenugasanDipilih}
+                  />
+                  {kombinasiPenugasan.totalDipilih > 0 ? (
+                    <div className="rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-300 space-y-1">
+                      <p>
+                        Pratinjau kombinasi:{" "}
+                        <strong className="text-sky-300">
+                          {kombinasiPenugasan.akanDibuat.length} penugasan baru
+                        </strong>{" "}
+                        dari {kombinasiPenugasan.totalDipilih} pasangan.
+                      </p>
+                      {kombinasiPenugasan.sudahSama > 0 ? (
+                        <p className="text-slate-400">
+                          {kombinasiPenugasan.sudahSama} pasangan sudah
+                          ditugaskan ke guru ini (otomatis dilewati).
+                        </p>
+                      ) : null}
+                      {kombinasiPenugasan.bentrokGuruLain.length > 0 ? (
+                        <p className="text-amber-300">
+                          {kombinasiPenugasan.bentrokGuruLain.length} pasangan
+                          sudah diampu guru lain pada tahun ajaran ini (tidak
+                          akan ditimpa).
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </>
               ) : null}
 

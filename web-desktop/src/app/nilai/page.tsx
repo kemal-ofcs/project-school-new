@@ -41,6 +41,10 @@ import {
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { idJenisEfektif } from "@/lib/validations/nilai-akhir";
 import {
+  apakahPenilaianDalamCakupan,
+  diagnostikKosongPenilaian,
+  filterMapelUntukPenilaian,
+  filterRombelFilterPenilaian,
   filterRombelSasaranPenilaian,
   filterRombelUntukTahunAjaran,
   type GagalRombelPenilaian,
@@ -109,8 +113,12 @@ export default function NilaiPage() {
   );
   const [draft, setDraft] = useState(DRAFT_KOSONG);
   const [rombelSasaran, setRombelSasaran] = useState<Set<string>>(new Set());
+  const [sudahMuatAwal, setSudahMuatAwal] = useState(false);
 
   const bisaSemuaGuru = hasPermission(user, "grades.manage_all");
+  const bolehKelola = hasPermission(user, "grades.manage");
+  const bolehHapus = hasPermission(user, "grades.delete");
+  const cakupanSemua = bisaSemuaGuru || !bolehKelola;
   const idGuruAkun = (user?.idKaryawan ?? "").trim();
 
   const rombelAktifRows = useMemo(
@@ -118,22 +126,95 @@ export default function NilaiPage() {
     [rombelRows, idTahunAjaran],
   );
 
+  const mapelTersaring = useMemo(
+    () =>
+      filterMapelUntukPenilaian({
+        mapelList: mapel.map((m) => ({ id_mapel: m.id, nama: m.nama })),
+        assignments: penugasanRows,
+        idTahunAjaran,
+        idRombel: "",
+        idGuruAkun,
+        semuaGuru: cakupanSemua,
+      }).map((m) => ({ id: m.id_mapel, nama: m.nama })),
+    [mapel, penugasanRows, idTahunAjaran, idGuruAkun, cakupanSemua],
+  );
+
+  const rombelTersaringRows = useMemo(
+    () =>
+      filterRombelFilterPenilaian({
+        rombelAktifRows,
+        assignments: penugasanRows,
+        idTahunAjaran,
+        idMapel,
+        idGuruAkun,
+        semuaGuru: cakupanSemua,
+      }),
+    [
+      rombelAktifRows,
+      penugasanRows,
+      idTahunAjaran,
+      idMapel,
+      idGuruAkun,
+      cakupanSemua,
+    ],
+  );
+
   const rombel = useMemo<Opsi[]>(
     () =>
-      rombelAktifRows.map((row) => ({
+      rombelTersaringRows.map((row) => ({
         id: String(row.id_rombel ?? ""),
         nama: String(row.nama_rombel ?? ""),
       })),
-    [rombelAktifRows],
+    [rombelTersaringRows],
   );
 
   useEffect(() => {
-    if (!idRombel) return;
-    const ada = rombelAktifRows.some(
+    if (!sudahMuatAwal) return;
+    if (idMapel && !mapelTersaring.some((m) => m.id === idMapel)) {
+      setIdMapel("");
+      return;
+    }
+    if (!cakupanSemua && !idMapel && mapelTersaring.length === 1) {
+      setIdMapel(mapelTersaring[0].id);
+    }
+  }, [sudahMuatAwal, idMapel, mapelTersaring, cakupanSemua]);
+
+  useEffect(() => {
+    if (!idRombel || !sudahMuatAwal) return;
+    const ada = rombelTersaringRows.some(
       (r) => String(r.id_rombel ?? "") === idRombel,
     );
     if (!ada) setIdRombel("");
-  }, [idRombel, rombelAktifRows]);
+  }, [idRombel, rombelTersaringRows, sudahMuatAwal]);
+
+  const jumlahPenugasanTahunIni = useMemo(() => {
+    if (!idGuruAkun) return 0;
+    const ta = idTahunAjaran.trim();
+    return penugasanRows.filter((row) => {
+      if (String(row.id_guru ?? "").trim() !== idGuruAkun) return false;
+      const tugasTa = String(row.id_tahun_ajaran ?? "").trim();
+      return !ta || !tugasTa || tugasTa === ta;
+    }).length;
+  }, [penugasanRows, idGuruAkun, idTahunAjaran]);
+
+  const pesanDiagnostikKosong = useMemo(
+    () =>
+      diagnostikKosongPenilaian({
+        semuaGuru: cakupanSemua,
+        idGuruAkun,
+        jumlahPenugasanTahunIni,
+        jumlahRombelTahunIni: rombelAktifRows.length,
+        namaMapelTerpilih: mapel.find((m) => m.id === idMapel)?.nama,
+      }),
+    [
+      cakupanSemua,
+      idGuruAkun,
+      jumlahPenugasanTahunIni,
+      rombelAktifRows.length,
+      mapel,
+      idMapel,
+    ],
+  );
 
   const kandidatRombelModal = useMemo(
     () =>
@@ -197,8 +278,10 @@ export default function NilaiPage() {
         setMapel(petakan(mp as unknown[], "id_mapel", "nama_mapel"));
         const taAwal = pilihTahunAjaranAwal(ta as Record<string, unknown>[]);
         if (taAwal) setIdTahunAjaran(taAwal);
+        setSudahMuatAwal(true);
       })
       .catch((error) => {
+        setSudahMuatAwal(true);
         // Kegagalan muat daftar akademik ditampilkan karena halaman tidak bisa dipakai tanpanya.
         setGalat(
           error instanceof Error
@@ -657,9 +740,11 @@ export default function NilaiPage() {
     redirect("/forbidden");
   }
 
-  const bolehKelola = hasPermission(user, "grades.manage");
-  const bolehHapus = hasPermission(user, "grades.delete");
   const semuaRombel = !idRombel;
+  const tampilBannerCakupan =
+    !cakupanSemua &&
+    sudahMuatAwal &&
+    (!idGuruAkun || (Boolean(idTahunAjaran) && jumlahPenugasanTahunIni === 0));
 
   // Pencarian hanya menyaring TAMPILAN. "Simpan nilai" tetap mengirim seluruh
   // roster dari `detail.items`; mengirim baris yang tampil saja akan
@@ -701,6 +786,14 @@ export default function NilaiPage() {
           <FeedbackBanner onDismiss={() => setKabar(null)} tone="success">
             {kabar}
           </FeedbackBanner>
+        ) : null}
+        {tampilBannerCakupan ? (
+          <div
+            className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-amber-200 text-sm"
+            role="status"
+          >
+            {pesanDiagnostikKosong}
+          </div>
         ) : null}
 
         <section className="grid gap-3 rounded-xl border border-white/10 bg-slate-900/95 p-4 sm:grid-cols-3 lg:grid-cols-5">
@@ -780,7 +873,7 @@ export default function NilaiPage() {
               value={idMapel}
             >
               <option value="">Semua mata pelajaran</option>
-              {mapel.map((item) => (
+              {mapelTersaring.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.nama}
                 </option>
@@ -942,7 +1035,15 @@ export default function NilaiPage() {
                               >
                                 Input Nilai
                               </button>
-                              {bolehKelola ? (
+                              {bolehKelola &&
+                              apakahPenilaianDalamCakupan({
+                                idMapel: item.id_mapel,
+                                idRombel: item.id_rombel,
+                                idTahunAjaran: item.id_tahun_ajaran,
+                                assignments: penugasanRows,
+                                idGuruAkun,
+                                semuaGuru: cakupanSemua,
+                              }) ? (
                                 <button
                                   className="rounded-md border border-sky-500/40 px-2 py-1 text-sky-300 text-xs"
                                   onClick={() => bukaModalUbah(item)}
@@ -951,7 +1052,15 @@ export default function NilaiPage() {
                                   Ubah
                                 </button>
                               ) : null}
-                              {bolehHapus ? (
+                              {bolehHapus &&
+                              apakahPenilaianDalamCakupan({
+                                idMapel: item.id_mapel,
+                                idRombel: item.id_rombel,
+                                idTahunAjaran: item.id_tahun_ajaran,
+                                assignments: penugasanRows,
+                                idGuruAkun,
+                                semuaGuru: cakupanSemua,
+                              }) ? (
                                 <button
                                   className="rounded-md border border-rose-500/40 px-2 py-1 text-rose-300 text-xs"
                                   onClick={() => void hapus(item)}
@@ -1051,7 +1160,18 @@ export default function NilaiPage() {
                           Nilai {item.nama_lengkap}
                         </label>
                         <input
-                          className="w-24 rounded-md border border-white/10 bg-slate-950 px-2 py-1 text-right text-white"
+                          className="w-24 rounded-md border border-white/10 bg-slate-950 px-2 py-1 text-right text-white disabled:opacity-50"
+                          disabled={
+                            !bolehKelola ||
+                            !apakahPenilaianDalamCakupan({
+                              idMapel: detail.penilaian.id_mapel,
+                              idRombel: detail.penilaian.id_rombel,
+                              idTahunAjaran: detail.penilaian.id_tahun_ajaran,
+                              assignments: penugasanRows,
+                              idGuruAkun,
+                              semuaGuru: cakupanSemua,
+                            })
+                          }
                           id={`${id}-skor-${item.id_siswa}`}
                           inputMode="decimal"
                           max={detail.penilaian.nilai_maks}
@@ -1073,7 +1193,15 @@ export default function NilaiPage() {
               </table>
             </div>
 
-            {bolehKelola ? (
+            {bolehKelola &&
+            apakahPenilaianDalamCakupan({
+              idMapel: detail.penilaian.id_mapel,
+              idRombel: detail.penilaian.id_rombel,
+              idTahunAjaran: detail.penilaian.id_tahun_ajaran,
+              assignments: penugasanRows,
+              idGuruAkun,
+              semuaGuru: cakupanSemua,
+            }) ? (
               <button
                 className="w-full rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-950"
                 data-konfirmasi
@@ -1128,6 +1256,7 @@ export default function NilaiPage() {
               bobotDiminta={draft.bobot}
               id={`${id}-sasaran-rombel`}
               onChange={setRombelSasaran}
+              pesanKosong={pesanDiagnostikKosong}
               rombelList={kandidatRombelModal}
               sisaKuotaPerRombel={sisaKuotaPerRombel}
               terpilih={rombelSasaran}

@@ -296,6 +296,7 @@ describe("dynamic RBAC migration", () => {
       .filter((key) => !admin.has(key))
       .sort();
     expect(rust).toEqual(ts);
+    expect(admin.has("grades.manage_all")).toBe(false);
     expect(rust).toEqual(
       [
         ...SUPERADMIN_ONLY_PERMISSIONS,

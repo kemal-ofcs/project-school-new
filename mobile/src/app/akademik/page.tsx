@@ -18,6 +18,7 @@ import {
 } from "@/components/akademik/AkademikForm";
 import {
   createInitialRombelMassalState,
+  createInitialRombelSatuanState,
   evaluateRombelMassal,
   resolveUniqueTingkatOptions,
 } from "@/components/akademik/RombelMassalFields";
@@ -34,6 +35,10 @@ import {
   resolveTingkatOptions,
   unitDariTingkat,
 } from "@/lib/constants/academic-levels";
+import {
+  buildRombelSatuanName,
+  parseRombelToSatuanState,
+} from "@/lib/validations/rombel";
 import { useAuth } from "@/lib/context/AuthContext";
 import {
   aktifkanTahunAjaran,
@@ -109,6 +114,7 @@ export default function AkademikMobilePage() {
   const [penugasan, setPenugasan] = useState<Rows>([]);
   const [selectedTa, setSelectedTa] = useState("");
   const [selectedRombel, setSelectedRombel] = useState("");
+  const [selectedGuruPenugasan, setSelectedGuruPenugasan] = useState("");
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error" | "warning";
@@ -174,11 +180,14 @@ export default function AkademikMobilePage() {
         selectedRombelRef.current &&
         rom.some((r) => String(r.id_rombel) === selectedRombelRef.current)
           ? selectedRombelRef.current
-          : rom[0]
-            ? String(rom[0].id_rombel)
-            : "";
+          : "";
       setSelectedRombel(rId);
-      setPenugasan(rId ? await getDaftarPenugasanGuru(rId) : []);
+      const pen = await getDaftarPenugasanGuru(rId || undefined);
+      setPenugasan(
+        rId || !taId
+          ? pen
+          : pen.filter((p) => String(p.id_tahun_ajaran ?? "") === taId),
+      );
     } catch (err: unknown) {
       if (!silent) {
         setFeedback({
@@ -203,11 +212,17 @@ export default function AkademikMobilePage() {
   const changeTaFilter = async (taId: string) => {
     setSelectedTa(taId);
     try {
-      const rom = await getDaftarRombel(taId || undefined);
+      const [rom, pen] = await Promise.all([
+        getDaftarRombel(taId || undefined),
+        getDaftarPenugasanGuru(),
+      ]);
       setRombel(rom);
-      const rId = rom[0] ? String(rom[0].id_rombel) : "";
-      setSelectedRombel(rId);
-      setPenugasan(rId ? await getDaftarPenugasanGuru(rId) : []);
+      setSelectedRombel("");
+      setPenugasan(
+        !taId
+          ? pen
+          : pen.filter((p) => String(p.id_tahun_ajaran ?? "") === taId),
+      );
     } catch (err: unknown) {
       // Daftar lama yang tetap tampil untuk filter BARU lebih menyesatkan
       // daripada daftar kosong.
@@ -224,7 +239,12 @@ export default function AkademikMobilePage() {
   const changeRombelFilter = async (rombelId: string) => {
     setSelectedRombel(rombelId);
     try {
-      setPenugasan(rombelId ? await getDaftarPenugasanGuru(rombelId) : []);
+      const pen = await getDaftarPenugasanGuru(rombelId || undefined);
+      setPenugasan(
+        rombelId || !selectedTa
+          ? pen
+          : pen.filter((p) => String(p.id_tahun_ajaran ?? "") === selectedTa),
+      );
     } catch (err: unknown) {
       setPenugasan([]);
       setFeedback({
@@ -283,10 +303,28 @@ export default function AkademikMobilePage() {
         kind: "rombel",
         mode: defaultRombelMode,
         massal: createInitialRombelMassalState(unit, defaultRombelUnit || null),
+        satuan: createInitialRombelSatuanState(unit, defaultRombelUnit || null),
         id_tahun_ajaran: selectedTa,
         tingkat: String(defaultRombelTingkat),
         id_jurusan: "",
-        nama_rombel: "",
+        nama_rombel: (() => {
+          const s = createInitialRombelSatuanState(
+            unit,
+            defaultRombelUnit || null,
+          );
+          const opts = resolveUniqueTingkatOptions(
+            unit,
+            defaultRombelUnit || null,
+          );
+          return buildRombelSatuanName({
+            tingkat: s.tingkat,
+            labelTingkat:
+              opts.find((o) => o.tingkat === s.tingkat)?.label ?? "",
+            formatTingkat: s.formatTingkat,
+            akhiran: s.akhiran,
+            pemisah: s.pemisah,
+          });
+        })(),
         id_wali_kelas: "",
         kapasitas: "36",
         ruang_kelas: "",
@@ -307,9 +345,9 @@ export default function AkademikMobilePage() {
       penugasan: {
         kind: "penugasan",
         id_tahun_ajaran: selectedTa,
-        id_rombel: selectedRombel,
-        id_mapel: "",
-        id_guru: "",
+        id_guru: guru[0] ? String(guru[0].id_guru) : "",
+        mapelIds: [],
+        rombelIds: selectedRombel ? [selectedRombel] : [],
       },
     };
     setDraft(drafts[kind]);
@@ -348,9 +386,21 @@ export default function AkademikMobilePage() {
         id_unit: item.id_unit ? String(item.id_unit) : "",
       });
     } else if (kind === "rombel") {
+      const idUnit = item.id_unit ? String(item.id_unit) : "";
+      const satuan = parseRombelToSatuanState(
+        {
+          tingkat: item.tingkat,
+          id_jurusan: item.id_jurusan,
+          nama_rombel: item.nama_rombel,
+          id_unit: idUnit || null,
+        },
+        resolveUniqueTingkatOptions(unit, idUnit || null),
+        jurusan,
+      );
       setDraft({
         kind,
         id: String(item.id_rombel),
+        satuan,
         id_tahun_ajaran: String(item.id_tahun_ajaran ?? ""),
         tingkat: String(item.tingkat ?? "10"),
         id_jurusan: item.id_jurusan ? String(item.id_jurusan) : "",
@@ -359,7 +409,7 @@ export default function AkademikMobilePage() {
         kapasitas: String(item.kapasitas ?? 36),
         ruang_kelas: item.ruang_kelas ? String(item.ruang_kelas) : "",
         is_aktif: Number(item.is_aktif ?? 1) === 1 ? 1 : 0,
-        id_unit: item.id_unit ? String(item.id_unit) : "",
+        id_unit: idUnit,
       });
     } else if (kind === "mapel") {
       setDraft({
@@ -380,7 +430,7 @@ export default function AkademikMobilePage() {
 
   const submitDraft = async () => {
     if (!draft || !canManage || isSubmittingRef.current) return;
-    const parsed = toAcademicInput(draft, { unit, jurusan, rombel });
+    const parsed = toAcademicInput(draft, { unit, jurusan, rombel, penugasan });
     if ("error" in parsed) {
       setFormError(parsed.error);
       return;
@@ -423,8 +473,38 @@ export default function AkademikMobilePage() {
         setDraft(null);
         await loadData(true);
         return;
-      } else if (parsed.kind === "mapel") await simpanMapel(parsed.input);
-      else await simpanPenugasanGuru(parsed.input);
+      } else if (parsed.kind === "mapel") {
+        await simpanMapel(parsed.input);
+      } else {
+        const gagal: string[] = [];
+        for (const item of parsed.inputs) {
+          try {
+            await simpanPenugasanGuru(item);
+          } catch (err) {
+            gagal.push(
+              err instanceof Error ? err.message : "penugasan gagal disimpan",
+            );
+          }
+        }
+        const tersimpan = parsed.inputs.length - gagal.length;
+        if (gagal.length === parsed.inputs.length) {
+          throw new Error(gagal.join("; "));
+        }
+        triggerHaptic("success");
+        const catatan = [`${tersimpan} penugasan disimpan.`];
+        if (parsed.sudahSama > 0)
+          catatan.push(`${parsed.sudahSama} sudah sama.`);
+        if (parsed.bentrok > 0) {
+          catatan.push(`${parsed.bentrok} diampu guru lain.`);
+        }
+        setFeedback({
+          tone: gagal.length > 0 ? "warning" : "success",
+          message: catatan.join(" "),
+        });
+        setDraft(null);
+        await loadData(true);
+        return;
+      }
       triggerHaptic("success");
       setFeedback({
         tone: "success",
@@ -709,21 +789,34 @@ export default function AkademikMobilePage() {
             ))}
           </PilihCari>
           {tab === "penugasan" ? (
-            <PilihCari
-              aria-label="Filter rombel"
-              value={selectedRombel}
-              onChange={(e) => void changeRombelFilter(e.target.value)}
-              className="min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs font-semibold text-white outline-none"
-            >
-              {rombel.length === 0 ? (
-                <option value="">Belum ada rombel</option>
-              ) : null}
-              {rombel.map((r) => (
-                <option key={String(r.id_rombel)} value={String(r.id_rombel)}>
-                  {String(r.nama_rombel)}
-                </option>
-              ))}
-            </PilihCari>
+            <>
+              <PilihCari
+                aria-label="Filter rombel"
+                value={selectedRombel}
+                onChange={(e) => void changeRombelFilter(e.target.value)}
+                className="min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs font-semibold text-white outline-none"
+              >
+                <option value="">Semua Rombel</option>
+                {rombel.map((r) => (
+                  <option key={String(r.id_rombel)} value={String(r.id_rombel)}>
+                    {String(r.nama_rombel)}
+                  </option>
+                ))}
+              </PilihCari>
+              <PilihCari
+                aria-label="Filter guru"
+                value={selectedGuruPenugasan}
+                onChange={(e) => setSelectedGuruPenugasan(e.target.value)}
+                className="min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs font-semibold text-white outline-none"
+              >
+                <option value="">Semua Guru</option>
+                {guru.map((g) => (
+                  <option key={String(g.id_guru)} value={String(g.id_guru)}>
+                    {String(g.nama || g.id_guru)}
+                  </option>
+                ))}
+              </PilihCari>
+            </>
           ) : null}
         </div>
       ) : null}
@@ -946,41 +1039,47 @@ export default function AkademikMobilePage() {
             : null}
 
           {tab === "penugasan"
-            ? penugasan.map((item) => {
-                const id = String(item.id_penugasan);
-                const label = `Penugasan ${String(item.nama_mapel)} – ${String(
-                  item.nama_guru || "-",
-                )}`;
-                return (
-                  <RowCard
-                    key={id}
-                    title={String(item.nama_mapel)}
-                    subtitle={`${String(item.nama_guru || "-")}${
-                      item.nip ? ` · NIP ${String(item.nip)}` : ""
-                    }`}
-                    badge={
-                      <span className="shrink-0 rounded-lg border border-white/10 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300">
-                        {String(item.beban_jam ?? "-")} JP
-                      </span>
-                    }
-                    actions={
-                      canManage ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleDelete("penugasan", id, item, label)
-                          }
-                          disabled={busy}
-                          aria-label={`Hapus ${label}`}
-                          className="grid size-9 place-items-center rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-300 active:scale-95 disabled:opacity-50"
-                        >
-                          <Icon name="trash" className="size-4" />
-                        </button>
-                      ) : null
-                    }
-                  />
-                );
-              })
+            ? penugasan
+                .filter(
+                  (item) =>
+                    !selectedGuruPenugasan ||
+                    String(item.id_guru ?? "") === selectedGuruPenugasan,
+                )
+                .map((item) => {
+                  const id = String(item.id_penugasan);
+                  const label = `Penugasan ${String(item.nama_mapel)} – ${String(
+                    item.nama_guru || "-",
+                  )}`;
+                  return (
+                    <RowCard
+                      key={id}
+                      title={`${String(item.nama_mapel)} · ${String(item.nama_rombel ?? "-")}`}
+                      subtitle={`${String(item.nama_guru || "-")}${
+                        item.nip ? ` · NIP ${String(item.nip)}` : ""
+                      }`}
+                      badge={
+                        <span className="shrink-0 rounded-lg border border-white/10 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300">
+                          {String(item.beban_jam ?? "-")} JP
+                        </span>
+                      }
+                      actions={
+                        canManage ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleDelete("penugasan", id, item, label)
+                            }
+                            disabled={busy}
+                            aria-label={`Hapus ${label}`}
+                            className="grid size-9 place-items-center rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-300 active:scale-95 disabled:opacity-50"
+                          >
+                            <Icon name="trash" className="size-4" />
+                          </button>
+                        ) : null
+                      }
+                    />
+                  );
+                })
             : null}
         </ul>
       )}
@@ -1072,7 +1171,15 @@ export default function AkademikMobilePage() {
             ) : null}
             <AkademikFormFields
               draft={draft}
-              options={{ tahunAjaran, jurusan, rombel, mapel, guru, unit }}
+              options={{
+                tahunAjaran,
+                jurusan,
+                rombel,
+                mapel,
+                guru,
+                unit,
+                penugasan,
+              }}
               onChange={setDraft}
             />
           </form>

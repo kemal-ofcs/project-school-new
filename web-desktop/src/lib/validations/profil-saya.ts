@@ -75,6 +75,17 @@ export interface ProfilAbsensiHariIni {
   menitTerlambat: number;
 }
 
+export interface ProfilMengajar {
+  idMapel: string;
+  namaMapel: string;
+  kodeMapel: string;
+  bebanJam: number;
+  namaRombel: string;
+  tingkat: number;
+  namaTahun: string;
+  semester: string;
+}
+
 export interface ProfilSaya {
   akun: ProfilAkun;
   statusTautan: StatusTautanProfil;
@@ -83,6 +94,7 @@ export interface ProfilSaya {
   shift: ProfilShift | null;
   guru: ProfilGuru | null;
   tugasTambahan: ProfilTugasTambahan[];
+  mengajar: ProfilMengajar[];
   wajah: ProfilWajah;
   foto: ProfilFoto | null;
   absensiHariIni: ProfilAbsensiHariIni | null;
@@ -100,6 +112,9 @@ export const PROFIL_WAJAH_SQL =
 
 export const PROFIL_ABSENSI_HARI_INI_SQL =
   "SELECT tanggal, MIN(NULLIF(TRIM(jam_masuk), '')) AS jam_masuk, MAX(NULLIF(TRIM(jam_pulang), '')) AS jam_pulang, MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat, COALESCE((SELECT a2.status_kehadiran FROM absensi_harian a2 WHERE a2.id_karyawan = ?1 AND a2.tanggal = absensi_harian.tanggal ORDER BY CASE WHEN NULLIF(TRIM(a2.jam_masuk), '') IS NOT NULL THEN 0 ELSE 1 END, a2.id_absensi DESC LIMIT 1), '') AS status_kehadiran FROM absensi_harian WHERE id_karyawan = ?1 AND tanggal = date('now', '+7 hours') GROUP BY tanggal LIMIT 1;";
+
+export const PROFIL_MENGAJAR_SQL =
+  "SELECT gm.id_mapel, m.nama_mapel, COALESCE(m.kode_mapel, '') AS kode_mapel, COALESCE(m.beban_jam, 0) AS beban_jam, r.nama_rombel, COALESCE(r.tingkat, 0) AS tingkat, ta.nama_tahun, ta.semester FROM akademik_guru_mapel gm JOIN akademik_mapel m ON m.id_mapel = gm.id_mapel JOIN akademik_rombel r ON r.id_rombel = gm.id_rombel JOIN akademik_tahun_ajaran ta ON ta.id_tahun_ajaran = gm.id_tahun_ajaran WHERE gm.id_guru = ?1 AND ta.is_aktif = 1 ORDER BY m.nama_mapel ASC, r.tingkat ASC, r.nama_rombel ASC LIMIT 100;";
 
 function teks(nilai: unknown): string {
   return String(nilai ?? "").trim();

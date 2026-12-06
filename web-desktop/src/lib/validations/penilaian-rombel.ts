@@ -208,6 +208,130 @@ export function filterRombelSasaranPenilaian(
   });
 }
 
+/**
+ * Saring daftar mata pelajaran yang tampil di dropdown halaman Penilaian.
+ * Pemegang izin semua guru (atau pemantau read-only) melihat seluruh mapel;
+ * guru biasa hanya melihat mapel yang ditugaskan kepadanya pada tahun ajaran
+ * terpilih (opsional disaring pula oleh rombel terpilih).
+ */
+export function filterMapelUntukPenilaian<
+  T extends { id_mapel: string },
+>(input: {
+  mapelList: ReadonlyArray<T>;
+  assignments: ReadonlyArray<Record<string, unknown>>;
+  idTahunAjaran: string;
+  idRombel?: string;
+  idGuruAkun: string;
+  semuaGuru: boolean;
+}): T[] {
+  if (input.semuaGuru) return [...input.mapelList];
+  const guru = input.idGuruAkun.trim();
+  const ta = input.idTahunAjaran.trim();
+  const rombel = (input.idRombel ?? "").trim();
+  if (!guru) return [];
+
+  const sah = new Set<string>();
+  for (const row of input.assignments) {
+    if (String(row.id_guru ?? "").trim() !== guru) continue;
+    const tugasTa = String(row.id_tahun_ajaran ?? "").trim();
+    if (ta && tugasTa && tugasTa !== ta) continue;
+    const tugasRombel = String(row.id_rombel ?? "").trim();
+    if (rombel && tugasRombel !== rombel) continue;
+    const idMapel = String(row.id_mapel ?? "").trim();
+    if (idMapel) sah.add(idMapel);
+  }
+  return input.mapelList.filter((m) =>
+    sah.has(String(m.id_mapel ?? "").trim()),
+  );
+}
+
+/**
+ * Saring daftar rombel pada bar filter atas halaman Penilaian.
+ * Bila `semuaGuru` true, seluruh rombel tahun ajaran aktif ditampilkan;
+ * bila false, hanya rombel yang ditugaskan kepada guru (dan mapel terpilih jika ada).
+ */
+export function filterRombelFilterPenilaian<
+  T extends Record<string, unknown>,
+>(input: {
+  rombelAktifRows: ReadonlyArray<T>;
+  assignments: ReadonlyArray<Record<string, unknown>>;
+  idTahunAjaran: string;
+  idMapel?: string;
+  idGuruAkun: string;
+  semuaGuru: boolean;
+}): T[] {
+  if (input.semuaGuru) return [...input.rombelAktifRows];
+  const guru = input.idGuruAkun.trim();
+  const ta = input.idTahunAjaran.trim();
+  const mapel = (input.idMapel ?? "").trim();
+  if (!guru) return [];
+
+  const sah = new Set<string>();
+  for (const row of input.assignments) {
+    if (String(row.id_guru ?? "").trim() !== guru) continue;
+    const tugasTa = String(row.id_tahun_ajaran ?? "").trim();
+    if (ta && tugasTa && tugasTa !== ta) continue;
+    const tugasMapel = String(row.id_mapel ?? "").trim();
+    if (mapel && tugasMapel !== mapel) continue;
+    const idRombel = String(row.id_rombel ?? "").trim();
+    if (idRombel) sah.add(idRombel);
+  }
+  return input.rombelAktifRows.filter((r) =>
+    sah.has(String(r.id_rombel ?? "").trim()),
+  );
+}
+
+/** Cek apakah pasangan (mapel, rombel) termasuk cakupan guru yang login. */
+export function apakahPenilaianDalamCakupan(input: {
+  idMapel: string;
+  idRombel: string;
+  idTahunAjaran?: string;
+  assignments: ReadonlyArray<Record<string, unknown>>;
+  idGuruAkun: string;
+  semuaGuru: boolean;
+}): boolean {
+  if (input.semuaGuru) return true;
+  const guru = input.idGuruAkun.trim();
+  const mapel = input.idMapel.trim();
+  const rombel = input.idRombel.trim();
+  const ta = (input.idTahunAjaran ?? "").trim();
+  if (!guru || !mapel || !rombel) return false;
+  return input.assignments.some((row) => {
+    if (String(row.id_guru ?? "").trim() !== guru) return false;
+    if (String(row.id_mapel ?? "").trim() !== mapel) return false;
+    if (String(row.id_rombel ?? "").trim() !== rombel) return false;
+    const tugasTa = String(row.id_tahun_ajaran ?? "").trim();
+    if (ta && tugasTa && tugasTa !== ta) return false;
+    return true;
+  });
+}
+
+/**
+ * Penjelasan diagnostik spesifik ketika daftar rombel / mapel penilaian kosong,
+ * agar guru/admin langsung tahu bagian mana yang belum dilengkapi.
+ */
+export function diagnostikKosongPenilaian(input: {
+  semuaGuru: boolean;
+  idGuruAkun: string;
+  jumlahPenugasanTahunIni: number;
+  jumlahRombelTahunIni: number;
+  namaMapelTerpilih?: string;
+}): string {
+  if (!input.semuaGuru && !input.idGuruAkun.trim()) {
+    return "Akun login ini belum ditautkan ke data personil Guru di menu Operator (kolom personil/karyawan), sehingga sistem belum bisa membaca penugasan mapel Anda.";
+  }
+  if (input.jumlahRombelTahunIni === 0) {
+    return "Belum ada data Rombel/Kelas pada tahun ajaran terpilih. Tambahkan rombel terlebih dahulu di menu Akademik -> Rombel / Kelas.";
+  }
+  if (!input.semuaGuru && input.jumlahPenugasanTahunIni === 0) {
+    return "Anda belum memiliki Penugasan Guru di tahun ajaran terpilih. Minta Admin Kurikulum menambahkannya di menu Akademik -> Penugasan Guru.";
+  }
+  if (input.namaMapelTerpilih?.trim()) {
+    return `Anda belum ditugaskan mengajar mata pelajaran ${input.namaMapelTerpilih.trim()} di rombel mana pun pada tahun ajaran ini.`;
+  }
+  return "Tidak ada rombel yang tersedia untuk mapel & tahun ajaran ini.";
+}
+
 export interface KelompokKelasRombel {
   kunci: string;
   tingkat: string;

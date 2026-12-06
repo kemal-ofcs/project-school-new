@@ -17,6 +17,7 @@ import {
   klasifikasiTautanProfil,
   normalisasiJenisPersonil,
   PROFIL_ABSENSI_HARI_INI_SQL,
+  PROFIL_MENGAJAR_SQL,
   PROFIL_PERSONIL_SQL,
   PROFIL_TUGAS_SQL,
   PROFIL_WAJAH_SQL,
@@ -104,6 +105,7 @@ describe("profil-saya vektor kembar", () => {
     for (const [nama, sql] of [
       ["PROFIL_PERSONIL_SQL", PROFIL_PERSONIL_SQL],
       ["PROFIL_TUGAS_SQL", PROFIL_TUGAS_SQL],
+      ["PROFIL_MENGAJAR_SQL", PROFIL_MENGAJAR_SQL],
       ["PROFIL_WAJAH_SQL", PROFIL_WAJAH_SQL],
       ["PROFIL_ABSENSI_HARI_INI_SQL", PROFIL_ABSENSI_HARI_INI_SQL],
     ] as const) {
@@ -126,6 +128,8 @@ describe("muatProfilSaya integrasi SQLite memori", () => {
       "absensi_harian",
       "personil_foto",
       "personil_wajah",
+      "akademik_guru_mapel",
+      "akademik_mapel",
       "akademik_rombel",
       "akademik_unit",
       "akademik_tahun_ajaran",
@@ -181,6 +185,10 @@ describe("muatProfilSaya integrasi SQLite memori", () => {
       INSERT INTO akademik_unit (id_unit, nama_unit, created_at, updated_at) VALUES ('u-1', 'SMA', 'x', 'x');
       INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel, id_wali_kelas, is_aktif, id_unit)
       VALUES ('r-1', 'ta-1', 10, 'X IPA 1', 'G-1', 1, 'u-1');
+      INSERT INTO akademik_mapel (id_mapel, kode_mapel, nama_mapel, kelompok, beban_jam, kkm, is_aktif)
+      VALUES ('m-1', 'FIS', 'Fisika', 'Peminatan', 4, 75, 1);
+      INSERT INTO akademik_guru_mapel (id_penugasan, id_tahun_ajaran, id_rombel, id_mapel, id_guru)
+      VALUES ('gm-1', 'ta-1', 'r-1', 'm-1', 'G-1');
       INSERT INTO personil_wajah (id_unik, model, vektor, jumlah_sampel, sumber)
       VALUES ('G-1', 'face-v1', '[]', 3, 'kamera');
       INSERT INTO personil_foto (id_unik, foto_mime, foto_base64, updated_at)
@@ -204,6 +212,18 @@ describe("muatProfilSaya integrasi SQLite memori", () => {
     expect(profil.guru?.nip).toBe("198501012010011001");
     expect(profil.tugasTambahan).toEqual([
       { namaTugas: "Wali Kelas", unit: "SMA", keterangan: "X IPA 1" },
+    ]);
+    expect(profil.mengajar).toEqual([
+      {
+        idMapel: "m-1",
+        namaMapel: "Fisika",
+        kodeMapel: "FIS",
+        bebanJam: 4,
+        namaRombel: "X IPA 1",
+        tingkat: 10,
+        namaTahun: "2026/2027",
+        semester: "Ganjil",
+      },
     ]);
     expect(profil.wajah.terdaftar).toBe(true);
     expect(profil.wajah.jumlahSampel).toBe(3);

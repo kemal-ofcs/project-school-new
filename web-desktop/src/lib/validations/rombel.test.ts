@@ -2,12 +2,14 @@ import { describe, expect, test } from "bun:test";
 import {
   academicClassRouteBodySchema,
   buildAkhiranList,
+  buildRombelSatuanName,
   cleanRombelName,
   filterJurusanByUnit,
   formatTingkatToken,
   generateRombelMassal,
   MAX_ROMBEL_BATCH,
   parseKodeManualList,
+  parseRombelToSatuanState,
   rombelNameKey,
 } from "./rombel";
 
@@ -164,6 +166,78 @@ describe("generateRombelMassal", () => {
     expect(res.totalBaru).toBe(104);
     expect(res.totalBaru).toBeGreaterThan(MAX_ROMBEL_BATCH);
     expect(res.melebihiBatas).toBe(true);
+  });
+
+  test("pemisah titik dan buildRombelSatuanName + parseRombelToSatuanState", () => {
+    const resTitik = generateRombelMassal({
+      tingkatList: [{ tingkat: 7, label: "Kelas 7" }],
+      formatTingkat: "angka",
+      jurusanList: [],
+      kodeManual: "",
+      tipeAkhiran: "angka",
+      akhiranDari: "1",
+      akhiranSampai: "2",
+      pemisah: "titik",
+    });
+    expect(resTitik.items.map((i) => i.nama_rombel)).toEqual(["7.1", "7.2"]);
+
+    expect(
+      buildRombelSatuanName({
+        tingkat: 10,
+        formatTingkat: "romawi",
+        kodeTengah: "RPL",
+        akhiran: "1",
+        pemisah: "titik",
+      }),
+    ).toBe("X.RPL.1");
+
+    const tingkatOpts = [
+      { tingkat: 7, label: "Kelas 7" },
+      { tingkat: 10, label: "Kelas X" },
+    ];
+    const jurusanOpts = [{ id_jurusan: "j-rpl", kode_jurusan: "RPL" }];
+
+    expect(
+      parseRombelToSatuanState(
+        { tingkat: 7, id_jurusan: null, nama_rombel: "7.1" },
+        tingkatOpts,
+        jurusanOpts,
+      ),
+    ).toMatchObject({
+      tingkat: 7,
+      formatTingkat: "angka",
+      tipeAkhiran: "angka",
+      akhiran: "1",
+      pemisah: "titik",
+      namaManualAktif: false,
+    });
+
+    expect(
+      parseRombelToSatuanState(
+        { tingkat: 10, id_jurusan: "j-rpl", nama_rombel: "X RPL 1" },
+        tingkatOpts,
+        jurusanOpts,
+      ),
+    ).toMatchObject({
+      tingkat: 10,
+      formatTingkat: "romawi",
+      idJurusan: "j-rpl",
+      tipeAkhiran: "angka",
+      akhiran: "1",
+      pemisah: "spasi",
+      namaManualAktif: false,
+    });
+
+    expect(
+      parseRombelToSatuanState(
+        { tingkat: 7, id_jurusan: null, nama_rombel: "Kelas Tahfidz" },
+        tingkatOpts,
+        jurusanOpts,
+      ),
+    ).toMatchObject({
+      namaManualAktif: true,
+      namaManual: "Kelas Tahfidz",
+    });
   });
 
   test("validasi skema route classes menerima single, batch, dan delete secara strict", () => {

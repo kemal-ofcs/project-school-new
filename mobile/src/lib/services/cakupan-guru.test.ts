@@ -7,6 +7,7 @@ import {
   PESAN_HAPUS_PRESENSI_SENDIRI,
   PESAN_JURNAL_SENDIRI,
   PESAN_JURNAL_SESI_TIDAK_COCOK,
+  PESAN_NILAI_DI_LUAR_TUGAS,
   PESAN_SUNTING_PRESENSI_SENDIRI,
   PESAN_TANGGAL_JURNAL_TERLALU_LAMA,
   PESAN_TANGGAL_TERLALU_LAMA,
@@ -15,11 +16,15 @@ import {
 mock.module("server-only", () => ({}));
 
 const {
+  idGuruCakupanBacaNilai,
+  periksaCakupanBacaNilai,
+  periksaCakupanNilai,
   periksaHapusJurnal,
   periksaHapusPresensi,
   periksaSimpanJurnal,
   periksaSuntingPresensi,
 } = await import("@/lib/services/cakupan-guru");
+const { listAssessments } = await import("@/lib/services/grades");
 
 function aktor(overrides: Partial<OperatorUser> = {}): OperatorUser {
   return {
@@ -211,5 +216,99 @@ describe("cakupan guru untuk sunting/hapus presensi & jurnal (T-62, T-63, T-64)"
         paraf_nama: "Superadmin",
       }),
     ).rejects.toThrow(PESAN_JURNAL_SESI_TIDAK_COCOK);
+  });
+
+  test("cakupan baca, hapus, dan daftar penilaian sesuai penugasan guru", async () => {
+    await client.executeMultiple(`
+      CREATE TABLE IF NOT EXISTS akademik_guru_mapel (
+        id_penugasan TEXT PRIMARY KEY,
+        id_tahun_ajaran TEXT NOT NULL,
+        id_rombel TEXT NOT NULL,
+        id_mapel TEXT NOT NULL,
+        id_guru TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS akademik_mapel (
+        id_mapel TEXT PRIMARY KEY,
+        nama_mapel TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS akademik_rombel (
+        id_rombel TEXT PRIMARY KEY,
+        nama_rombel TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS nilai_jenis (
+        id_jenis TEXT PRIMARY KEY,
+        nama TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS nilai_penilaian (
+        id_penilaian TEXT PRIMARY KEY,
+        id_tahun_ajaran TEXT NOT NULL,
+        semester TEXT NOT NULL,
+        id_rombel TEXT NOT NULL,
+        id_mapel TEXT NOT NULL,
+        id_guru TEXT NOT NULL,
+        jenis TEXT NOT NULL,
+        id_jenis TEXT,
+        nama_penilaian TEXT NOT NULL,
+        tanggal TEXT NOT NULL,
+        bobot INTEGER NOT NULL,
+        kkm INTEGER NOT NULL,
+        nilai_maks INTEGER NOT NULL,
+        catatan TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS nilai_siswa (
+        id_nilai TEXT PRIMARY KEY,
+        id_penilaian TEXT NOT NULL,
+        id_siswa TEXT NOT NULL,
+        skor REAL
+      );
+      INSERT INTO akademik_guru_mapel VALUES
+        ('gm1', 'ta1', 'r7a', 'mtk', 'guru_andi'),
+        ('gm2', 'ta1', 'r8a', 'ipa', 'guru_budi');
+      INSERT INTO nilai_penilaian VALUES
+        ('pn_andi', 'ta1', 'Ganjil', 'r7a', 'mtk', 'guru_andi', 'tugas', 'jns-tugas', 'Tugas 1', '2026-09-01', 20, 75, 100, NULL, '2026-09-01', '2026-09-01'),
+        ('pn_budi', 'ta1', 'Ganjil', 'r8a', 'ipa', 'guru_budi', 'tugas', 'jns-tugas', 'Tugas 2', '2026-09-01', 20, 75, 100, NULL, '2026-09-01', '2026-09-01');
+    `);
+
+    const guruAndi = aktor({
+      permissions: ["grades.view", "grades.manage", "grades.delete"],
+      idKaryawan: "guru_andi",
+    });
+    const pemantau = aktor({
+      permissions: ["grades.view"],
+      idKaryawan: null,
+    });
+    const kurator = aktor({
+      permissions: ["grades.view", "grades.manage", "grades.manage_all"],
+      idKaryawan: null,
+    });
+
+    expect(idGuruCakupanBacaNilai(guruAndi)).toEqual({
+      dibatasi: true,
+      idGuru: "guru_andi",
+    });
+    expect(idGuruCakupanBacaNilai(pemantau)).toEqual({ dibatasi: false });
+    expect(idGuruCakupanBacaNilai(kurator)).toEqual({ dibatasi: false });
+
+    const daftarAndi = await listAssessments(
+      client,
+      { id_tahun_ajaran: "ta1", semester: "Ganjil" },
+      { idGuruCakupan: "guru_andi" },
+    );
+    expect(daftarAndi.items.map((i) => i.id_penilaian)).toEqual(["pn_andi"]);
+
+    await expect(
+      periksaCakupanBacaNilai(client, guruAndi, "pn_andi"),
+    ).resolves.toBeUndefined();
+    await expect(
+      periksaCakupanBacaNilai(client, guruAndi, "pn_budi"),
+    ).rejects.toThrow(PESAN_NILAI_DI_LUAR_TUGAS);
+    await expect(
+      periksaCakupanNilai(client, guruAndi, "pn_budi"),
+    ).rejects.toThrow(PESAN_NILAI_DI_LUAR_TUGAS);
+    await expect(
+      periksaCakupanBacaNilai(client, pemantau, "pn_budi"),
+    ).resolves.toBeUndefined();
   });
 });

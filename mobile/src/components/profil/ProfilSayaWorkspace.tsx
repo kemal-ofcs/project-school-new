@@ -456,7 +456,9 @@ export function ProfilSayaWorkspace({
       </div>
 
       {/* Blok Khusus Guru & Tugas Tambahan (disembunyikan otomatis untuk staff non-guru) */}
-      {guru || tugasTambahan.length > 0 ? (
+      {guru ||
+      tugasTambahan.length > 0 ||
+      (profil.mengajar?.length ?? 0) > 0 ? (
         <section className="rounded-3xl border border-white/10 bg-slate-900/80 p-5">
           <div className="mb-3 flex items-center gap-2">
             <Icon name="document" className="size-4 text-sky-400" />
@@ -512,6 +514,63 @@ export function ProfilSayaWorkspace({
               )}
             </div>
           </div>
+
+          {(profil.mengajar?.length ?? 0) > 0 ? (
+            <div className="mt-4 border-t border-white/10 pt-4">
+              <p className="mb-2 text-xs font-bold text-slate-300">
+                Mata Pelajaran & Kelas yang Diampu (Tahun Ajaran Aktif)
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {Object.values(
+                  profil.mengajar.reduce<
+                    Record<
+                      string,
+                      {
+                        idMapel: string;
+                        namaMapel: string;
+                        bebanJam: number;
+                        rombel: string[];
+                      }
+                    >
+                  >((acc, item) => {
+                    const key = item.idMapel || item.namaMapel;
+                    if (!acc[key]) {
+                      acc[key] = {
+                        idMapel: key,
+                        namaMapel: item.namaMapel,
+                        bebanJam: item.bebanJam,
+                        rombel: [],
+                      };
+                    }
+                    if (
+                      item.namaRombel &&
+                      !acc[key].rombel.includes(item.namaRombel)
+                    ) {
+                      acc[key].rombel.push(item.namaRombel);
+                    }
+                    return acc;
+                  }, {}),
+                ).map((grup) => (
+                  <div
+                    key={grup.idMapel}
+                    className="rounded-xl border border-white/10 bg-slate-950/60 px-3.5 py-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-sm font-bold text-white">
+                        {grup.namaMapel}
+                      </p>
+                      <span className="shrink-0 rounded-md bg-sky-500/20 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
+                        {grup.bebanJam} JP
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Kelas: {grup.rombel.join(", ")}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </section>
       ) : null}
 

@@ -18,6 +18,8 @@ pub const PROFIL_WAJAH_SQL: &str = "SELECT COALESCE(jumlah_sampel, 0) AS jumlah_
 
 pub const PROFIL_ABSENSI_HARI_INI_SQL: &str = "SELECT tanggal, MIN(NULLIF(TRIM(jam_masuk), '')) AS jam_masuk, MAX(NULLIF(TRIM(jam_pulang), '')) AS jam_pulang, MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat, COALESCE((SELECT a2.status_kehadiran FROM absensi_harian a2 WHERE a2.id_karyawan = ?1 AND a2.tanggal = absensi_harian.tanggal ORDER BY CASE WHEN NULLIF(TRIM(a2.jam_masuk), '') IS NOT NULL THEN 0 ELSE 1 END, a2.id_absensi DESC LIMIT 1), '') AS status_kehadiran FROM absensi_harian WHERE id_karyawan = ?1 AND tanggal = date('now', '+7 hours') GROUP BY tanggal LIMIT 1;";
 
+pub const PROFIL_MENGAJAR_SQL: &str = "SELECT gm.id_mapel, m.nama_mapel, COALESCE(m.kode_mapel, '') AS kode_mapel, COALESCE(m.beban_jam, 0) AS beban_jam, r.nama_rombel, COALESCE(r.tingkat, 0) AS tingkat, ta.nama_tahun, ta.semester FROM akademik_guru_mapel gm JOIN akademik_mapel m ON m.id_mapel = gm.id_mapel JOIN akademik_rombel r ON r.id_rombel = gm.id_rombel JOIN akademik_tahun_ajaran ta ON ta.id_tahun_ajaran = gm.id_tahun_ajaran WHERE gm.id_guru = ?1 AND ta.is_aktif = 1 ORDER BY m.nama_mapel ASC, r.tingkat ASC, r.nama_rombel ASC LIMIT 100;";
+
 fn teks(nilai: Option<&Value>) -> String {
     match nilai {
         Some(Value::String(s)) => s.trim().to_string(),
@@ -226,6 +228,7 @@ pub fn muat_profil_dari_koneksi(
             "shift": Value::Null,
             "guru": Value::Null,
             "tugasTambahan": [],
+            "mengajar": [],
             "wajah": {
                 "terdaftar": false,
                 "jumlahSampel": 0,
@@ -249,6 +252,7 @@ pub fn muat_profil_dari_koneksi(
             "shift": Value::Null,
             "guru": Value::Null,
             "tugasTambahan": [],
+            "mengajar": [],
             "wajah": {
                 "terdaftar": false,
                 "jumlahSampel": 0,
@@ -269,6 +273,23 @@ pub fn muat_profil_dari_koneksi(
                 "namaTugas": teks(r.get("nama_tugas")),
                 "unit": teks_opsional(r.get("unit")),
                 "keterangan": teks_opsional(r.get("keterangan")),
+            })
+        })
+        .collect();
+
+    let mengajar_rows = rows_json_with(conn, PROFIL_MENGAJAR_SQL, params![id_karyawan])?;
+    let mengajar: Vec<Value> = mengajar_rows
+        .iter()
+        .map(|r| {
+            json!({
+                "idMapel": teks(r.get("id_mapel")),
+                "namaMapel": teks(r.get("nama_mapel")),
+                "kodeMapel": teks(r.get("kode_mapel")),
+                "bebanJam": r.get("beban_jam").and_then(Value::as_i64).unwrap_or(0),
+                "namaRombel": teks(r.get("nama_rombel")),
+                "tingkat": r.get("tingkat").and_then(Value::as_i64).unwrap_or(0),
+                "namaTahun": teks(r.get("nama_tahun")),
+                "semester": teks(r.get("semester")),
             })
         })
         .collect();
@@ -317,6 +338,7 @@ pub fn muat_profil_dari_koneksi(
         "shift": bagian["shift"],
         "guru": bagian["guru"],
         "tugasTambahan": tugas_tambahan,
+        "mengajar": mengajar,
         "wajah": wajah,
         "foto": Value::Null,
         "absensiHariIni": absensi_hari_ini,
@@ -434,6 +456,10 @@ mod tests {
              INSERT INTO akademik_unit (id_unit, nama_unit) VALUES ('u-1', 'SMA');
              INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel, id_wali_kelas, is_aktif, id_unit)
              VALUES ('r-1', 'ta-1', 10, 'X IPA 1', 'G-1', 1, 'u-1');
+             INSERT INTO akademik_mapel (id_mapel, kode_mapel, nama_mapel, kelompok, beban_jam, kkm, is_aktif)
+             VALUES ('m-1', 'FIS', 'Fisika', 'Peminatan', 4, 75, 1);
+             INSERT INTO akademik_guru_mapel (id_penugasan, id_tahun_ajaran, id_rombel, id_mapel, id_guru)
+             VALUES ('gm-1', 'ta-1', 'r-1', 'm-1', 'G-1');
              INSERT INTO personil_wajah (id_unik, model, vektor, jumlah_sampel, sumber)
              VALUES ('G-1', 'face-v1', '[]', 3, 'kamera');
              INSERT INTO absensi_harian (tanggal, id_karyawan, nama, kelas_divisi, jam_masuk, jam_pulang, status_kehadiran, status_absen, sumber, update_terakhir, menit_terlambat, id_shift, bulan, tahun, id_sesi)
@@ -462,6 +488,8 @@ mod tests {
         assert_eq!(guru["wajah"]["jumlahSampel"], 3);
         assert_eq!(guru["tugasTambahan"][0]["namaTugas"], "Wali Kelas");
         assert_eq!(guru["tugasTambahan"][0]["keterangan"], "X IPA 1");
+        assert_eq!(guru["mengajar"][0]["namaMapel"], "Fisika");
+        assert_eq!(guru["mengajar"][0]["namaRombel"], "X IPA 1");
         assert_eq!(guru["absensiHariIni"]["jamMasuk"], "06:55");
         assert_eq!(guru["absensiHariIni"]["jamPulang"], "15:05");
 
