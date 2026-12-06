@@ -11,6 +11,7 @@ import {
 import Link from "next/link";
 import { MediaSosial } from "@/components/MediaSosial";
 import { MobileNav } from "@/components/MobileNav";
+import { PortalMasukDialog } from "@/components/PortalMasukDialog";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -116,12 +117,12 @@ export function SiteHeader({
         {/* Desktop Navigation Links */}
         <nav
           aria-label="Navigasi utama"
-          className="hidden lg:flex items-center gap-6"
+          className="hidden lg:flex items-center gap-4 xl:gap-6"
         >
           {navigasi.map((item) => (
             <Link
               key={item.href}
-              className="text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+              className="whitespace-nowrap text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
               href={item.href}
             >
               {item.label}
@@ -149,6 +150,9 @@ export function SiteHeader({
               <span>Daftar PMB</span>
             </Link>
           </Button>
+
+          {/* Portal Login Dialog */}
+          <PortalMasukDialog />
 
           {/* Mobile Navigation Drawer */}
           <MobileNav
