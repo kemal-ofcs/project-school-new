@@ -1,0 +1,955 @@
+import type { Client } from "@libsql/client";
+import { SchemaNotReadyError } from "@/lib/server/schema-readiness";
+import {
+  type ButirUjianInput,
+  idGambarUjianSah,
+  type KunciIsianAngka,
+  type KunciIsianSingkat,
+  type KunciPg,
+  type KunciUraian,
+  type OpsiPgItem,
+  type TipeButirUjian,
+  uraiGambarUjian,
+} from "@/lib/validations/ujian-bank-soal";
+
+export class BankSoalError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, message: string, status = 400) {
+    super(message);
+    this.name = "BankSoalError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export interface MapelGuruItem {
+  idMapel: string;
+  kodeMapel: string;
+  namaMapel: string;
+  kkm: number;
+  adaDiTahunAktif: boolean;
+  tingkatTersedia: number[];
+}
+
+export interface PaketUjianRingkas {
+  idPaket: string;
+  idGuru: string;
+  idMapel: string;
+  kodeMapel: string;
+  namaMapel: string;
+  judul: string;
+  deskripsi: string | null;
+  tingkat: number | null;
+  isArsip: boolean;
+  jumlahButir: number;
+  totalBobot: number;
+  jumlahPg: number;
+  jumlahIsianAngka: number;
+  jumlahIsianSingkat: number;
+  jumlahUraian: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ButirUjianItem {
+  idButir: string;
+  idPaket: string;
+  urutan: number;
+  tipe: TipeButirUjian;
+  pertanyaanTeks: string;
+  idGambarSoal: string | null;
+  opsi: OpsiPgItem[] | null;
+  kunci: KunciPg | KunciIsianAngka | KunciIsianSingkat | KunciUraian;
+  pembahasanTeks: string | null;
+  bobotPoin: number;
+  izinkanFotoJawaban: boolean;
+  isAnulir: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DetailPaketUjian {
+  paket: PaketUjianRingkas;
+  butir: ButirUjianItem[];
+}
+
+function buatIdAcak(awalan: string): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `${awalan}-${Math.floor(Date.now() / 1000)}-${hex}`;
+}
+
+async function sha256Hex32(data: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(data);
+  const digest = await crypto.subtle.digest("SHA-256", copy);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 32);
+}
+
+function parseJsonAman<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string" || !raw.trim()) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch (error) {
+    console.warn("[web-public] gagal parse JSON butir soal:", error);
+    return fallback;
+  }
+}
+
+export async function cekSkemaBankSoal(client: Client): Promise<void> {
+  const hasil = await client.execute(
+    `SELECT COUNT(*) AS total
+       FROM sqlite_master
+      WHERE type = 'table'
+        AND name IN ('ujian_paket', 'ujian_butir', 'ujian_gambar');`,
+  );
+  if (Number(hasil.rows[0]?.total ?? 0) < 3) {
+    throw new SchemaNotReadyError(
+      "tabel [ujian_paket, ujian_butir, ujian_gambar] belum ada",
+    );
+  }
+}
+
+export async function daftarMapelGuru(
+  client: Client,
+  idGuru: string,
+): Promise<MapelGuruItem[]> {
+  const res = await client.execute({
+    sql: `SELECT m.id_mapel, m.kode_mapel, m.nama_mapel, m.kkm,
+                 MAX(CASE WHEN ta.is_aktif = 1 THEN 1 ELSE 0 END) AS ada_di_tahun_aktif,
+                 GROUP_CONCAT(DISTINCT r.tingkat) AS tingkat_csv
+            FROM akademik_guru_mapel gm
+            JOIN akademik_mapel m ON m.id_mapel = gm.id_mapel
+            JOIN akademik_rombel r ON r.id_rombel = gm.id_rombel
+       LEFT JOIN akademik_tahun_ajaran ta ON ta.id_tahun_ajaran = gm.id_tahun_ajaran
+           WHERE gm.id_guru = ?
+             AND m.is_aktif = 1
+             AND r.is_aktif = 1
+        GROUP BY m.id_mapel, m.kode_mapel, m.nama_mapel, m.kkm
+        ORDER BY ada_di_tahun_aktif DESC, m.nama_mapel ASC
+           LIMIT 100;`,
+    args: [idGuru],
+  });
+
+  return res.rows.map((baris) => {
+    const tingkatCsv = String(baris.tingkat_csv ?? "");
+    const tingkatSet = new Set<number>();
+    for (const bagian of tingkatCsv.split(",")) {
+      const angka = Number(bagian.trim());
+      if (Number.isInteger(angka) && angka >= 1 && angka <= 12) {
+        tingkatSet.add(angka);
+      }
+    }
+    return {
+      idMapel: String(baris.id_mapel),
+      kodeMapel: String(baris.kode_mapel ?? ""),
+      namaMapel: String(baris.nama_mapel ?? ""),
+      kkm: Number(baris.kkm ?? 75),
+      adaDiTahunAktif: Number(baris.ada_di_tahun_aktif ?? 0) === 1,
+      tingkatTersedia: Array.from(tingkatSet).sort((a, b) => a - b),
+    };
+  });
+}
+
+async function verifikasiCakupanMapelGuru(
+  client: Client,
+  idGuru: string,
+  idMapel: string,
+): Promise<void> {
+  const res = await client.execute({
+    sql: `SELECT EXISTS(
+            SELECT 1
+              FROM akademik_guru_mapel gm
+              JOIN akademik_mapel m ON m.id_mapel = gm.id_mapel
+             WHERE gm.id_guru = ?
+               AND gm.id_mapel = ?
+               AND m.is_aktif = 1
+          ) AS boleh;`,
+    args: [idGuru, idMapel],
+  });
+  if (Number(res.rows[0]?.boleh ?? 0) !== 1) {
+    throw new BankSoalError(
+      "MAPEL_DI_LUAR_PENUGASAN",
+      "Anda hanya dapat mengelola bank soal untuk mata pelajaran yang ditugaskan kepada Anda.",
+      403,
+    );
+  }
+}
+
+function kumpulkanIdGambarButir(input: ButirUjianInput): string[] {
+  const ids = new Set<string>();
+  if (input.idGambarSoal) ids.add(input.idGambarSoal);
+  if (input.tipe === "pg") {
+    for (const o of input.opsi) {
+      if (o.idGambar) ids.add(o.idGambar);
+    }
+  }
+  return Array.from(ids);
+}
+
+async function verifikasiKepemilikanGambar(
+  client: Client,
+  idGuru: string,
+  idGambarList: string[],
+): Promise<void> {
+  if (idGambarList.length === 0) return;
+  for (const idGambar of idGambarList) {
+    const res = await client.execute({
+      sql: `SELECT 1
+              FROM ujian_gambar
+             WHERE id_gambar = ?
+               AND diunggah_oleh = ?
+             LIMIT 1;`,
+      args: [idGambar, idGuru],
+    });
+    if (!res.rows[0]) {
+      throw new BankSoalError(
+        "GAMBAR_TIDAK_DITEMUKAN",
+        "Gambar soal tidak ditemukan atau bukan milik akun Anda.",
+        403,
+      );
+    }
+  }
+}
+
+export async function daftarPaketUjianGuru(
+  client: Client,
+  idGuru: string,
+  opsi?: { idMapel?: string; sertakanArsip?: boolean },
+): Promise<PaketUjianRingkas[]> {
+  const idMapel = opsi?.idMapel?.trim() || null;
+  const sertakanArsip = Boolean(opsi?.sertakanArsip);
+
+  const syarat: string[] = ["p.id_guru = ?"];
+  const args: Array<string | number> = [idGuru];
+
+  if (idMapel) {
+    syarat.push("p.id_mapel = ?");
+    args.push(idMapel);
+  }
+  if (!sertakanArsip) {
+    syarat.push("p.is_arsip = 0");
+  }
+
+  const res = await client.execute({
+    sql: `SELECT p.id_paket, p.id_guru, p.id_mapel,
+                 COALESCE(m.kode_mapel, '') AS kode_mapel,
+                 COALESCE(m.nama_mapel, p.id_mapel) AS nama_mapel,
+                 p.judul, p.deskripsi, p.tingkat, p.is_arsip,
+                 p.created_at, p.updated_at,
+                 COUNT(b.id_butir) AS jumlah_butir,
+                 COALESCE(SUM(CASE WHEN b.is_anulir = 0 THEN b.bobot_poin ELSE 0 END), 0) AS total_bobot,
+                 SUM(CASE WHEN b.tipe = 'pg' THEN 1 ELSE 0 END) AS jumlah_pg,
+                 SUM(CASE WHEN b.tipe = 'isian_angka' THEN 1 ELSE 0 END) AS jumlah_isian_angka,
+                 SUM(CASE WHEN b.tipe = 'isian_singkat' THEN 1 ELSE 0 END) AS jumlah_isian_singkat,
+                 SUM(CASE WHEN b.tipe = 'uraian' THEN 1 ELSE 0 END) AS jumlah_uraian
+            FROM ujian_paket p
+       LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
+       LEFT JOIN ujian_butir b ON b.id_paket = p.id_paket
+           WHERE ${syarat.join(" AND ")}
+        GROUP BY p.id_paket
+        ORDER BY p.is_arsip ASC, p.updated_at DESC
+           LIMIT 200;`,
+    args,
+  });
+
+  return res.rows.map((baris) => ({
+    idPaket: String(baris.id_paket),
+    idGuru: String(baris.id_guru),
+    idMapel: String(baris.id_mapel),
+    kodeMapel: String(baris.kode_mapel ?? ""),
+    namaMapel: String(baris.nama_mapel ?? ""),
+    judul: String(baris.judul ?? ""),
+    deskripsi: baris.deskripsi ? String(baris.deskripsi) : null,
+    tingkat:
+      baris.tingkat !== null && baris.tingkat !== undefined
+        ? Number(baris.tingkat)
+        : null,
+    isArsip: Number(baris.is_arsip ?? 0) === 1,
+    jumlahButir: Number(baris.jumlah_butir ?? 0),
+    totalBobot: Number(baris.total_bobot ?? 0),
+    jumlahPg: Number(baris.jumlah_pg ?? 0),
+    jumlahIsianAngka: Number(baris.jumlah_isian_angka ?? 0),
+    jumlahIsianSingkat: Number(baris.jumlah_isian_singkat ?? 0),
+    jumlahUraian: Number(baris.jumlah_uraian ?? 0),
+    createdAt: String(baris.created_at ?? ""),
+    updatedAt: String(baris.updated_at ?? ""),
+  }));
+}
+
+export async function ambilDetailPaketGuru(
+  client: Client,
+  idGuru: string,
+  idPaket: string,
+): Promise<DetailPaketUjian> {
+  const paketRes = await client.execute({
+    sql: `SELECT p.id_paket, p.id_guru, p.id_mapel,
+                 COALESCE(m.kode_mapel, '') AS kode_mapel,
+                 COALESCE(m.nama_mapel, p.id_mapel) AS nama_mapel,
+                 p.judul, p.deskripsi, p.tingkat, p.is_arsip,
+                 p.created_at, p.updated_at
+            FROM ujian_paket p
+       LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
+           WHERE p.id_paket = ? AND p.id_guru = ?
+           LIMIT 1;`,
+    args: [idPaket, idGuru],
+  });
+
+  const paketRow = paketRes.rows[0];
+  if (!paketRow) {
+    throw new BankSoalError(
+      "PAKET_TIDAK_DITEMUKAN",
+      "Paket soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+
+  const butirRes = await client.execute({
+    sql: `SELECT id_butir, id_paket, urutan, tipe, pertanyaan_teks,
+                 id_gambar_soal, opsi_json, kunci_json, pembahasan_teks,
+                 bobot_poin, izinkan_foto_jawaban, is_anulir,
+                 created_at, updated_at
+            FROM ujian_butir
+           WHERE id_paket = ?
+        ORDER BY urutan ASC, created_at ASC
+           LIMIT 300;`,
+    args: [idPaket],
+  });
+
+  const butir: ButirUjianItem[] = butirRes.rows.map((baris) => {
+    const tipe = String(baris.tipe) as TipeButirUjian;
+    const opsi =
+      tipe === "pg"
+        ? parseJsonAman<OpsiPgItem[] | null>(baris.opsi_json, [])
+        : null;
+    const kunci = parseJsonAman<
+      KunciPg | KunciIsianAngka | KunciIsianSingkat | KunciUraian
+    >(baris.kunci_json, { jawaban: "A" });
+
+    return {
+      idButir: String(baris.id_butir),
+      idPaket: String(baris.id_paket),
+      urutan: Number(baris.urutan ?? 1),
+      tipe,
+      pertanyaanTeks: String(baris.pertanyaan_teks ?? ""),
+      idGambarSoal: baris.id_gambar_soal ? String(baris.id_gambar_soal) : null,
+      opsi,
+      kunci,
+      pembahasanTeks: baris.pembahasan_teks
+        ? String(baris.pembahasan_teks)
+        : null,
+      bobotPoin: Number(baris.bobot_poin ?? 1),
+      izinkanFotoJawaban: Number(baris.izinkan_foto_jawaban ?? 0) === 1,
+      isAnulir: Number(baris.is_anulir ?? 0) === 1,
+      createdAt: String(baris.created_at ?? ""),
+      updatedAt: String(baris.updated_at ?? ""),
+    };
+  });
+
+  let totalBobot = 0;
+  let jumlahPg = 0;
+  let jumlahIsianAngka = 0;
+  let jumlahIsianSingkat = 0;
+  let jumlahUraian = 0;
+  for (const item of butir) {
+    if (!item.isAnulir) totalBobot += item.bobotPoin;
+    if (item.tipe === "pg") jumlahPg++;
+    else if (item.tipe === "isian_angka") jumlahIsianAngka++;
+    else if (item.tipe === "isian_singkat") jumlahIsianSingkat++;
+    else if (item.tipe === "uraian") jumlahUraian++;
+  }
+
+  return {
+    paket: {
+      idPaket: String(paketRow.id_paket),
+      idGuru: String(paketRow.id_guru),
+      idMapel: String(paketRow.id_mapel),
+      kodeMapel: String(paketRow.kode_mapel ?? ""),
+      namaMapel: String(paketRow.nama_mapel ?? ""),
+      judul: String(paketRow.judul ?? ""),
+      deskripsi: paketRow.deskripsi ? String(paketRow.deskripsi) : null,
+      tingkat:
+        paketRow.tingkat !== null && paketRow.tingkat !== undefined
+          ? Number(paketRow.tingkat)
+          : null,
+      isArsip: Number(paketRow.is_arsip ?? 0) === 1,
+      jumlahButir: butir.length,
+      totalBobot,
+      jumlahPg,
+      jumlahIsianAngka,
+      jumlahIsianSingkat,
+      jumlahUraian,
+      createdAt: String(paketRow.created_at ?? ""),
+      updatedAt: String(paketRow.updated_at ?? ""),
+    },
+    butir,
+  };
+}
+
+export async function buatPaketUjian(
+  client: Client,
+  idGuru: string,
+  input: {
+    idMapel: string;
+    judul: string;
+    deskripsi?: string | null;
+    tingkat?: number | null;
+  },
+): Promise<{ idPaket: string }> {
+  await verifikasiCakupanMapelGuru(client, idGuru, input.idMapel);
+
+  const idPaket = buatIdAcak("pkt");
+  await client.execute({
+    sql: `INSERT INTO ujian_paket (
+            id_paket, id_guru, id_mapel, judul, deskripsi, tingkat, is_arsip, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
+    args: [
+      idPaket,
+      idGuru,
+      input.idMapel,
+      input.judul.trim(),
+      input.deskripsi?.trim() || null,
+      input.tingkat ?? null,
+    ],
+  });
+
+  return { idPaket };
+}
+
+export async function ubahPaketUjian(
+  client: Client,
+  idGuru: string,
+  idPaket: string,
+  input: {
+    idMapel?: string;
+    judul?: string;
+    deskripsi?: string | null;
+    tingkat?: number | null;
+    isArsip?: boolean;
+  },
+): Promise<void> {
+  const cek = await client.execute({
+    sql: "SELECT id_paket, id_mapel, judul, deskripsi, tingkat, is_arsip FROM ujian_paket WHERE id_paket = ? AND id_guru = ? LIMIT 1;",
+    args: [idPaket, idGuru],
+  });
+  const lama = cek.rows[0];
+  if (!lama) {
+    throw new BankSoalError(
+      "PAKET_TIDAK_DITEMUKAN",
+      "Paket soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+
+  const idMapelBaru = input.idMapel ?? String(lama.id_mapel);
+  if (input.idMapel && input.idMapel !== String(lama.id_mapel)) {
+    await verifikasiCakupanMapelGuru(client, idGuru, input.idMapel);
+  }
+
+  const judulBaru =
+    input.judul !== undefined ? input.judul.trim() : String(lama.judul);
+  const deskripsiBaru =
+    input.deskripsi !== undefined
+      ? input.deskripsi?.trim() || null
+      : lama.deskripsi !== null
+        ? String(lama.deskripsi)
+        : null;
+  const tingkatBaru =
+    input.tingkat !== undefined
+      ? input.tingkat
+      : lama.tingkat !== null && lama.tingkat !== undefined
+        ? Number(lama.tingkat)
+        : null;
+  const isArsipBaru =
+    input.isArsip !== undefined
+      ? input.isArsip
+        ? 1
+        : 0
+      : Number(lama.is_arsip ?? 0);
+
+  await client.execute({
+    sql: `UPDATE ujian_paket
+             SET id_mapel = ?,
+                 judul = ?,
+                 deskripsi = ?,
+                 tingkat = ?,
+                 is_arsip = ?,
+                 updated_at = datetime('now')
+           WHERE id_paket = ? AND id_guru = ?;`,
+    args: [
+      idMapelBaru,
+      judulBaru,
+      deskripsiBaru,
+      tingkatBaru,
+      isArsipBaru,
+      idPaket,
+      idGuru,
+    ],
+  });
+}
+
+export async function hapusPaketUjian(
+  client: Client,
+  idGuru: string,
+  idPaket: string,
+): Promise<void> {
+  const cek = await client.execute({
+    sql: "SELECT id_paket FROM ujian_paket WHERE id_paket = ? AND id_guru = ? LIMIT 1;",
+    args: [idPaket, idGuru],
+  });
+  if (!cek.rows[0]) {
+    throw new BankSoalError(
+      "PAKET_TIDAK_DITEMUKAN",
+      "Paket soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: "DELETE FROM ujian_butir WHERE id_paket = ?;",
+      args: [idPaket],
+    });
+    await tx.execute({
+      sql: "DELETE FROM ujian_paket WHERE id_paket = ? AND id_guru = ?;",
+      args: [idPaket, idGuru],
+    });
+    await tx.commit();
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  }
+}
+
+export async function buatButirUjian(
+  client: Client,
+  idGuru: string,
+  idPaket: string,
+  input: ButirUjianInput,
+): Promise<{ idButir: string }> {
+  const paketCek = await client.execute({
+    sql: "SELECT id_paket FROM ujian_paket WHERE id_paket = ? AND id_guru = ? LIMIT 1;",
+    args: [idPaket, idGuru],
+  });
+  if (!paketCek.rows[0]) {
+    throw new BankSoalError(
+      "PAKET_TIDAK_DITEMUKAN",
+      "Paket soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+
+  await verifikasiKepemilikanGambar(
+    client,
+    idGuru,
+    kumpulkanIdGambarButir(input),
+  );
+
+  const maksRes = await client.execute({
+    sql: "SELECT COALESCE(MAX(urutan), 0) AS maks FROM ujian_butir WHERE id_paket = ?;",
+    args: [idPaket],
+  });
+  const urutan = Number(maksRes.rows[0]?.maks ?? 0) + 1;
+  const idButir = buatIdAcak("btr");
+
+  const opsiJson = input.tipe === "pg" ? JSON.stringify(input.opsi) : null;
+  const kunciJson = JSON.stringify(input.kunci);
+  const izinkanFoto =
+    input.tipe === "uraian" && input.izinkanFotoJawaban ? 1 : 0;
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: `INSERT INTO ujian_butir (
+              id_butir, id_paket, urutan, tipe, pertanyaan_teks,
+              id_gambar_soal, opsi_json, kunci_json, pembahasan_teks,
+              bobot_poin, izinkan_foto_jawaban, is_anulir, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
+      args: [
+        idButir,
+        idPaket,
+        urutan,
+        input.tipe,
+        input.pertanyaanTeks,
+        input.idGambarSoal ?? null,
+        opsiJson,
+        kunciJson,
+        input.pembahasanTeks?.trim() || null,
+        input.bobotPoin,
+        izinkanFoto,
+      ],
+    });
+    await tx.execute({
+      sql: "UPDATE ujian_paket SET updated_at = datetime('now') WHERE id_paket = ?;",
+      args: [idPaket],
+    });
+    await tx.commit();
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  }
+
+  return { idButir };
+}
+
+export async function ubahButirUjian(
+  client: Client,
+  idGuru: string,
+  idButir: string,
+  input: ButirUjianInput,
+): Promise<void> {
+  const cek = await client.execute({
+    sql: `SELECT b.id_butir, b.id_paket
+            FROM ujian_butir b
+            JOIN ujian_paket p ON p.id_paket = b.id_paket
+           WHERE b.id_butir = ? AND p.id_guru = ?
+           LIMIT 1;`,
+    args: [idButir, idGuru],
+  });
+  const row = cek.rows[0];
+  if (!row) {
+    throw new BankSoalError(
+      "BUTIR_TIDAK_DITEMUKAN",
+      "Butir soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+  const idPaket = String(row.id_paket);
+
+  await verifikasiKepemilikanGambar(
+    client,
+    idGuru,
+    kumpulkanIdGambarButir(input),
+  );
+
+  const opsiJson = input.tipe === "pg" ? JSON.stringify(input.opsi) : null;
+  const kunciJson = JSON.stringify(input.kunci);
+  const izinkanFoto =
+    input.tipe === "uraian" && input.izinkanFotoJawaban ? 1 : 0;
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: `UPDATE ujian_butir
+               SET tipe = ?,
+                   pertanyaan_teks = ?,
+                   id_gambar_soal = ?,
+                   opsi_json = ?,
+                   kunci_json = ?,
+                   pembahasan_teks = ?,
+                   bobot_poin = ?,
+                   izinkan_foto_jawaban = ?,
+                   updated_at = datetime('now')
+             WHERE id_butir = ?;`,
+      args: [
+        input.tipe,
+        input.pertanyaanTeks,
+        input.idGambarSoal ?? null,
+        opsiJson,
+        kunciJson,
+        input.pembahasanTeks?.trim() || null,
+        input.bobotPoin,
+        izinkanFoto,
+        idButir,
+      ],
+    });
+    await tx.execute({
+      sql: "UPDATE ujian_paket SET updated_at = datetime('now') WHERE id_paket = ?;",
+      args: [idPaket],
+    });
+    await tx.commit();
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  }
+}
+
+export async function hapusButirUjian(
+  client: Client,
+  idGuru: string,
+  idButir: string,
+): Promise<void> {
+  const cek = await client.execute({
+    sql: `SELECT b.id_butir, b.id_paket
+            FROM ujian_butir b
+            JOIN ujian_paket p ON p.id_paket = b.id_paket
+           WHERE b.id_butir = ? AND p.id_guru = ?
+           LIMIT 1;`,
+    args: [idButir, idGuru],
+  });
+  const row = cek.rows[0];
+  if (!row) {
+    throw new BankSoalError(
+      "BUTIR_TIDAK_DITEMUKAN",
+      "Butir soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+  const idPaket = String(row.id_paket);
+
+  const sisaRes = await client.execute({
+    sql: `SELECT id_butir
+            FROM ujian_butir
+           WHERE id_paket = ? AND id_butir <> ?
+        ORDER BY urutan ASC, created_at ASC
+           LIMIT 300;`,
+    args: [idPaket, idButir],
+  });
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: "DELETE FROM ujian_butir WHERE id_butir = ?;",
+      args: [idButir],
+    });
+    for (let i = 0; i < sisaRes.rows.length; i++) {
+      await tx.execute({
+        sql: "UPDATE ujian_butir SET urutan = ? WHERE id_butir = ?;",
+        args: [i + 1, String(sisaRes.rows[i]?.id_butir)],
+      });
+    }
+    await tx.execute({
+      sql: "UPDATE ujian_paket SET updated_at = datetime('now') WHERE id_paket = ?;",
+      args: [idPaket],
+    });
+    await tx.commit();
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  }
+}
+
+export async function duplikatButirUjian(
+  client: Client,
+  idGuru: string,
+  idButir: string,
+  override?: ButirUjianInput,
+): Promise<{ idButir: string }> {
+  const cek = await client.execute({
+    sql: `SELECT b.id_butir, b.id_paket, b.urutan, b.tipe, b.pertanyaan_teks,
+                 b.id_gambar_soal, b.opsi_json, b.kunci_json, b.pembahasan_teks,
+                 b.bobot_poin, b.izinkan_foto_jawaban
+            FROM ujian_butir b
+            JOIN ujian_paket p ON p.id_paket = b.id_paket
+           WHERE b.id_butir = ? AND p.id_guru = ?
+           LIMIT 1;`,
+    args: [idButir, idGuru],
+  });
+  const asal = cek.rows[0];
+  if (!asal) {
+    throw new BankSoalError(
+      "BUTIR_TIDAK_DITEMUKAN",
+      "Butir soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+
+  if (override) {
+    await verifikasiKepemilikanGambar(
+      client,
+      idGuru,
+      kumpulkanIdGambarButir(override),
+    );
+  }
+
+  const idPaket = String(asal.id_paket);
+  const urutanBaru = Number(asal.urutan ?? 1) + 1;
+  const idBaru = buatIdAcak("btr");
+
+  const tipe = override ? override.tipe : String(asal.tipe);
+  const pertanyaanTeks = override
+    ? override.pertanyaanTeks
+    : String(asal.pertanyaan_teks ?? "");
+  const idGambarSoal = override
+    ? (override.idGambarSoal ?? null)
+    : asal.id_gambar_soal
+      ? String(asal.id_gambar_soal)
+      : null;
+  const opsiJson = override
+    ? override.tipe === "pg"
+      ? JSON.stringify(override.opsi)
+      : null
+    : asal.opsi_json !== null
+      ? String(asal.opsi_json)
+      : null;
+  const kunciJson = override
+    ? JSON.stringify(override.kunci)
+    : String(asal.kunci_json ?? "{}");
+  const pembahasanTeks = override
+    ? override.pembahasanTeks?.trim() || null
+    : asal.pembahasan_teks
+      ? String(asal.pembahasan_teks)
+      : null;
+  const bobotPoin = override
+    ? override.bobotPoin
+    : Number(asal.bobot_poin ?? 1);
+  const izinkanFoto = override
+    ? override.tipe === "uraian" && override.izinkanFotoJawaban
+      ? 1
+      : 0
+    : Number(asal.izinkan_foto_jawaban ?? 0);
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: "UPDATE ujian_butir SET urutan = urutan + 1 WHERE id_paket = ? AND urutan >= ?;",
+      args: [idPaket, urutanBaru],
+    });
+    await tx.execute({
+      sql: `INSERT INTO ujian_butir (
+              id_butir, id_paket, urutan, tipe, pertanyaan_teks,
+              id_gambar_soal, opsi_json, kunci_json, pembahasan_teks,
+              bobot_poin, izinkan_foto_jawaban, is_anulir, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
+      args: [
+        idBaru,
+        idPaket,
+        urutanBaru,
+        tipe,
+        pertanyaanTeks,
+        idGambarSoal,
+        opsiJson,
+        kunciJson,
+        pembahasanTeks,
+        bobotPoin,
+        izinkanFoto,
+      ],
+    });
+    await tx.execute({
+      sql: "UPDATE ujian_paket SET updated_at = datetime('now') WHERE id_paket = ?;",
+      args: [idPaket],
+    });
+    await tx.commit();
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  }
+
+  return { idButir: idBaru };
+}
+
+export async function urutkanButirUjian(
+  client: Client,
+  idGuru: string,
+  idPaket: string,
+  urutanIds: string[],
+): Promise<void> {
+  const cek = await client.execute({
+    sql: "SELECT id_paket FROM ujian_paket WHERE id_paket = ? AND id_guru = ? LIMIT 1;",
+    args: [idPaket, idGuru],
+  });
+  if (!cek.rows[0]) {
+    throw new BankSoalError(
+      "PAKET_TIDAK_DITEMUKAN",
+      "Paket soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+
+  const existing = await client.execute({
+    sql: "SELECT id_butir FROM ujian_butir WHERE id_paket = ? LIMIT 300;",
+    args: [idPaket],
+  });
+  const existingIds = new Set(existing.rows.map((r) => String(r.id_butir)));
+  if (
+    existingIds.size !== urutanIds.length ||
+    urutanIds.some((id) => !existingIds.has(id))
+  ) {
+    throw new BankSoalError(
+      "URUTAN_TIDAK_COCOK",
+      "Daftar urutan tidak cocok dengan butir soal dalam paket.",
+      400,
+    );
+  }
+
+  const tx = await client.transaction("write");
+  try {
+    for (let i = 0; i < urutanIds.length; i++) {
+      await tx.execute({
+        sql: "UPDATE ujian_butir SET urutan = ? WHERE id_butir = ? AND id_paket = ?;",
+        args: [i + 1, urutanIds[i] ?? "", idPaket],
+      });
+    }
+    await tx.execute({
+      sql: "UPDATE ujian_paket SET updated_at = datetime('now') WHERE id_paket = ?;",
+      args: [idPaket],
+    });
+    await tx.commit();
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  }
+}
+
+export async function simpanGambarUjian(
+  client: Client,
+  idGuru: string,
+  dataUrl: string,
+): Promise<{
+  idGambar: string;
+  mimeType: string;
+  ukuranByte: number;
+  url: string;
+}> {
+  const hasil = uraiGambarUjian(dataUrl, (b64) =>
+    Uint8Array.from(Buffer.from(b64, "base64")),
+  );
+  if (!hasil.ok) {
+    throw new BankSoalError("GAMBAR_TIDAK_SAH", hasil.pesan, 400);
+  }
+
+  // Sertakan idGuru dalam hash agar kepemilikan terisolasi per guru
+  const prefix = new TextEncoder().encode(`${idGuru}:`);
+  const rawBytes = Uint8Array.from(Buffer.from(hasil.base64, "base64"));
+  const gabungan = new Uint8Array(prefix.length + rawBytes.length);
+  gabungan.set(prefix, 0);
+  gabungan.set(rawBytes, prefix.length);
+  const idGambar = await sha256Hex32(gabungan);
+
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO ujian_gambar (
+            id_gambar, mime_type, ukuran_byte, data_base64, diunggah_oleh, created_at
+          ) VALUES (?, ?, ?, ?, ?, datetime('now'));`,
+    args: [idGambar, hasil.mimeType, hasil.ukuranByte, hasil.base64, idGuru],
+  });
+
+  return {
+    idGambar,
+    mimeType: hasil.mimeType,
+    ukuranByte: hasil.ukuranByte,
+    url: `/api/ujian/gambar/${idGambar}`,
+  };
+}
+
+export async function bacaGambarUjianGuru(
+  client: Client,
+  idGuru: string,
+  idGambar: string,
+): Promise<{ mimeType: string; bytes: Buffer } | null> {
+  if (!idGambarUjianSah(idGambar)) return null;
+  const res = await client.execute({
+    sql: `SELECT mime_type, data_base64
+            FROM ujian_gambar
+           WHERE id_gambar = ?
+             AND diunggah_oleh = ?
+           LIMIT 1;`,
+    args: [idGambar, idGuru],
+  });
+  const baris = res.rows[0];
+  if (!baris) return null;
+  const bytes = Buffer.from(String(baris.data_base64 ?? ""), "base64");
+  if (bytes.length === 0) return null;
+  return {
+    mimeType: String(baris.mime_type),
+    bytes,
+  };
+}

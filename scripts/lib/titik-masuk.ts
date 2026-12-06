@@ -347,6 +347,8 @@ export const PENJAGA_WEB_DASAR = [
   "requireAnyWebPermission",
   "requireWebSession",
   "bacaSesiWali",
+  "bacaSesiGuru",
+  "bacaSesiSiswa",
 ];
 export const PENANDA_PUBLIK_TS = "aksesPublik";
 

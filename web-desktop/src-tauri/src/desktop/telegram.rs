@@ -2087,44 +2087,47 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn bk_kasus_baru_ke_pimpinan_tanpa_kronologi() {
-        assert!(!SQL_BK_KASUS_BARU.to_lowercase().contains("kronologi"));
-        let dir = tempfile::tempdir().unwrap();
-        let (client, c, _) = hub_uji(dir.path()).await;
-        c.execute_batch(
-            "INSERT INTO app_telegram_setting (kunci, nilai, updated_at) VALUES
-               ('aktif', '1', datetime('now')),
-               ('aktif_sejak', datetime('now', '-10 minutes'), datetime('now')),
-               ('grup:pimpinan', '-100333', datetime('now')),
-               ('kirim:bk_kasus_baru', '1', datetime('now'));
-             INSERT INTO akademik_tahun_ajaran (id_tahun_ajaran, nama_tahun, semester, tanggal_mulai, tanggal_selesai, is_aktif, created_at, updated_at)
-             VALUES ('ta1', '2026/2027', 'Ganjil', '2026-07-01', '2026-12-31', 1, datetime('now'), datetime('now'));
-             INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel)
-             VALUES ('r1', 'ta1', 7, '7.1');
-             INSERT INTO siswa_data (id_siswa, nis, nama_lengkap, id_rombel, angkatan, status, created_at, updated_at)
-             VALUES ('s1', '1001', 'Ahmad Fauzi', 'r1', 2026, 'Aktif', datetime('now'), datetime('now'));
-             INSERT INTO bk_kasus (id_kasus, id_siswa, id_tahun_ajaran, kategori, ringkasan, kronologi, status, dibuat_oleh, created_at, updated_at)
-             VALUES
-               ('bk-baru', 's1', 'ta1', 'kedisiplinan', 'Terlambat upacara', 'RAHASIA-KRONOLOGI-SENSITIF', 'Terbuka', 'bk', datetime('now', '-2 minutes'), datetime('now')),
-               ('bk-lama', 's1', 'ta1', 'akademik', 'Nilai turun', 'kronologi-lama', 'Terbuka', 'bk', datetime('now', '-2 hours'), datetime('now'));",
-        ).unwrap();
-
-        let pengaturan = Pengaturan::muat(&client).await.unwrap();
-        catat_kejadian(&client, &pengaturan).await.unwrap();
-
-        let mut stmt = c
-            .prepare("SELECT id_notifikasi, kejadian, isi_pesan FROM notifikasi_telegram ORDER BY id_notifikasi;")
+    #[test]
+    fn bk_kasus_baru_ke_pimpinan_tanpa_kronologi() {
+        runtime().block_on(async {
+            assert!(!SQL_BK_KASUS_BARU.to_lowercase().contains("kronologi"));
+            let dir = tempfile::tempdir().unwrap();
+            let (client, c, _) = hub_uji(dir.path()).await;
+            c.execute_batch(
+                "INSERT INTO app_telegram_setting (kunci, nilai, updated_at) VALUES
+                   ('aktif', '1', datetime('now')),
+                   ('aktif_sejak', datetime('now', '-10 minutes'), datetime('now')),
+                   ('grup:pimpinan', '-100333', datetime('now')),
+                   ('kirim:bk_kasus_baru', '1', datetime('now'));
+                 INSERT INTO akademik_tahun_ajaran (id_tahun_ajaran, nama_tahun, semester, tanggal_mulai, tanggal_selesai, is_aktif, created_at, updated_at)
+                 VALUES ('ta1', '2026/2027', 'Ganjil', '2026-07-01', '2026-12-31', 1, datetime('now'), datetime('now'));
+                 INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel)
+                 VALUES ('r1', 'ta1', 7, '7.1');
+                 INSERT INTO siswa_data (id_siswa, nis, nama_lengkap, id_rombel, angkatan, status, created_at, updated_at)
+                 VALUES ('s1', '1001', 'Ahmad Fauzi', 'r1', 2026, 'Aktif', datetime('now'), datetime('now'));
+                 INSERT INTO bk_kasus (id_kasus, id_siswa, id_tahun_ajaran, kategori, ringkasan, kronologi, status, dibuat_oleh, created_at, updated_at)
+                 VALUES
+                   ('bk-baru', 's1', 'ta1', 'kedisiplinan', 'Terlambat upacara', 'RAHASIA-KRONOLOGI-SENSITIF', 'Terbuka', 'bk', datetime('now', '-2 minutes'), datetime('now')),
+                   ('bk-lama', 's1', 'ta1', 'akademik', 'Nilai turun', 'kronologi-lama', 'Terbuka', 'bk', datetime('now', '-2 hours'), datetime('now'));",
+            )
             .unwrap();
-        let rows: Vec<(String, String, String)> = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].0, "bk-kasus:bk-baru");
-        assert_eq!(rows[0].1, "bk_kasus_baru");
-        assert!(rows[0].2.contains("Ahmad Fauzi (7.1)"));
-        assert!(!rows[0].2.contains("RAHASIA-KRONOLOGI-SENSITIF"));
+
+            let pengaturan = baca_pengaturan(&client).await.unwrap();
+            catat_kejadian(&client, &pengaturan).await.unwrap();
+
+            let mut stmt = c
+                .prepare("SELECT id_notifikasi, kejadian, isi_pesan FROM notifikasi_telegram ORDER BY id_notifikasi;")
+                .unwrap();
+            let rows: Vec<(String, String, String)> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].0, "bk-kasus:bk-baru");
+            assert_eq!(rows[0].1, "bk_kasus_baru");
+            assert!(rows[0].2.contains("Ahmad Fauzi (7.1)"));
+            assert!(!rows[0].2.contains("RAHASIA-KRONOLOGI-SENSITIF"));
+        });
     }
 }

@@ -105,6 +105,8 @@ const filesToSync = [
   "perangkat.rs",
   // Kirim slip gaji ke email karyawan (v80): aturan, template, dan antrean cloud.
   "payroll_slip_email.rs",
+  // Kredensial ujian siswa (v81, cloud-only).
+  "siswa_kredensial.rs",
 ];
 
 /**

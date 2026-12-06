@@ -1,0 +1,252 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type Client, createClient } from "@libsql/client";
+import {
+  ambilDetailPaketGuru,
+  BankSoalError,
+  bacaGambarUjianGuru,
+  buatButirUjian,
+  buatPaketUjian,
+  daftarMapelGuru,
+  daftarPaketUjianGuru,
+  duplikatButirUjian,
+  hapusButirUjian,
+  hapusPaketUjian,
+  simpanGambarUjian,
+  ubahButirUjian,
+  ubahPaketUjian,
+  urutkanButirUjian,
+} from "./ujian-bank-soal";
+
+let client: Client;
+
+beforeAll(async () => {
+  client = createClient({ url: "file::memory:" });
+  await client.executeMultiple(`
+    CREATE TABLE akademik_tahun_ajaran (
+      id_tahun_ajaran TEXT PRIMARY KEY,
+      nama_tahun TEXT NOT NULL,
+      semester TEXT NOT NULL,
+      is_aktif INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE akademik_rombel (
+      id_rombel TEXT PRIMARY KEY,
+      id_tahun_ajaran TEXT NOT NULL,
+      tingkat INTEGER NOT NULL,
+      nama_rombel TEXT NOT NULL,
+      is_aktif INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE akademik_mapel (
+      id_mapel TEXT PRIMARY KEY,
+      kode_mapel TEXT NOT NULL,
+      nama_mapel TEXT NOT NULL,
+      kkm INTEGER NOT NULL DEFAULT 75,
+      is_aktif INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE akademik_guru_mapel (
+      id_penugasan TEXT PRIMARY KEY,
+      id_tahun_ajaran TEXT NOT NULL,
+      id_rombel TEXT NOT NULL,
+      id_mapel TEXT NOT NULL,
+      id_guru TEXT NOT NULL
+    );
+    CREATE TABLE ujian_gambar (
+      id_gambar TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL,
+      ukuran_byte INTEGER NOT NULL,
+      data_base64 TEXT NOT NULL,
+      diunggah_oleh TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE ujian_paket (
+      id_paket TEXT PRIMARY KEY,
+      id_guru TEXT NOT NULL,
+      id_mapel TEXT NOT NULL,
+      judul TEXT NOT NULL,
+      deskripsi TEXT,
+      tingkat INTEGER,
+      is_arsip INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE ujian_butir (
+      id_butir TEXT PRIMARY KEY,
+      id_paket TEXT NOT NULL,
+      urutan INTEGER NOT NULL DEFAULT 1,
+      tipe TEXT NOT NULL,
+      pertanyaan_teks TEXT NOT NULL,
+      id_gambar_soal TEXT,
+      opsi_json TEXT,
+      kunci_json TEXT,
+      pembahasan_teks TEXT,
+      bobot_poin REAL NOT NULL DEFAULT 1,
+      izinkan_foto_jawaban INTEGER NOT NULL DEFAULT 0,
+      is_anulir INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    INSERT INTO akademik_tahun_ajaran VALUES ('TA-1', '2026/2027', 'Ganjil', 1);
+    INSERT INTO akademik_rombel VALUES ('R-7A', 'TA-1', 7, 'VII-A', 1);
+    INSERT INTO akademik_mapel VALUES
+      ('M-MTK', 'MTK', 'Matematika', 75, 1),
+      ('M-IPA', 'IPA', 'Ilmu Pengetahuan Alam', 75, 1);
+    INSERT INTO akademik_guru_mapel VALUES
+      ('PG-1', 'TA-1', 'R-7A', 'M-MTK', 'G-1'),
+      ('PG-2', 'TA-1', 'R-7A', 'M-IPA', 'G-2');
+  `);
+});
+
+afterAll(() => client.close());
+
+describe("Service Bank Soal Guru", () => {
+  test("memuat mapel guru sesuai penugasan dan menolak mapel luar penugasan", async () => {
+    const mapelG1 = await daftarMapelGuru(client, "G-1");
+    expect(mapelG1).toHaveLength(1);
+    expect(mapelG1[0]?.idMapel).toBe("M-MTK");
+    expect(mapelG1[0]?.tingkatTersedia).toEqual([7]);
+
+    await expect(
+      buatPaketUjian(client, "G-1", {
+        idMapel: "M-IPA",
+        judul: "Ulangan IPA Ilegal",
+      }),
+    ).rejects.toThrow(BankSoalError);
+  });
+
+  test("CRUD paket, 4 tipe butir, duplikat, urutkan, hapus, dan isolasi antar guru", async () => {
+    const { idPaket } = await buatPaketUjian(client, "G-1", {
+      idMapel: "M-MTK",
+      judul: "UH 1 Pecahan & Aljabar",
+      deskripsi: "Materi kelas VII semester ganjil",
+      tingkat: 7,
+    });
+
+    // Guru lain tidak boleh melihat atau mengubah paket G-1
+    await expect(ambilDetailPaketGuru(client, "G-2", idPaket)).rejects.toThrow(
+      BankSoalError,
+    );
+    await expect(
+      ubahPaketUjian(client, "G-2", idPaket, { judul: "Dibajak" }),
+    ).rejects.toThrow(BankSoalError);
+
+    // Tambah 4 tipe butir
+    const b1 = await buatButirUjian(client, "G-1", idPaket, {
+      tipe: "pg",
+      pertanyaanTeks: "Nilai dari $\\frac{1}{2} + \\frac{1}{4}$ adalah...",
+      bobotPoin: 2,
+      opsi: [
+        { kunci: "A", teks: "1/2" },
+        { kunci: "B", teks: "3/4" },
+        { kunci: "C", teks: "2/3" },
+        { kunci: "D", teks: "1" },
+      ],
+      kunci: { jawaban: "B" },
+    });
+
+    const b2 = await buatButirUjian(client, "G-1", idPaket, {
+      tipe: "isian_angka",
+      pertanyaanTeks:
+        "Hitung keliling lingkaran berjari-jari 5 cm ($\\pi = 3{,}14$).",
+      bobotPoin: 3,
+      kunci: {
+        nilai: 31.4,
+        toleransi: 0.05,
+        izinkanPecahan: true,
+        satuan: "cm",
+      },
+    });
+
+    const b3 = await buatButirUjian(client, "G-1", idPaket, {
+      tipe: "isian_singkat",
+      pertanyaanTeks: "Tokoh penemu bilangan nol dari India adalah...",
+      bobotPoin: 2,
+      kunci: { jawabanBenar: ["Brahmagupta"] },
+    });
+
+    const b4 = await buatButirUjian(client, "G-1", idPaket, {
+      tipe: "uraian",
+      pertanyaanTeks: "Jelaskan langkah menyelesaikan $2x + 5 = 15$!",
+      bobotPoin: 5,
+      izinkanFotoJawaban: true,
+      kunci: { pedomanPenskoran: "2x = 10 -> x = 5 (skor penuh 5)" },
+    });
+
+    // Ubah butir b3
+    await ubahButirUjian(client, "G-1", b3.idButir, {
+      tipe: "isian_singkat",
+      pertanyaanTeks: "Siapakah penemu bilangan nol dari India?",
+      bobotPoin: 2,
+      kunci: { jawabanBenar: ["Brahmagupta", "Aryabhata"] },
+    });
+
+    // Duplikat b2 tepat di bawahnya
+    const b2Dup = await duplikatButirUjian(client, "G-1", b2.idButir, {
+      tipe: "isian_angka",
+      pertanyaanTeks:
+        "Hitung keliling lingkaran berjari-jari 10 cm ($\\pi = 3{,}14$).",
+      bobotPoin: 3,
+      kunci: {
+        nilai: 62.8,
+        toleransi: 0.05,
+        izinkanPecahan: true,
+        satuan: "cm",
+      },
+    });
+
+    let detail = await ambilDetailPaketGuru(client, "G-1", idPaket);
+    expect(detail.butir.map((x) => x.idButir)).toEqual([
+      b1.idButir,
+      b2.idButir,
+      b2Dup.idButir,
+      b3.idButir,
+      b4.idButir,
+    ]);
+    expect(detail.paket.totalBobot).toBe(15);
+
+    // Urutkan ulang
+    await urutkanButirUjian(client, "G-1", idPaket, [
+      b4.idButir,
+      b1.idButir,
+      b2.idButir,
+      b2Dup.idButir,
+      b3.idButir,
+    ]);
+    detail = await ambilDetailPaketGuru(client, "G-1", idPaket);
+    expect(detail.butir[0]?.idButir).toBe(b4.idButir);
+    expect(detail.butir[0]?.urutan).toBe(1);
+
+    // Hapus b2Dup dan pastikan urutan ter-renormalisasi 1..4
+    await hapusButirUjian(client, "G-1", b2Dup.idButir);
+    detail = await ambilDetailPaketGuru(client, "G-1", idPaket);
+    expect(detail.butir.map((x) => x.urutan)).toEqual([1, 2, 3, 4]);
+
+    // Arsip & filter daftar paket
+    await ubahPaketUjian(client, "G-1", idPaket, { isArsip: true });
+    expect(await daftarPaketUjianGuru(client, "G-1")).toHaveLength(0);
+    expect(
+      await daftarPaketUjianGuru(client, "G-1", { sertakanArsip: true }),
+    ).toHaveLength(1);
+
+    await hapusPaketUjian(client, "G-1", idPaket);
+    expect(
+      await daftarPaketUjianGuru(client, "G-1", { sertakanArsip: true }),
+    ).toHaveLength(0);
+  });
+
+  test("unggah gambar soal deduplikasi per guru dan isolasi baca", async () => {
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00,
+    ]);
+    const dataUrl = `data:image/png;base64,${pngBytes.toString("base64")}`;
+
+    const g1 = await simpanGambarUjian(client, "G-1", dataUrl);
+    const g1Lagi = await simpanGambarUjian(client, "G-1", dataUrl);
+    expect(g1.idGambar).toBe(g1Lagi.idGambar);
+
+    // Guru G-1 bisa membaca gambarnya, G-2 tidak
+    const dibacaG1 = await bacaGambarUjianGuru(client, "G-1", g1.idGambar);
+    expect(dibacaG1?.mimeType).toBe("image/png");
+    const dibacaG2 = await bacaGambarUjianGuru(client, "G-2", g1.idGambar);
+    expect(dibacaG2).toBeNull();
+  });
+});

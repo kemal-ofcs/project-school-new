@@ -119,6 +119,11 @@ describe("penyamaran kontak", () => {
   test("maskPhone mengembalikan string kosong untuk nomor tidak valid", () => {
     expect(maskPhone("bukan nomor")).toBe("");
   });
+
+  test("maskPhone aman untuk nomor pendek 5-6 digit tanpa RangeError (A2-40)", () => {
+    expect(maskPhone("+12345")).toContain("*");
+    expect(maskPhone("+123456")).toContain("*");
+  });
 });
 
 // Kasus yang sama dengan `validate_operator_contact_akun` di turso.rs.

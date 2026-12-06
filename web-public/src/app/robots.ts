@@ -25,7 +25,16 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/wali", "/wali/", "/pmb/status", "/api/"],
+      disallow: [
+        "/wali",
+        "/wali/",
+        "/guru",
+        "/guru/",
+        "/siswa",
+        "/siswa/",
+        "/pmb/status",
+        "/api/",
+      ],
     },
     sitemap: `${asal}/sitemap.xml`,
   };

@@ -5424,6 +5424,99 @@ impl TursoClient {
                 vec![],
             ),
             Statement::new("CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_slip_email_menunggu_unik ON payroll_slip_email(payroll_item_id) WHERE status = 'Menunggu';", vec![]),
+            // ── v81: Fondasi autentikasi portal guru & portal ujian siswa (cloud-only) ──
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS guru_portal_session (
+                    session_id TEXT PRIMARY KEY,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    operator_id INTEGER NOT NULL,
+                    id_guru TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    revoked_at TEXT,
+                    revoked_reason TEXT,
+                    user_agent_hash TEXT
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS siswa_kredensial (
+                    id_siswa TEXT PRIMARY KEY,
+                    password_hash TEXT NOT NULL,
+                    changed_at TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS siswa_portal_session (
+                    session_id TEXT PRIMARY KEY,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    id_siswa TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    revoked_at TEXT,
+                    revoked_reason TEXT,
+                    user_agent_hash TEXT
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_guru_portal_session_guru ON guru_portal_session(id_guru, expires_at);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_guru_portal_session_operator ON guru_portal_session(operator_id, expires_at);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_siswa_kredensial_siswa ON siswa_kredensial(id_siswa);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_siswa_portal_session_siswa ON siswa_portal_session(id_siswa, expires_at);", vec![]),
+            // ── v82: Bank soal guru, butir soal, dan gambar soal (cloud-only) ──
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS ujian_gambar (
+                    id_gambar TEXT PRIMARY KEY,
+                    mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+                    ukuran_byte INTEGER NOT NULL CHECK (ukuran_byte > 0 AND ukuran_byte <= 409600),
+                    data_base64 TEXT NOT NULL,
+                    diunggah_oleh TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS ujian_paket (
+                    id_paket TEXT PRIMARY KEY,
+                    id_guru TEXT NOT NULL,
+                    id_mapel TEXT NOT NULL,
+                    judul TEXT NOT NULL,
+                    deskripsi TEXT,
+                    tingkat INTEGER,
+                    is_arsip INTEGER NOT NULL DEFAULT 0 CHECK (is_arsip IN (0, 1)),
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS ujian_butir (
+                    id_butir TEXT PRIMARY KEY,
+                    id_paket TEXT NOT NULL,
+                    urutan INTEGER NOT NULL DEFAULT 1,
+                    tipe TEXT NOT NULL CHECK (tipe IN ('pg', 'isian_angka', 'isian_singkat', 'uraian')),
+                    pertanyaan_teks TEXT NOT NULL,
+                    id_gambar_soal TEXT,
+                    opsi_json TEXT,
+                    kunci_json TEXT,
+                    pembahasan_teks TEXT,
+                    bobot_poin REAL NOT NULL DEFAULT 1 CHECK (bobot_poin > 0),
+                    izinkan_foto_jawaban INTEGER NOT NULL DEFAULT 0 CHECK (izinkan_foto_jawaban IN (0, 1)),
+                    is_anulir INTEGER NOT NULL DEFAULT 0 CHECK (is_anulir IN (0, 1)),
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_gambar_pengunggah ON ujian_gambar(diunggah_oleh, created_at);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_paket_guru_mapel ON ujian_paket(id_guru, id_mapel, is_arsip);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_paket_updated ON ujian_paket(id_guru, updated_at);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_butir_paket_urutan ON ujian_butir(id_paket, urutan);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_karyawan ON hr_reimburse(id_karyawan, tanggal);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_tanggal ON hr_reimburse(tanggal);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_keputusan_klaim ON hr_reimburse_keputusan(id_klaim);", vec![]),
@@ -6363,6 +6456,28 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // v81 / -2061: fondasi autentikasi portal guru & portal ujian siswa (cloud-only).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (81, 'portal-ujian-auth', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2061, 'portal-ujian-auth-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        // v82 / -2062: bank soal guru, butir soal, dan gambar soal (cloud-only).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (82, 'portal-ujian-bank-soal', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2062, 'portal-ujian-bank-soal-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -6908,7 +7023,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2060;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2062;",
                 vec![],
             )
             .await
@@ -22213,6 +22328,90 @@ mod tests {
                 )
                 .expect("cek izin");
             assert_eq!(izin, 1, "izin payroll.slip.send tidak ditambahkan");
+        });
+    }
+
+    /// Database bersentinel `-2060` (v80) menerima tabel cloud-only v81
+    /// (`guru_portal_session`, `siswa_kredensial`, `siswa_portal_session`) lewat
+    /// `ensure_schema_current`.
+    #[test]
+    fn sentinel_2060_memicu_skema_portal_ujian_auth() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let client = TursoClient::local_file(
+                Url::parse("https://sentinel-2060.sppg.invalid").expect("origin uji"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema().await.expect("provisioning lokal");
+            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            connection
+                .execute_batch(
+                    "DROP TABLE guru_portal_session;
+                     DROP TABLE siswa_kredensial;
+                     DROP TABLE siswa_portal_session;
+                     DELETE FROM schema_migration WHERE version IN (81, -2061);",
+                )
+                .expect("siapkan database v80");
+            client.ensure_schema_current().await.expect("skema mutakhir");
+            for tabel in [
+                "guru_portal_session",
+                "siswa_kredensial",
+                "siswa_portal_session",
+            ] {
+                let ada: i64 = connection
+                    .query_row(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1;",
+                        [tabel],
+                        |row| row.get(0),
+                    )
+                    .expect("cek tabel");
+                assert_eq!(ada, 1, "tabel {tabel} tidak dibuat");
+            }
+        });
+    }
+
+    /// Database bersentinel `-2061` (v81) menerima tabel cloud-only v82
+    /// (`ujian_gambar`, `ujian_paket`, `ujian_butir`) lewat
+    /// `ensure_schema_current`.
+    #[test]
+    fn sentinel_2061_memicu_skema_portal_ujian_bank_soal() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let client = TursoClient::local_file(
+                Url::parse("https://sentinel-2061.sppg.invalid").expect("origin uji"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema().await.expect("provisioning lokal");
+            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            connection
+                .execute_batch(
+                    "DROP TABLE ujian_gambar;
+                     DROP TABLE ujian_paket;
+                     DROP TABLE ujian_butir;
+                     DELETE FROM schema_migration WHERE version IN (82, -2062);",
+                )
+                .expect("siapkan database v81");
+            client.ensure_schema_current().await.expect("skema mutakhir");
+            for tabel in ["ujian_gambar", "ujian_paket", "ujian_butir"] {
+                let ada: i64 = connection
+                    .query_row(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1;",
+                        [tabel],
+                        |row| row.get(0),
+                    )
+                    .expect("cek tabel");
+                assert_eq!(ada, 1, "tabel {tabel} tidak dibuat");
+            }
         });
     }
 

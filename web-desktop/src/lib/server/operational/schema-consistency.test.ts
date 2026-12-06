@@ -70,7 +70,9 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'app_bank', 'app_bank_rekening', 'app_bank_format', 'app_lapor_setting',
         'hr_reimburse_jenis', 'hr_reimburse', 'hr_reimburse_keputusan', 'hr_reimburse_berkas', 'hr_reimburse_bayar', 'hr_reimburse_bayar_baris',
         'jejak_mutasi', 'perangkat_terdaftar',
-        'app_payroll_slip_setting', 'payroll_slip_email'
+        'app_payroll_slip_setting', 'payroll_slip_email',
+        'guru_portal_session', 'siswa_kredensial', 'siswa_portal_session',
+        'ujian_gambar', 'ujian_paket', 'ujian_butir'
       );
     `);
     const tableCount = Number(tablesRes.rows[0]?.count ?? 0);

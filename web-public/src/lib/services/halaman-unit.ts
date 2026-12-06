@@ -29,10 +29,12 @@ export const RUTE_TERPAKAI = new Set([
   "api",
   "berita",
   "fonts",
+  "guru",
   "kontak",
   "pmb",
   "profil",
   "program",
+  "siswa",
   "wali",
 ]);
 

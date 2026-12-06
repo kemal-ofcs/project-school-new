@@ -96,6 +96,13 @@ const filesToCopy = [
   "lib/validations/berkas-sekolah.vektor.json",
   "lib/client/image-optimizer.ts",
   "lib/client/siapkan-berkas.ts",
+  // Autentikasi portal guru & siswa: verifikasi PBKDF2, TOTP RFC 6238, dan cakupan guru.
+  "lib/auth/password.ts",
+  "lib/security/totp.ts",
+  "lib/validations/cakupan-guru.ts",
+  // Bank soal & mesin hitung skor murni (Fase 3+).
+  "lib/validations/ujian-bank-soal.ts",
+  "lib/validations/ujian-bank-soal.test.ts",
 ];
 
 const desktopSrc = join(import.meta.dir, "../../web-desktop/src");

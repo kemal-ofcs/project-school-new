@@ -115,6 +115,8 @@ const TOTP_LANGKAH_MIGRATION_VERSION = 77;
 const PAYROLL_BASIS_PERSONIL_MIGRATION_VERSION = 78;
 const TEACHING_JOURNAL_SCOPE_MIGRATION_VERSION = 79;
 const PAYROLL_SLIP_EMAIL_MIGRATION_VERSION = 80;
+const PORTAL_UJIAN_AUTH_MIGRATION_VERSION = 81;
+const PORTAL_UJIAN_BANK_SOAL_MIGRATION_VERSION = 82;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -3330,6 +3332,114 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'payroll-slip-email', ?);`,
     args: [PAYROLL_SLIP_EMAIL_MIGRATION_VERSION, now],
+  });
+  // v81: fondasi autentikasi portal guru dan portal ujian siswa di web-public
+  // (`guru_portal_session`, `siswa_kredensial`, `siswa_portal_session`, khusus cloud).
+  // DDL wajib identik dengan `turso.rs`.
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS guru_portal_session (
+      session_id TEXT PRIMARY KEY,
+      token_hash TEXT UNIQUE NOT NULL,
+      operator_id INTEGER NOT NULL,
+      id_guru TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT,
+      revoked_reason TEXT,
+      user_agent_hash TEXT
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS siswa_kredensial (
+      id_siswa TEXT PRIMARY KEY,
+      password_hash TEXT NOT NULL,
+      changed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS siswa_portal_session (
+      session_id TEXT PRIMARY KEY,
+      token_hash TEXT UNIQUE NOT NULL,
+      id_siswa TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT,
+      revoked_reason TEXT,
+      user_agent_hash TEXT
+    );
+  `);
+  for (const sql of [
+    "CREATE INDEX IF NOT EXISTS idx_guru_portal_session_guru ON guru_portal_session(id_guru, expires_at);",
+    "CREATE INDEX IF NOT EXISTS idx_guru_portal_session_operator ON guru_portal_session(operator_id, expires_at);",
+    "CREATE INDEX IF NOT EXISTS idx_siswa_kredensial_siswa ON siswa_kredensial(id_siswa);",
+    "CREATE INDEX IF NOT EXISTS idx_siswa_portal_session_siswa ON siswa_portal_session(id_siswa, expires_at);",
+  ]) {
+    await client.execute(sql);
+  }
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'portal-ujian-auth', ?);`,
+    args: [PORTAL_UJIAN_AUTH_MIGRATION_VERSION, now],
+  });
+  // v82: bank soal guru, butir soal, dan gambar soal (khusus cloud).
+  // DDL wajib identik dengan `turso.rs`.
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS ujian_gambar (
+      id_gambar TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+      ukuran_byte INTEGER NOT NULL CHECK (ukuran_byte > 0 AND ukuran_byte <= 409600),
+      data_base64 TEXT NOT NULL,
+      diunggah_oleh TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS ujian_paket (
+      id_paket TEXT PRIMARY KEY,
+      id_guru TEXT NOT NULL,
+      id_mapel TEXT NOT NULL,
+      judul TEXT NOT NULL,
+      deskripsi TEXT,
+      tingkat INTEGER,
+      is_arsip INTEGER NOT NULL DEFAULT 0 CHECK (is_arsip IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS ujian_butir (
+      id_butir TEXT PRIMARY KEY,
+      id_paket TEXT NOT NULL,
+      urutan INTEGER NOT NULL DEFAULT 1,
+      tipe TEXT NOT NULL CHECK (tipe IN ('pg', 'isian_angka', 'isian_singkat', 'uraian')),
+      pertanyaan_teks TEXT NOT NULL,
+      id_gambar_soal TEXT,
+      opsi_json TEXT,
+      kunci_json TEXT,
+      pembahasan_teks TEXT,
+      bobot_poin REAL NOT NULL DEFAULT 1 CHECK (bobot_poin > 0),
+      izinkan_foto_jawaban INTEGER NOT NULL DEFAULT 0 CHECK (izinkan_foto_jawaban IN (0, 1)),
+      is_anulir INTEGER NOT NULL DEFAULT 0 CHECK (is_anulir IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  for (const sql of [
+    "CREATE INDEX IF NOT EXISTS idx_ujian_gambar_pengunggah ON ujian_gambar(diunggah_oleh, created_at);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_paket_guru_mapel ON ujian_paket(id_guru, id_mapel, is_arsip);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_paket_updated ON ujian_paket(id_guru, updated_at);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_butir_paket_urutan ON ujian_butir(id_paket, urutan);",
+  ]) {
+    await client.execute(sql);
+  }
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'portal-ujian-bank-soal', ?);`,
+    args: [PORTAL_UJIAN_BANK_SOAL_MIGRATION_VERSION, now],
   });
   // v62: sumber jurnal `Inventaris`, lalu v65: `Cicilan`. Cermin `ensure_journal_source_values` di
   // `storage.rs`/`turso.rs`. Indeks dan trigger cloud dipasang ulang dari

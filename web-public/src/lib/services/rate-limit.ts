@@ -63,6 +63,17 @@ export const KEBIJAKAN_CEK_STATUS_NOMOR: KebijakanRateLimit = {
   blokirMenit: 60,
 };
 
+/**
+ * Batas per IP untuk login ujian siswa: lab komputer/WiFi sekolah berbagi satu
+ * IP publik, sehingga ambang IP lebih longgar dan tetap dipasangkan dengan
+ * batas ketat per NIS/NISN (`KEBIJAKAN_CEK_STATUS_NOMOR`).
+ */
+export const KEBIJAKAN_MASUK_SISWA_IP: KebijakanRateLimit = {
+  maksPercobaan: 40,
+  jendelaMenit: 15,
+  blokirMenit: 15,
+};
+
 export interface HasilRateLimit {
   diizinkan: boolean;
   /** Detik tersisa sampai boleh mencoba lagi; 0 bila diizinkan. */

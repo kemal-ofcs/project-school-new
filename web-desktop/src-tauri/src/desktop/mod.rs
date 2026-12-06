@@ -45,6 +45,7 @@ pub mod payroll;
 pub mod payroll_slip_email;
 pub mod pmb_bayar;
 pub mod siswa_dapodik;
+pub mod siswa_kredensial;
 pub mod berkas_sekolah;
 pub mod portability;
 pub mod profil_saya;

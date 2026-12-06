@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import {
   HALAMAN_TIDAK_TERSEDIA,
+  PESAN_LAYANAN_DITUTUP,
   PESAN_PENDAFTARAN_DITUTUP,
   PESAN_SITUS_TIDAK_TERSEDIA,
 } from "@/lib/server/halaman-tidak-tersedia";
@@ -62,6 +63,20 @@ export async function proxy(request: NextRequest) {
     if (path === "/api/pmb/daftar") {
       return NextResponse.json(
         { error: "PENDAFTARAN_DITUTUP", message: PESAN_PENDAFTARAN_DITUTUP },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const adalahPortalMutasi =
+      (path.startsWith("/api/guru/") || path.startsWith("/api/siswa/")) &&
+      request.method !== "GET" &&
+      path !== "/api/guru/masuk" &&
+      path !== "/api/guru/keluar" &&
+      path !== "/api/siswa/masuk" &&
+      path !== "/api/siswa/keluar" &&
+      !path.endsWith("/query");
+    if (adalahPortalMutasi) {
+      return NextResponse.json(
+        { error: "LAYANAN_DITUTUP", message: PESAN_LAYANAN_DITUTUP },
         { status: 503, headers: { "Cache-Control": "no-store" } },
       );
     }

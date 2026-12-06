@@ -19,7 +19,7 @@ use super::{
     },
     hr_beban, hr_keluar, hr_kinerja, hr_pelatihan, hr_pengajuan, hr_pengingat, hr_reimburse, hr_rekrutmen, hris, hris_cloud, lapor_pajak,
     operational, payroll_slip_email, perangkat, portability, rapel,
-    scanner, secrets, storage, sync, teaching_journal, transfer, turso, uks, wa_notification,
+    scanner, secrets, siswa_kredensial, storage, sync, teaching_journal, transfer, turso, uks, wa_notification,
 };
 
 /// Sesi login yang sah, tanpa menuntut izin tertentu.
@@ -3167,6 +3167,59 @@ pub fn desktop_get_wali_credentials_for_printing(
 ) -> Result<Value, CommandError> {
     require_permission(&state, "students.view")?;
     academic::get_wali_credentials_for_printing(&state, id_siswa_list)
+}
+
+/// Membaca status kredensial ujian siswa (cloud-only).
+#[tauri::command]
+pub async fn desktop_get_siswa_credential_status(
+    state: State<'_, MobileState>,
+    id_siswa: String,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "students.view")?;
+    siswa_kredensial::get_status(&klien_cloud(&state)?, &id_siswa)
+        .await
+        .map_err(hris_cloud::luring)
+}
+
+/// Reset kata sandi ujian satu siswa dan cabut sesi ujian aktifnya (cloud-only).
+#[tauri::command]
+pub async fn desktop_reset_siswa_password(
+    state: State<'_, MobileState>,
+    id_siswa: String,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "students.reset_wali_password")?;
+    siswa_kredensial::reset_password(&klien_cloud(&state)?, &id_siswa)
+        .await
+        .map_err(hris_cloud::luring)
+}
+
+/// Penerbitan massal kata sandi ujian siswa (cloud-only).
+#[tauri::command]
+pub async fn desktop_bulk_issue_siswa_passwords(
+    state: State<'_, MobileState>,
+    id_siswa_list: Option<Vec<String>>,
+    terbitkan_ulang: Option<bool>,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "students.reset_wali_password")?;
+    siswa_kredensial::bulk_issue(
+        &klien_cloud(&state)?,
+        id_siswa_list,
+        terbitkan_ulang.unwrap_or(false),
+    )
+    .await
+    .map_err(hris_cloud::luring)
+}
+
+/// Membaca daftar kredensial ujian siswa untuk cetak kartu peserta ujian (cloud-only).
+#[tauri::command]
+pub async fn desktop_get_siswa_credentials_for_printing(
+    state: State<'_, MobileState>,
+    id_siswa_list: Option<Vec<String>>,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "students.view")?;
+    siswa_kredensial::get_for_printing(&klien_cloud(&state)?, id_siswa_list)
+        .await
+        .map_err(hris_cloud::luring)
 }
 
 // ── Perintah Presensi Mapel Kelas & Rekonsiliasi Deteksi Bolos (Fase 2) ─────

@@ -272,6 +272,24 @@ export function SiteFooter({
                   Portal Wali Murid
                 </Link>
               </li>
+              <li>
+                <Link
+                  className="hover:text-primary transition-colors flex items-center gap-1.5"
+                  href="/siswa"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                  Portal Ujian Siswa
+                </Link>
+              </li>
+              <li>
+                <Link
+                  className="hover:text-primary transition-colors flex items-center gap-1.5"
+                  href="/guru"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                  Portal Guru
+                </Link>
+              </li>
             </ul>
           </div>
 

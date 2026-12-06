@@ -1,0 +1,207 @@
+import { describe, expect, test } from "bun:test";
+import {
+  ekstrakTokenAngkaSoal,
+  hitungSkorIsianAngka,
+  hitungSkorIsianSingkat,
+  hitungSkorPg,
+  hitungSkorUjian,
+  idGambarUjianSah,
+  MAKS_BYTE_GAMBAR_UJIAN,
+  skemaButirUjianInput,
+  skemaPaketUjianBuat,
+  terapkanGantiAngkaSoal,
+  uraiAngkaIndonesia,
+  uraiGambarUjian,
+} from "./ujian-bank-soal";
+
+function decodeBase64Prefix(b64: string): Uint8Array {
+  return Uint8Array.from(Buffer.from(b64, "base64"));
+}
+
+describe("Parser Angka & Pecahan Indonesia", () => {
+  test("menangani desimal koma, titik, ribuan Indonesia, dan tanda negatif Unicode", () => {
+    const a = uraiAngkaIndonesia("12,5");
+    expect(a.ok && a.nilai).toBe(12.5);
+
+    const b = uraiAngkaIndonesia("12,50");
+    expect(b.ok && b.nilai).toBe(12.5);
+
+    const c = uraiAngkaIndonesia("1.250,5");
+    expect(c.ok && c.nilai).toBe(1250.5);
+
+    const d = uraiAngkaIndonesia("1.250.000");
+    expect(d.ok && d.nilai).toBe(1250000);
+
+    const e = uraiAngkaIndonesia("−3,14");
+    expect(e.ok && e.nilai).toBeCloseTo(-3.14, 6);
+
+    const f = uraiAngkaIndonesia("1.250");
+    expect(f.ok).toBe(true);
+    if (f.ok) {
+      expect(f.nilai).toBe(1250);
+      expect(f.kandidat).toContain(1.25);
+    }
+
+    const g = uraiAngkaIndonesia("0.125");
+    expect(g.ok).toBe(true);
+    if (g.ok) {
+      expect(g.nilai).toBe(0.125);
+      expect(g.kandidat).toEqual([0.125]);
+    }
+
+    const h = uraiAngkaIndonesia("-0.500");
+    expect(h.ok && h.nilai).toBe(-0.5);
+  });
+
+  test("menangani pecahan biasa, campuran, dan cek bentuk paling sederhana", () => {
+    const p1 = uraiAngkaIndonesia("3/4");
+    expect(p1.ok).toBe(true);
+    if (p1.ok) {
+      expect(p1.nilai).toBeCloseTo(0.75, 6);
+      expect(p1.adalahPecahan).toBe(true);
+      expect(p1.adalahSederhana).toBe(true);
+    }
+
+    const p2 = uraiAngkaIndonesia("6/8");
+    expect(p2.ok).toBe(true);
+    if (p2.ok) {
+      expect(p2.nilai).toBeCloseTo(0.75, 6);
+      expect(p2.adalahSederhana).toBe(false);
+    }
+
+    const p3 = uraiAngkaIndonesia("1 1/2");
+    expect(p3.ok).toBe(true);
+    if (p3.ok) {
+      expect(p3.nilai).toBeCloseTo(1.5, 6);
+    }
+
+    const p4 = uraiAngkaIndonesia("-1 1/2");
+    expect(p4.ok).toBe(true);
+    if (p4.ok) {
+      expect(p4.nilai).toBeCloseTo(-1.5, 6);
+    }
+
+    expect(uraiAngkaIndonesia("3/0").ok).toBe(false);
+    expect(uraiAngkaIndonesia("bukan angka").ok).toBe(false);
+  });
+});
+
+describe("Mesin Hitung Skor Murni", () => {
+  test("menilai PG, Isian Angka (toleransi & pecahan), Isian Singkat, dan Total Ujian", () => {
+    expect(hitungSkorPg("b", { jawaban: "B" }, 2).skorPoin).toBe(2);
+    expect(hitungSkorPg("C", { jawaban: "B" }, 2).skorPoin).toBe(0);
+
+    // Toleransi pi = 3.14 vs 22/7
+    const skorPi = hitungSkorIsianAngka(
+      "31,43",
+      { nilai: 31.4, toleransi: 0.05, izinkanPecahan: true },
+      5,
+    );
+    expect(skorPi.benar).toBe(true);
+    expect(skorPi.skorPoin).toBe(5);
+
+    // Tolak pecahan bila dimatikan
+    const tolakPecahan = hitungSkorIsianAngka(
+      "3/4",
+      { nilai: 0.75, toleransi: 0, izinkanPecahan: false },
+      5,
+    );
+    expect(tolakPecahan.benar).toBe(false);
+
+    // Wajib pecahan paling sederhana
+    const tolakBelumSederhana = hitungSkorIsianAngka(
+      "6/8",
+      {
+        nilai: 0.75,
+        toleransi: 0,
+        izinkanPecahan: true,
+        wajibPecahanSederhana: true,
+      },
+      5,
+    );
+    expect(tolakBelumSederhana.benar).toBe(false);
+
+    // Isian singkat tidak peka huruf besar & spasi ganda
+    const singkat = hitungSkorIsianSingkat(
+      "  ir.   soekarno ",
+      { jawabanBenar: ["Soekarno", "Ir. Soekarno"] },
+      3,
+    );
+    expect(singkat.benar).toBe(true);
+    expect(singkat.skorPoin).toBe(3);
+
+    // Total ujian dengan 1 soal dianulir (bobot aktif 2 + 3 = 5, skor 2 + 0 = 2 -> 40)
+    const total = hitungSkorUjian(
+      [
+        { bobotPoin: 2, isAnulir: false, skorPoin: 2 },
+        { bobotPoin: 3, isAnulir: false, skorPoin: 0 },
+        { bobotPoin: 5, isAnulir: true, skorPoin: 0 },
+      ],
+      100,
+    );
+    expect(total).toBe(40);
+  });
+});
+
+describe("Validasi Gambar Soal (Magic Bytes & Batas 400 KB)", () => {
+  test("menerima PNG dan JPEG sah, menolak MIME palsu dan melebihi 400 KB", () => {
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    const pngUrl = `data:image/png;base64,${pngBytes.toString("base64")}`;
+    const okPng = uraiGambarUjian(pngUrl, decodeBase64Prefix);
+    expect(okPng.ok).toBe(true);
+
+    // JPEG header diklaim sebagai PNG -> wajib ditolak
+    const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const spoofUrl = `data:image/png;base64,${jpgBytes.toString("base64")}`;
+    expect(uraiGambarUjian(spoofUrl, decodeBase64Prefix).ok).toBe(false);
+
+    // Melebihi 400 KB
+    const besar = Buffer.alloc(MAKS_BYTE_GAMBAR_UJIAN + 12, 0xff);
+    besar[0] = 0xff;
+    besar[1] = 0xd8;
+    besar[2] = 0xff;
+    const besarUrl = `data:image/jpeg;base64,${besar.toString("base64")}`;
+    expect(uraiGambarUjian(besarUrl, decodeBase64Prefix).ok).toBe(false);
+
+    expect(idGambarUjianSah("0123456789abcdef0123456789abcdef")).toBe(true);
+    expect(idGambarUjianSah("../etc/passwd")).toBe(false);
+  });
+});
+
+describe("Skema Zod Strict & Helper Ubah Angka Cepat", () => {
+  test("menolak field asing pada skema paket dan kunci PG di luar opsi", () => {
+    const paketAsing = skemaPaketUjianBuat.safeParse({
+      idMapel: "M-MTK",
+      judul: "Latihan Pecahan",
+      idGuru: "spoof-guru",
+    });
+    expect(paketAsing.success).toBe(false);
+
+    const pgInvalid = skemaButirUjianInput.safeParse({
+      tipe: "pg",
+      pertanyaanTeks: "Hasil dari 2 + 3 adalah...",
+      bobotPoin: 1,
+      opsi: [
+        { kunci: "A", teks: "4" },
+        { kunci: "B", teks: "5" },
+        { kunci: "C", teks: "6" },
+        { kunci: "D", teks: "7" },
+      ],
+      kunci: { jawaban: "E" },
+    });
+    expect(pgInvalid.success).toBe(false);
+  });
+
+  test("ekstrak & ganti token angka tidak merusak angka lain seperti 12 saat mengganti 2", () => {
+    const teks =
+      "Sebuah persegi panjang memiliki panjang 12 cm dan lebar 2 cm.";
+    const token = ekstrakTokenAngkaSoal(teks);
+    expect(token).toEqual(["12", "2"]);
+    const baru = terapkanGantiAngkaSoal(teks, [{ lama: "2", baru: "5" }]);
+    expect(baru).toBe(
+      "Sebuah persegi panjang memiliki panjang 12 cm dan lebar 5 cm.",
+    );
+  });
+});

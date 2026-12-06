@@ -2797,7 +2797,7 @@ const WALI_PASSWORD_LENGTH: usize = 10;
 /// memegang kartu pelajar seorang anak: wali yang belum pernah masuk bisa
 /// diambil alih, dan justru penyerang yang menetapkan password barunya.
 /// Database hanya memegang hash-nya, jadi nilai ini dikembalikan SEKALI.
-fn password_wali_acak() -> String {
+pub(crate) fn password_wali_acak() -> String {
     use rand_core::{OsRng, RngCore};
     let n = WALI_PASSWORD_ALPHABET.len();
     // Byte di atas kelipatan terakhir dibuang supaya tiap karakter berpeluang sama.

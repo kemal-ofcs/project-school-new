@@ -58,6 +58,14 @@ import {
 } from "@/lib/gateways/student";
 import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
 import {
+  bulkIssueSiswaPasswords,
+  getSiswaCredentialStatus,
+  getSiswaCredentialsForPrinting,
+  resetSiswaPassword,
+  type SiswaCredentialStatus,
+  type SiswaSlipCredential,
+} from "@/lib/gateways/siswa-credential";
+import {
   bulkIssueWaliPasswords,
   getWaliCredentialStatus,
   getWaliCredentialsForPrinting,
@@ -156,21 +164,32 @@ export default function SiswaPage() {
     qrPng: string;
   } | null>(null);
 
-  // Wali Credential Modal State
+  // Wali & Siswa Exam Credential Modal State
   const [waliModalData, setWaliModalData] = useState<{
     student: Record<string, unknown>;
+    activeTab: "wali" | "siswa";
     statusInfo: WaliCredentialStatus | null;
     loading: boolean;
     resetting: boolean;
     /** Password sementara hasil reset; hanya ada sampai modal ditutup. */
     passwordBaru: string | null;
+    siswaStatusInfo: SiswaCredentialStatus | null;
+    siswaLoading: boolean;
+    siswaResetting: boolean;
+    siswaPasswordBaru: string | null;
   } | null>(null);
 
   // Bulk Slips Modal State
   const [showBulkSlipModal, setShowBulkSlipModal] = useState(false);
+  const [bulkSlipTab, setBulkSlipTab] = useState<"wali" | "siswa">("wali");
   const [bulkSlips, setBulkSlips] = useState<WaliSlipCredential[]>([]);
   const [bulkSlipLoading, setBulkSlipLoading] = useState(false);
   const [bulkIssuing, setBulkIssuing] = useState(false);
+  const [bulkSiswaSlips, setBulkSiswaSlips] = useState<SiswaSlipCredential[]>(
+    [],
+  );
+  const [bulkSiswaLoading, setBulkSiswaLoading] = useState(false);
+  const [bulkSiswaIssuing, setBulkSiswaIssuing] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
@@ -641,16 +660,30 @@ export default function SiswaPage() {
     const idSiswa = String(student.id_siswa);
     setWaliModalData({
       student,
+      activeTab: "wali",
       statusInfo: null,
       loading: true,
       resetting: false,
       passwordBaru: null,
+      siswaStatusInfo: null,
+      siswaLoading: true,
+      siswaResetting: false,
+      siswaPasswordBaru: null,
     });
     try {
-      const status = await getWaliCredentialStatus(idSiswa);
+      const [status, siswaStatus] = await Promise.all([
+        getWaliCredentialStatus(idSiswa),
+        getSiswaCredentialStatus(idSiswa).catch(() => null),
+      ]);
       setWaliModalData((prev) =>
         prev && String(prev.student.id_siswa) === idSiswa
-          ? { ...prev, statusInfo: status, loading: false }
+          ? {
+              ...prev,
+              statusInfo: status,
+              loading: false,
+              siswaStatusInfo: siswaStatus,
+              siswaLoading: false,
+            }
           : prev,
       );
     } catch (err) {
@@ -659,9 +692,62 @@ export default function SiswaPage() {
         message:
           err instanceof Error
             ? err.message
-            : "Gagal memeriksa status akun wali.",
+            : "Gagal memeriksa status akun portal.",
       });
       setWaliModalData(null);
+    }
+  };
+
+  const handleResetSingleSiswa = async () => {
+    if (!waliModalData || !canResetWali || isSubmittingRef.current) return;
+    const idSiswa = String(waliModalData.student.id_siswa);
+    const nama = String(waliModalData.student.nama_lengkap || "siswa ini");
+    const ok = await konfirmasi({
+      title: `Buat/reset kata sandi ujian untuk ${nama}?`,
+      description:
+        "Sistem membuat kata sandi ujian acak 10 karakter, dan seluruh sesi ujian siswa ini yang sedang aktif langsung dicabut. Kata sandi hanya tampil sekali di jendela ini.",
+      preserved:
+        "Akun Portal Wali Murid dan data nilai peserta didik tidak terpengaruh.",
+      confirmLabel: "Ya, buat kata sandi ujian",
+    });
+    if (!ok) return;
+
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setWaliModalData((prev) =>
+      prev ? { ...prev, siswaResetting: true } : null,
+    );
+
+    try {
+      const res = await resetSiswaPassword(idSiswa);
+      setFeedback({
+        tone: "success",
+        message: `Kata sandi ujian untuk ${nama} sudah dibuat.`,
+      });
+      const updatedStatus = await getSiswaCredentialStatus(idSiswa);
+      setWaliModalData((prev) =>
+        prev && String(prev.student.id_siswa) === idSiswa
+          ? {
+              ...prev,
+              siswaStatusInfo: updatedStatus,
+              siswaResetting: false,
+              siswaPasswordBaru: res.password,
+            }
+          : prev,
+      );
+    } catch (err) {
+      setFeedback({
+        tone: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Gagal mereset kata sandi ujian siswa.",
+      });
+      setWaliModalData((prev) =>
+        prev ? { ...prev, siswaResetting: false } : null,
+      );
+    } finally {
+      isSubmittingRef.current = false;
     }
   };
 
@@ -731,26 +817,77 @@ export default function SiswaPage() {
     }
   };
 
-  const handleOpenBulkSlips = async () => {
+  const handleOpenBulkSlips = async (tab: "wali" | "siswa" = "wali") => {
+    setBulkSlipTab(tab);
     setShowBulkSlipModal(true);
     setBulkSlipLoading(true);
+    setBulkSiswaLoading(true);
     try {
       const ids = filteredStudents.map((s) => String(s.id_siswa));
-      const slips = await getWaliCredentialsForPrinting(
-        ids.length > 0 ? ids : undefined,
-      );
+      const idArg = ids.length > 0 ? ids : undefined;
+      const [slips, siswaSlips] = await Promise.all([
+        getWaliCredentialsForPrinting(idArg),
+        getSiswaCredentialsForPrinting(idArg).catch(() => []),
+      ]);
       setBulkSlips(slips);
+      setBulkSiswaSlips(siswaSlips);
     } catch (err) {
       setFeedback({
         tone: "error",
         message:
           err instanceof Error
             ? err.message
-            : "Gagal memuat slip kredensial akun wali.",
+            : "Gagal memuat daftar kredensial portal.",
       });
       setShowBulkSlipModal(false);
     } finally {
       setBulkSlipLoading(false);
+      setBulkSiswaLoading(false);
+    }
+  };
+
+  const handleExecuteBulkIssueSiswa = async (terbitkanUlang: boolean) => {
+    if (!canResetWali || isSubmittingRef.current) return;
+    const ok = await konfirmasi({
+      title: terbitkanUlang
+        ? "Terbitkan Ulang Semua Akun Ujian Siswa?"
+        : "Terbitkan Akun Ujian Siswa yang Belum Punya?",
+      description: terbitkanUlang
+        ? "Sistem membuat kata sandi ujian baru untuk seluruh peserta didik terpilih dan seketika mencabut sesi ujian yang masih aktif. Kartu ujian lama tidak berlaku lagi."
+        : "Sistem membuat kata sandi ujian acak 10 karakter hanya untuk peserta didik terpilih yang belum memiliki akun ujian.",
+      preserved: "Akun Portal Wali Murid tidak terpengaruh.",
+      confirmLabel: terbitkanUlang
+        ? "Ya, terbitkan ulang semua"
+        : "Ya, terbitkan akun baru",
+    });
+    if (!ok) return;
+
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setBulkSiswaIssuing(true);
+
+    try {
+      const ids = filteredStudents.map((s) => String(s.id_siswa));
+      const res = await bulkIssueSiswaPasswords(
+        ids.length > 0 ? ids : undefined,
+        terbitkanUlang,
+      );
+      setFeedback({
+        tone: "success",
+        message: `Kata sandi ujian dibuat untuk ${res.count} peserta didik. Cetak kartu ujian sekarang.`,
+      });
+      setBulkSiswaSlips(res.credentials);
+    } catch (err) {
+      setFeedback({
+        tone: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Gagal menerbitkan akun ujian siswa massal.",
+      });
+    } finally {
+      isSubmittingRef.current = false;
+      setBulkSiswaIssuing(false);
     }
   };
 
@@ -899,12 +1036,12 @@ export default function SiswaPage() {
           {canResetWali ? (
             <button
               type="button"
-              onClick={() => void handleOpenBulkSlips()}
+              onClick={() => void handleOpenBulkSlips("wali")}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sky-500/40 bg-slate-800 px-4 py-2 text-sm font-semibold text-sky-300 transition hover:bg-slate-700"
-              title="Lihat status dan cetak slip kata sandi portal wali murid"
+              title="Kelola dan cetak slip akun Portal Wali & Kartu Ujian Siswa"
             >
               <Icon name="lock" className="size-4" />
-              <span>Akun Wali & Cetak Slip</span>
+              <span>Akun Portal & Cetak Slip</span>
             </button>
           ) : null}
           {canManage ? (
@@ -1764,37 +1901,199 @@ export default function SiswaPage() {
             </div>
           </Modal>
         ) : null}
-        {/* Modal Status & Reset Kredensial Wali */}
+        {/* Modal Status & Reset Kredensial Wali + Akun Ujian Siswa */}
         {waliModalData ? (
           <Modal
             isOpen={true}
             onClose={() => setWaliModalData(null)}
-            title="Kelola Akun Portal Wali Murid"
+            title="Kelola Akun Portal Siswa & Wali"
             subtitle={String(waliModalData.student.nama_lengkap || "")}
             maxWidth="max-w-md"
           >
             <div className="flex flex-col gap-4 py-2 text-sm">
-              {waliModalData.loading ? (
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-slate-950/60 p-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWaliModalData((prev) =>
+                      prev ? { ...prev, activeTab: "wali" } : null,
+                    )
+                  }
+                  className={`min-h-10 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    waliModalData.activeTab === "wali"
+                      ? "bg-sky-600 text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Akun Wali
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWaliModalData((prev) =>
+                      prev ? { ...prev, activeTab: "siswa" } : null,
+                    )
+                  }
+                  className={`min-h-10 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    waliModalData.activeTab === "siswa"
+                      ? "bg-sky-600 text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Akun Ujian Siswa
+                </button>
+              </div>
+
+              {waliModalData.activeTab === "wali" ? (
+                waliModalData.loading ? (
+                  <div className="flex flex-col items-center justify-center py-8 text-slate-400">
+                    <div className="size-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
+                    <p className="mt-2 text-xs">
+                      Memeriksa status akun wali...
+                    </p>
+                  </div>
+                ) : waliModalData.statusInfo ? (
+                  <>
+                    <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-4">
+                      <div className="text-xs text-slate-400">
+                        Status Akun Portal
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        {waliModalData.statusInfo.status === "diubah" ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-400">
+                            <span className="size-1.5 rounded-full bg-emerald-400" />
+                            Kata Sandi Sudah Diubah Wali
+                          </span>
+                        ) : waliModalData.statusInfo.status === "bawaan" ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/10 px-2.5 py-1 text-xs font-semibold text-amber-400">
+                            <span className="size-1.5 rounded-full bg-amber-400" />
+                            Masih Kata Sandi Sementara
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-400/10 px-2.5 py-1 text-xs font-semibold text-sky-400">
+                            <span className="size-1.5 rounded-full bg-sky-400" />
+                            Belum Diterbitkan
+                          </span>
+                        )}
+                      </div>
+                      {waliModalData.statusInfo.changedAt ? (
+                        <p className="mt-2 text-[11px] text-slate-400">
+                          Terakhir diubah: {waliModalData.statusInfo.changedAt}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    {waliModalData.passwordBaru ? (
+                      <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-4">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs text-slate-400">
+                            Kata Sandi Sementara
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopyPassword(
+                                waliModalData.passwordBaru || "",
+                                "single",
+                              )
+                            }
+                            className="min-h-11 px-2 text-xs font-medium text-sky-400 hover:underline"
+                          >
+                            {copiedId === "single" ? "Tersalin!" : "Salin"}
+                          </button>
+                        </div>
+                        <div className="mt-2 rounded-xl border border-white/5 bg-slate-900 px-3 py-2 font-mono text-base font-bold text-sky-300 select-all">
+                          {waliModalData.passwordBaru}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void kirimPasswordKeWali(
+                              waliModalData.student,
+                              waliModalData.passwordBaru || "",
+                            )
+                          }
+                          className="mt-3 min-h-11 w-full rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-500"
+                        >
+                          Kirim ke WhatsApp wali
+                        </button>
+                        <p className="mt-2 text-[11px] text-slate-400">
+                          Kata sandi ini hanya tampil sampai jendela ditutup.
+                          Wali wajib menggantinya saat pertama kali masuk
+                          portal.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="rounded-2xl border border-white/10 bg-slate-950/60 p-4 text-xs text-slate-400">
+                        Kata sandi wali tidak bisa dilihat, karena sistem hanya
+                        menyimpan sidik kriptografisnya. Bila wali lupa dan
+                        tidak bisa masuk dengan kode WhatsApp, buat kata sandi
+                        sementara dengan tombol di bawah.
+                      </p>
+                    )}
+
+                    <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs text-amber-200/90">
+                      <div className="flex items-start gap-2">
+                        <Icon
+                          name="alert"
+                          className="mt-0.5 size-4 shrink-0 text-amber-400"
+                        />
+                        <div>
+                          <span className="font-bold text-amber-300">
+                            Peringatan Reset:
+                          </span>{" "}
+                          Mereset membuat kata sandi sementara baru dan{" "}
+                          <strong>
+                            seketika mengeluarkan (revoke) semua sesi login wali
+                            murid
+                          </strong>{" "}
+                          yang sedang aktif di perangkat lain.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-2 flex items-center justify-end gap-2 border-t border-white/10 pt-4">
+                      <button
+                        type="button"
+                        onClick={() => setWaliModalData(null)}
+                        className="rounded-xl border border-white/10 px-4 py-2 text-sm font-semibold text-slate-300 hover:bg-white/5"
+                      >
+                        Tutup
+                      </button>
+                      <button
+                        type="button"
+                        disabled={waliModalData.resetting}
+                        onClick={() => void handleResetSingleWali()}
+                        className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 disabled:opacity-50"
+                      >
+                        <Icon name="reset" className="size-4" />
+                        <span>
+                          {waliModalData.resetting
+                            ? "Mereset..."
+                            : "Buat Kata Sandi Sementara"}
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                ) : null
+              ) : waliModalData.siswaLoading ? (
                 <div className="flex flex-col items-center justify-center py-8 text-slate-400">
                   <div className="size-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
-                  <p className="mt-2 text-xs">Memeriksa status akun wali...</p>
+                  <p className="mt-2 text-xs">
+                    Memeriksa status akun ujian siswa...
+                  </p>
                 </div>
-              ) : waliModalData.statusInfo ? (
+              ) : (
                 <>
                   <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-4">
                     <div className="text-xs text-slate-400">
-                      Status Akun Portal
+                      Status Akun Ujian Siswa (/siswa)
                     </div>
                     <div className="mt-1.5 flex items-center gap-2">
-                      {waliModalData.statusInfo.status === "diubah" ? (
+                      {waliModalData.siswaStatusInfo?.status === "terbit" ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-400">
                           <span className="size-1.5 rounded-full bg-emerald-400" />
-                          Kata Sandi Sudah Diubah Wali
-                        </span>
-                      ) : waliModalData.statusInfo.status === "bawaan" ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/10 px-2.5 py-1 text-xs font-semibold text-amber-400">
-                          <span className="size-1.5 rounded-full bg-amber-400" />
-                          Masih Kata Sandi Sementara
+                          Sudah Diterbitkan
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-400/10 px-2.5 py-1 text-xs font-semibold text-sky-400">
@@ -1803,80 +2102,49 @@ export default function SiswaPage() {
                         </span>
                       )}
                     </div>
-                    {waliModalData.statusInfo.changedAt ? (
+                    {waliModalData.siswaStatusInfo?.updatedAt ? (
                       <p className="mt-2 text-[11px] text-slate-400">
-                        Terakhir diubah: {waliModalData.statusInfo.changedAt}
+                        Terakhir diperbarui:{" "}
+                        {waliModalData.siswaStatusInfo.updatedAt}
                       </p>
                     ) : null}
                   </div>
 
-                  {waliModalData.passwordBaru ? (
+                  {waliModalData.siswaPasswordBaru ? (
                     <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-4">
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-slate-400">
-                          Kata Sandi Sementara
+                          Kata Sandi Ujian Siswa
                         </span>
                         <button
                           type="button"
                           onClick={() =>
                             void handleCopyPassword(
-                              waliModalData.passwordBaru || "",
-                              "single",
+                              waliModalData.siswaPasswordBaru || "",
+                              "single-siswa",
                             )
                           }
                           className="min-h-11 px-2 text-xs font-medium text-sky-400 hover:underline"
                         >
-                          {copiedId === "single" ? "Tersalin!" : "Salin"}
+                          {copiedId === "single-siswa" ? "Tersalin!" : "Salin"}
                         </button>
                       </div>
                       <div className="mt-2 rounded-xl border border-white/5 bg-slate-900 px-3 py-2 font-mono text-base font-bold text-sky-300 select-all">
-                        {waliModalData.passwordBaru}
+                        {waliModalData.siswaPasswordBaru}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void kirimPasswordKeWali(
-                            waliModalData.student,
-                            waliModalData.passwordBaru || "",
-                          )
-                        }
-                        className="mt-3 min-h-11 w-full rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-500"
-                      >
-                        Kirim ke WhatsApp wali
-                      </button>
                       <p className="mt-2 text-[11px] text-slate-400">
-                        Kata sandi ini hanya tampil sampai jendela ditutup. Wali
-                        wajib menggantinya saat pertama kali masuk portal.
+                        Siswa masuk di halaman <code>/siswa</code> dengan
+                        NIS/NISN dan kata sandi ini. Kata sandi hanya tampil
+                        sampai jendela ini ditutup.
                       </p>
                     </div>
                   ) : (
                     <p className="rounded-2xl border border-white/10 bg-slate-950/60 p-4 text-xs text-slate-400">
-                      Kata sandi wali tidak bisa dilihat, karena sistem hanya
-                      menyimpan sidik kriptografisnya. Bila wali lupa dan tidak
-                      bisa masuk dengan kode WhatsApp, buat kata sandi sementara
-                      dengan tombol di bawah.
+                      Kata sandi ujian tidak bisa dibaca ulang. Jika siswa lupa
+                      saat ujian berlangsung, buat kata sandi baru dengan tombol
+                      di bawah.
                     </p>
                   )}
-
-                  <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs text-amber-200/90">
-                    <div className="flex items-start gap-2">
-                      <Icon
-                        name="alert"
-                        className="mt-0.5 size-4 shrink-0 text-amber-400"
-                      />
-                      <div>
-                        <span className="font-bold text-amber-300">
-                          Peringatan Reset:
-                        </span>{" "}
-                        Mereset membuat kata sandi sementara baru dan{" "}
-                        <strong>
-                          seketika mengeluarkan (revoke) semua sesi login wali
-                          murid
-                        </strong>{" "}
-                        yang sedang aktif di perangkat lain.
-                      </div>
-                    </div>
-                  </div>
 
                   <div className="mt-2 flex items-center justify-end gap-2 border-t border-white/10 pt-4">
                     <button
@@ -1888,239 +2156,453 @@ export default function SiswaPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={waliModalData.resetting}
-                      onClick={() => void handleResetSingleWali()}
+                      disabled={waliModalData.siswaResetting}
+                      onClick={() => void handleResetSingleSiswa()}
                       className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 disabled:opacity-50"
                     >
                       <Icon name="reset" className="size-4" />
                       <span>
-                        {waliModalData.resetting
-                          ? "Mereset..."
-                          : "Buat Kata Sandi Sementara"}
+                        {waliModalData.siswaResetting
+                          ? "Memproses..."
+                          : "Buat / Reset Sandi Ujian"}
                       </span>
                     </button>
                   </div>
                 </>
-              ) : null}
+              )}
             </div>
           </Modal>
         ) : null}
 
-        {/* Modal Cetak Slip Kredensial Wali */}
+        {/* Modal Cetak Slip Kredensial Wali & Kartu Ujian Siswa */}
         {showBulkSlipModal ? (
           <Modal
             isOpen={true}
             onClose={() => setShowBulkSlipModal(false)}
-            title="Slip Kredensial Portal Wali Murid"
-            subtitle={`${bulkSlips.length} peserta didik siap dicetak`}
+            title={
+              bulkSlipTab === "wali"
+                ? "Slip Kredensial Portal Wali Murid"
+                : "Kartu Peserta Ujian Siswa"
+            }
+            subtitle={
+              bulkSlipTab === "wali"
+                ? `${bulkSlips.length} peserta didik siap dicetak`
+                : `${bulkSiswaSlips.length} peserta didik siap dicetak`
+            }
             maxWidth="max-w-4xl"
           >
             <div className="flex flex-col gap-4 py-2">
-              {/* Toolbar Aksi Atas */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-950/60 p-4 print:hidden">
-                <div className="text-xs text-slate-300">
-                  Menampilkan{" "}
-                  <strong className="text-white">{bulkSlips.length}</strong>{" "}
-                  peserta didik sesuai filter yang aktif.
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={bulkIssuing || bulkSlipLoading}
-                    onClick={() => void handleExecuteBulkIssue()}
-                    className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-900/50 disabled:opacity-50"
-                    title="Buatkan baris kredensial awal bagi peserta didik yang belum punya"
-                  >
-                    <Icon name="add" className="size-3.5" />
-                    <span>
-                      {bulkIssuing ? "Menerbitkan..." : "Terbitkan Massal"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={
-                      !bulkSlips.some((slip) => slip.password) ||
-                      bulkSlipLoading
-                    }
-                    title="Slip hanya bisa dicetak tepat setelah Terbitkan Massal"
-                    onClick={() => window.print()}
-                    className="inline-flex items-center gap-2 rounded-xl bg-sky-700 px-3.5 py-1.5 text-xs font-bold text-on-accent shadow-md shadow-sky-500/20 transition hover:bg-sky-600 disabled:opacity-50"
-                  >
-                    <Icon name="document" className="size-3.5" />
-                    <span>Cetak Slip (PDF / Printer)</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Status Loading */}
-              {bulkSlipLoading ? (
-                <div className="flex flex-col items-center justify-center py-12 text-slate-400">
-                  <div className="size-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
-                  <p className="mt-2 text-xs">
-                    Memuat daftar kredensial peserta didik...
-                  </p>
-                </div>
-              ) : bulkSlips.length === 0 ? (
-                <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-8 text-center text-sm text-slate-400">
-                  Tidak ada data peserta didik untuk dicetak. Sesuaikan filter
-                  rombel atau pencarian.
-                </div>
-              ) : (
-                <>
-                  {/* Container Cetak */}
-                  <div
-                    id="printable-wali-slips"
-                    className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[60vh] overflow-y-auto p-1"
-                  >
-                    {bulkSlips.map((slip) => {
-                      const id = slip.idSiswa;
-                      return (
-                        <div
-                          key={id}
-                          className="slip-card flex flex-col justify-between rounded-2xl border border-dashed border-white/20 bg-slate-950/80 p-4 transition"
-                        >
-                          <div>
-                            <div className="flex items-start justify-between border-b border-white/10 pb-2.5">
-                              <div>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
-                                  Kredensial Portal Wali Murid
-                                </span>
-                                <h5 className="font-bold text-white text-sm">
-                                  {slip.namaSiswa}
-                                </h5>
-                              </div>
-                              <span className="rounded-md bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
-                                {slip.unit || "Umum"}
-                              </span>
-                            </div>
-
-                            <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                              <div>
-                                <span className="text-slate-400 text-[11px]">
-                                  NIPD / NISN:
-                                </span>
-                                <p className="font-mono font-medium text-slate-200">
-                                  {slip.nis || "-"}
-                                  {slip.nisn ? ` / ${slip.nisn}` : ""}
-                                </p>
-                              </div>
-                              <div>
-                                <span className="text-slate-400 text-[11px]">
-                                  Kelas / Rombel:
-                                </span>
-                                <p className="font-medium text-slate-200">
-                                  {slip.rombel || "-"}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="mt-3">
-                              <span className="text-slate-400 text-[11px]">
-                                Alamat Portal:
-                              </span>
-                              <p className="font-mono text-xs text-sky-300">
-                                /wali{" "}
-                                <span className="text-[10px] text-slate-400">
-                                  (Menu Masuk dengan Sandi)
-                                </span>
-                              </p>
-                            </div>
-
-                            <div className="slip-password-box mt-3 rounded-xl border border-white/10 bg-slate-900/90 p-2.5">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-semibold text-slate-400">
-                                  Kata Sandi Awal:
-                                </span>
-                                <span className="text-[10px] text-amber-400">
-                                  {slip.status === "diubah"
-                                    ? "(Sudah diganti wali)"
-                                    : "(Sementara)"}
-                                </span>
-                              </div>
-                              {slip.password ? (
-                                <div className="mt-1 font-mono text-sm font-black text-amber-300 select-all tracking-wider">
-                                  {slip.password}
-                                </div>
-                              ) : (
-                                <p className="mt-1 text-[11px] text-slate-400">
-                                  {slip.status === "diubah"
-                                    ? "Wali sudah memakai kata sandinya sendiri."
-                                    : "Tekan Terbitkan Massal untuk membuat kata sandi yang bisa dicetak."}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="mt-3 border-t border-dashed border-white/10 pt-2 text-[10px] text-slate-400">
-                            * Wali murid wajib mengganti kata sandi saat pertama
-                            kali masuk ke portal. Harap jaga kerahasiaan slip
-                            ini.
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <style>{`
-                    @media print {
-                      body * {
-                        visibility: hidden !important;
-                      }
-                      #printable-wali-slips, #printable-wali-slips * {
-                        visibility: visible !important;
-                      }
-                      #printable-wali-slips {
-                        position: absolute !important;
-                        left: 0 !important;
-                        top: 0 !important;
-                        width: 100% !important;
-                        max-height: none !important;
-                        overflow: visible !important;
-                        margin: 0 !important;
-                        padding: 16px !important;
-                        background: #ffffff !important;
-                        color: #000000 !important;
-                        display: grid !important;
-                        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                        gap: 16px !important;
-                        page-break-inside: avoid !important;
-                      }
-                      .slip-card {
-                        border: 1.5px dashed #475569 !important;
-                        background: #f8fafc !important;
-                        color: #0f172a !important;
-                        page-break-inside: avoid !important;
-                        break-inside: avoid !important;
-                        box-shadow: none !important;
-                        padding: 14px !important;
-                      }
-                      .slip-card h5 {
-                        color: #0f172a !important;
-                      }
-                      .slip-card p, .slip-card span, .slip-card div {
-                        color: #334155 !important;
-                      }
-                      .slip-password-box {
-                        background: #e2e8f0 !important;
-                        border: 1px solid #cbd5e1 !important;
-                      }
-                      .slip-password-box div {
-                        color: #0f172a !important;
-                      }
-                    }
-                  `}</style>
-                </>
-              )}
-
-              <div className="mt-2 flex items-center justify-end border-t border-white/10 pt-4 print:hidden">
+              <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3 print:hidden">
                 <button
                   type="button"
-                  onClick={() => setShowBulkSlipModal(false)}
-                  className="rounded-xl border border-white/10 px-5 py-2 text-sm font-semibold text-slate-300 hover:bg-white/5"
+                  onClick={() => setBulkSlipTab("wali")}
+                  className={`min-h-10 rounded-xl px-4 py-1.5 text-xs font-semibold transition ${
+                    bulkSlipTab === "wali"
+                      ? "bg-sky-600 text-white"
+                      : "border border-white/10 bg-slate-950/60 text-slate-300 hover:bg-white/5"
+                  }`}
                 >
-                  Tutup
+                  Akun Wali Murid
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkSlipTab("siswa")}
+                  className={`min-h-10 rounded-xl px-4 py-1.5 text-xs font-semibold transition ${
+                    bulkSlipTab === "siswa"
+                      ? "bg-sky-600 text-white"
+                      : "border border-white/10 bg-slate-950/60 text-slate-300 hover:bg-white/5"
+                  }`}
+                >
+                  Akun Ujian Siswa
                 </button>
               </div>
+
+              {bulkSlipTab === "wali" ? (
+                <>
+                  {/* Toolbar Aksi Atas */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-950/60 p-4 print:hidden">
+                    <div className="text-xs text-slate-300">
+                      Menampilkan{" "}
+                      <strong className="text-white">{bulkSlips.length}</strong>{" "}
+                      peserta didik sesuai filter yang aktif.
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={bulkIssuing || bulkSlipLoading}
+                        onClick={() => void handleExecuteBulkIssue()}
+                        className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-900/50 disabled:opacity-50"
+                        title="Buatkan baris kredensial awal bagi peserta didik yang belum punya"
+                      >
+                        <Icon name="add" className="size-3.5" />
+                        <span>
+                          {bulkIssuing ? "Menerbitkan..." : "Terbitkan Massal"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          !bulkSlips.some((slip) => slip.password) ||
+                          bulkSlipLoading
+                        }
+                        title="Slip hanya bisa dicetak tepat setelah Terbitkan Massal"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-2 rounded-xl bg-sky-700 px-3.5 py-1.5 text-xs font-bold text-on-accent shadow-md shadow-sky-500/20 transition hover:bg-sky-600 disabled:opacity-50"
+                      >
+                        <Icon name="document" className="size-3.5" />
+                        <span>Cetak Slip (PDF / Printer)</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Status Loading */}
+                  {bulkSlipLoading ? (
+                    <div className="flex flex-col items-center justify-center py-12 text-slate-400">
+                      <div className="size-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
+                      <p className="mt-2 text-xs">
+                        Memuat daftar kredensial peserta didik...
+                      </p>
+                    </div>
+                  ) : bulkSlips.length === 0 ? (
+                    <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-8 text-center text-sm text-slate-400">
+                      Tidak ada data peserta didik untuk dicetak. Sesuaikan
+                      filter rombel atau pencarian.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Container Cetak */}
+                      <div
+                        id="printable-wali-slips"
+                        className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[60vh] overflow-y-auto p-1"
+                      >
+                        {bulkSlips.map((slip) => {
+                          const id = slip.idSiswa;
+                          return (
+                            <div
+                              key={id}
+                              className="slip-card flex flex-col justify-between rounded-2xl border border-dashed border-white/20 bg-slate-950/80 p-4 transition"
+                            >
+                              <div>
+                                <div className="flex items-start justify-between border-b border-white/10 pb-2.5">
+                                  <div>
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                                      Kredensial Portal Wali Murid
+                                    </span>
+                                    <h5 className="font-bold text-white text-sm">
+                                      {slip.namaSiswa}
+                                    </h5>
+                                  </div>
+                                  <span className="rounded-md bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                                    {slip.unit || "Umum"}
+                                  </span>
+                                </div>
+
+                                <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                                  <div>
+                                    <span className="text-slate-400 text-[11px]">
+                                      NIPD / NISN:
+                                    </span>
+                                    <p className="font-mono font-medium text-slate-200">
+                                      {slip.nis || "-"}
+                                      {slip.nisn ? ` / ${slip.nisn}` : ""}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-400 text-[11px]">
+                                      Kelas / Rombel:
+                                    </span>
+                                    <p className="font-medium text-slate-200">
+                                      {slip.rombel || "-"}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="mt-3">
+                                  <span className="text-slate-400 text-[11px]">
+                                    Alamat Portal:
+                                  </span>
+                                  <p className="font-mono text-xs text-sky-300">
+                                    /wali{" "}
+                                    <span className="text-[10px] text-slate-400">
+                                      (Menu Masuk dengan Sandi)
+                                    </span>
+                                  </p>
+                                </div>
+
+                                <div className="slip-password-box mt-3 rounded-xl border border-white/10 bg-slate-900/90 p-2.5">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-[11px] font-semibold text-slate-400">
+                                      Kata Sandi Awal:
+                                    </span>
+                                    <span className="text-[10px] text-amber-400">
+                                      {slip.status === "diubah"
+                                        ? "(Sudah diganti wali)"
+                                        : "(Sementara)"}
+                                    </span>
+                                  </div>
+                                  {slip.password ? (
+                                    <div className="mt-1 font-mono text-sm font-black text-amber-300 select-all tracking-wider">
+                                      {slip.password}
+                                    </div>
+                                  ) : (
+                                    <p className="mt-1 text-[11px] text-slate-400">
+                                      {slip.status === "diubah"
+                                        ? "Wali sudah memakai kata sandinya sendiri."
+                                        : "Tekan Terbitkan Massal untuk membuat kata sandi yang bisa dicetak."}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="mt-3 border-t border-dashed border-white/10 pt-2 text-[10px] text-slate-400">
+                                * Wali murid wajib mengganti kata sandi saat
+                                pertama kali masuk ke portal. Harap jaga
+                                kerahasiaan slip ini.
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+
+                  <div className="mt-2 flex items-center justify-end border-t border-white/10 pt-4 print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowBulkSlipModal(false)}
+                      className="rounded-xl border border-white/10 px-5 py-2 text-sm font-semibold text-slate-300 hover:bg-white/5"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-950/60 p-4 print:hidden">
+                    <div className="text-xs text-slate-300">
+                      Menampilkan{" "}
+                      <strong className="text-white">
+                        {bulkSiswaSlips.length}
+                      </strong>{" "}
+                      peserta didik (
+                      <span className="text-emerald-300">
+                        {
+                          bulkSiswaSlips.filter((s) => s.status === "terbit")
+                            .length
+                        }{" "}
+                        sudah terbit
+                      </span>
+                      ,{" "}
+                      <span className="text-amber-300">
+                        {
+                          bulkSiswaSlips.filter((s) => s.status === "belum_ada")
+                            .length
+                        }{" "}
+                        belum punya
+                      </span>
+                      ).
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={bulkSiswaIssuing || bulkSiswaLoading}
+                        onClick={() => void handleExecuteBulkIssueSiswa(false)}
+                        className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-900/50 disabled:opacity-50"
+                      >
+                        <Icon name="add" className="size-3.5" />
+                        <span>
+                          {bulkSiswaIssuing
+                            ? "Menerbitkan..."
+                            : "Terbitkan Belum Punya"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkSiswaIssuing || bulkSiswaLoading}
+                        onClick={() => void handleExecuteBulkIssueSiswa(true)}
+                        className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-950/40 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-900/50 disabled:opacity-50"
+                      >
+                        <Icon name="reset" className="size-3.5" />
+                        <span>Terbitkan Ulang Semua</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          !bulkSiswaSlips.some((slip) => slip.password) ||
+                          bulkSiswaLoading
+                        }
+                        title="Kartu ujian hanya bisa dicetak tepat setelah penerbitan"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-2 rounded-xl bg-sky-700 px-3.5 py-1.5 text-xs font-bold text-on-accent shadow-md shadow-sky-500/20 transition hover:bg-sky-600 disabled:opacity-50"
+                      >
+                        <Icon name="document" className="size-3.5" />
+                        <span>Cetak Kartu Ujian (PDF / Printer)</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {bulkSiswaLoading ? (
+                    <div className="flex flex-col items-center justify-center py-12 text-slate-400">
+                      <div className="size-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
+                      <p className="mt-2 text-xs">
+                        Memuat daftar akun ujian peserta didik...
+                      </p>
+                    </div>
+                  ) : bulkSiswaSlips.length === 0 ? (
+                    <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-8 text-center text-sm text-slate-400">
+                      Tidak ada data peserta didik untuk dicetak. Sesuaikan
+                      filter rombel atau pencarian.
+                    </div>
+                  ) : (
+                    <>
+                      <div
+                        id="printable-wali-slips"
+                        className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[60vh] overflow-y-auto p-1"
+                      >
+                        {bulkSiswaSlips.map((slip) => (
+                          <div
+                            key={slip.idSiswa}
+                            className="slip-card flex flex-col justify-between rounded-2xl border border-dashed border-white/20 bg-slate-950/80 p-4 transition"
+                          >
+                            <div>
+                              <div className="flex items-start justify-between border-b border-white/10 pb-2.5">
+                                <div>
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                                    KARTU PESERTA UJIAN
+                                  </span>
+                                  <h5 className="font-bold text-white text-sm">
+                                    {slip.namaSiswa}
+                                  </h5>
+                                </div>
+                                <span className="rounded-md bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                                  {slip.unit || "Umum"}
+                                </span>
+                              </div>
+
+                              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                                <div>
+                                  <span className="text-slate-400 text-[11px]">
+                                    NIPD / NISN:
+                                  </span>
+                                  <p className="font-mono font-medium text-slate-200">
+                                    {slip.nis || "-"}
+                                    {slip.nisn ? ` / ${slip.nisn}` : ""}
+                                  </p>
+                                </div>
+                                <div>
+                                  <span className="text-slate-400 text-[11px]">
+                                    Kelas / Rombel:
+                                  </span>
+                                  <p className="font-medium text-slate-200">
+                                    {slip.rombel || "-"}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="mt-3">
+                                <span className="text-slate-400 text-[11px]">
+                                  Alamat Portal Ujian:
+                                </span>
+                                <p className="font-mono text-xs text-sky-300">
+                                  /siswa
+                                </p>
+                              </div>
+
+                              <div className="slip-password-box mt-3 rounded-xl border border-white/10 bg-slate-900/90 p-2.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[11px] font-semibold text-slate-400">
+                                    Kata Sandi Ujian:
+                                  </span>
+                                  <span className="text-[10px] text-amber-400">
+                                    {slip.status === "terbit"
+                                      ? "(Sudah terbit)"
+                                      : "(Belum ada)"}
+                                  </span>
+                                </div>
+                                {slip.password ? (
+                                  <div className="mt-1 font-mono text-sm font-black text-amber-300 select-all tracking-wider">
+                                    {slip.password}
+                                  </div>
+                                ) : (
+                                  <p className="mt-1 text-[11px] text-slate-400">
+                                    {slip.status === "terbit"
+                                      ? "Kata sandi tersimpan aman. Gunakan Terbitkan Ulang Semua bila perlu mencetak ulang."
+                                      : "Tekan Terbitkan Belum Punya untuk membuat kata sandi ujian."}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="mt-3 border-t border-dashed border-white/10 pt-2 text-[10px] text-slate-400">
+                              * Masuk menggunakan NIPD/NISN dan kata sandi di
+                              atas. Simpan kartu ini untuk mengikuti ujian
+                              sekolah.
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  <div className="mt-2 flex items-center justify-end border-t border-white/10 pt-4 print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowBulkSlipModal(false)}
+                      className="rounded-xl border border-white/10 px-5 py-2 text-sm font-semibold text-slate-300 hover:bg-white/5"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                </>
+              )}
+              <style>{`
+                @media print {
+                  body * {
+                    visibility: hidden !important;
+                  }
+                  #printable-wali-slips, #printable-wali-slips * {
+                    visibility: visible !important;
+                  }
+                  #printable-wali-slips {
+                    position: absolute !important;
+                    left: 0 !important;
+                    top: 0 !important;
+                    width: 100% !important;
+                    max-height: none !important;
+                    overflow: visible !important;
+                    margin: 0 !important;
+                    padding: 16px !important;
+                    background: #ffffff !important;
+                    color: #000000 !important;
+                    display: grid !important;
+                    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                    gap: 16px !important;
+                    page-break-inside: avoid !important;
+                  }
+                  .slip-card {
+                    border: 1.5px dashed #475569 !important;
+                    background: #f8fafc !important;
+                    color: #0f172a !important;
+                    page-break-inside: avoid !important;
+                    break-inside: avoid !important;
+                    box-shadow: none !important;
+                    padding: 14px !important;
+                  }
+                  .slip-card h5 {
+                    color: #0f172a !important;
+                  }
+                  .slip-card p, .slip-card span, .slip-card div {
+                    color: #334155 !important;
+                  }
+                  .slip-password-box {
+                    background: #e2e8f0 !important;
+                    border: 1px solid #cbd5e1 !important;
+                  }
+                  .slip-password-box div {
+                    color: #0f172a !important;
+                  }
+                }
+              `}</style>
             </div>
           </Modal>
         ) : null}

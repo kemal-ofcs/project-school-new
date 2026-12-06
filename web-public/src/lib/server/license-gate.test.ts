@@ -159,3 +159,14 @@ describe("vonis lisensi situs publik", () => {
     }
   });
 });
+
+describe("pesan layanan baca-saja tidak membocorkan istilah internal", () => {
+  test("PESAN_LAYANAN_DITUTUP netral tanpa kata lisensi/sewa/bayar", async () => {
+    const { PESAN_LAYANAN_DITUTUP } = await import(
+      "@/lib/server/halaman-tidak-tersedia"
+    );
+    expect(PESAN_LAYANAN_DITUTUP.toLowerCase()).not.toMatch(
+      /lisensi|sewa|bayar|tagihan|langganan/,
+    );
+  });
+});

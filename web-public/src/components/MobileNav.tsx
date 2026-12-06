@@ -90,6 +90,22 @@ export function MobileNav({
               <span>Portal Wali Murid</span>
               <ChevronRight className="h-4 w-4" />
             </Link>
+            <Link
+              href="/siswa"
+              onClick={() => setSheetOpen(false)}
+              className="flex items-center justify-between rounded-lg px-4 py-3 text-base font-medium text-foreground hover:bg-muted transition-colors"
+            >
+              <span>Portal Ujian Siswa</span>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </Link>
+            <Link
+              href="/guru"
+              onClick={() => setSheetOpen(false)}
+              className="flex items-center justify-between rounded-lg px-4 py-3 text-base font-medium text-foreground hover:bg-muted transition-colors"
+            >
+              <span>Portal Guru</span>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </Link>
           </nav>
 
           <div className="space-y-3 pt-6 border-t border-border">

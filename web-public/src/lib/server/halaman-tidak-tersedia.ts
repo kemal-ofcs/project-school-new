@@ -53,3 +53,7 @@ export const PESAN_SITUS_TIDAK_TERSEDIA = "Situs ini sedang tidak tersedia.";
 /** Pendaftaran PMB saat lisensi dalam mode baca-saja. */
 export const PESAN_PENDAFTARAN_DITUTUP =
   "Pendaftaran online sedang ditutup sementara. Silakan hubungi sekolah untuk mendaftar.";
+
+/** Mutasi portal guru/siswa saat mode baca-saja (netral tanpa istilah internal). */
+export const PESAN_LAYANAN_DITUTUP =
+  "Layanan ini sedang tidak menerima perubahan sementara. Silakan hubungi sekolah.";

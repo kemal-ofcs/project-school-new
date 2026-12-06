@@ -70,6 +70,8 @@ describe("reviewDatabaseEndpoint", () => {
       true,
     );
     expect(allowed.valid).toBe(true);
+    // Melonggarkan enkripsi transport tidak boleh melonggarkan kewajiban token (A2-34).
+    expect(allowed.tokenRequired).toBe(true);
   });
 
   test("izin transport tidak berlaku untuk Turso terkelola", () => {

@@ -57,6 +57,8 @@ pub mod nilai_akhir;
 pub mod payroll;
 pub mod pmb_bayar;
 pub mod siswa_dapodik;
+// Kredensial ujian siswa (v81): SALINAN `desktop/siswa_kredensial.rs`.
+pub mod siswa_kredensial;
 pub mod berkas_sekolah;
 // Administrasi payroll: SALINAN `desktop/payroll/*` oleh sync-rust-modules.ts.
 pub mod payroll_admin;

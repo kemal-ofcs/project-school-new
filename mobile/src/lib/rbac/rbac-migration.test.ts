@@ -220,6 +220,10 @@ describe("dynamic RBAC migration", () => {
       79,
       // v80 — kirim slip gaji ke email karyawan (`app_payroll_slip_setting`, `payroll_slip_email`, `payroll.slip.send`).
       80,
+      // v81 — fondasi autentikasi portal guru & ujian siswa (`guru_portal_session`, `siswa_kredensial`, `siswa_portal_session`).
+      81,
+      // v82 — bank soal guru, butir soal, dan gambar soal (`ujian_gambar`, `ujian_paket`, `ujian_butir`).
+      82,
     ]);
 
     const sessionColumns = await client.execute(
