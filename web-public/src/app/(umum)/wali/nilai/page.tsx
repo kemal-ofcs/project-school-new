@@ -112,7 +112,11 @@ export default async function HalamanNilai() {
                               orang tua adalah kesalahan yang paling mahal di
                               modul ini: anak yang gurunya belum selesai
                               menilai akan tampak gagal. */}
-                          {item.skor === null ? (
+                          {item.ujianDisembunyikan ? (
+                            <span className="text-teks-lembut">
+                              Disembunyikan guru
+                            </span>
+                          ) : item.skor === null ? (
                             <span className="text-teks-lembut">
                               Belum dinilai
                             </span>

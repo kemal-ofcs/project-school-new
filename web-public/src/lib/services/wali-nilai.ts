@@ -43,6 +43,7 @@ export interface NilaiAnakItem {
   skor: number | null;
   keterangan: string | null;
   adalahUjianOnline: boolean;
+  ujianDisembunyikan?: boolean;
   ujianPembahasan: {
     idJadwal: string;
     bisaLihatPembahasan: boolean;
@@ -136,14 +137,18 @@ export async function bacaNilaiAnak(
           sql: `SELECT j.id_penilaian, j.id_jadwal, j.mode_hasil,
                        j.status AS status_jadwal, j.selesai_at,
                        ps.status_koreksi, datetime('now') AS server_now
-                  FROM ujian_peserta ps
-                  JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
-                 WHERE ps.id_siswa = ?
-                   AND j.id_penilaian IS NOT NULL
-              ORDER BY CASE WHEN ps.status_koreksi = 'Selesai' THEN 0 ELSE 1 END,
+                  FROM ujian_jadwal j
+             LEFT JOIN ujian_peserta ps
+                    ON ps.id_jadwal = j.id_jadwal AND ps.id_siswa = ?
+                 WHERE j.id_penilaian IN (
+                         SELECT id_penilaian FROM nilai_siswa WHERE id_siswa = ?
+                       )
+              ORDER BY CASE WHEN ps.status_koreksi = 'Selesai' THEN 0
+                            WHEN ps.id_peserta IS NOT NULL THEN 1
+                            ELSE 2 END,
                        ps.kumpul_at DESC, j.created_at DESC
                  LIMIT ?;`,
-          args: [idSiswa, batas],
+          args: [idSiswa, idSiswa, batas],
         })
       : Promise.resolve({ rows: [] }),
   ]);
@@ -154,14 +159,16 @@ export async function bacaNilaiAnak(
       idJadwal: string;
       bisaLihatPembahasan: boolean;
       menungguTutup: boolean;
+      disembunyikan: boolean;
     }
   >();
 
   for (const row of ujianRes.rows) {
     const idPenilaian = String(row.id_penilaian ?? "");
     if (!idPenilaian || petaUjian.has(idPenilaian)) continue;
+    const modeHasil = String(row.mode_hasil ?? "skor_saja") as ModeHasilUjian;
     const akses = evaluasiAksesPembahasan({
-      modeHasil: String(row.mode_hasil ?? "skor_saja") as ModeHasilUjian,
+      modeHasil,
       statusJadwal: String(row.status_jadwal ?? "Draf") as StatusJadwalUjian,
       selesaiAt: String(row.selesai_at ?? ""),
       serverNow: String(row.server_now ?? ""),
@@ -173,6 +180,7 @@ export async function bacaNilaiAnak(
       idJadwal: String(row.id_jadwal),
       bisaLihatPembahasan: akses.boleh,
       menungguTutup: akses.menungguTutup,
+      disembunyikan: modeHasil === "sembunyikan",
     });
   }
 
@@ -182,6 +190,7 @@ export async function bacaNilaiAnak(
     const idPenilaian = String(baris.id_penilaian);
     const catatan = baris.catatan ? String(baris.catatan) : null;
     const ujianInfo = petaUjian.get(idPenilaian) ?? null;
+    const disembunyikan = Boolean(ujianInfo?.disembunyikan);
     const namaMapel = String(baris.nama_mapel ?? "").trim() || "Tanpa mapel";
     const item: NilaiAnakItem = {
       idPenilaian,
@@ -194,14 +203,23 @@ export async function bacaNilaiAnak(
       // `skor` dibaca apa adanya: NULL tetap null. `Number(null)` menghasilkan
       // 0, dan itulah cara paling mudah membuat anak yang belum dinilai tampak
       // mendapat nol di layar orang tuanya.
-      skor:
-        baris.skor === null || baris.skor === undefined
+      skor: disembunyikan
+        ? null
+        : baris.skor === null || baris.skor === undefined
           ? null
           : Number(baris.skor),
       keterangan: String(baris.keterangan ?? "").trim() || null,
       adalahUjianOnline:
         Boolean(ujianInfo) || adalahPenilaianUjianOnline(idPenilaian, catatan),
-      ujianPembahasan: ujianInfo,
+      ujianDisembunyikan: disembunyikan,
+      ujianPembahasan:
+        disembunyikan || !ujianInfo
+          ? null
+          : {
+              idJadwal: ujianInfo.idJadwal,
+              bisaLihatPembahasan: ujianInfo.bisaLihatPembahasan,
+              menungguTutup: ujianInfo.menungguTutup,
+            },
     };
 
     const daftar = perMapel.get(namaMapel);

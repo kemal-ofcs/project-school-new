@@ -10,6 +10,7 @@ type ModeBuilder =
   | "subskrip"
   | "akar"
   | "sistem"
+  | "matriks"
   | "tabel";
 
 const SIMBOL_CEPAT: Array<{ label: string; sisip: string; judul: string }> = [
@@ -70,6 +71,9 @@ export function PaletRumus({
     } else if (target === "sistem") {
       setArg1("2x + y = 7");
       setArg2("x - y = 2");
+    } else if (target === "matriks") {
+      setArg1("1, 2");
+      setArg2("3, 4");
     }
   }
 
@@ -98,6 +102,16 @@ export function PaletRumus({
       const p1 = arg1.trim() || "x + y = 5";
       const p2 = arg2.trim() || "x - y = 1";
       onSisipkan(`$$\\begin{cases} ${p1} \\\\ ${p2} \\end{cases}$$`);
+    } else if (mode === "matriks") {
+      const r1 = (arg1.trim() || "1, 2")
+        .split(",")
+        .map((s) => s.trim() || "0")
+        .join(" & ");
+      const r2 = (arg2.trim() || "3, 4")
+        .split(",")
+        .map((s) => s.trim() || "0")
+        .join(" & ");
+      onSisipkan(`$$\\begin{pmatrix} ${r1} \\\\ ${r2} \\end{pmatrix}$$`);
     } else if (mode === "tabel") {
       const jmlBaris = Math.max(1, Math.min(8, Number(barisTabel) || 2));
       const jmlKolom = Math.max(2, Math.min(6, Number(kolomTabel) || 2));
@@ -176,6 +190,17 @@ export function PaletRumus({
         >
           <Sigma className="h-3.5 w-3.5" />
           <span>Sistem Persamaan</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => bukaMode("matriks")}
+          className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+            mode === "matriks"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-card text-foreground hover:bg-muted"
+          }`}
+        >
+          Matriks
         </button>
         <button
           type="button"
@@ -268,7 +293,9 @@ export function PaletRumus({
                       ? "Derajat Akar (2 = √)"
                       : mode === "sistem"
                         ? "Baris 1"
-                        : "Basis"}
+                        : mode === "matriks"
+                          ? "Baris 1 (pisah koma)"
+                          : "Basis"}
                 </label>
                 <input
                   id={`${id}-arg1`}
@@ -291,7 +318,9 @@ export function PaletRumus({
                         ? "Indeks Bawah"
                         : mode === "akar"
                           ? "Nilai Dalam Akar"
-                          : "Baris 2"}
+                          : mode === "matriks"
+                            ? "Baris 2 (pisah koma)"
+                            : "Baris 2"}
                 </label>
                 <input
                   id={`${id}-arg2`}

@@ -6,6 +6,7 @@ import {
   hitungSkorPg,
   hitungSkorUjian,
   idGambarUjianSah,
+  MAKS_BYTE_FOTO_JAWABAN_UJIAN,
   MAKS_BYTE_GAMBAR_UJIAN,
   skemaButirUjianInput,
   skemaPaketUjianBuat,
@@ -164,6 +165,35 @@ describe("Validasi Gambar Soal (Magic Bytes & Batas 400 KB)", () => {
     besar[2] = 0xff;
     const besarUrl = `data:image/jpeg;base64,${besar.toString("base64")}`;
     expect(uraiGambarUjian(besarUrl, decodeBase64Prefix).ok).toBe(false);
+
+    // Foto jawaban siswa dibatasi 300 KB
+    const batas300 = Buffer.alloc(MAKS_BYTE_FOTO_JAWABAN_UJIAN, 0xff);
+    batas300[0] = 0xff;
+    batas300[1] = 0xd8;
+    batas300[2] = 0xff;
+    const ok300Url = `data:image/jpeg;base64,${batas300.toString("base64")}`;
+    expect(
+      uraiGambarUjian(
+        ok300Url,
+        decodeBase64Prefix,
+        MAKS_BYTE_FOTO_JAWABAN_UJIAN,
+      ).ok,
+    ).toBe(true);
+
+    const lebih300 = Buffer.alloc(MAKS_BYTE_FOTO_JAWABAN_UJIAN + 12, 0xff);
+    lebih300[0] = 0xff;
+    lebih300[1] = 0xd8;
+    lebih300[2] = 0xff;
+    const tolak300Url = `data:image/jpeg;base64,${lebih300.toString("base64")}`;
+    const res300 = uraiGambarUjian(
+      tolak300Url,
+      decodeBase64Prefix,
+      MAKS_BYTE_FOTO_JAWABAN_UJIAN,
+    );
+    expect(res300.ok).toBe(false);
+    if (!res300.ok) {
+      expect(res300.pesan).toContain("300 KB");
+    }
 
     expect(idGambarUjianSah("0123456789abcdef0123456789abcdef")).toBe(true);
     expect(idGambarUjianSah("../etc/passwd")).toBe(false);

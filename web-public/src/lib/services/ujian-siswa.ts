@@ -9,6 +9,7 @@ import {
   HURUF_OPSI_PG,
   type HurufOpsiPg,
   type KunciIsianAngka,
+  MAKS_BYTE_FOTO_JAWABAN_UJIAN,
   type OpsiPgItem,
   type TipeButirUjian,
   uraiGambarUjian,
@@ -727,7 +728,9 @@ export async function simpanGambarJawabanSiswa(
   dataUrl: string,
 ): Promise<{ idGambar: string; url: string }> {
   const res = await client.execute({
-    sql: `SELECT ps.id_peserta, ps.status_koreksi, b.tipe, b.izinkan_foto_jawaban
+    sql: `SELECT ps.id_peserta, ps.status_koreksi, ps.batas_at,
+                 j.status AS status_jadwal, datetime('now') AS server_now,
+                 b.tipe, b.izinkan_foto_jawaban
             FROM ujian_peserta ps
             JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
             JOIN ujian_butir b ON b.id_paket = j.id_paket AND b.id_butir = ?
@@ -743,6 +746,20 @@ export async function simpanGambarJawabanSiswa(
       403,
     );
   }
+  if (String(row.status_jadwal) === "Ditutup") {
+    throw new UjianError(
+      "UJIAN_DITUTUP",
+      "Ujian sudah ditutup oleh guru.",
+      403,
+    );
+  }
+  if (row.batas_at && String(row.server_now) > String(row.batas_at)) {
+    throw new UjianError(
+      "WAKTU_HABIS",
+      "Waktu pengerjaan ujian telah habis.",
+      403,
+    );
+  }
   if (
     String(row.tipe) !== "uraian" ||
     Number(row.izinkan_foto_jawaban ?? 0) !== 1
@@ -754,8 +771,10 @@ export async function simpanGambarJawabanSiswa(
     );
   }
 
-  const hasil = uraiGambarUjian(dataUrl, (b64) =>
-    Uint8Array.from(Buffer.from(b64, "base64")),
+  const hasil = uraiGambarUjian(
+    dataUrl,
+    (b64) => Uint8Array.from(Buffer.from(b64, "base64")),
+    MAKS_BYTE_FOTO_JAWABAN_UJIAN,
   );
   if (!hasil.ok) {
     throw new UjianError("GAMBAR_TIDAK_SAH", hasil.pesan, 400);

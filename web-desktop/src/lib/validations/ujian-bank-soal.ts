@@ -28,6 +28,7 @@ export const HURUF_OPSI_PG = ["A", "B", "C", "D", "E"] as const;
 export type HurufOpsiPg = (typeof HURUF_OPSI_PG)[number];
 
 export const MAKS_BYTE_GAMBAR_UJIAN = 409_600; // 400 KB
+export const MAKS_BYTE_FOTO_JAWABAN_UJIAN = 307_200; // 300 KB
 export const MIME_GAMBAR_UJIAN = [
   "image/jpeg",
   "image/png",
@@ -82,6 +83,7 @@ export function tandaTanganGambarUjianCocok(
 export function uraiGambarUjian(
   dataUrl: unknown,
   dekodeAwal: (base64: string) => Uint8Array,
+  maksByte: number = MAKS_BYTE_GAMBAR_UJIAN,
 ): HasilUraiGambarUjian {
   const cocok = POLA_DATA_URL_GAMBAR.exec(String(dataUrl ?? "").trim());
   if (!cocok) {
@@ -99,11 +101,10 @@ export function uraiGambarUjian(
   if (ukuranByte <= 0) {
     return { ok: false, pesan: "Berkas gambar tidak valid." };
   }
-  if (ukuranByte > MAKS_BYTE_GAMBAR_UJIAN) {
+  if (ukuranByte > maksByte) {
     return {
       ok: false,
-      pesan:
-        "Ukuran gambar melebihi batas 400 KB setelah dikompres. Pilih gambar lain.",
+      pesan: `Ukuran gambar melebihi batas ${Math.round(maksByte / 1024)} KB setelah dikompres. Pilih gambar lain.`,
     };
   }
   if (!tandaTanganGambarUjianCocok(mimeType, dekodeAwal(base64.slice(0, 16)))) {

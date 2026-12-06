@@ -234,6 +234,21 @@ function mapBarisJadwal(baris: Record<string, unknown>): JadwalUjianRingkas {
   };
 }
 
+async function wajibDalamCakupanJadwal(
+  client: Client,
+  idGuru: string,
+  idMapel: string,
+  idRombel: string,
+): Promise<void> {
+  const cakupanRes = await client.execute({
+    sql: NILAI_CAKUPAN_SQL,
+    args: [idGuru, idMapel, idRombel],
+  });
+  if (Number(cakupanRes.rows[0]?.boleh ?? 0) !== 1) {
+    throw new UjianError("DI_LUAR_CAKUPAN", PESAN_NILAI_DI_LUAR_TUGAS, 403);
+  }
+}
+
 export async function daftarJadwalUjianGuru(
   client: Client,
   idGuru: string,
@@ -265,6 +280,12 @@ export async function daftarJadwalUjianGuru(
        LEFT JOIN akademik_mapel m ON m.id_mapel = j.id_mapel
        LEFT JOIN nilai_jenis nj ON nj.id_jenis = j.id_jenis
            WHERE j.id_guru = ?
+             AND EXISTS (
+               SELECT 1 FROM akademik_guru_mapel gm
+                WHERE gm.id_guru = j.id_guru
+                  AND gm.id_mapel = j.id_mapel
+                  AND gm.id_rombel = j.id_rombel
+             )
              AND (? IS NULL OR j.status = ?)
              AND (? IS NULL OR j.id_mapel = ?)
         ORDER BY j.mulai_at DESC, j.created_at DESC
@@ -317,7 +338,9 @@ export async function ambilJadwalUjianGuru(
       404,
     );
   }
-  return mapBarisJadwal(baris as unknown as Record<string, unknown>);
+  const hasil = mapBarisJadwal(baris as unknown as Record<string, unknown>);
+  await wajibDalamCakupanJadwal(client, idGuru, hasil.idMapel, hasil.idRombel);
+  return hasil;
 }
 
 async function validasiPenugasanDanKuota(
@@ -929,7 +952,7 @@ export async function hapusJadwalUjianGuru(
 async function hitungDanSimpanSkorPeserta(
   client: Client,
   idPeserta: string,
-  opsi?: { paksaHitungUlangSemua?: boolean },
+  opsi?: { paksaHitungUlangSemua?: boolean; idButirPaksaHitungUlang?: string },
 ): Promise<{
   idJadwal: string;
   idSiswa: string;
@@ -1027,12 +1050,15 @@ async function hitungDanSimpanSkorPeserta(
 
     // Jika guru pernah meng-override manual (dinilaiOtomatis === false dan skorPoin !== null),
     // pertahankan kecuali PG atau paksa hitung ulang.
+    const paksaButirIni =
+      Boolean(opsi?.paksaHitungUlangSemua) ||
+      opsi?.idButirPaksaHitungUlang === idButir;
     const sudahOverrideManual =
       jwb &&
       jwb.skorPoin !== null &&
       !jwb.dinilaiOtomatis &&
       tipe !== "pg" &&
-      !opsi?.paksaHitungUlangSemua;
+      !paksaButirIni;
 
     if (sudahOverrideManual) {
       ringkasButir.push({
@@ -1371,8 +1397,8 @@ export async function muatWorkspaceKoreksiGuru(
   idGuru: string,
   idJadwal: string,
 ): Promise<WorkspaceKoreksiData> {
-  await autoFinalisasiPesertaJadwal(client, idJadwal);
   const jadwal = await ambilJadwalUjianGuru(client, idGuru, idJadwal);
+  await autoFinalisasiPesertaJadwal(client, idJadwal);
   const terkunci = await cekSemesterTerkunciCloud(
     client,
     jadwal.idTahunAjaran,
@@ -1676,7 +1702,7 @@ export async function ralatButirDanHitungUlangGuru(
     for (const pRow of pesertaRes.rows) {
       const idP = String(pRow.id_peserta);
       const hitung = await hitungDanSimpanSkorPeserta(client, idP, {
-        paksaHitungUlangSemua: true,
+        idButirPaksaHitungUlang: input.idButir,
       });
       jumlahPesertaDihitungUlang++;
       if (hitung.statusKoreksi === "Selesai") {
@@ -1750,8 +1776,14 @@ export async function bacaGambarUjianTerotorisasi(
                   JOIN ujian_jadwal j ON j.id_paket = b.id_paket
                   JOIN ujian_peserta ps ON ps.id_jadwal = j.id_jadwal
                  WHERE ps.id_siswa = ?
-                   AND j.id_rombel = ?
-                   AND ps.status_koreksi <> 'Belum_Mulai'
+                   AND (
+                     (j.id_rombel = ? AND ps.status_koreksi <> 'Belum_Mulai')
+                     OR (
+                       ps.status_koreksi = 'Selesai'
+                       AND j.mode_hasil = 'skor_pembahasan'
+                       AND (j.status = 'Ditutup' OR datetime('now') >= j.selesai_at)
+                     )
+                   )
                    AND (
                      b.id_gambar_soal = ?
                      OR COALESCE(b.opsi_json, '') LIKE ?

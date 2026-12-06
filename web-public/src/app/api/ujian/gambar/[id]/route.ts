@@ -26,13 +26,11 @@ export async function GET(
     const tokenSiswa = cookieStore.get(COOKIE_SESI_SISWA)?.value ?? "";
     const tokenWali = cookieStore.get(COOKIE_SESI_WALI)?.value ?? "";
 
-    const sesiGuru = tokenGuru ? await bacaSesiGuru(client, tokenGuru) : null;
-    const sesiSiswa =
-      !sesiGuru && tokenSiswa ? await bacaSesiSiswa(client, tokenSiswa) : null;
-    const sesiWali =
-      !sesiGuru && !sesiSiswa && tokenWali
-        ? await bacaSesiWali(client, tokenWali)
-        : null;
+    const [sesiGuru, sesiSiswa, sesiWali] = await Promise.all([
+      tokenGuru ? bacaSesiGuru(client, tokenGuru) : Promise.resolve(null),
+      tokenSiswa ? bacaSesiSiswa(client, tokenSiswa) : Promise.resolve(null),
+      tokenWali ? bacaSesiWali(client, tokenWali) : Promise.resolve(null),
+    ]);
 
     if (!sesiGuru && !sesiSiswa && !sesiWali) {
       return new NextResponse(null, { status: 401 });
@@ -48,24 +46,32 @@ export async function GET(
     );
     const adaV83 = Number(cekV83.rows[0]?.total ?? 0) === 3;
 
+    type AktorGambar =
+      | { peran: "guru"; idGuru: string }
+      | { peran: "siswa"; idSiswa: string; idRombel: string }
+      | { peran: "wali"; idSiswa: string };
+
+    const kandidatAktor: AktorGambar[] = [];
+    if (sesiGuru) {
+      kandidatAktor.push({ peran: "guru", idGuru: sesiGuru.idGuru });
+    }
+    if (sesiSiswa) {
+      kandidatAktor.push({
+        peran: "siswa",
+        idSiswa: sesiSiswa.idSiswa,
+        idRombel: sesiSiswa.idRombel,
+      });
+    }
+    if (sesiWali) {
+      kandidatAktor.push({ peran: "wali", idSiswa: sesiWali.idSiswa });
+    }
+
     let gambar: { mimeType: string; bytes: Buffer } | null = null;
     if (adaV83) {
-      gambar = await bacaGambarUjianTerotorisasi(
-        client,
-        sesiGuru
-          ? { peran: "guru", idGuru: sesiGuru.idGuru }
-          : sesiSiswa
-            ? {
-                peran: "siswa",
-                idSiswa: sesiSiswa.idSiswa,
-                idRombel: sesiSiswa.idRombel,
-              }
-            : {
-                peran: "wali",
-                idSiswa: sesiWali?.idSiswa ?? "",
-              },
-        id,
-      );
+      for (const aktor of kandidatAktor) {
+        gambar = await bacaGambarUjianTerotorisasi(client, aktor, id);
+        if (gambar) break;
+      }
     } else if (sesiGuru) {
       gambar = await bacaGambarUjianGuru(client, sesiGuru.idGuru, id);
     }

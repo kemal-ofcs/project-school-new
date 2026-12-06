@@ -132,6 +132,7 @@ export function WorkspacePaketSoal({
 
     isSubmittingRef.current = true;
     setMemproses(true);
+    setGalat(null);
     try {
       const res = await fetch("/api/guru/bank-soal/butir/urutkan", {
         method: "POST",
@@ -143,9 +144,17 @@ export function WorkspacePaketSoal({
       });
       if (res.ok) {
         await segarkanDetail();
+      } else {
+        const isi = await res.json().catch(() => null);
+        setGalat(
+          String(
+            isi?.message ?? isi?.error ?? "Gagal mengubah urutan butir soal.",
+          ),
+        );
       }
     } catch (error) {
       console.error("[web-public] gagal mengurutkan butir:", error);
+      setGalat("Gagal menghubungi server saat mengubah urutan butir.");
     } finally {
       isSubmittingRef.current = false;
       setMemproses(false);
@@ -156,6 +165,7 @@ export function WorkspacePaketSoal({
     if (!konfirmasiHapus || isSubmittingRef.current || modeBacaSaja) return;
     isSubmittingRef.current = true;
     setMemproses(true);
+    setGalat(null);
     try {
       const res = await fetch(
         `/api/guru/bank-soal/butir/${encodeURIComponent(konfirmasiHapus.idButir)}`,
@@ -164,9 +174,17 @@ export function WorkspacePaketSoal({
       if (res.ok) {
         setKonfirmasiHapus(null);
         await segarkanDetail();
+      } else {
+        const isi = await res.json().catch(() => null);
+        setGalat(
+          String(isi?.message ?? isi?.error ?? "Gagal menghapus butir soal."),
+        );
+        setKonfirmasiHapus(null);
       }
     } catch (error) {
       console.error("[web-public] gagal menghapus butir:", error);
+      setGalat("Gagal menghubungi server saat menghapus butir.");
+      setKonfirmasiHapus(null);
     } finally {
       isSubmittingRef.current = false;
       setMemproses(false);
@@ -208,6 +226,15 @@ export function WorkspacePaketSoal({
           </button>
         </div>
       </div>
+
+      {galat ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+        >
+          {galat}
+        </div>
+      ) : null}
 
       {/* Ringkasan Paket */}
       <section className="rounded-2xl border border-border bg-card p-5">

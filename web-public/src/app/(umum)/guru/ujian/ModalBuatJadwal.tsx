@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -43,8 +43,13 @@ export function ModalBuatJadwal({
     [paketList],
   );
 
+  const paketAwal = paketSiap[0] ?? null;
+  const kkmAwal = paketAwal
+    ? (penugasanAktif.find((t) => t.idMapel === paketAwal.idMapel)?.kkm ?? 75)
+    : 75;
+
   const hariIni = useMemo(() => hariIniWibIso(), []);
-  const [idPaket, setIdPaket] = useState<string>(paketSiap[0]?.idPaket ?? "");
+  const [idPaket, setIdPaket] = useState<string>(paketAwal?.idPaket ?? "");
   const [rombelIds, setRombelIds] = useState<string[]>([]);
   const [idJenis, setIdJenis] = useState<string>(jenisNilai[0]?.idJenis ?? "");
   const [namaPenilaian, setNamaPenilaian] = useState("");
@@ -54,7 +59,7 @@ export function ModalBuatJadwal({
   const [selesaiWib, setSelesaiWib] = useState(`${hariIni}T10:00`);
   const [durasiMenit, setDurasiMenit] = useState("60");
   const [nilaiMaks, setNilaiMaks] = useState("100");
-  const [kkm, setKkm] = useState("75");
+  const [kkm, setKkm] = useState(String(kkmAwal));
   const [acakSoal, setAcakSoal] = useState(true);
   const [acakOpsi, setAcakOpsi] = useState(true);
   const [pakaiToken, setPakaiToken] = useState(false);
@@ -72,6 +77,16 @@ export function ModalBuatJadwal({
     if (!paketTerpilih) return [];
     return penugasanAktif.filter((t) => t.idMapel === paketTerpilih.idMapel);
   }, [penugasanAktif, paketTerpilih]);
+
+  useEffect(() => {
+    if (!open || !paketTerpilih) return;
+    const tugas = penugasanAktif.find(
+      (t) => t.idMapel === paketTerpilih.idMapel,
+    );
+    if (tugas) {
+      setKkm(String(tugas.kkm));
+    }
+  }, [open, paketTerpilih, penugasanAktif]);
 
   function handlePilihPaket(idBaru: string) {
     setIdPaket(idBaru);

@@ -225,6 +225,7 @@ export function WorkspaceKoreksiUjian({
   function renderKartuKoreksi(
     peserta: PesertaKoreksiItem,
     butir: ButirKoreksiItem,
+    modeTampil: "per_soal" | "per_siswa",
   ) {
     if (!peserta.idPeserta) return null;
     const idP = peserta.idPeserta;
@@ -243,16 +244,34 @@ export function WorkspaceKoreksiUjian({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-sm font-semibold text-foreground">
-              {peserta.namaSiswa}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {peserta.nis ? `NIPD ${peserta.nis} · ` : ""}
-              Status: {peserta.statusKoreksi.replace("_", " ")}
-              {peserta.jumlahPindahTab > 0
-                ? ` · Pindah tab ${peserta.jumlahPindahTab}×`
-                : ""}
-            </p>
+            {modeTampil === "per_siswa" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-foreground">
+                  Soal No. {butir.urutan}
+                </p>
+                <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  {LABEL_TIPE_BUTIR[butir.tipe]}
+                </span>
+                {butir.isAnulir ? (
+                  <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-400">
+                    Dianulir / Bonus
+                  </span>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <p className="text-sm font-semibold text-foreground">
+                  {peserta.namaSiswa}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {peserta.nis ? `NIPD ${peserta.nis} · ` : ""}
+                  Status: {peserta.statusKoreksi.replace("_", " ")}
+                  {peserta.jumlahPindahTab > 0
+                    ? ` · Pindah tab ${peserta.jumlahPindahTab}×`
+                    : ""}
+                </p>
+              </>
+            )}
           </div>
           <span className="rounded-lg bg-muted px-2.5 py-1 text-xs font-semibold text-foreground">
             Skor:{" "}
@@ -261,6 +280,15 @@ export function WorkspaceKoreksiUjian({
               : "Belum dinilai"}
           </span>
         </div>
+
+        {modeTampil === "per_siswa" ? (
+          <div className="rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
+            <TeksSoal
+              teks={butir.pertanyaanTeks}
+              className="text-xs text-muted-foreground"
+            />
+          </div>
+        ) : null}
 
         <div className="rounded-xl border border-border bg-background p-3 text-sm">
           {butir.tipe === "pg" ? (
@@ -299,67 +327,78 @@ export function WorkspaceKoreksiUjian({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {presetFraksi.map((fraksi) => {
-            const nilai = Math.round(butir.bobotPoin * fraksi * 100) / 100;
-            return (
-              <button
-                key={fraksi}
-                type="button"
-                disabled={sibuk}
-                onClick={() => {
-                  setSkorInput((prev) => ({ ...prev, [key]: String(nilai) }));
-                  void simpanSkor(idP, butir, nilai);
-                }}
-                className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-              >
-                {nilai}
-              </button>
-            );
-          })}
+        {butir.tipe === "pg" ? (
+          <p className="text-xs text-muted-foreground">
+            Skor Pilihan Ganda dihitung otomatis dari kunci. Gunakan tab{" "}
+            <strong className="text-foreground">Ralat Kunci / Bonus</strong>{" "}
+            untuk mengubah penilaian butir ini.
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {presetFraksi.map((fraksi) => {
+              const nilai = Math.round(butir.bobotPoin * fraksi * 100) / 100;
+              return (
+                <button
+                  key={fraksi}
+                  type="button"
+                  disabled={sibuk}
+                  onClick={() => {
+                    setSkorInput((prev) => ({
+                      ...prev,
+                      [key]: String(nilai),
+                    }));
+                    void simpanSkor(idP, butir, nilai);
+                  }}
+                  className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                >
+                  {nilai}
+                </button>
+              );
+            })}
 
-          <input
-            type="number"
-            step="0.5"
-            min={0}
-            max={butir.bobotPoin}
-            aria-label={`Skor ${peserta.namaSiswa} nomor ${butir.urutan}`}
-            value={teksInput}
-            onChange={(e) =>
-              setSkorInput((prev) => ({ ...prev, [key]: e.target.value }))
-            }
-            className="h-9 w-24 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
-            placeholder={`0-${butir.bobotPoin}`}
-          />
-
-          <input
-            type="text"
-            aria-label={`Catatan untuk ${peserta.namaSiswa}`}
-            value={catatanInput[key] ?? jwb?.catatanGuru ?? ""}
-            onChange={(e) =>
-              setCatatanInput((prev) => ({ ...prev, [key]: e.target.value }))
-            }
-            className="h-9 min-w-[160px] flex-1 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
-            placeholder="Catatan guru (opsional)"
-          />
-
-          <button
-            type="button"
-            disabled={sibuk}
-            onClick={() => {
-              const angka = Number(teksInput);
-              if (!Number.isFinite(angka)) {
-                setGalat("Masukkan angka skor yang valid.");
-                return;
+            <input
+              type="number"
+              step="0.5"
+              min={0}
+              max={butir.bobotPoin}
+              aria-label={`Skor ${peserta.namaSiswa} nomor ${butir.urutan}`}
+              value={teksInput}
+              onChange={(e) =>
+                setSkorInput((prev) => ({ ...prev, [key]: e.target.value }))
               }
-              void simpanSkor(idP, butir, angka);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>Simpan</span>
-          </button>
-        </div>
+              className="h-9 w-24 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
+              placeholder={`0-${butir.bobotPoin}`}
+            />
+
+            <input
+              type="text"
+              aria-label={`Catatan untuk ${peserta.namaSiswa}`}
+              value={catatanInput[key] ?? jwb?.catatanGuru ?? ""}
+              onChange={(e) =>
+                setCatatanInput((prev) => ({ ...prev, [key]: e.target.value }))
+              }
+              className="h-9 min-w-[160px] flex-1 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
+              placeholder="Catatan guru (opsional)"
+            />
+
+            <button
+              type="button"
+              disabled={sibuk}
+              onClick={() => {
+                const angka = Number(teksInput);
+                if (!Number.isFinite(angka)) {
+                  setGalat("Masukkan angka skor yang valid.");
+                  return;
+                }
+                void simpanSkor(idP, butir, angka);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>Simpan</span>
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -534,7 +573,7 @@ export function WorkspaceKoreksiUjian({
             ) : (
               <div className="space-y-3">
                 {pesertaSudahMulai.map((p) =>
-                  renderKartuKoreksi(p, butirTerpilih),
+                  renderKartuKoreksi(p, butirTerpilih, "per_soal"),
                 )}
               </div>
             )
@@ -588,7 +627,9 @@ export function WorkspaceKoreksiUjian({
 
           <div className="space-y-3 lg:col-span-7">
             {pesertaTerpilih ? (
-              data.butir.map((b) => renderKartuKoreksi(pesertaTerpilih, b))
+              data.butir.map((b) =>
+                renderKartuKoreksi(pesertaTerpilih, b, "per_siswa"),
+              )
             ) : (
               <div className="rounded-2xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">
                 Pilih siswa yang sudah mengerjakan di sebelah kiri untuk melihat

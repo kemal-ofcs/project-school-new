@@ -220,6 +220,22 @@ describe("Service Bank Soal Guru", () => {
     detail = await ambilDetailPaketGuru(client, "G-1", idPaket);
     expect(detail.butir.map((x) => x.urutan)).toEqual([1, 2, 3, 4]);
 
+    // Cabut penugasan mapel -> aksi mutasi butir harus ditolak 403
+    await client.execute(
+      "DELETE FROM akademik_guru_mapel WHERE id_guru = 'G-1' AND id_mapel = 'M-MTK';",
+    );
+    await expect(
+      ubahButirUjian(client, "G-1", b1.idButir, {
+        tipe: "isian_singkat",
+        pertanyaanTeks: "Uji cakupan?",
+        bobotPoin: 1,
+        kunci: { jawabanBenar: ["ya"] },
+      }),
+    ).rejects.toThrow("ditugaskan");
+    await client.execute(
+      "INSERT INTO akademik_guru_mapel (id_penugasan, id_tahun_ajaran, id_rombel, id_mapel, id_guru) VALUES ('P-1', 'TA-1', 'R-7A', 'M-MTK', 'G-1');",
+    );
+
     // Arsip & filter daftar paket
     await ubahPaketUjian(client, "G-1", idPaket, { isArsip: true });
     expect(await daftarPaketUjianGuru(client, "G-1")).toHaveLength(0);

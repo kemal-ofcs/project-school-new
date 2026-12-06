@@ -35,6 +35,12 @@ beforeAll(async () => {
       kkm INTEGER NOT NULL DEFAULT 75,
       is_aktif INTEGER NOT NULL DEFAULT 1
     );
+    CREATE TABLE akademik_guru_mapel (
+      id_guru TEXT NOT NULL,
+      id_mapel TEXT NOT NULL,
+      id_rombel TEXT NOT NULL,
+      id_tahun_ajaran TEXT NOT NULL
+    );
     CREATE TABLE master_data (
       id_unik TEXT PRIMARY KEY,
       nama TEXT NOT NULL
@@ -149,6 +155,7 @@ beforeAll(async () => {
     INSERT INTO akademik_tahun_ajaran VALUES ('ta-1', '2026/2027', 'Ganjil', 1);
     INSERT INTO akademik_rombel VALUES ('rmb-7a', 'VII-A', 7, 1);
     INSERT INTO akademik_mapel VALUES ('map-mat', 'MAT', 'Matematika', 75, 1);
+    INSERT INTO akademik_guru_mapel VALUES ('guru-1', 'map-mat', 'rmb-7a', 'ta-1');
     INSERT INTO master_data VALUES ('guru-1', 'Budi Santoso'), ('guru-2', 'Ani Wijaya');
     INSERT INTO siswa_data VALUES
       ('sis-1', '1001', '001', 'Andi Pratama', 'rmb-7a', 'Aktif'),
@@ -299,5 +306,26 @@ describe("ujian fase 5: statistik, pembahasan, & otorisasi gambar wali", () => {
       ID_GAMBAR_JAWABAN,
     );
     expect(fotoOrangLain).toBeNull();
+
+    // Siswa yang pindah rombel tetap boleh melihat gambar pembahasan ujian lamanya yang sudah ditutup & skor_pembahasan
+    const gambarLintasRombel = await bacaGambarUjianTerotorisasi(
+      client,
+      { peran: "siswa", idSiswa: "sis-1", idRombel: "rmb-8a-baru" },
+      ID_GAMBAR_SOAL,
+    );
+    expect(gambarLintasRombel?.mimeType).toBe("image/png");
+  });
+
+  test("pencabutan penugasan akademik_guru_mapel menolak akses statistik guru", async () => {
+    await client.execute(
+      "DELETE FROM akademik_guru_mapel WHERE id_guru = 'guru-1' AND id_mapel = 'map-mat' AND id_rombel = 'rmb-7a';",
+    );
+    await expect(
+      muatStatistikUjianGuru(client, "guru-1", "jdw-tutup"),
+    ).rejects.toThrow("ditugaskan");
+
+    await client.execute(
+      "INSERT INTO akademik_guru_mapel VALUES ('guru-1', 'map-mat', 'rmb-7a', 'ta-1');",
+    );
   });
 });

@@ -13,6 +13,7 @@ const LANGKAH_KOMPRESI: readonly [number, number][] = [
   [1600, 0.72],
   [1280, 0.7],
   [1024, 0.6],
+  [960, 0.52],
 ];
 
 export type HasilSiapkanGambarUjian =
@@ -35,7 +36,11 @@ function bacaFileSebagaiDataUrl(file: Blob): Promise<string> {
 
 export async function siapkanGambarUjian(
   file: File,
+  opsi?: { maksByte?: number; targetByte?: number },
 ): Promise<HasilSiapkanGambarUjian> {
+  const maksByte = opsi?.maksByte ?? MAKS_BYTE_GAMBAR_UJIAN;
+  const targetByte = Math.min(opsi?.targetByte ?? TARGET_BYTE_GAMBAR, maksByte);
+
   if (!file.type.startsWith("image/")) {
     return {
       ok: false,
@@ -46,10 +51,10 @@ export async function siapkanGambarUjian(
   const asliDataUrl = await bacaFileSebagaiDataUrl(file);
   const mimeAsli = MIME_GAMBAR_UJIAN.find((m) => m === file.type);
 
-  if (mimeAsli && file.size > 0 && file.size <= TARGET_BYTE_GAMBAR) {
+  if (mimeAsli && file.size > 0 && file.size <= targetByte) {
     const b64 = asliDataUrl.slice(asliDataUrl.indexOf(",") + 1);
     const ukuran = ukuranBase64Gambar(b64);
-    if (ukuran > 0 && ukuran <= MAKS_BYTE_GAMBAR_UJIAN) {
+    if (ukuran > 0 && ukuran <= maksByte) {
       return {
         ok: true,
         dataUrl: asliDataUrl,
@@ -81,14 +86,13 @@ export async function siapkanGambarUjian(
           "Format gambar ini tidak didukung peramban. Gunakan JPG, PNG, atau WEBP.",
       };
     }
-    if (hasil.optimizedSizeBytes <= TARGET_BYTE_GAMBAR) break;
+    if (hasil.optimizedSizeBytes <= targetByte) break;
   }
 
-  if (!hasil || hasil.optimizedSizeBytes > MAKS_BYTE_GAMBAR_UJIAN) {
+  if (!hasil || hasil.optimizedSizeBytes > maksByte) {
     return {
       ok: false,
-      pesan:
-        "Gambar masih melebihi 400 KB setelah dikompres. Pilih gambar lain.",
+      pesan: `Gambar masih melebihi ${Math.round(maksByte / 1024)} KB setelah dikompres. Pilih gambar lain.`,
     };
   }
 

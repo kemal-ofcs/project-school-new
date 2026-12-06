@@ -1,9 +1,9 @@
 # PRD — Portal Guru (Bank Soal, CBT, Statistik) & Perluasan Portal Wali (BK) di `web-public`
 
-Status: **Seluruh Keputusan K-1 s.d. K-14 Disetujui (7 Des 2026)** — Siap dieksekusi di sesi baru mulai **Fase 1**.
+Status: **Seluruh Fase 1 s.d. Fase 5 Selesai Diimplementasikan** (Keputusan K-1 s.d. K-14 terpasang & terverifikasi).
 
-Kondisi kode saat dokumen ditulis (diverifikasi langsung ke sumber):
-- Versi migrasi skema terakhir (`db-migrations.ts`): **v80** (`PAYROLL_SLIP_EMAIL_MIGRATION_VERSION`)
+Kondisi kode saat dokumen diperbarui:
+- Versi migrasi skema terakhir (`db-migrations.ts`): **v83** (`ujian_jadwal`, `ujian_peserta`, `ujian_jawaban`)
 - Workspace target utama UI publik: `web-public/` (Next.js 16 App Router, berbicara ke database LibSQL/Turso/`sqld` yang sama dengan `web-desktop/` dan `mobile/`)
 - Sumber kebenaran penugasan mengajar, jenis nilai, buku nilai, BK, dan akun massal: `web-desktop/`
 

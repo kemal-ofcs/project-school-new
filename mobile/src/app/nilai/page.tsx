@@ -1014,9 +1014,19 @@ export default function NilaiMobilePage() {
                       onClick={() => void bukaDetail(item.id_penilaian)}
                       type="button"
                     >
-                      <p className="font-semibold text-sm text-white">
-                        {item.nama_penilaian}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-sm text-white">
+                          {item.nama_penilaian}
+                        </p>
+                        {item.id_penilaian.startsWith("pnl-ujn-") ||
+                        (item.catatan ?? "")
+                          .trim()
+                          .startsWith("[Ujian Online]") ? (
+                          <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                            Ujian Online
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="mt-1 text-slate-400 text-xs">
                         {semuaRombel ? `${item.nama_rombel} · ` : ""}
                         {item.nama_jenis} · Bobot {item.bobot}% ·{" "}

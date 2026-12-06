@@ -1,6 +1,13 @@
 "use client";
 
-import { CheckCircle2, Eye, Plus, Sparkles, Trash2 } from "lucide-react";
+import {
+  Calculator,
+  CheckCircle2,
+  Eye,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { PaletRumus } from "@/components/ujian/PaletRumus";
 import { TeksSoal } from "@/components/ujian/TeksSoal";
@@ -63,6 +70,7 @@ export function EditorButirSoal({
   const asal = mode.jenis === "tambah" ? null : mode.butir;
 
   const [tipe, setTipe] = useState<TipeButirUjian>(asal?.tipe ?? "pg");
+  const [opsiRumusAktif, setOpsiRumusAktif] = useState<number | null>(null);
   const [pertanyaanTeks, setPertanyaanTeks] = useState(
     asal?.pertanyaanTeks ?? "",
   );
@@ -564,22 +572,57 @@ export function EditorButirSoal({
                     ) : null}
                   </div>
 
-                  <input
-                    id={`${id}-opsi-${opsi.kunci}`}
-                    type="text"
-                    aria-label={`Teks opsi ${opsi.kunci}`}
-                    value={opsi.teks}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setOpsiPg((prev) =>
-                        prev.map((item, i) =>
-                          i === idx ? { ...item, teks: val } : item,
-                        ),
-                      );
-                    }}
-                    placeholder={`Tulis teks atau rumus opsi ${opsi.kunci} (misal $\\frac{3}{4}$)...`}
-                    className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground"
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      id={`${id}-opsi-${opsi.kunci}`}
+                      type="text"
+                      aria-label={`Teks opsi ${opsi.kunci}`}
+                      value={opsi.teks}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setOpsiPg((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, teks: val } : item,
+                          ),
+                        );
+                      }}
+                      placeholder={`Tulis teks atau rumus opsi ${opsi.kunci} (misal $\\frac{3}{4}$)...`}
+                      className="h-10 flex-1 rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpsiRumusAktif((prev) => (prev === idx ? null : idx))
+                      }
+                      className={`inline-flex h-10 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition ${
+                        opsiRumusAktif === idx
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-foreground hover:bg-muted"
+                      }`}
+                    >
+                      <Calculator className="h-3.5 w-3.5" />
+                      <span>Rumus</span>
+                    </button>
+                  </div>
+
+                  {opsiRumusAktif === idx ? (
+                    <PaletRumus
+                      onSisipkan={(potongan) => {
+                        setOpsiPg((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? {
+                                  ...item,
+                                  teks: item.teks
+                                    ? `${item.teks} ${potongan}`
+                                    : potongan,
+                                }
+                              : item,
+                          ),
+                        );
+                      }}
+                    />
+                  ) : null}
 
                   {opsi.teks.includes("$") ? (
                     <div className="rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs">

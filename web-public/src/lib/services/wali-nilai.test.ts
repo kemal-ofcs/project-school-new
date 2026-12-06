@@ -175,4 +175,46 @@ describe("portal wali: nilai dengan nilai_jenis", () => {
       menungguTutup: false,
     });
   });
+
+  test("mode_hasil = sembunyikan menyembunyikan skor ujian dari layar wali", async () => {
+    const client = await siapkanDatabaseModern();
+    await client.executeMultiple(`
+      ALTER TABLE nilai_penilaian ADD COLUMN catatan TEXT;
+      CREATE TABLE ujian_jadwal (
+        id_jadwal TEXT PRIMARY KEY,
+        id_penilaian TEXT,
+        mode_hasil TEXT NOT NULL,
+        status TEXT NOT NULL,
+        selesai_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE ujian_peserta (
+        id_peserta TEXT PRIMARY KEY,
+        id_jadwal TEXT NOT NULL,
+        id_siswa TEXT NOT NULL,
+        status_koreksi TEXT NOT NULL,
+        kumpul_at TEXT
+      );
+
+      INSERT INTO akademik_mapel VALUES ('m1', 'Matematika');
+      INSERT INTO nilai_jenis (id_jenis, nama, bobot, urutan, is_aktif) VALUES
+        ('jns-uh', 'Ulangan Harian', 40, 2, 1);
+
+      INSERT INTO nilai_penilaian VALUES
+        ('pnl-ujn-hide', 'ta1', 'Ganjil', 'r1', 'm1', 'g1', 'Ulangan Harian', 'jns-uh', 'UH Rahasia', '2026-10-12', 10, 75, 100, '[Ujian Online]');
+      INSERT INTO nilai_siswa VALUES
+        ('n-hide', 'pnl-ujn-hide', 'S-01', 95, NULL);
+      INSERT INTO ujian_jadwal VALUES
+        ('j-hide', 'pnl-ujn-hide', 'sembunyikan', 'Ditutup', '2026-10-12 03:00:00', '2026-10-12 00:00:00');
+      INSERT INTO ujian_peserta VALUES
+        ('ups-hide', 'j-hide', 'S-01', 'Selesai', '2026-10-12 01:40:00');
+    `);
+
+    const hasil = await bacaNilaiAnak(client, "S-01");
+    const item = hasil[0]?.item[0];
+    expect(item?.adalahUjianOnline).toBe(true);
+    expect(item?.ujianDisembunyikan).toBe(true);
+    expect(item?.skor).toBeNull();
+    expect(item?.ujianPembahasan).toBeNull();
+  });
 });

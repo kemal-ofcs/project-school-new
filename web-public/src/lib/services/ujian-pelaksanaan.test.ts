@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Client, createClient } from "@libsql/client";
+import { MAKS_BYTE_FOTO_JAWABAN_UJIAN } from "@/lib/validations/ujian-bank-soal";
 import {
   buatButirUjian,
   buatPaketUjian,
@@ -452,7 +453,15 @@ describe("Pelaksanaan ujian, koreksi, remedial, & jembatan buku nilai (Fase 4)",
     });
     expect(kor2.skorAkhir).toBe(10);
 
-    // 6. Ralat kunci PG menjadi A -> sis-1 jadi 80 (6+2-2=8/10*100), sis-2 jadi 30 (3/10*100)
+    // Override manual isian singkat sis-2 menjadi 2 poin (sehingga total awal 3)
+    await simpanKoreksiButirGuru(client, "guru-1", idJadwal7a, {
+      idPeserta: p2?.idPeserta ?? "",
+      idButir: bSingkat.idButir,
+      skorPoin: 2,
+    });
+
+    // 6. Ralat kunci PG menjadi A -> sis-1 jadi 80 (6+2-2=8/10*100), sis-2 jadi 50 (2 PG + 2 override isian + 1 uraian = 5/10*100)
+    // Override manual pada bSingkat TIDAK boleh tertimpa saat bPg diralat!
     const ralat = await ralatButirDanHitungUlangGuru(
       client,
       "guru-1",
@@ -465,12 +474,19 @@ describe("Pelaksanaan ujian, koreksi, remedial, & jembatan buku nilai (Fase 4)",
     expect(ralat.jumlahPesertaDihitungUlang).toBe(2);
     expect(ralat.jumlahJadwalTersinkron).toBe(1);
 
+    const overrideTerjaga = await client.execute({
+      sql: "SELECT skor_poin, dinilai_otomatis FROM ujian_jawaban WHERE id_peserta = ? AND id_butir = ?;",
+      args: [p2?.idPeserta ?? "", bSingkat.idButir],
+    });
+    expect(Number(overrideTerjaga.rows[0]?.skor_poin)).toBe(2);
+    expect(Number(overrideTerjaga.rows[0]?.dinilai_otomatis)).toBe(0);
+
     const nilaiSetelahRalat = await client.execute({
       sql: "SELECT id_siswa, skor FROM nilai_siswa WHERE id_penilaian = ? ORDER BY id_siswa;",
       args: [`pnl-ujn-${idJadwal7a}`],
     });
     expect(Number(nilaiSetelahRalat.rows[0]?.skor)).toBe(80);
-    expect(Number(nilaiSetelahRalat.rows[1]?.skor)).toBe(30);
+    expect(Number(nilaiSetelahRalat.rows[1]?.skor)).toBe(50);
 
     // 7. Sesi Remedial (K-8): kebijakan maks_kkm (75)
     const { idJadwal: idRemedial } = await buatRemedialUjianGuru(
@@ -541,5 +557,55 @@ describe("Pelaksanaan ujian, koreksi, remedial, & jembatan buku nilai (Fase 4)",
     await expect(
       sinkronSemuaNilaiJadwalGuru(client, "guru-1", idJadwal7a),
     ).rejects.toThrow();
+
+    // 9. Guru lain ditolak muatWorkspaceKoreksiGuru tanpa memicu autoFinalisasi
+    await client.execute({
+      sql: `INSERT INTO ujian_peserta (id_peserta, id_jadwal, id_siswa, mulai_at, batas_at, status_koreksi)
+            VALUES ('ups-telat-lain', ?, 'sis-3', '2020-01-01 00:00:00', '2020-01-01 01:00:00', 'Mengerjakan');`,
+      args: [idJadwal7a],
+    });
+    await expect(
+      muatWorkspaceKoreksiGuru(client, "guru-2", idJadwal7a),
+    ).rejects.toThrow();
+    const cekBelumDifinalisasi = await client.execute({
+      sql: "SELECT status_koreksi FROM ujian_peserta WHERE id_peserta = 'ups-telat-lain';",
+    });
+    expect(String(cekBelumDifinalisasi.rows[0]?.status_koreksi)).toBe(
+      "Mengerjakan",
+    );
+
+    // 10. simpanGambarJawabanSiswa menolak > 300 KB dan menolak bila batas_at sudah lewat
+    const besarBuf = Buffer.alloc(MAKS_BYTE_FOTO_JAWABAN_UJIAN + 64, 0xff);
+    besarBuf[0] = 0xff;
+    besarBuf[1] = 0xd8;
+    besarBuf[2] = 0xff;
+    const besarUrl = `data:image/jpeg;base64,${besarBuf.toString("base64")}`;
+    await client.execute({
+      sql: `UPDATE ujian_peserta SET batas_at = '2099-12-31 23:59:59' WHERE id_peserta = 'ups-telat-lain';`,
+    });
+    await expect(
+      simpanGambarJawabanSiswa(
+        client,
+        "sis-3",
+        "rmb-7a",
+        idJadwal7a,
+        bUraian.idButir,
+        besarUrl,
+      ),
+    ).rejects.toThrow("300 KB");
+
+    await client.execute({
+      sql: `UPDATE ujian_peserta SET batas_at = '2020-01-01 01:00:00' WHERE id_peserta = 'ups-telat-lain';`,
+    });
+    await expect(
+      simpanGambarJawabanSiswa(
+        client,
+        "sis-3",
+        "rmb-7a",
+        idJadwal7a,
+        bUraian.idButir,
+        PNG_1X1_DATA_URL,
+      ),
+    ).rejects.toThrow("habis");
   });
 });

@@ -35,7 +35,10 @@ import type {
   JawabanTersimpanSiswa,
   RuangUjianSiswaData,
 } from "@/lib/services/ujian-siswa";
-import type { HurufOpsiPg } from "@/lib/validations/ujian-bank-soal";
+import {
+  type HurufOpsiPg,
+  MAKS_BYTE_FOTO_JAWABAN_UJIAN,
+} from "@/lib/validations/ujian-bank-soal";
 import type { StatusKoreksiPeserta } from "@/lib/validations/ujian-pelaksanaan";
 
 type StatusSimpan = "tersimpan" | "menyimpan" | "terputus";
@@ -253,11 +256,18 @@ export function RuangUjianSiswa({
       }
     };
 
+    const retryTimer = window.setInterval(() => {
+      if (antreanRef.current.size > 0 || deltaPindahTabRef.current > 0) {
+        void kirimAntrean();
+      }
+    }, 10000);
+
     window.addEventListener("online", handleOnline);
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
       window.clearInterval(timer);
+      window.clearInterval(retryTimer);
       window.removeEventListener("online", handleOnline);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
@@ -315,7 +325,10 @@ export function RuangUjianSiswa({
     setMengunggahFoto(true);
     setGalat(null);
     try {
-      const disiapkan = await siapkanGambarUjian(file);
+      const disiapkan = await siapkanGambarUjian(file, {
+        maksByte: MAKS_BYTE_FOTO_JAWABAN_UJIAN,
+        targetByte: 220 * 1024,
+      });
       if (!disiapkan.ok) {
         setGalat(disiapkan.pesan);
         return;
@@ -394,13 +407,13 @@ export function RuangUjianSiswa({
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link
             href="/siswa"
-            className="inline-flex min-h-11 items-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
+            className="inline-flex min-h-12 items-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
           >
             Kembali ke Daftar Ujian
           </Link>
           <Link
             href="/siswa/riwayat"
-            className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-5 py-2.5 text-sm font-semibold text-foreground hover:bg-muted"
+            className="inline-flex min-h-12 items-center rounded-xl border border-border bg-background px-5 py-2.5 text-sm font-semibold text-foreground hover:bg-muted"
           >
             Lihat Riwayat
           </Link>
@@ -495,7 +508,7 @@ export function RuangUjianSiswa({
           <button
             type="button"
             onClick={() => setSheetBuka(true)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground lg:hidden"
+            className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground lg:hidden"
           >
             <LayoutGrid className="h-4 w-4" />
             <span>
@@ -545,7 +558,7 @@ export function RuangUjianSiswa({
             <button
               type="button"
               onClick={() => toggleRagu(butirAktif.idButir)}
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex min-h-12 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                 sedangRagu
                   ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
                   : "border-border bg-background text-muted-foreground hover:text-foreground"
@@ -681,7 +694,7 @@ export function RuangUjianSiswa({
                       </span>
                       <label
                         htmlFor={`${id}-foto-${butirAktif.idButir}`}
-                        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted ${
+                        className={`inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted ${
                           mengunggahFoto ? "pointer-events-none opacity-50" : ""
                         }`}
                       >
