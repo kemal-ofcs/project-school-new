@@ -8,11 +8,12 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { PaletRumus } from "@/components/ujian/PaletRumus";
 import { TeksSoal } from "@/components/ujian/TeksSoal";
 import { UnggahGambarSoal } from "@/components/ujian/UnggahGambarSoal";
 import type { ButirUjianItem } from "@/lib/services/ujian-bank-soal";
+import { pecahSatuSoalPg } from "@/lib/ujian/impor-soal-parser";
 import {
   type ButirUjianInput,
   ekstrakTokenAngkaSoal,
@@ -142,6 +143,30 @@ export function EditorButirSoal({
   const [tampilPratinjau, setTampilPratinjau] = useState(true);
   const [menyimpan, setMenyimpan] = useState(false);
   const [galat, setGalat] = useState<string | null>(null);
+
+  const saranPecahPg = useMemo(() => {
+    if (tipe !== "pg") return null;
+    const semuaOpsiKosong = opsiPg.every(
+      (o) => o.teks.trim() === "" && !o.idGambar,
+    );
+    if (!semuaOpsiKosong) return null;
+    return pecahSatuSoalPg(pertanyaanTeks);
+  }, [tipe, opsiPg, pertanyaanTeks]);
+
+  function terapkanPecahPg() {
+    if (!saranPecahPg) return;
+    setPertanyaanTeks(saranPecahPg.pertanyaanTeks);
+    setOpsiPg(
+      saranPecahPg.opsi.map((o) => ({
+        kunci: o.kunci,
+        teks: o.teks,
+        idGambar: null,
+      })),
+    );
+    if (saranPecahPg.kunciJawaban) {
+      setKunciPg(saranPecahPg.kunciJawaban);
+    }
+  }
 
   function sisipkanKeTextarea(
     ref: React.RefObject<HTMLTextAreaElement | null>,
@@ -500,6 +525,22 @@ export function EditorButirSoal({
             </div>
           ) : null}
         </div>
+
+        {saranPecahPg ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs">
+            <span className="text-foreground">
+              Terdeteksi {saranPecahPg.opsi.length} opsi pilihan ganda (A–
+              {saranPecahPg.opsi.length === 5 ? "E" : "D"}) di teks pertanyaan.
+            </span>
+            <button
+              type="button"
+              onClick={terapkanPecahPg}
+              className="rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:opacity-95"
+            >
+              Pecah Otomatis ke Opsi
+            </button>
+          </div>
+        ) : null}
 
         <UnggahGambarSoal
           label={

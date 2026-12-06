@@ -717,15 +717,34 @@ export const skemaDuplikatButirRequest = z
   })
   .strict();
 
+export const MAKS_BUTIR_PER_PAKET = 300;
+export const MAKS_IMPOR_BUTIR_SEKALI = 150;
+
 export const skemaUrutkanButirRequest = z
   .object({
     idPaket: z.string().trim().min(1, "ID paket wajib diisi.").max(80),
     urutanIds: z
       .array(z.string().trim().min(1).max(80))
       .min(1, "Daftar urutan tidak boleh kosong.")
-      .max(300, "Maksimal 300 butir per paket.")
+      .max(
+        MAKS_BUTIR_PER_PAKET,
+        `Maksimal ${MAKS_BUTIR_PER_PAKET} butir per paket.`,
+      )
       .refine((ids) => new Set(ids).size === ids.length, {
         message: "Daftar urutan mengandung ID duplikat.",
       }),
+  })
+  .strict();
+
+export const skemaImporButirRequest = z
+  .object({
+    idPaket: z.string().trim().min(1, "ID paket wajib diisi.").max(80),
+    butirList: z
+      .array(skemaButirUjianInput)
+      .min(1, "Minimal 1 butir soal untuk diimpor.")
+      .max(
+        MAKS_IMPOR_BUTIR_SEKALI,
+        `Maksimal ${MAKS_IMPOR_BUTIR_SEKALI} butir soal per sekali impor.`,
+      ),
   })
   .strict();

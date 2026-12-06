@@ -8,7 +8,9 @@ import {
   idGambarUjianSah,
   MAKS_BYTE_FOTO_JAWABAN_UJIAN,
   MAKS_BYTE_GAMBAR_UJIAN,
+  MAKS_IMPOR_BUTIR_SEKALI,
   skemaButirUjianInput,
+  skemaImporButirRequest,
   skemaPaketUjianBuat,
   terapkanGantiAngkaSoal,
   uraiAngkaIndonesia,
@@ -233,5 +235,70 @@ describe("Skema Zod Strict & Helper Ubah Angka Cepat", () => {
     expect(baru).toBe(
       "Sebuah persegi panjang memiliki panjang 12 cm dan lebar 5 cm.",
     );
+  });
+
+  test("skemaImporButirRequest memvalidasi batch campuran dan batas impor", () => {
+    const contohPg = {
+      tipe: "pg" as const,
+      pertanyaanTeks: "Ibu kota Indonesia adalah...",
+      bobotPoin: 1,
+      opsi: [
+        { kunci: "A" as const, teks: "Bandung" },
+        { kunci: "B" as const, teks: "Jakarta" },
+        { kunci: "C" as const, teks: "Surabaya" },
+        { kunci: "D" as const, teks: "Medan" },
+      ],
+      kunci: { jawaban: "B" as const },
+    };
+
+    const contohUraian = {
+      tipe: "uraian" as const,
+      pertanyaanTeks: "Jelaskan proses fotosintesis!",
+      bobotPoin: 5,
+      izinkanFotoJawaban: false,
+      kunci: { pedomanPenskoran: "Menyebutkan klorofil, cahaya, CO2, H2O" },
+    };
+
+    const contohAngka = {
+      tipe: "isian_angka" as const,
+      pertanyaanTeks: "Hasil dari 12 + 8 adalah...",
+      bobotPoin: 2,
+      kunci: { nilai: 20, toleransi: 0, izinkanPecahan: false },
+    };
+
+    const contohSingkat = {
+      tipe: "isian_singkat" as const,
+      pertanyaanTeks: "Proklamator RI pertama adalah...",
+      bobotPoin: 2,
+      kunci: { jawabanBenar: ["Soekarno"] },
+    };
+
+    const valid = skemaImporButirRequest.safeParse({
+      idPaket: "pkt-1",
+      butirList: [contohPg, contohUraian, contohAngka, contohSingkat],
+    });
+    expect(valid.success).toBe(true);
+
+    const kosong = skemaImporButirRequest.safeParse({
+      idPaket: "pkt-1",
+      butirList: [],
+    });
+    expect(kosong.success).toBe(false);
+
+    const terlaluBanyak = skemaImporButirRequest.safeParse({
+      idPaket: "pkt-1",
+      butirList: Array.from(
+        { length: MAKS_IMPOR_BUTIR_SEKALI + 1 },
+        () => contohPg,
+      ),
+    });
+    expect(terlaluBanyak.success).toBe(false);
+
+    const fieldAsing = skemaImporButirRequest.safeParse({
+      idPaket: "pkt-1",
+      butirList: [contohPg],
+      idGuru: "spoof-guru",
+    });
+    expect(fieldAsing.success).toBe(false);
   });
 });

@@ -7,6 +7,8 @@ import {
   type KunciIsianSingkat,
   type KunciPg,
   type KunciUraian,
+  MAKS_BUTIR_PER_PAKET,
+  MAKS_IMPOR_BUTIR_SEKALI,
   type OpsiPgItem,
   type TipeButirUjian,
   uraiGambarUjian,
@@ -635,6 +637,112 @@ export async function buatButirUjian(
   }
 
   return { idButir };
+}
+
+export async function buatButirUjianMassal(
+  client: Client,
+  idGuru: string,
+  idPaket: string,
+  butirList: ReadonlyArray<ButirUjianInput>,
+): Promise<{ jumlahTersimpan: number; idButirList: string[] }> {
+  if (butirList.length < 1 || butirList.length > MAKS_IMPOR_BUTIR_SEKALI) {
+    throw new BankSoalError(
+      "BATAS_IMPOR_BUTIR",
+      `Jumlah butir per sekali impor harus antara 1 sampai ${MAKS_IMPOR_BUTIR_SEKALI} soal.`,
+      400,
+    );
+  }
+
+  const paketCek = await client.execute({
+    sql: "SELECT id_paket, id_mapel FROM ujian_paket WHERE id_paket = ? AND id_guru = ? LIMIT 1;",
+    args: [idPaket, idGuru],
+  });
+  if (!paketCek.rows[0]) {
+    throw new BankSoalError(
+      "PAKET_TIDAK_DITEMUKAN",
+      "Paket soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+  await verifikasiCakupanMapelGuru(
+    client,
+    idGuru,
+    String(paketCek.rows[0].id_mapel),
+  );
+
+  const ringkasRes = await client.execute({
+    sql: "SELECT COUNT(*) AS total, COALESCE(MAX(urutan), 0) AS maks FROM ujian_butir WHERE id_paket = ?;",
+    args: [idPaket],
+  });
+  const jumlahEksisting = Number(ringkasRes.rows[0]?.total ?? 0);
+  const maksUrutan = Number(ringkasRes.rows[0]?.maks ?? 0);
+
+  if (jumlahEksisting + butirList.length > MAKS_BUTIR_PER_PAKET) {
+    throw new BankSoalError(
+      "BATAS_BUTIR_PAKET",
+      `Total butir soal melebihi batas maksimal ${MAKS_BUTIR_PER_PAKET} soal per paket (tersedia ${Math.max(0, MAKS_BUTIR_PER_PAKET - jumlahEksisting)} slot lagi).`,
+      400,
+    );
+  }
+
+  const semuaGambar = new Set<string>();
+  for (const item of butirList) {
+    for (const idGambar of kumpulkanIdGambarButir(item)) {
+      semuaGambar.add(idGambar);
+    }
+  }
+  await verifikasiKepemilikanGambar(client, idGuru, Array.from(semuaGambar));
+
+  const idButirList: string[] = [];
+  const tx = await client.transaction("write");
+  try {
+    for (let idx = 0; idx < butirList.length; idx++) {
+      const item = butirList[idx];
+      if (!item) continue;
+      const idButir = buatIdAcak("btr");
+      const urutan = maksUrutan + 1 + idx;
+      const opsiJson = item.tipe === "pg" ? JSON.stringify(item.opsi) : null;
+      const kunciJson = JSON.stringify(item.kunci);
+      const izinkanFoto =
+        item.tipe === "uraian" && item.izinkanFotoJawaban ? 1 : 0;
+
+      await tx.execute({
+        sql: `INSERT INTO ujian_butir (
+                id_butir, id_paket, urutan, tipe, pertanyaan_teks,
+                id_gambar_soal, opsi_json, kunci_json, pembahasan_teks,
+                bobot_poin, izinkan_foto_jawaban, is_anulir, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
+        args: [
+          idButir,
+          idPaket,
+          urutan,
+          item.tipe,
+          item.pertanyaanTeks,
+          item.idGambarSoal ?? null,
+          opsiJson,
+          kunciJson,
+          item.pembahasanTeks?.trim() || null,
+          item.bobotPoin,
+          izinkanFoto,
+        ],
+      });
+      idButirList.push(idButir);
+    }
+
+    await tx.execute({
+      sql: "UPDATE ujian_paket SET updated_at = datetime('now') WHERE id_paket = ?;",
+      args: [idPaket],
+    });
+    await tx.commit();
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  }
+
+  return {
+    jumlahTersimpan: idButirList.length,
+    idButirList,
+  };
 }
 
 export async function ubahButirUjian(

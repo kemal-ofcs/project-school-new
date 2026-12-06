@@ -6,6 +6,7 @@ import {
   ArrowUp,
   CheckCircle2,
   Copy,
+  FileUp,
   Pencil,
   Plus,
   Smartphone,
@@ -34,6 +35,7 @@ import {
   LABEL_TIPE_BUTIR,
 } from "@/lib/validations/ujian-bank-soal";
 import { EditorButirSoal, type ModeEditorButir } from "./EditorButirSoal";
+import { ModalImporSoal } from "./ModalImporSoal";
 
 export function WorkspacePaketSoal({
   detailAwal,
@@ -67,6 +69,8 @@ export function WorkspacePaketSoal({
 
   const [memproses, setMemproses] = useState(false);
   const [galat, setGalat] = useState<string | null>(null);
+  const [modalImporTerbuka, setModalImporTerbuka] = useState(false);
+  const [pesanSukses, setPesanSukses] = useState<string | null>(null);
 
   async function segarkanDetail() {
     const res = await fetch(
@@ -218,6 +222,19 @@ export function WorkspacePaketSoal({
           <button
             type="button"
             disabled={modeBacaSaja || memproses}
+            onClick={() => {
+              setPesanSukses(null);
+              setModalImporTerbuka(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+          >
+            <FileUp className="h-3.5 w-3.5 text-primary" />
+            <span>Impor Word / Tempel Massal</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={modeBacaSaja || memproses}
             onClick={() => setModeEditor({ jenis: "tambah" })}
             className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
           >
@@ -226,6 +243,22 @@ export function WorkspacePaketSoal({
           </button>
         </div>
       </div>
+
+      {pesanSukses ? (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/10 px-4 py-3 text-xs font-medium text-accent">
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{pesanSukses}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setPesanSukses(null)}
+            className="underline hover:no-underline"
+          >
+            Tutup
+          </button>
+        </div>
+      ) : null}
 
       {galat ? (
         <div
@@ -313,9 +346,23 @@ export function WorkspacePaketSoal({
             Paket Soal Masih Kosong
           </h2>
           <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-            Klik &ldquo;Tambah Butir Soal&rdquo; untuk mulai membuat soal
-            Pilihan Ganda, Isian Angka eksakta, Isian Singkat, atau Uraian.
+            Klik &ldquo;Tambah Butir Soal&rdquo; atau impor langsung puluhan
+            soal sekaligus dari Microsoft Word.
           </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              disabled={modeBacaSaja || memproses}
+              onClick={() => {
+                setPesanSukses(null);
+                setModalImporTerbuka(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              <FileUp className="h-3.5 w-3.5 text-primary" />
+              <span>Impor Word / Tempel Massal</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
@@ -669,6 +716,19 @@ export function WorkspacePaketSoal({
           </div>
         </DialogContent>
       </Dialog>
+      <ModalImporSoal
+        open={modalImporTerbuka}
+        onOpenChange={setModalImporTerbuka}
+        idPaket={paket.idPaket}
+        jumlahButirSaatIni={butir.length}
+        onBerhasil={async (jumlah) => {
+          setModalImporTerbuka(false);
+          setPesanSukses(
+            `Berhasil mengimpor ${jumlah} butir soal ke paket ini.`,
+          );
+          await segarkanDetail();
+        }}
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   BankSoalError,
   bacaGambarUjianGuru,
   buatButirUjian,
+  buatButirUjianMassal,
   buatPaketUjian,
   daftarMapelGuru,
   daftarPaketUjianGuru,
@@ -264,5 +265,114 @@ describe("Service Bank Soal Guru", () => {
     expect(dibacaG1?.mimeType).toBe("image/png");
     const dibacaG2 = await bacaGambarUjianGuru(client, "G-2", g1.idGambar);
     expect(dibacaG2).toBeNull();
+  });
+
+  test("buatButirUjianMassal menyimpan batch campuran, melanjutkan urutan, dan menjaga batas/isolasi", async () => {
+    const { idPaket } = await buatPaketUjian(client, "G-1", {
+      idMapel: "M-MTK",
+      judul: "Paket Impor Massal",
+      tingkat: 7,
+    });
+
+    // Buat 1 butir awal agar urutan impor dimulai dari 2
+    await buatButirUjian(client, "G-1", idPaket, {
+      tipe: "pg",
+      pertanyaanTeks: "Soal awal nomor 1",
+      bobotPoin: 1,
+      opsi: [
+        { kunci: "A", teks: "1" },
+        { kunci: "B", teks: "2" },
+        { kunci: "C", teks: "3" },
+        { kunci: "D", teks: "4" },
+      ],
+      kunci: { jawaban: "A" },
+    });
+
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00,
+    ]);
+    const dataUrl = `data:image/png;base64,${pngBytes.toString("base64")}`;
+    const g1Img = await simpanGambarUjian(client, "G-1", dataUrl);
+    const g2Img = await simpanGambarUjian(client, "G-2", dataUrl);
+
+    const hasil = await buatButirUjianMassal(client, "G-1", idPaket, [
+      {
+        tipe: "pg",
+        pertanyaanTeks: "Soal impor PG",
+        idGambarSoal: g1Img.idGambar,
+        bobotPoin: 2,
+        opsi: [
+          { kunci: "A", teks: "Satu" },
+          { kunci: "B", teks: "Dua" },
+          { kunci: "C", teks: "Tiga" },
+          { kunci: "D", teks: "Empat" },
+        ],
+        kunci: { jawaban: "B" },
+      },
+      {
+        tipe: "isian_angka",
+        pertanyaanTeks: "Soal impor angka",
+        bobotPoin: 3,
+        kunci: { nilai: 42, toleransi: 0, izinkanPecahan: false },
+      },
+      {
+        tipe: "uraian",
+        pertanyaanTeks: "Soal impor uraian",
+        bobotPoin: 5,
+        izinkanFotoJawaban: false,
+        kunci: { pedomanPenskoran: "Langkah jelas" },
+      },
+    ]);
+
+    expect(hasil.jumlahTersimpan).toBe(3);
+    expect(hasil.idButirList).toHaveLength(3);
+
+    const detail = await ambilDetailPaketGuru(client, "G-1", idPaket);
+    expect(detail.butir.map((b) => b.urutan)).toEqual([1, 2, 3, 4]);
+    expect(detail.butir[1]?.idGambarSoal).toBe(g1Img.idGambar);
+    expect(detail.butir[2]?.tipe).toBe("isian_angka");
+    expect(detail.butir[3]?.tipe).toBe("uraian");
+
+    // Tolak paket milik guru lain
+    await expect(
+      buatButirUjianMassal(client, "G-2", idPaket, [
+        {
+          tipe: "uraian",
+          pertanyaanTeks: "Pembajakan",
+          bobotPoin: 1,
+          izinkanFotoJawaban: false,
+          kunci: { pedomanPenskoran: "" },
+        },
+      ]),
+    ).rejects.toThrow(BankSoalError);
+
+    // Tolak gambar milik guru lain
+    await expect(
+      buatButirUjianMassal(client, "G-1", idPaket, [
+        {
+          tipe: "uraian",
+          pertanyaanTeks: "Pakai gambar orang lain",
+          idGambarSoal: g2Img.idGambar,
+          bobotPoin: 1,
+          izinkanFotoJawaban: false,
+          kunci: { pedomanPenskoran: "" },
+        },
+      ]),
+    ).rejects.toThrow("Gambar soal tidak ditemukan");
+
+    // Tolak jika melebihi batas 300 butir per paket (saat ini sudah 4, coba tambah 150 x 2 = 304)
+    const batch150 = Array.from({ length: 150 }, (_, i) => ({
+      tipe: "uraian" as const,
+      pertanyaanTeks: `Batch A-${i + 1}`,
+      bobotPoin: 1,
+      izinkanFotoJawaban: false,
+      kunci: { pedomanPenskoran: "" },
+    }));
+    await buatButirUjianMassal(client, "G-1", idPaket, batch150);
+    await expect(
+      buatButirUjianMassal(client, "G-1", idPaket, batch150),
+    ).rejects.toThrow("melebihi batas maksimal 300");
+
+    await hapusPaketUjian(client, "G-1", idPaket);
   });
 });
