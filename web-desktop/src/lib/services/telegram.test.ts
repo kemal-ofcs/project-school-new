@@ -379,6 +379,40 @@ describe("kejadian pimpinan", () => {
       "buka:t9",
     ]);
   });
+
+  test("kasus BK baru ke grup Pimpinan tanpa membocorkan kronologi", async () => {
+    await aktifkan({ "kirim:bk_kasus_baru": "1" });
+    await client.batch(
+      [
+        `INSERT INTO akademik_tahun_ajaran (id_tahun_ajaran, nama_tahun, semester, tanggal_mulai, tanggal_selesai, is_aktif, created_at, updated_at)
+         VALUES ('ta-bk', '2026/2027', 'Ganjil', '2026-07-01', '2026-12-31', 1, datetime('now'), datetime('now'));`,
+        `INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel)
+         VALUES ('r-bk', 'ta-bk', 7, '7.1');`,
+        `INSERT INTO siswa_data (id_siswa, nis, nama_lengkap, id_rombel, angkatan, status, created_at, updated_at)
+         VALUES ('s-bk', '1001', 'Ahmad Fauzi', 'r-bk', 2026, 'Aktif', datetime('now'), datetime('now'));`,
+        `INSERT INTO bk_kasus (id_kasus, id_siswa, id_tahun_ajaran, kategori, ringkasan, kronologi, status, dibuat_oleh, created_at, updated_at)
+         VALUES ('bk-baru', 's-bk', 'ta-bk', 'kedisiplinan', 'Terlambat upacara', 'RAHASIA-KRONOLOGI-SENSITIF', 'Terbuka', 'bk', datetime('now', '-2 minutes'), datetime('now')),
+                ('bk-lama', 's-bk', 'ta-bk', 'akademik', 'Nilai turun', 'kronologi-lama', 'Terbuka', 'bk', datetime('now', '-2 hours'), datetime('now'));`,
+      ],
+      "write",
+    );
+
+    const hasil = await drainTelegram(client, "uji", { jedaMs: 0 });
+    expect(hasil.terkirim).toBe(1);
+    expect(kiriman[0]?.body.chat_id).toBe("-333");
+    const teksPesan = String(kiriman[0]?.body.text ?? "");
+    expect(teksPesan).toContain("Ahmad Fauzi (7.1)");
+    expect(teksPesan).toContain("Kedisiplinan");
+    expect(teksPesan).toContain("Terlambat upacara");
+    expect(teksPesan).not.toContain("RAHASIA-KRONOLOGI-SENSITIF");
+
+    const id = await client.execute(
+      "SELECT id_notifikasi FROM notifikasi_telegram ORDER BY id_notifikasi;",
+    );
+    expect(id.rows.map((row) => row.id_notifikasi)).toEqual([
+      "bk-kasus:bk-baru",
+    ]);
+  });
 });
 
 describe("konfigurasi Telegram", () => {
@@ -400,6 +434,7 @@ describe("konfigurasi Telegram", () => {
       tutup_buku: false,
       gaji_status: false,
       buka_buku_pimpinan: false,
+      bk_kasus_baru: false,
       kontrak_berakhir: false,
       percobaan_berakhir: false,
       kgb: false,

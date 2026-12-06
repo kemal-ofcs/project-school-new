@@ -170,3 +170,160 @@ export function ringkasHasilPenilaianBanyak(input: {
     pesan: `Tersimpan di ${berhasil} dari ${input.total} rombel. Dilewati/gagal: ${rincian}.`,
   };
 }
+
+/** Pilih tahun ajaran bawaan: utamakan yang `is_aktif === 1`, fallback baris pertama. */
+export function pilihTahunAjaranAwal(
+  tahunAjaranRows: ReadonlyArray<Record<string, unknown>>,
+): string {
+  const aktif = tahunAjaranRows.find((row) => Number(row.is_aktif) === 1);
+  const target = aktif ?? tahunAjaranRows[0];
+  return String(target?.id_tahun_ajaran ?? "").trim();
+}
+
+/** Saring daftar rombel agar hanya menampilkan milik tahun ajaran terpilih. */
+export function filterRombelUntukTahunAjaran(
+  rombelList: ReadonlyArray<Record<string, unknown>>,
+  idTahunAjaran: string,
+): Record<string, unknown>[] {
+  const ta = idTahunAjaran.trim();
+  if (!ta) return [...rombelList];
+  return rombelList.filter(
+    (rom) => String(rom.id_tahun_ajaran ?? "").trim() === ta,
+  );
+}
+
+/**
+ * Saring seluruh rombel yang boleh menjadi sasaran penilaian pada tahun ajaran
+ * tertentu (tidak mengecualikan rombel utama). Untuk `semuaGuru`, semua unit/tingkat
+ * ditampilkan; untuk guru biasa, hanya rombel penugasan mapel tersebut.
+ */
+export function filterRombelSasaranPenilaian(
+  input: Omit<FilterRombelPenilaianInput, "idRombelUtama"> & {
+    idRombelUtama?: string;
+  },
+): Record<string, unknown>[] {
+  return filterRombelTambahanPenilaian({
+    ...input,
+    idRombelUtama: "",
+  });
+}
+
+export interface KelompokKelasRombel {
+  kunci: string;
+  tingkat: string;
+  labelKelas: string;
+  rombel: Record<string, unknown>[];
+}
+
+export interface KelompokUnitRombel {
+  kunci: string;
+  namaUnit: string;
+  kelas: KelompokKelasRombel[];
+  semuaIds: string[];
+}
+
+/**
+ * Kelompokkan rombel secara bertingkat (Unit/Jenjang -> Kelas/Tingkat -> Rombel)
+ * dan saring opsional berdasarkan kata kunci pencarian (nama unit, tingkat, atau nama rombel).
+ */
+export function kelompokkanRombelPerUnitDanKelas(
+  rombelList: ReadonlyArray<Record<string, unknown>>,
+  kataCari = "",
+): KelompokUnitRombel[] {
+  const cari = kataCari.trim().toLowerCase();
+  const tersaring = rombelList.filter((rom) => {
+    const idRombel = String(rom.id_rombel ?? "").trim();
+    if (!idRombel) return false;
+    if (!cari) return true;
+    const namaRombel = String(rom.nama_rombel ?? "").toLowerCase();
+    const tingkat = String(rom.tingkat ?? "")
+      .trim()
+      .toLowerCase();
+    const namaUnit = String(rom.nama_unit ?? "")
+      .trim()
+      .toLowerCase();
+    return (
+      namaRombel.includes(cari) ||
+      tingkat.includes(cari) ||
+      (tingkat ? `kelas ${tingkat}`.includes(cari) : false) ||
+      namaUnit.includes(cari)
+    );
+  });
+
+  if (tersaring.length === 0) return [];
+
+  const adaUnitBernama = tersaring.some(
+    (rom) => String(rom.nama_unit ?? "").trim() !== "",
+  );
+
+  const perUnit = new Map<
+    string,
+    {
+      namaUnit: string;
+      punyaNama: boolean;
+      perKelas: Map<string, Record<string, unknown>[]>;
+    }
+  >();
+
+  for (const rom of tersaring) {
+    const namaUnitAsli = String(rom.nama_unit ?? "").trim();
+    const idUnitAsli = String(rom.id_unit ?? "").trim();
+    const unitKey = adaUnitBernama
+      ? namaUnitAsli
+        ? `unit:${idUnitAsli || namaUnitAsli.toLowerCase()}`
+        : "unit:__tanpa__"
+      : "unit:__semua__";
+    const namaUnit = adaUnitBernama ? namaUnitAsli || "Umum / Tanpa Unit" : "";
+
+    let grupUnit = perUnit.get(unitKey);
+    if (!grupUnit) {
+      grupUnit = {
+        namaUnit,
+        punyaNama: Boolean(namaUnitAsli),
+        perKelas: new Map(),
+      };
+      perUnit.set(unitKey, grupUnit);
+    }
+
+    const tingkat = String(rom.tingkat ?? "").trim();
+    const daftarKelas = grupUnit.perKelas.get(tingkat) ?? [];
+    daftarKelas.push(rom);
+    grupUnit.perKelas.set(tingkat, daftarKelas);
+  }
+
+  return [...perUnit.entries()]
+    .sort(([, a], [, b]) => {
+      if (a.punyaNama !== b.punyaNama) return a.punyaNama ? -1 : 1;
+      return a.namaUnit.localeCompare(b.namaUnit, "id", { numeric: true });
+    })
+    .map(([unitKey, grupUnit]) => {
+      const kelas: KelompokKelasRombel[] = [...grupUnit.perKelas.entries()]
+        .sort(([a], [b]) => a.localeCompare(b, "id", { numeric: true }))
+        .map(([tingkat, daftar]) => {
+          const terurut = [...daftar].sort((a, b) =>
+            String(a.nama_rombel ?? "").localeCompare(
+              String(b.nama_rombel ?? ""),
+              "id",
+              { numeric: true },
+            ),
+          );
+          return {
+            kunci: `${unitKey}::${tingkat}`,
+            tingkat,
+            labelKelas: tingkat ? `Kelas ${tingkat}` : "Tanpa tingkat",
+            rombel: terurut,
+          };
+        });
+
+      const semuaIds = kelas.flatMap((k) =>
+        k.rombel.map((r) => String(r.id_rombel ?? "").trim()).filter(Boolean),
+      );
+
+      return {
+        kunci: unitKey,
+        namaUnit: grupUnit.namaUnit,
+        kelas,
+        semuaIds,
+      };
+    });
+}

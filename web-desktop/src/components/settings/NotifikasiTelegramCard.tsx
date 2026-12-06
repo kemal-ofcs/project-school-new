@@ -62,8 +62,8 @@ export function NotifikasiTelegramCard() {
   const terapkan = useCallback((value: TelegramConfig) => {
     setConfig(value);
     setAktif(value.aktif);
-    setGrup(value.grup);
-    setKirim(value.kirim);
+    setGrup({ ...GRUP_KOSONG, ...value.grup });
+    setKirim({ ...KIRIM_MATI, ...value.kirim });
     setBotToken("");
   }, []);
 

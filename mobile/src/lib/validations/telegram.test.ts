@@ -9,6 +9,7 @@ import {
   grupDariUpdates,
   normalisasiChatId,
   permintaanKirim,
+  pesanBkKasusBaru,
   pesanBukaBuku,
   pesanGajiStatus,
   pesanKasbonBaru,
@@ -21,6 +22,7 @@ import {
   samarkanToken,
   TELEGRAM_BIDANG,
   TELEGRAM_KEJADIAN,
+  TELEGRAM_SQL_BK_KASUS_BARU,
   tokenBotValid,
 } from "./telegram";
 import vektor from "./telegram.vektor.json";
@@ -385,6 +387,7 @@ describe("aturan murni Telegram", () => {
   test("pemetaan kejadian", () => {
     expect(BIDANG_KEJADIAN.gaji_status).toBe("pimpinan");
     expect(BIDANG_KEJADIAN.buka_buku_pimpinan).toBe("pimpinan");
+    expect(BIDANG_KEJADIAN.bk_kasus_baru).toBe("pimpinan");
     expect(BIDANG_KEJADIAN.pembayaran_harian).toBe("keuangan");
     expect(BIDANG_KEJADIAN.kasbon_baru).toBe("keuangan");
     expect(BIDANG_KEJADIAN.tutup_buku).toBe("keuangan");
@@ -397,11 +400,42 @@ describe("aturan murni Telegram", () => {
       "pimpinan",
       "kepegawaian",
     ]);
-    expect(TELEGRAM_KEJADIAN).toHaveLength(17);
-    expect(TELEGRAM_KEJADIAN.slice(8)).toEqual([...KEJADIAN_PENGINGAT]);
+    expect(TELEGRAM_KEJADIAN).toHaveLength(18);
+    expect(TELEGRAM_KEJADIAN.slice(9)).toEqual([...KEJADIAN_PENGINGAT]);
     for (const kejadian of KEJADIAN_PENGINGAT) {
       expect(BIDANG_KEJADIAN[kejadian]).toBe("kepegawaian");
     }
+  });
+
+  // Vektor yang sama diuji di `desktop/telegram.rs` (`pesan_bk_kasus_baru_kembar`).
+  test("pesanBkKasusBaru (vektor kembar tanpa kronologi)", () => {
+    expect(TELEGRAM_SQL_BK_KASUS_BARU.toLowerCase()).not.toContain("kronologi");
+    expect(
+      pesanBkKasusBaru({
+        kategori: "kedisiplinan",
+        namaSiswa: "Ahmad Fauzi",
+        namaRombel: "7.1",
+        ringkasan: "Terlambat 3 kali berturut-turut",
+        status: "Terbuka",
+        oleh: "Guru BK",
+      }),
+    ).toBe(
+      "🛡️ Kasus BK baru (Kedisiplinan)\nSiswa: Ahmad Fauzi (7.1)\nRingkasan: Terlambat 3 kali berturut-turut\nStatus: Terbuka · Dicatat oleh: Guru BK\nBuka menu Bimbingan Konseling di aplikasi untuk rincian lengkap.",
+    );
+
+    const panjang = "x".repeat(210);
+    expect(
+      pesanBkKasusBaru({
+        kategori: "sosial",
+        namaSiswa: "Siti Aminah",
+        namaRombel: "",
+        ringkasan: panjang,
+        status: "Dalam Bimbingan",
+        oleh: "",
+      }),
+    ).toBe(
+      `🛡️ Kasus BK baru (Sosial)\nSiswa: Siti Aminah\nRingkasan: ${"x".repeat(199)}…\nStatus: Dalam Bimbingan · Dicatat oleh: -\nBuka menu Bimbingan Konseling di aplikasi untuk rincian lengkap.`,
+    );
   });
 });
 

@@ -12,18 +12,21 @@ Panduan ringkas agen AI untuk repo **Manajemen Sekolah** (offline-first 2-tier: 
 ## Perintah Utama
 
 ```bash
+bunx biome format --write .  # wajib: format seluruh repo sebelum lint/cek
 bun run sync:mobile       # salin kode bersama web-desktop -> mobile
 bun run audit:schema      # validasi DDL 4 lapisan di SQLite nyata
 bun run audit:contract    # route kanonik, snapshot, permission, command Tauri
 bun run check:quick       # audit + lint + typecheck + test JS kedua workspace
-bun run check             # check:quick + cargo test kedua workspace (sekali di akhir)
+bun run check             # check:quick + cargo test kedua workspace (hanya jika diminta user)
+cargo test --manifest-path web-desktop/src-tauri/Cargo.toml --lib <modul>  # tes Rust terarah
 ```
 
 ## Disiplin Hemat Konteks & Anti Baca 2x
 
 - **Jangan membaca utuh berkas >100 KB** (`turso.rs`, `inventory.rs`, `commands.rs`, `sync.rs`, `operational.rs`, `administration.rs`, `scanner.rs`, `db-migrations.ts`, `references/14-*.md`, dll.) — pakai `git grep` lalu `read_file` potongan baris (<=150 baris per blok). Jika perlu melacak banyak berkas besar sekaligus, delegasikan pencarian baris ke subagent `research`.
 - **Anti baca 2x:** Baca blok yang akan disunting utuh sekali (tanpa terpotong), jangan membaca ulang baris yang sudah dibaca, dan jangan menyunting pakai CLI (`sed`) lalu `edit_file`.
-- **Jangan menjalankan `bun run check` / `cargo test` penuh di tengah penulisan** — jalankan tes spesifik berkas/modul saja, dan verifikasi penuh sekali di akhir (atau via skill `jalankan-check`).
+- **Tes terarah (jangan jalankan semua tes):** Jangan menjalankan `cargo test` atau `bun run check` penuh kecuali diminta eksplisit oleh user. Jalankan hanya tes fitur, bug, atau modul yang baru ditambahkan/diubah (`bun test <file>.test.ts` dan `cargo test --manifest-path web-desktop/src-tauri/Cargo.toml --lib <modul>`).
+- **Wajib format Biome:** Selalu jalankan `bunx biome format --write .` dari root setelah selesai menyunting kode (lalu `bun run sync:mobile` ulang bila ada berkas bersama yang terformat) sebelum cek akhir.
 - **Jangan menjalankan `graphify`** (nonaktif karena sering error/hang).
 
 ## Invarian Keras (Dilarang Dilanggar)

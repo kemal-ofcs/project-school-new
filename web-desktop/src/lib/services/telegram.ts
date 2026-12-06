@@ -15,6 +15,7 @@ import {
   type BidangTelegram,
   galatTelegram,
   grupDariUpdates,
+  idBkKasusBaru,
   idGajiStatus,
   idKasbonBaru,
   idPengajuanBaru,
@@ -33,6 +34,7 @@ import {
   LABEL_BIDANG,
   normalisasiChatId,
   permintaanKirim,
+  pesanBkKasusBaru,
   pesanBukaBuku,
   pesanGajiStatus,
   pesanKasbonBaru,
@@ -48,6 +50,7 @@ import {
   TELEGRAM_INSERT_ANTREAN_SQL,
   TELEGRAM_KEJADIAN,
   TELEGRAM_RIWAYAT,
+  TELEGRAM_SQL_BK_KASUS_BARU,
   TELEGRAM_SQL_BUKA_BUKU,
   TELEGRAM_SQL_GAJI_STATUS,
   TELEGRAM_SQL_JAM_WIB,
@@ -99,6 +102,7 @@ export const telegramDraftSchema = z
         tutup_buku: z.boolean(),
         gaji_status: z.boolean(),
         buka_buku_pimpinan: z.boolean(),
+        bk_kasus_baru: z.boolean(),
         kontrak_berakhir: z.boolean(),
         percobaan_berakhir: z.boolean(),
         kgb: z.boolean(),
@@ -458,6 +462,27 @@ async function catatKejadian(client: Client, pengaturan: Pengaturan) {
       if (isi !== null) {
         await antrekan(client, idGajiStatus(teks(row.id)), "gaji_status", isi);
       }
+    }
+  }
+  if (pengaturan.siap("bk_kasus_baru")) {
+    const hasil = await client.execute({
+      sql: TELEGRAM_SQL_BK_KASUS_BARU,
+      args: [sejak],
+    });
+    for (const row of hasil.rows) {
+      await antrekan(
+        client,
+        idBkKasusBaru(teks(row.id_kasus)),
+        "bk_kasus_baru",
+        pesanBkKasusBaru({
+          kategori: teks(row.kategori),
+          namaSiswa: teks(row.nama_siswa),
+          namaRombel: teks(row.nama_rombel),
+          ringkasan: teks(row.ringkasan),
+          status: teks(row.status),
+          oleh: teks(row.oleh),
+        }),
+      );
     }
   }
   await catatHarian(client, pengaturan);

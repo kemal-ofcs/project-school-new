@@ -79,9 +79,9 @@ Kerjakan dengan urutan ini — urutan ini meminimalkan kerja ulang:
 ### Fase D — Sinkronisasi dan verifikasi
 
 19. Jalankan dari `mobile/`: `bun run scripts/sync-rust-modules.ts` dan `bun run scripts/sync-frontend-lib.ts`. Ulangi setiap kali berkas kanonik berubah lagi (termasuk setelah formatter).
-20. Format hanya berkas yang Anda buat/ubah: `bunx biome format --write <berkas>` dan `rustfmt --edition 2021 <berkas-baru>.rs` (jangan memformat ulang berkas Rust besar yang sudah ada — diff-nya akan meledak).
-21. Jalankan `bun run check:quick` dari root **sekali**, setelah semua ditulis. Perbaiki penyebabnya, bukan auditnya.
-22. Jalankan `bun run check` (termasuk cargo test di kedua workspace, ±10 menit) di latar belakang. Bila user sebelumnya berkata "cargo nanti saja", lewati langkah ini dan katakan dengan jelas di laporan bahwa tes Rust belum dijalankan.
+20. Jalankan `bunx biome format --write .` dari root untuk merapikan format TS/TSX/JSON (lalu ulangi `bun run sync:mobile` bila ada berkas bersama di `web-desktop/src/` yang berubah) dan `rustfmt --edition 2021 <berkas-baru>.rs` bila ada berkas Rust baru.
+21. Jalankan tes terarah HANYA untuk fitur, bug, atau modul yang baru ditambahkan/diubah (`bun test <file>.test.ts`, `tsc --noEmit`, audit terkait, dan `cargo test --manifest-path web-desktop/src-tauri/Cargo.toml --lib <modul>` bila menyentuh Rust).
+22. Jangan menjalankan `bun run check` atau `cargo test` penuh secara otomatis karena sangat lama — jalankan hanya jika user memintanya secara eksplisit. Bila tidak dijalankan, sebutkan dengan jelas di laporan tes mana saja yang dijalankan.
 23. Jangan commit. User yang memutuskan kapan dan bagaimana commit.
 24. Laporkan memakai template "Laporan selesai".
 

@@ -10,8 +10,8 @@ import {
   useState,
 } from "react";
 import { AppShell } from "@/components/AppShell";
-import { PilihRombelBanyak } from "@/components/akademik/PilihRombelBanyak";
 import { PengaturanNilai } from "@/components/nilai/PengaturanNilai";
+import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import { RekapNilai } from "@/components/nilai/RekapNilai";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Modal } from "@/components/ui/Modal";
@@ -41,9 +41,11 @@ import {
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { idJenisEfektif } from "@/lib/validations/nilai-akhir";
 import {
-  filterRombelTambahanPenilaian,
+  filterRombelSasaranPenilaian,
+  filterRombelUntukTahunAjaran,
   type GagalRombelPenilaian,
   hitungKuotaBobotJenis,
+  pilihTahunAjaranAwal,
   ringkasHasilPenilaianBanyak,
   saranBobotAwal,
   susunSasaranRombelPenilaian,
@@ -77,7 +79,6 @@ export default function NilaiPage() {
   const [memuat, setMemuat] = useState(false);
 
   const [tahunAjaran, setTahunAjaran] = useState<Opsi[]>([]);
-  const [rombel, setRombel] = useState<Opsi[]>([]);
   const [rombelRows, setRombelRows] = useState<Record<string, unknown>[]>([]);
   const [penugasanRows, setPenugasanRows] = useState<Record<string, unknown>[]>(
     [],
@@ -107,18 +108,39 @@ export default function NilaiPage() {
     null,
   );
   const [draft, setDraft] = useState(DRAFT_KOSONG);
-  const [rombelTambahan, setRombelTambahan] = useState<Set<string>>(new Set());
+  const [rombelSasaran, setRombelSasaran] = useState<Set<string>>(new Set());
 
   const bisaSemuaGuru = hasPermission(user, "grades.manage_all");
   const idGuruAkun = (user?.idKaryawan ?? "").trim();
 
-  const kandidatRombelTambahan = useMemo(
+  const rombelAktifRows = useMemo(
+    () => filterRombelUntukTahunAjaran(rombelRows, idTahunAjaran),
+    [rombelRows, idTahunAjaran],
+  );
+
+  const rombel = useMemo<Opsi[]>(
     () =>
-      filterRombelTambahanPenilaian({
+      rombelAktifRows.map((row) => ({
+        id: String(row.id_rombel ?? ""),
+        nama: String(row.nama_rombel ?? ""),
+      })),
+    [rombelAktifRows],
+  );
+
+  useEffect(() => {
+    if (!idRombel) return;
+    const ada = rombelAktifRows.some(
+      (r) => String(r.id_rombel ?? "") === idRombel,
+    );
+    if (!ada) setIdRombel("");
+  }, [idRombel, rombelAktifRows]);
+
+  const kandidatRombelModal = useMemo(
+    () =>
+      filterRombelSasaranPenilaian({
         rombelList: rombelRows,
         assignments: penugasanRows,
         idTahunAjaran,
-        idRombelUtama: idRombel,
         idMapel,
         idGuruAkun,
         semuaGuru: bisaSemuaGuru,
@@ -127,19 +149,22 @@ export default function NilaiPage() {
       rombelRows,
       penugasanRows,
       idTahunAjaran,
-      idRombel,
       idMapel,
       idGuruAkun,
       bisaSemuaGuru,
     ],
   );
 
-  const rombelTambahanAktif = useMemo(() => {
+  const rombelSasaranAktif = useMemo(() => {
     const sah = new Set(
-      kandidatRombelTambahan.map((r) => String(r.id_rombel ?? "")),
+      kandidatRombelModal.map((r) => String(r.id_rombel ?? "")),
     );
-    return [...rombelTambahan].filter((idRom) => sah.has(idRom));
-  }, [kandidatRombelTambahan, rombelTambahan]);
+    const terpilih = [...rombelSasaran].filter((idRom) => sah.has(idRom));
+    return susunSasaranRombelPenilaian(
+      idRombel && terpilih.includes(idRombel) ? idRombel : "",
+      terpilih,
+    );
+  }, [kandidatRombelModal, rombelSasaran, idRombel]);
 
   /**
    * Penjaga klik ganda (aturan 5, ditegakkan `audit:ui-guard`).
@@ -169,9 +194,9 @@ export default function NilaiPage() {
         setTahunAjaran(daftarTa);
         setRombelRows((rb as Record<string, unknown>[]) ?? []);
         setPenugasanRows((penugasan as Record<string, unknown>[]) ?? []);
-        setRombel(petakan(rb as unknown[], "id_rombel", "nama_rombel"));
         setMapel(petakan(mp as unknown[], "id_mapel", "nama_mapel"));
-        if (daftarTa[0]) setIdTahunAjaran(daftarTa[0].id);
+        const taAwal = pilihTahunAjaranAwal(ta as Record<string, unknown>[]);
+        if (taAwal) setIdTahunAjaran(taAwal);
       })
       .catch((error) => {
         // Kegagalan muat daftar akademik ditampilkan karena halaman tidak bisa dipakai tanpanya.
@@ -263,7 +288,13 @@ export default function NilaiPage() {
     void muatPenilaian();
   }, [muatPenilaian]);
 
-  const modalRombelId = editPenilaian ? editPenilaian.id_rombel : idRombel;
+  const rombelAcuanKuota =
+    idRombel && rombelSasaranAktif.includes(idRombel)
+      ? idRombel
+      : (rombelSasaranAktif[0] ?? "");
+  const modalRombelId = editPenilaian
+    ? editPenilaian.id_rombel
+    : rombelAcuanKuota;
   const modalMapelId = editPenilaian ? editPenilaian.id_mapel : idMapel;
 
   useEffect(() => {
@@ -273,7 +304,7 @@ export default function NilaiPage() {
     }
     const perluMuatUlang =
       Boolean(editPenilaian && editPenilaian.id_mapel !== idMapel) ||
-      (!editPenilaian && rombelTambahanAktif.length > 0);
+      !editPenilaian;
     if (!perluMuatUlang) {
       setPenilaianSemuaRombel([]);
       return;
@@ -302,7 +333,6 @@ export default function NilaiPage() {
     modalMapelId,
     idMapel,
     editPenilaian,
-    rombelTambahanAktif.length,
   ]);
 
   async function bukaDetail(idPenilaian: string) {
@@ -373,30 +403,45 @@ export default function NilaiPage() {
       "")
     : "";
 
+  const modeSatuRombelBaru = !editPenilaian && rombelSasaranAktif.length === 1;
+
   const maksBobotModal =
     editPenilaian &&
     draft.id_jenis === jenisLamaEdit &&
     kuotaModalUtama.terpakaiLain + editPenilaian.bobot > 100
       ? Math.max(kuotaModalUtama.sisa, editPenilaian.bobot)
-      : kuotaModalUtama.sisa;
+      : editPenilaian || modeSatuRombelBaru
+        ? kuotaModalUtama.sisa
+        : 100;
+
+  const sisaKuotaPerRombel = useMemo(() => {
+    const map = new Map<string, number>();
+    if (editPenilaian || !draft.id_jenis) return map;
+    for (const rom of kandidatRombelModal) {
+      const targetId = String(rom.id_rombel ?? "").trim();
+      if (!targetId) continue;
+      const k = hitungKuotaBobotJenis(sumberKuotaModal, {
+        idRombel: targetId,
+        idJenis: draft.id_jenis,
+      });
+      map.set(targetId, k.sisa);
+    }
+    return map;
+  }, [editPenilaian, kandidatRombelModal, sumberKuotaModal, draft.id_jenis]);
 
   const rombelTambahanKurangKuota = useMemo(() => {
-    if (editPenilaian || rombelTambahanAktif.length === 0) return [];
-    return rombelTambahanAktif
+    if (editPenilaian || rombelSasaranAktif.length === 0) return [];
+    return rombelSasaranAktif
       .map((targetId) => {
-        const k = hitungKuotaBobotJenis(sumberKuotaModal, {
-          idRombel: targetId,
-          idJenis: draft.id_jenis,
-        });
+        const sisa = sisaKuotaPerRombel.get(targetId) ?? 100;
         const nama = rombel.find((r) => r.id === targetId)?.nama ?? targetId;
-        return { id: targetId, nama, sisa: k.sisa };
+        return { id: targetId, nama, sisa };
       })
       .filter((item) => item.sisa < draft.bobot);
   }, [
     editPenilaian,
-    rombelTambahanAktif,
-    sumberKuotaModal,
-    draft.id_jenis,
+    rombelSasaranAktif,
+    sisaKuotaPerRombel,
     draft.bobot,
     rombel,
   ]);
@@ -434,17 +479,19 @@ export default function NilaiPage() {
         ? draft.id_jenis
         : (aktif.find((j) => j.id_jenis === "jns-uh") ?? aktif[0])?.id_jenis) ??
       "";
-    const kuotaAwal = hitungKuotaBobotJenis(penilaianKuota, {
-      idRombel,
-      idJenis: idJenisAwal,
-    });
+    const kuotaAwal = idRombel
+      ? hitungKuotaBobotJenis(penilaianKuota, {
+          idRombel,
+          idJenis: idJenisAwal,
+        })
+      : null;
     setEditPenilaian(null);
-    setRombelTambahan(new Set());
+    setRombelSasaran(idRombel ? new Set([idRombel]) : new Set());
     setDraft({
       ...DRAFT_KOSONG,
       tanggal: formatTanggalOperasional(Date.now()),
       id_jenis: idJenisAwal,
-      bobot: saranBobotAwal(kuotaAwal.sisa),
+      bobot: kuotaAwal ? saranBobotAwal(kuotaAwal.sisa) : 100,
     });
     setModalBaru(true);
   }
@@ -453,7 +500,7 @@ export default function NilaiPage() {
     const idJenisItem =
       item.id_jenis ?? idJenisEfektif(null, item.jenis) ?? draft.id_jenis;
     setEditPenilaian(item);
-    setRombelTambahan(new Set());
+    setRombelSasaran(new Set());
     setDraft({
       id_jenis: idJenisItem,
       nama_penilaian: item.nama_penilaian,
@@ -500,9 +547,13 @@ export default function NilaiPage() {
       }
 
       const sasaran = susunSasaranRombelPenilaian(
-        idRombel,
-        rombelTambahanAktif,
+        idRombel && rombelSasaranAktif.includes(idRombel) ? idRombel : "",
+        rombelSasaranAktif,
       );
+      if (sasaran.length === 0) {
+        setGalat("Pilih minimal satu rombel sasaran.");
+        return;
+      }
       const gagal: GagalRombelPenilaian[] = [];
       for (const targetRombel of sasaran) {
         try {
@@ -545,7 +596,7 @@ export default function NilaiPage() {
         setKabar(ringkas.pesan);
       }
       setModalBaru(false);
-      setRombelTambahan(new Set());
+      setRombelSasaran(new Set());
       setDraft((d) => ({ ...DRAFT_KOSONG, id_jenis: d.id_jenis }));
       await muatPenilaian();
     } catch (error) {
@@ -626,7 +677,7 @@ export default function NilaiPage() {
       <div className="space-y-6">
         <PageHeader
           actions={
-            tab === "penilaian" && bolehKelola && idRombel && idMapel ? (
+            tab === "penilaian" && bolehKelola && idTahunAjaran && idMapel ? (
               <button
                 className="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950 text-sm"
                 onClick={bukaModalBaru}
@@ -1041,25 +1092,47 @@ export default function NilaiPage() {
         onClose={() => {
           setModalBaru(false);
           setEditPenilaian(null);
-          setRombelTambahan(new Set());
+          setRombelSasaran(new Set());
         }}
         title={editPenilaian ? "Ubah Penilaian" : "Penilaian Baru"}
       >
         <form className="space-y-3 text-sm" onSubmit={buatPenilaian}>
           <div className="rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">
-            {editPenilaian ? "Rombel:" : "Rombel utama:"}{" "}
-            <strong className="text-white">
-              {editPenilaian
-                ? editPenilaian.nama_rombel
-                : (rombel.find((r) => r.id === idRombel)?.nama ?? "-")}
-            </strong>{" "}
-            · Mapel:{" "}
+            {editPenilaian ? (
+              <>
+                Rombel:{" "}
+                <strong className="text-white">
+                  {editPenilaian.nama_rombel}
+                </strong>{" "}
+                ·{" "}
+              </>
+            ) : null}
+            Mapel:{" "}
             <strong className="text-white">
               {editPenilaian
                 ? editPenilaian.nama_mapel
                 : (mapel.find((m) => m.id === idMapel)?.nama ?? "-")}
             </strong>
+            {!editPenilaian ? (
+              <>
+                {" "}
+                · Sasaran:{" "}
+                <strong className="text-white">
+                  {rombelSasaranAktif.length} rombel
+                </strong>
+              </>
+            ) : null}
           </div>
+          {!editPenilaian ? (
+            <PilihKelasRombelDropdown
+              bobotDiminta={draft.bobot}
+              id={`${id}-sasaran-rombel`}
+              onChange={setRombelSasaran}
+              rombelList={kandidatRombelModal}
+              sisaKuotaPerRombel={sisaKuotaPerRombel}
+              terpilih={rombelSasaran}
+            />
+          ) : null}
           <div>
             <label
               className="block text-slate-400 text-xs"
@@ -1092,7 +1165,7 @@ export default function NilaiPage() {
                 id={`${id}-jenis`}
                 onChange={(e) => {
                   const nextJenis = e.target.value;
-                  if (editPenilaian) {
+                  if (editPenilaian || !modeSatuRombelBaru) {
                     setDraft((d) => ({ ...d, id_jenis: nextJenis }));
                   } else {
                     const kuotaBaru = hitungKuotaBobotJenis(sumberKuotaModal, {
@@ -1151,7 +1224,14 @@ export default function NilaiPage() {
               Number.isInteger(draft.bobot) &&
               draft.bobot >= 1 &&
               draft.bobot <= maksBobotModal;
-            const penuhDanBaru = !editPenilaian && kuotaModalUtama.sisa === 0;
+            const tampilKuotaTunggal =
+              Boolean(editPenilaian) || modeSatuRombelBaru;
+            const penuhDanBaru =
+              modeSatuRombelBaru && kuotaModalUtama.sisa === 0;
+            const semuaKurangKuota =
+              !editPenilaian &&
+              rombelSasaranAktif.length > 0 &&
+              rombelTambahanKurangKuota.length >= rombelSasaranAktif.length;
             return (
               <>
                 <div className="grid grid-cols-2 gap-3">
@@ -1163,15 +1243,17 @@ export default function NilaiPage() {
                       >
                         Bobot (%)
                       </label>
-                      <span
-                        className={`text-[11px] font-medium ${
-                          kuotaModalUtama.sisa === 0
-                            ? "text-amber-300"
-                            : "text-emerald-300"
-                        }`}
-                      >
-                        Sisa {kuotaModalUtama.sisa}%
-                      </span>
+                      {tampilKuotaTunggal ? (
+                        <span
+                          className={`text-[11px] font-medium ${
+                            kuotaModalUtama.sisa === 0
+                              ? "text-amber-300"
+                              : "text-emerald-300"
+                          }`}
+                        >
+                          Sisa {kuotaModalUtama.sisa}%
+                        </span>
+                      ) : null}
                     </div>
                     <div className="mt-1 flex items-center gap-1.5">
                       <input
@@ -1189,7 +1271,8 @@ export default function NilaiPage() {
                         type="number"
                         value={draft.bobot || ""}
                       />
-                      {kuotaModalUtama.sisa > 0 &&
+                      {tampilKuotaTunggal &&
+                      kuotaModalUtama.sisa > 0 &&
                       draft.bobot !== kuotaModalUtama.sisa ? (
                         <button
                           className="shrink-0 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-xs font-medium text-sky-200 hover:bg-sky-500/25"
@@ -1235,72 +1318,58 @@ export default function NilaiPage() {
                     <strong>100%</strong>. Ubah bobot penilaian lain terlebih
                     dahulu atau pilih jenis penilaian lain.
                   </p>
-                ) : draft.bobot > maksBobotModal ? (
+                ) : semuaKurangKuota ? (
+                  <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                    Semua rombel terpilih tidak memiliki sisa kuota{" "}
+                    <strong>{namaJenisAktif}</strong> yang cukup ({draft.bobot}
+                    %). Kecilkan bobot atau pilih jenis lain.
+                  </p>
+                ) : tampilKuotaTunggal && draft.bobot > maksBobotModal ? (
                   <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
                     Bobot {draft.bobot}% melebihi sisa kuota (
                     {kuotaModalUtama.sisa}%). Terpakai penilaian lain:{" "}
                     {kuotaModalUtama.terpakaiLain}%.
                   </p>
                 ) : bobotValid ? (
-                  <p className="text-xs text-slate-400">
-                    Nilai maksimal ({draft.nilai_maks}) menyumbang maks{" "}
-                    <strong className="text-slate-200">{draft.bobot}</strong>{" "}
-                    poin ke kolom {namaJenisAktif} (terpakai:{" "}
-                    {kuotaModalUtama.terpakaiLain + draft.bobot}% dari 100%,
-                    sisa{" "}
-                    {Math.max(
-                      0,
-                      100 - kuotaModalUtama.terpakaiLain - draft.bobot,
-                    )}
-                    %).
-                  </p>
+                  tampilKuotaTunggal ? (
+                    <p className="text-xs text-slate-400">
+                      Nilai maksimal ({draft.nilai_maks}) menyumbang maks{" "}
+                      <strong className="text-slate-200">{draft.bobot}</strong>{" "}
+                      poin ke kolom {namaJenisAktif} (terpakai:{" "}
+                      {kuotaModalUtama.terpakaiLain + draft.bobot}% dari 100%,
+                      sisa{" "}
+                      {Math.max(
+                        0,
+                        100 - kuotaModalUtama.terpakaiLain - draft.bobot,
+                      )}
+                      %).
+                    </p>
+                  ) : (
+                    <p className="text-xs text-slate-400">
+                      Bobot {draft.bobot}% untuk {namaJenisAktif} akan
+                      diterapkan ke setiap rombel terpilih yang sisa kuotanya
+                      mencukupi.
+                    </p>
+                  )
                 ) : (
                   <p className="text-xs text-amber-300">
                     Masukkan bobot bulat 1% sampai {maksBobotModal}%.
                   </p>
                 )}
+                {!editPenilaian &&
+                !semuaKurangKuota &&
+                rombelTambahanKurangKuota.length > 0 ? (
+                  <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                    Kuota tidak cukup (akan dilewati):{" "}
+                    {rombelTambahanKurangKuota
+                      .map((item) => `${item.nama} (sisa ${item.sisa}%)`)
+                      .join(", ")}
+                    .
+                  </p>
+                ) : null}
               </>
             );
           })()}
-          {!editPenilaian ? (
-            <div className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-300">
-                  Terapkan juga ke rombel lain (opsional)
-                </span>
-                {rombelTambahanAktif.length > 0 ? (
-                  <span className="rounded-md bg-sky-500/20 px-2 py-0.5 text-[11px] font-medium text-sky-300">
-                    +{rombelTambahanAktif.length} rombel
-                  </span>
-                ) : null}
-              </div>
-              {kandidatRombelTambahan.length > 0 ? (
-                <div className="mt-2 max-h-40 overflow-y-auto pr-1">
-                  <PilihRombelBanyak
-                    kecuali={idRombel}
-                    onChange={setRombelTambahan}
-                    rombelList={kandidatRombelTambahan}
-                    terpilih={rombelTambahan}
-                  />
-                </div>
-              ) : (
-                <p className="mt-1.5 text-xs text-slate-400">
-                  {bisaSemuaGuru
-                    ? "Tidak ada rombel lain pada tahun ajaran ini."
-                    : "Tidak ada rombel lain pada penugasan Anda untuk mapel ini."}
-                </p>
-              )}
-              {rombelTambahanKurangKuota.length > 0 ? (
-                <p className="mt-2 text-xs text-amber-300">
-                  Kuota tidak cukup (akan dilewati):{" "}
-                  {rombelTambahanKurangKuota
-                    .map((item) => `${item.nama} (sisa ${item.sisa}%)`)
-                    .join(", ")}
-                  .
-                </p>
-              ) : null}
-            </div>
-          ) : null}
           <p className="text-slate-400 text-xs leading-relaxed">
             KKTP diambil dari mata pelajaran dan dibekukan saat penilaian
             dibuat, sehingga perubahan KKTP di kemudian hari tidak mengubah
@@ -1309,17 +1378,21 @@ export default function NilaiPage() {
           <button
             className="w-full rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50"
             disabled={
+              (!editPenilaian && rombelSasaranAktif.length === 0) ||
               !Number.isInteger(draft.bobot) ||
               draft.bobot < 1 ||
               draft.bobot > maksBobotModal ||
-              (!editPenilaian && kuotaModalUtama.sisa === 0)
+              (modeSatuRombelBaru && kuotaModalUtama.sisa === 0) ||
+              (!editPenilaian &&
+                rombelSasaranAktif.length > 0 &&
+                rombelTambahanKurangKuota.length >= rombelSasaranAktif.length)
             }
             type="submit"
           >
             {editPenilaian
               ? "Simpan perubahan"
-              : rombelTambahanAktif.length > 0
-                ? `Buat penilaian (${1 + rombelTambahanAktif.length} rombel)`
+              : rombelSasaranAktif.length > 1
+                ? `Buat penilaian (${rombelSasaranAktif.length} rombel)`
                 : "Buat penilaian"}
           </button>
         </form>

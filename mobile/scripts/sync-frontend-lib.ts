@@ -127,6 +127,7 @@ const filesToCopy = [
   "components/nilai/RekapNilai.tsx",
   // Ekspor format e-Rapor (N3).
   "components/nilai/EksporErapor.tsx",
+  "components/nilai/PilihKelasRombelDropdown.tsx",
   "components/nilai/rekapPdf.ts",
   // UI Buku Kunjungan UKS, termasuk pemberitahuan offline dan "sinkronisasi
   // terakhir"; bergantung pada `Modal` dan gaya inventaris yang ikut tersalin.

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  filterRombelSasaranPenilaian,
   filterRombelTambahanPenilaian,
+  filterRombelUntukTahunAjaran,
   hitungKuotaBobotJenis,
+  kelompokkanRombelPerUnitDanKelas,
+  pilihTahunAjaranAwal,
   ringkasHasilPenilaianBanyak,
   saranBobotAwal,
   susunSasaranRombelPenilaian,
@@ -158,5 +162,127 @@ describe("susunSasaranRombelPenilaian & ringkasHasilPenilaianBanyak", () => {
     expect(saranBobotAwal(80)).toBe(20);
     expect(saranBobotAwal(15)).toBe(15);
     expect(saranBobotAwal(0)).toBe(0);
+  });
+});
+
+describe("pilihTahunAjaranAwal & filterRombelUntukTahunAjaran", () => {
+  test("mengutamakan tahun ajaran aktif dan menyaring rombel lintas tahun ajaran", () => {
+    const taRows = [
+      { id_tahun_ajaran: "ta-lama", nama_tahun: "2025/2026", is_aktif: 0 },
+      { id_tahun_ajaran: "ta-aktif", nama_tahun: "2026/2027", is_aktif: 1 },
+    ];
+    expect(pilihTahunAjaranAwal(taRows)).toBe("ta-aktif");
+    expect(
+      pilihTahunAjaranAwal([{ id_tahun_ajaran: "ta-1", is_aktif: 0 }]),
+    ).toBe("ta-1");
+    expect(pilihTahunAjaranAwal([])).toBe("");
+
+    const rombel = [
+      { id_rombel: "r-lama", nama_rombel: "7.1", id_tahun_ajaran: "ta-lama" },
+      { id_rombel: "r-aktif", nama_rombel: "7.1", id_tahun_ajaran: "ta-aktif" },
+    ];
+    expect(
+      filterRombelUntukTahunAjaran(rombel, "ta-aktif").map((r) => r.id_rombel),
+    ).toEqual(["r-aktif"]);
+    expect(filterRombelUntukTahunAjaran(rombel, "")).toHaveLength(2);
+  });
+});
+
+describe("filterRombelSasaranPenilaian & kelompokkanRombelPerUnitDanKelas", () => {
+  const lintasUnit = [
+    {
+      id_rombel: "tk-a",
+      nama_rombel: "TK A",
+      tingkat: 0,
+      id_tahun_ajaran: "ta1",
+      id_unit: "u-tk",
+      nama_unit: "TK",
+    },
+    {
+      id_rombel: "sd-1a",
+      nama_rombel: "1 A",
+      tingkat: 1,
+      id_tahun_ajaran: "ta1",
+      id_unit: "u-sd",
+      nama_unit: "SD",
+    },
+    {
+      id_rombel: "smp-7a",
+      nama_rombel: "7 A",
+      tingkat: 7,
+      id_tahun_ajaran: "ta1",
+      id_unit: "u-smp",
+      nama_unit: "SMP",
+    },
+    {
+      id_rombel: "smp-7b",
+      nama_rombel: "7 B",
+      tingkat: 7,
+      id_tahun_ajaran: "ta1",
+      id_unit: "u-smp",
+      nama_unit: "SMP",
+    },
+  ];
+  const assignments = [
+    {
+      id_guru: "g1",
+      id_mapel: "m1",
+      id_rombel: "smp-7a",
+      id_tahun_ajaran: "ta1",
+    },
+  ];
+
+  test("Admin (semuaGuru) melihat semua unit TK/SD/SMP tanpa mengecualikan rombel utama", () => {
+    const hasil = filterRombelSasaranPenilaian({
+      rombelList: lintasUnit,
+      assignments,
+      idTahunAjaran: "ta1",
+      idMapel: "m1",
+      idGuruAkun: "g1",
+      semuaGuru: true,
+    });
+    expect(hasil.map((r) => r.id_rombel)).toEqual([
+      "tk-a",
+      "sd-1a",
+      "smp-7a",
+      "smp-7b",
+    ]);
+  });
+
+  test("guru biasa hanya melihat rombel penugasannya sendiri", () => {
+    const hasil = filterRombelSasaranPenilaian({
+      rombelList: lintasUnit,
+      assignments,
+      idTahunAjaran: "ta1",
+      idMapel: "m1",
+      idGuruAkun: "g1",
+      semuaGuru: false,
+    });
+    expect(hasil.map((r) => r.id_rombel)).toEqual(["smp-7a"]);
+  });
+
+  test("kelompokkanRombelPerUnitDanKelas mengelompokkan Unit -> Kelas -> Rombel dan mendukung pencarian", () => {
+    const semua = kelompokkanRombelPerUnitDanKelas(lintasUnit);
+    expect(semua.map((u) => u.namaUnit)).toEqual(["SD", "SMP", "TK"]);
+    expect(semua[1]?.kelas[0]?.labelKelas).toBe("Kelas 7");
+    expect(semua[1]?.kelas[0]?.rombel.map((r) => r.nama_rombel)).toEqual([
+      "7 A",
+      "7 B",
+    ]);
+
+    const cariSd = kelompokkanRombelPerUnitDanKelas(lintasUnit, "sd");
+    expect(cariSd).toHaveLength(1);
+    expect(cariSd[0]?.semuaIds).toEqual(["sd-1a"]);
+
+    const tanpaUnit = kelompokkanRombelPerUnitDanKelas([
+      { id_rombel: "r7", nama_rombel: "7.2", tingkat: 7 },
+      { id_rombel: "r7a", nama_rombel: "7.1", tingkat: 7 },
+    ]);
+    expect(tanpaUnit).toHaveLength(1);
+    expect(tanpaUnit[0]?.namaUnit).toBe("");
+    expect(tanpaUnit[0]?.kelas[0]?.rombel.map((r) => r.nama_rombel)).toEqual([
+      "7.1",
+      "7.2",
+    ]);
   });
 });

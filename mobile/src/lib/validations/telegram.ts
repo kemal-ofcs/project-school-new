@@ -38,6 +38,7 @@ export const TELEGRAM_KEJADIAN = [
   "tutup_buku",
   "gaji_status",
   "buka_buku_pimpinan",
+  "bk_kasus_baru",
   ...KEJADIAN_PENGINGAT,
 ] as const;
 export type KejadianTelegram = (typeof TELEGRAM_KEJADIAN)[number];
@@ -55,6 +56,7 @@ export const BIDANG_KEJADIAN: Record<KejadianTelegram, BidangTelegram> = {
   tutup_buku: "keuangan",
   gaji_status: "pimpinan",
   buka_buku_pimpinan: "pimpinan",
+  bk_kasus_baru: "pimpinan",
   kontrak_berakhir: "kepegawaian",
   percobaan_berakhir: "kepegawaian",
   kgb: "kepegawaian",
@@ -82,6 +84,7 @@ export const LABEL_KEJADIAN: Record<KejadianTelegram, string> = {
   tutup_buku: "Tutup buku, saldo berubah sesudah ditutup, dan buka kembali",
   gaji_status: "Status proses gaji (hanya jumlah pegawai dan total)",
   buka_buku_pimpinan: "Buku dibuka kembali",
+  bk_kasus_baru: "Kasus Bimbingan Konseling baru dicatat (tanpa kronologi)",
   kontrak_berakhir: "Kontrak GTT/PTT berakhir (30 dan 7 hari sebelumnya)",
   percobaan_berakhir: "Masa percobaan berakhir (7 hari sebelumnya)",
   kgb: "Jadwal kenaikan gaji berkala (30 hari sebelumnya)",
@@ -232,6 +235,21 @@ WHERE ((a.action = 'CREATE_RUN' AND a.new_status = 'DRAFT')
 ORDER BY datetime(a.created_at), a.id
 LIMIT 50;`;
 
+/** Kasus BK baru dicatat. Kolom `kronologi` sengaja tidak pernah dibaca. */
+export const TELEGRAM_SQL_BK_KASUS_BARU = `SELECT k.id_kasus, k.kategori, k.ringkasan, k.status,
+       COALESCE(s.nama_lengkap, m.nama, k.id_siswa) AS nama_siswa,
+       COALESCE(r.nama_rombel, m.divisi, '') AS nama_rombel,
+       COALESCE(o.nama_operator, k.dibuat_oleh) AS oleh
+FROM bk_kasus k
+LEFT JOIN siswa_data s ON s.id_siswa = k.id_siswa
+LEFT JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
+LEFT JOIN master_data m ON m.id_unik = k.id_siswa
+LEFT JOIN master_operator o ON o.username = k.dibuat_oleh
+WHERE k.created_at >= ? AND k.created_at >= datetime('now', '-7 days')
+  AND NOT EXISTS (SELECT 1 FROM notifikasi_telegram n WHERE n.id_notifikasi = 'bk-kasus:' || k.id_kasus)
+ORDER BY k.created_at, k.id_kasus
+LIMIT 50;`;
+
 export const TELEGRAM_SQL_JAM_WIB =
   "SELECT date('now', '+7 hours') AS tanggal, date('now', '+7 hours', '-1 day') AS kemarin, CAST(strftime('%H', 'now', '+7 hours') AS INTEGER) AS jam;";
 
@@ -260,6 +278,9 @@ export const AWALAN_BUKA = "buka:";
 export const AWALAN_BUKA_PIMPINAN = "buka-pimpinan:";
 export function idGajiStatus(idLog: string) {
   return `gaji:${idLog}`;
+}
+export function idBkKasusBaru(idKasus: string) {
+  return `bk-kasus:${idKasus}`;
 }
 
 /** Cermin `token_bot_valid`: `<id bot>:<rahasia>` dari BotFather. */
@@ -530,6 +551,45 @@ export function pesanGajiStatus(isi: IsiGajiStatus): string | null {
       baris.push(`Catatan: ${potong(catatanBersih, 300)}`);
     }
   }
+  return baris.join("\n");
+}
+
+export interface IsiBkKasusBaru {
+  kategori: string;
+  namaSiswa: string;
+  namaRombel: string;
+  ringkasan: string;
+  status: string;
+  oleh: string;
+}
+
+const LABEL_KATEGORI_BK: Record<string, string> = {
+  kedisiplinan: "Kedisiplinan",
+  akademik: "Akademik",
+  kehadiran: "Kehadiran",
+  sosial: "Sosial",
+};
+
+/**
+ * Cermin `pesan_bk_kasus_baru`. Hanya ringkasan metadata tanpa kronologi
+ * ataupun catatan konseling rahasia.
+ */
+export function pesanBkKasusBaru(isi: IsiBkKasusBaru): string {
+  const kat = isi.kategori.trim().toLowerCase();
+  const labelKategori = LABEL_KATEGORI_BK[kat] ?? atauStrip(isi.kategori);
+  const rombel = isi.namaRombel.trim();
+  const baris = [
+    `🛡️ Kasus BK baru (${labelKategori})`,
+    `Siswa: ${potong(atauStrip(isi.namaSiswa), 120)}${rombel ? ` (${potong(rombel, 60)})` : ""}`,
+  ];
+  const ringkasan = isi.ringkasan.trim();
+  if (ringkasan !== "") {
+    baris.push(`Ringkasan: ${potong(ringkasan, 200)}`);
+  }
+  baris.push(
+    `Status: ${atauStrip(isi.status)} · Dicatat oleh: ${potong(atauStrip(isi.oleh), 80)}`,
+    "Buka menu Bimbingan Konseling di aplikasi untuk rincian lengkap.",
+  );
   return baris.join("\n");
 }
 

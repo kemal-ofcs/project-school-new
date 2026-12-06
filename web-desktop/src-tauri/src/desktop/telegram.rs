@@ -29,7 +29,7 @@ use super::{
 
 pub const BIDANG: [&str; 4] = ["inventaris", "keuangan", "pimpinan", "kepegawaian"];
 /// Delapan kejadian v66 lalu `KEJADIAN_PENGINGAT` (diperiksa tes).
-pub const KEJADIAN: [&str; 17] = [
+pub const KEJADIAN: [&str; 18] = [
     "pengajuan_baru",
     "pengajuan_putus",
     "stok_menipis",
@@ -38,6 +38,7 @@ pub const KEJADIAN: [&str; 17] = [
     "tutup_buku",
     "gaji_status",
     "buka_buku_pimpinan",
+    "bk_kasus_baru",
     "kontrak_berakhir",
     "percobaan_berakhir",
     "kgb",
@@ -54,7 +55,7 @@ pub fn bidang_kejadian(kejadian: &str) -> Option<&'static str> {
     match kejadian {
         "pengajuan_baru" | "pembayaran_harian" | "kasbon_baru" | "tutup_buku" => Some("keuangan"),
         "pengajuan_putus" | "stok_menipis" => Some("inventaris"),
-        "gaji_status" | "buka_buku_pimpinan" => Some("pimpinan"),
+        "gaji_status" | "buka_buku_pimpinan" | "bk_kasus_baru" => Some("pimpinan"),
         "kontrak_berakhir"
         | "percobaan_berakhir"
         | "kgb"
@@ -181,6 +182,21 @@ WHERE ((a.action = 'CREATE_RUN' AND a.new_status = 'DRAFT')
   AND datetime(a.created_at) >= datetime(?) AND datetime(a.created_at) >= datetime('now', '-7 days')
   AND NOT EXISTS (SELECT 1 FROM notifikasi_telegram n WHERE n.id_notifikasi = 'gaji:' || a.id)
 ORDER BY datetime(a.created_at), a.id
+LIMIT 50;";
+
+/// Cermin `TELEGRAM_SQL_BK_KASUS_BARU`: kolom `kronologi` tidak pernah dibaca.
+const SQL_BK_KASUS_BARU: &str = "SELECT k.id_kasus, k.kategori, k.ringkasan, k.status,
+       COALESCE(s.nama_lengkap, m.nama, k.id_siswa) AS nama_siswa,
+       COALESCE(r.nama_rombel, m.divisi, '') AS nama_rombel,
+       COALESCE(o.nama_operator, k.dibuat_oleh) AS oleh
+FROM bk_kasus k
+LEFT JOIN siswa_data s ON s.id_siswa = k.id_siswa
+LEFT JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
+LEFT JOIN master_data m ON m.id_unik = k.id_siswa
+LEFT JOIN master_operator o ON o.username = k.dibuat_oleh
+WHERE k.created_at >= ? AND k.created_at >= datetime('now', '-7 days')
+  AND NOT EXISTS (SELECT 1 FROM notifikasi_telegram n WHERE n.id_notifikasi = 'bk-kasus:' || k.id_kasus)
+ORDER BY k.created_at, k.id_kasus
 LIMIT 50;";
 
 /// Awalan id pesan "buku dibuka kembali": satu pembukaan menjadi dua pesan,
@@ -521,6 +537,50 @@ pub fn pesan_gaji_status(
         }
     }
     Some(baris.join("\n"))
+}
+
+/// Cermin `pesanBkKasusBaru`. Hanya ringkasan metadata tanpa kronologi
+/// ataupun catatan konseling rahasia.
+pub fn pesan_bk_kasus_baru(
+    kategori: &str,
+    nama_siswa: &str,
+    nama_rombel: &str,
+    ringkasan: &str,
+    status: &str,
+    oleh: &str,
+) -> String {
+    let kat = kategori.trim().to_lowercase();
+    let label_kategori = match kat.as_str() {
+        "kedisiplinan" => "Kedisiplinan",
+        "akademik" => "Akademik",
+        "kehadiran" => "Kehadiran",
+        "sosial" => "Sosial",
+        _ => atau_strip(kategori),
+    };
+    let rombel = nama_rombel.trim();
+    let mut baris = vec![
+        format!("🛡️ Kasus BK baru ({label_kategori})"),
+        if rombel.is_empty() {
+            format!("Siswa: {}", potong(atau_strip(nama_siswa), 120))
+        } else {
+            format!(
+                "Siswa: {} ({})",
+                potong(atau_strip(nama_siswa), 120),
+                potong(rombel, 60)
+            )
+        },
+    ];
+    let ringkasan_bersih = ringkasan.trim();
+    if !ringkasan_bersih.is_empty() {
+        baris.push(format!("Ringkasan: {}", potong(ringkasan_bersih, 200)));
+    }
+    baris.push(format!(
+        "Status: {} · Dicatat oleh: {}",
+        atau_strip(status),
+        potong(atau_strip(oleh), 80)
+    ));
+    baris.push("Buka menu Bimbingan Konseling di aplikasi untuk rincian lengkap.".to_owned());
+    baris.join("\n")
 }
 
 // ── Kepegawaian (HRIS Fase 6, `prd-hris/fase-6.md` §24.2) ───────────────────
@@ -1245,6 +1305,24 @@ async fn catat_kejadian(turso: &TursoClient, pengaturan: &Pengaturan) -> Result<
             }
         }
     }
+    if pengaturan.siap("bk_kasus_baru") {
+        let rows = turso
+            .query_one(SQL_BK_KASUS_BARU, vec![json!(sejak)])
+            .await?
+            .to_objects();
+        for row in rows {
+            let isi = pesan_bk_kasus_baru(
+                &text(&row, "kategori"),
+                &text(&row, "nama_siswa"),
+                &text(&row, "nama_rombel"),
+                &text(&row, "ringkasan"),
+                &text(&row, "status"),
+                &text(&row, "oleh"),
+            );
+            let id = format!("bk-kasus:{}", text(&row, "id_kasus"));
+            antrekan(turso, &id, "bk_kasus_baru", &isi).await?;
+        }
+    }
     catat_harian(turso, pengaturan).await?;
     let jam = turso
         .query_one(SQL_JAM_WIB, vec![])
@@ -1752,8 +1830,9 @@ mod tests {
         assert_eq!(bidang_kejadian("tutup_buku"), Some("keuangan"));
         assert_eq!(bidang_kejadian("gaji_status"), Some("pimpinan"));
         assert_eq!(bidang_kejadian("buka_buku_pimpinan"), Some("pimpinan"));
+        assert_eq!(bidang_kejadian("bk_kasus_baru"), Some("pimpinan"));
         assert_eq!(bidang_kejadian("gaji"), None);
-        assert_eq!(&KEJADIAN[8..], &KEJADIAN_PENGINGAT[..]);
+        assert_eq!(&KEJADIAN[9..], &KEJADIAN_PENGINGAT[..]);
         for kejadian in KEJADIAN_PENGINGAT {
             assert_eq!(bidang_kejadian(kejadian), Some("kepegawaian"), "{kejadian}");
         }
@@ -1924,7 +2003,7 @@ mod tests {
             "kirim": {
                 "pengajuan_baru": true, "pengajuan_putus": false, "stok_menipis": true,
                 "pembayaran_harian": false, "kasbon_baru": true, "tutup_buku": false,
-                "gaji_status": true, "buka_buku_pimpinan": false,
+                "gaji_status": true, "buka_buku_pimpinan": false, "bk_kasus_baru": false,
                 "kontrak_berakhir": false, "percobaan_berakhir": false, "kgb": false,
                 "pensiun": false, "dokumen_kedaluwarsa": false, "sp_berakhir": false,
                 "pengajuan_menunggu": false, "jp_tanpa_penanganan": false,
@@ -1953,6 +2032,7 @@ mod tests {
                 ("tutup_buku", false),
                 ("gaji_status", true),
                 ("buka_buku_pimpinan", false),
+                ("bk_kasus_baru", false),
                 ("kontrak_berakhir", false),
                 ("percobaan_berakhir", false),
                 ("kgb", false),
@@ -1980,5 +2060,71 @@ mod tests {
         let mut token_salah = sah;
         token_salah["botToken"] = json!("bukan-token");
         assert!(baca_draft(&token_salah).is_err());
+    }
+
+    // Vektor kembar dengan `validations/telegram.test.ts` ("pesan_bk_kasus_baru").
+    #[test]
+    fn pesan_bk_kasus_baru_kembar() {
+        assert_eq!(
+            pesan_bk_kasus_baru(
+                "kedisiplinan",
+                "Ahmad Fauzi",
+                "7.1",
+                "Terlambat 3 kali berturut-turut",
+                "Terbuka",
+                "Guru BK",
+            ),
+            "🛡️ Kasus BK baru (Kedisiplinan)\nSiswa: Ahmad Fauzi (7.1)\nRingkasan: Terlambat 3 kali berturut-turut\nStatus: Terbuka · Dicatat oleh: Guru BK\nBuka menu Bimbingan Konseling di aplikasi untuk rincian lengkap."
+        );
+        let panjang = "x".repeat(210);
+        let expected_panjang = format!(
+            "🛡️ Kasus BK baru (Sosial)\nSiswa: Siti Aminah\nRingkasan: {}…\nStatus: Dalam Bimbingan · Dicatat oleh: -\nBuka menu Bimbingan Konseling di aplikasi untuk rincian lengkap.",
+            "x".repeat(199)
+        );
+        assert_eq!(
+            pesan_bk_kasus_baru("sosial", "Siti Aminah", "", &panjang, "Dalam Bimbingan", ""),
+            expected_panjang
+        );
+    }
+
+    #[tokio::test]
+    async fn bk_kasus_baru_ke_pimpinan_tanpa_kronologi() {
+        assert!(!SQL_BK_KASUS_BARU.to_lowercase().contains("kronologi"));
+        let dir = tempfile::tempdir().unwrap();
+        let (client, c, _) = hub_uji(dir.path()).await;
+        c.execute_batch(
+            "INSERT INTO app_telegram_setting (kunci, nilai, updated_at) VALUES
+               ('aktif', '1', datetime('now')),
+               ('aktif_sejak', datetime('now', '-10 minutes'), datetime('now')),
+               ('grup:pimpinan', '-100333', datetime('now')),
+               ('kirim:bk_kasus_baru', '1', datetime('now'));
+             INSERT INTO akademik_tahun_ajaran (id_tahun_ajaran, nama_tahun, semester, tanggal_mulai, tanggal_selesai, is_aktif, created_at, updated_at)
+             VALUES ('ta1', '2026/2027', 'Ganjil', '2026-07-01', '2026-12-31', 1, datetime('now'), datetime('now'));
+             INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel)
+             VALUES ('r1', 'ta1', 7, '7.1');
+             INSERT INTO siswa_data (id_siswa, nis, nama_lengkap, id_rombel, angkatan, status, created_at, updated_at)
+             VALUES ('s1', '1001', 'Ahmad Fauzi', 'r1', 2026, 'Aktif', datetime('now'), datetime('now'));
+             INSERT INTO bk_kasus (id_kasus, id_siswa, id_tahun_ajaran, kategori, ringkasan, kronologi, status, dibuat_oleh, created_at, updated_at)
+             VALUES
+               ('bk-baru', 's1', 'ta1', 'kedisiplinan', 'Terlambat upacara', 'RAHASIA-KRONOLOGI-SENSITIF', 'Terbuka', 'bk', datetime('now', '-2 minutes'), datetime('now')),
+               ('bk-lama', 's1', 'ta1', 'akademik', 'Nilai turun', 'kronologi-lama', 'Terbuka', 'bk', datetime('now', '-2 hours'), datetime('now'));",
+        ).unwrap();
+
+        let pengaturan = Pengaturan::muat(&client).await.unwrap();
+        catat_kejadian(&client, &pengaturan).await.unwrap();
+
+        let mut stmt = c
+            .prepare("SELECT id_notifikasi, kejadian, isi_pesan FROM notifikasi_telegram ORDER BY id_notifikasi;")
+            .unwrap();
+        let rows: Vec<(String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "bk-kasus:bk-baru");
+        assert_eq!(rows[0].1, "bk_kasus_baru");
+        assert!(rows[0].2.contains("Ahmad Fauzi (7.1)"));
+        assert!(!rows[0].2.contains("RAHASIA-KRONOLOGI-SENSITIF"));
     }
 }
