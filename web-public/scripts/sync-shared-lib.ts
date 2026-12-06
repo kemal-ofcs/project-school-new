@@ -109,6 +109,8 @@ const filesToCopy = [
   "lib/validations/kunci-nilai.test.ts",
   "lib/validations/ujian-pelaksanaan.ts",
   "lib/validations/ujian-pelaksanaan.test.ts",
+  // Utilitas penulis Excel tanpa dependensi (Fase 5: ekspor statistik & analisis butir).
+  "lib/client/xlsx-writer.ts",
 ];
 
 const desktopSrc = join(import.meta.dir, "../../web-desktop/src");

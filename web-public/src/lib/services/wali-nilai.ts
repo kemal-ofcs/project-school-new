@@ -1,4 +1,11 @@
 import type { Client } from "@libsql/client";
+import { evaluasiAksesPembahasan } from "@/lib/services/ujian-pembahasan";
+import {
+  adalahPenilaianUjianOnline,
+  type ModeHasilUjian,
+  type StatusJadwalUjian,
+  type StatusKoreksiPeserta,
+} from "@/lib/validations/ujian-pelaksanaan";
 
 /**
  * Nilai anak untuk portal wali — HANYA BACA, dan hanya untuk satu `id_siswa`.
@@ -35,6 +42,12 @@ export interface NilaiAnakItem {
   /** `null` berarti BELUM DINILAI, bukan nol. */
   skor: number | null;
   keterangan: string | null;
+  adalahUjianOnline: boolean;
+  ujianPembahasan: {
+    idJadwal: string;
+    bisaLihatPembahasan: boolean;
+    menungguTutup: boolean;
+  } | null;
 }
 
 export interface NilaiPerMapel {
@@ -69,52 +82,109 @@ export async function bacaNilaiAnak(
   idSiswa: string,
   batas = 300,
 ): Promise<NilaiPerMapel[]> {
-  const dukunganJenis = await client.execute(
+  const dukunganSkema = await client.execute(
     `SELECT
-       EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'nilai_jenis') AS ada_tabel,
-       EXISTS(SELECT 1 FROM pragma_table_info('nilai_penilaian') WHERE name = 'id_jenis') AS ada_kolom;`,
+       EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'nilai_jenis') AS ada_tabel_jenis,
+       EXISTS(SELECT 1 FROM pragma_table_info('nilai_penilaian') WHERE name = 'id_jenis') AS ada_kolom_jenis,
+       EXISTS(SELECT 1 FROM pragma_table_info('nilai_penilaian') WHERE name = 'catatan') AS ada_kolom_catatan,
+       EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ujian_jadwal') AS ada_ujian_jadwal,
+       EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ujian_peserta') AS ada_ujian_peserta;`,
   );
-  const barisDukungan = dukunganJenis.rows[0];
+  const barisDukungan = dukunganSkema.rows[0];
   const pakaiNilaiJenis =
-    Number(barisDukungan?.ada_tabel ?? 0) === 1 &&
-    Number(barisDukungan?.ada_kolom ?? 0) === 1;
+    Number(barisDukungan?.ada_tabel_jenis ?? 0) === 1 &&
+    Number(barisDukungan?.ada_kolom_jenis ?? 0) === 1;
+  const adaKolomCatatan = Number(barisDukungan?.ada_kolom_catatan ?? 0) === 1;
+  const adaUjianOnline =
+    Number(barisDukungan?.ada_ujian_jadwal ?? 0) === 1 &&
+    Number(barisDukungan?.ada_ujian_peserta ?? 0) === 1;
 
-  const hasil = pakaiNilaiJenis
-    ? await client.execute({
-        sql: `SELECT p.id_penilaian, p.nama_penilaian, p.jenis,
-                     COALESCE(NULLIF(TRIM(j.nama), ''), p.jenis) AS nama_jenis,
-                     p.tanggal, p.kkm, p.nilai_maks,
-                     COALESCE(m.nama_mapel, '') AS nama_mapel,
-                     n.skor, n.keterangan
-                FROM nilai_siswa n
-                JOIN nilai_penilaian p ON p.id_penilaian = n.id_penilaian
-                LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
-                LEFT JOIN nilai_jenis j ON j.id_jenis = ${JENIS_EFEKTIF_SQL}
-               WHERE n.id_siswa = ?
-            ORDER BY nama_mapel ASC, p.tanggal DESC
-               LIMIT ?;`,
-        args: [idSiswa, batas],
-      })
-    : await client.execute({
-        sql: `SELECT p.id_penilaian, p.nama_penilaian, p.jenis, p.tanggal,
-                     p.kkm, p.nilai_maks,
-                     COALESCE(m.nama_mapel, '') AS nama_mapel,
-                     n.skor, n.keterangan
-                FROM nilai_siswa n
-                JOIN nilai_penilaian p ON p.id_penilaian = n.id_penilaian
-                LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
-               WHERE n.id_siswa = ?
-            ORDER BY nama_mapel ASC, p.tanggal DESC
-               LIMIT ?;`,
-        args: [idSiswa, batas],
-      });
+  const kolomCatatanSql = adaKolomCatatan ? "p.catatan" : "NULL AS catatan";
+
+  const [hasil, ujianRes] = await Promise.all([
+    pakaiNilaiJenis
+      ? client.execute({
+          sql: `SELECT p.id_penilaian, p.nama_penilaian, p.jenis,
+                       COALESCE(NULLIF(TRIM(j.nama), ''), p.jenis) AS nama_jenis,
+                       p.tanggal, p.kkm, p.nilai_maks, ${kolomCatatanSql},
+                       COALESCE(m.nama_mapel, '') AS nama_mapel,
+                       n.skor, n.keterangan
+                  FROM nilai_siswa n
+                  JOIN nilai_penilaian p ON p.id_penilaian = n.id_penilaian
+                  LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
+                  LEFT JOIN nilai_jenis j ON j.id_jenis = ${JENIS_EFEKTIF_SQL}
+                 WHERE n.id_siswa = ?
+              ORDER BY nama_mapel ASC, p.tanggal DESC
+                 LIMIT ?;`,
+          args: [idSiswa, batas],
+        })
+      : client.execute({
+          sql: `SELECT p.id_penilaian, p.nama_penilaian, p.jenis, p.tanggal,
+                       p.kkm, p.nilai_maks, ${kolomCatatanSql},
+                       COALESCE(m.nama_mapel, '') AS nama_mapel,
+                       n.skor, n.keterangan
+                  FROM nilai_siswa n
+                  JOIN nilai_penilaian p ON p.id_penilaian = n.id_penilaian
+                  LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
+                 WHERE n.id_siswa = ?
+              ORDER BY nama_mapel ASC, p.tanggal DESC
+                 LIMIT ?;`,
+          args: [idSiswa, batas],
+        }),
+    adaUjianOnline
+      ? client.execute({
+          sql: `SELECT j.id_penilaian, j.id_jadwal, j.mode_hasil,
+                       j.status AS status_jadwal, j.selesai_at,
+                       ps.status_koreksi, datetime('now') AS server_now
+                  FROM ujian_peserta ps
+                  JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
+                 WHERE ps.id_siswa = ?
+                   AND j.id_penilaian IS NOT NULL
+              ORDER BY CASE WHEN ps.status_koreksi = 'Selesai' THEN 0 ELSE 1 END,
+                       ps.kumpul_at DESC, j.created_at DESC
+                 LIMIT ?;`,
+          args: [idSiswa, batas],
+        })
+      : Promise.resolve({ rows: [] }),
+  ]);
+
+  const petaUjian = new Map<
+    string,
+    {
+      idJadwal: string;
+      bisaLihatPembahasan: boolean;
+      menungguTutup: boolean;
+    }
+  >();
+
+  for (const row of ujianRes.rows) {
+    const idPenilaian = String(row.id_penilaian ?? "");
+    if (!idPenilaian || petaUjian.has(idPenilaian)) continue;
+    const akses = evaluasiAksesPembahasan({
+      modeHasil: String(row.mode_hasil ?? "skor_saja") as ModeHasilUjian,
+      statusJadwal: String(row.status_jadwal ?? "Draf") as StatusJadwalUjian,
+      selesaiAt: String(row.selesai_at ?? ""),
+      serverNow: String(row.server_now ?? ""),
+      statusKoreksi: String(
+        row.status_koreksi ?? "Belum_Mulai",
+      ) as StatusKoreksiPeserta,
+    });
+    petaUjian.set(idPenilaian, {
+      idJadwal: String(row.id_jadwal),
+      bisaLihatPembahasan: akses.boleh,
+      menungguTutup: akses.menungguTutup,
+    });
+  }
 
   const perMapel = new Map<string, NilaiAnakItem[]>();
 
   for (const baris of hasil.rows) {
+    const idPenilaian = String(baris.id_penilaian);
+    const catatan = baris.catatan ? String(baris.catatan) : null;
+    const ujianInfo = petaUjian.get(idPenilaian) ?? null;
     const namaMapel = String(baris.nama_mapel ?? "").trim() || "Tanpa mapel";
     const item: NilaiAnakItem = {
-      idPenilaian: String(baris.id_penilaian),
+      idPenilaian,
       namaPenilaian: String(baris.nama_penilaian ?? ""),
       jenis: String(baris.nama_jenis ?? baris.jenis ?? ""),
       namaMapel,
@@ -129,6 +199,9 @@ export async function bacaNilaiAnak(
           ? null
           : Number(baris.skor),
       keterangan: String(baris.keterangan ?? "").trim() || null,
+      adalahUjianOnline:
+        Boolean(ujianInfo) || adalahPenilaianUjianOnline(idPenilaian, catatan),
+      ujianPembahasan: ujianInfo,
     };
 
     const daftar = perMapel.get(namaMapel);

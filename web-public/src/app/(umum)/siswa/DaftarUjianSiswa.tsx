@@ -216,6 +216,18 @@ export function DaftarUjianSiswa({ dataAwal }: { dataAwal: DaftarUjianData }) {
                   <p className="text-muted-foreground">
                     {item.namaMapel} · {item.statusPeserta.replace("_", " ")}
                   </p>
+                  {item.bisaLihatPembahasan ? (
+                    <Link
+                      href={`/siswa/ujian/${item.idJadwal}/pembahasan`}
+                      className="mt-1 inline-block font-semibold text-primary hover:underline"
+                    >
+                      Lihat Pembahasan →
+                    </Link>
+                  ) : item.pembahasanMenungguTutup ? (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Pembahasan dibuka setelah ujian ditutup
+                    </p>
+                  ) : null}
                 </div>
                 <div className="text-right">
                   {item.skorAkhir !== null ? (

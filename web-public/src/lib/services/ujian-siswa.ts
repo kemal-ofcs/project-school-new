@@ -4,6 +4,7 @@ import {
   cekSkemaPelaksanaanUjian,
   finalisasiPesertaUjian,
 } from "@/lib/services/ujian-jadwal";
+import { evaluasiAksesPembahasan } from "@/lib/services/ujian-pembahasan";
 import {
   HURUF_OPSI_PG,
   type HurufOpsiPg,
@@ -50,6 +51,8 @@ export interface JadwalUjianSiswaItem {
   kumpulAt: string | null;
   skorAkhir: number | null;
   jumlahButir: number;
+  bisaLihatPembahasan: boolean;
+  pembahasanMenungguTutup: boolean;
 }
 
 export interface DaftarUjianSiswa {
@@ -219,6 +222,14 @@ export async function daftarUjianSiswa(
         ? Number(row.skor_akhir)
         : null;
 
+    const aksesPembahasan = evaluasiAksesPembahasan({
+      modeHasil,
+      statusJadwal,
+      selesaiAt,
+      serverNow,
+      statusKoreksi: statusPeserta,
+    });
+
     const item: JadwalUjianSiswaItem = {
       idJadwal: String(row.id_jadwal),
       judulPaket: String(row.judul_paket ?? ""),
@@ -244,6 +255,8 @@ export async function daftarUjianSiswa(
       kumpulAt: row.kumpul_at ? String(row.kumpul_at) : null,
       skorAkhir: tampilSkor,
       jumlahButir: Number(row.jumlah_butir ?? 0),
+      bisaLihatPembahasan: aksesPembahasan.boleh,
+      pembahasanMenungguTutup: aksesPembahasan.menungguTutup,
     };
 
     if (fase === "sedang_berlangsung") sedangBerlangsung.push(item);
@@ -860,6 +873,8 @@ export interface RiwayatUjianSiswaItem {
   modeHasil: ModeHasilUjian;
   statusKoreksi: StatusKoreksiPeserta;
   skorAkhir: number | null;
+  bisaLihatPembahasan: boolean;
+  pembahasanMenungguTutup: boolean;
 }
 
 export async function daftarRiwayatUjianSiswa(
@@ -868,10 +883,12 @@ export async function daftarRiwayatUjianSiswa(
 ): Promise<RiwayatUjianSiswaItem[]> {
   const res = await client.execute({
     sql: `SELECT j.id_jadwal, j.nama_penilaian, j.nilai_maks, j.kkm,
-                 j.mode_hasil, j.id_jadwal_induk,
+                 j.mode_hasil, j.status AS status_jadwal, j.selesai_at,
+                 j.id_jadwal_induk,
                  COALESCE(m.nama_mapel, '') AS nama_mapel,
                  COALESCE(nj.nama, j.id_jenis) AS nama_jenis,
-                 ps.kumpul_at, ps.status_koreksi, ps.skor_akhir
+                 ps.kumpul_at, ps.status_koreksi, ps.skor_akhir,
+                 datetime('now') AS server_now
             FROM ujian_peserta ps
             JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
        LEFT JOIN akademik_mapel m ON m.id_mapel = j.id_mapel
@@ -886,6 +903,18 @@ export async function daftarRiwayatUjianSiswa(
   return res.rows.map((row) => {
     const modeHasil = String(row.mode_hasil ?? "skor_saja") as ModeHasilUjian;
     const statusKoreksi = String(row.status_koreksi) as StatusKoreksiPeserta;
+    const statusJadwal = String(
+      row.status_jadwal ?? "Draf",
+    ) as StatusJadwalUjian;
+    const selesaiAt = String(row.selesai_at ?? "");
+    const serverNow = String(row.server_now ?? "");
+    const aksesPembahasan = evaluasiAksesPembahasan({
+      modeHasil,
+      statusJadwal,
+      selesaiAt,
+      serverNow,
+      statusKoreksi,
+    });
     const skor =
       statusKoreksi === "Selesai" &&
       modeHasil !== "sembunyikan" &&
@@ -905,6 +934,8 @@ export async function daftarRiwayatUjianSiswa(
       modeHasil,
       statusKoreksi,
       skorAkhir: skor,
+      bisaLihatPembahasan: aksesPembahasan.boleh,
+      pembahasanMenungguTutup: aksesPembahasan.menungguTutup,
     };
   });
 }

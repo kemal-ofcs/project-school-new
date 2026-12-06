@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { wajibSesiWaliSiap } from "@/lib/server/wali-session";
 import {
@@ -74,10 +75,29 @@ export default async function HalamanNilai() {
                         key={item.idPenilaian}
                       >
                         <td className="py-2">
-                          {item.namaPenilaian}
-                          <span className="ml-2 text-teks-lembut text-xs">
-                            {item.jenis}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span>{item.namaPenilaian}</span>
+                            <span className="text-teks-lembut text-xs">
+                              {item.jenis}
+                            </span>
+                            {item.adalahUjianOnline ? (
+                              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                                Ujian Online
+                              </span>
+                            ) : null}
+                          </div>
+                          {item.ujianPembahasan?.bisaLihatPembahasan ? (
+                            <Link
+                              href={`/wali/nilai/ujian/${item.ujianPembahasan.idJadwal}`}
+                              className="mt-1 inline-block text-xs font-semibold text-primary hover:underline"
+                            >
+                              Lihat Pembahasan →
+                            </Link>
+                          ) : item.ujianPembahasan?.menungguTutup ? (
+                            <span className="mt-0.5 block text-[11px] text-teks-lembut">
+                              Pembahasan dibuka setelah ujian ditutup
+                            </span>
+                          ) : null}
                           {item.keterangan ? (
                             <span className="block text-teks-lembut text-xs">
                               {item.keterangan}

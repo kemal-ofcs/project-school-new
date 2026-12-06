@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BarChart3,
   CalendarPlus,
   CheckCircle2,
   ClipboardCheck,
@@ -482,6 +483,14 @@ export function DaftarJadwalUjian({
                   >
                     <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
                     <span>Koreksi &amp; Nilai</span>
+                  </Link>
+
+                  <Link
+                    href={`/guru/ujian/${item.idJadwal}/statistik`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+                  >
+                    <BarChart3 className="h-3.5 w-3.5 text-primary" />
+                    <span>Statistik &amp; Analisis</span>
                   </Link>
 
                   {item.status !== "Draf" ? (

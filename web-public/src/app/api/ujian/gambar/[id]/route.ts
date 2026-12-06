@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { COOKIE_SESI_GURU } from "@/lib/server/guru-session";
 import { COOKIE_SESI_SISWA } from "@/lib/server/siswa-session";
+import { COOKIE_SESI_WALI } from "@/lib/server/wali-session";
 import { bacaSesiGuru } from "@/lib/services/guru-auth";
 import { bacaSesiSiswa } from "@/lib/services/siswa-auth";
 import {
@@ -10,6 +11,7 @@ import {
   cekSkemaBankSoal,
 } from "@/lib/services/ujian-bank-soal";
 import { bacaGambarUjianTerotorisasi } from "@/lib/services/ujian-jadwal";
+import { bacaSesiWali } from "@/lib/services/wali-auth";
 
 export const runtime = "nodejs";
 
@@ -22,12 +24,17 @@ export async function GET(
     const cookieStore = await cookies();
     const tokenGuru = cookieStore.get(COOKIE_SESI_GURU)?.value ?? "";
     const tokenSiswa = cookieStore.get(COOKIE_SESI_SISWA)?.value ?? "";
+    const tokenWali = cookieStore.get(COOKIE_SESI_WALI)?.value ?? "";
 
     const sesiGuru = tokenGuru ? await bacaSesiGuru(client, tokenGuru) : null;
     const sesiSiswa =
       !sesiGuru && tokenSiswa ? await bacaSesiSiswa(client, tokenSiswa) : null;
+    const sesiWali =
+      !sesiGuru && !sesiSiswa && tokenWali
+        ? await bacaSesiWali(client, tokenWali)
+        : null;
 
-    if (!sesiGuru && !sesiSiswa) {
+    if (!sesiGuru && !sesiSiswa && !sesiWali) {
       return new NextResponse(null, { status: 401 });
     }
 
@@ -47,11 +54,16 @@ export async function GET(
         client,
         sesiGuru
           ? { peran: "guru", idGuru: sesiGuru.idGuru }
-          : {
-              peran: "siswa",
-              idSiswa: sesiSiswa?.idSiswa ?? "",
-              idRombel: sesiSiswa?.idRombel ?? "",
-            },
+          : sesiSiswa
+            ? {
+                peran: "siswa",
+                idSiswa: sesiSiswa.idSiswa,
+                idRombel: sesiSiswa.idRombel,
+              }
+            : {
+                peran: "wali",
+                idSiswa: sesiWali?.idSiswa ?? "",
+              },
         id,
       );
     } else if (sesiGuru) {

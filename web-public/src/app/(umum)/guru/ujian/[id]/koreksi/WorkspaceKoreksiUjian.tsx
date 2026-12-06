@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  BarChart3,
   CheckCircle2,
   Lock,
   RefreshCw,
@@ -388,15 +389,24 @@ export function WorkspaceKoreksiUjian({
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={sibuk || data.semesterTerkunci}
-          onClick={() => void sinkronSemua()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          <span>Sinkronkan ke Buku Nilai</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/guru/ujian/${data.jadwal.idJadwal}/statistik`}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+          >
+            <BarChart3 className="h-3.5 w-3.5 text-primary" />
+            <span>Statistik &amp; Analisis</span>
+          </Link>
+          <button
+            type="button"
+            disabled={sibuk || data.semesterTerkunci}
+            onClick={() => void sinkronSemua()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Sinkronkan ke Buku Nilai</span>
+          </button>
+        </div>
       </div>
 
       {data.semesterTerkunci ? (

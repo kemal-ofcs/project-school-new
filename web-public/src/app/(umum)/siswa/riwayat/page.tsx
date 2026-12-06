@@ -83,6 +83,20 @@ export default async function HalamanRiwayatUjianSiswa() {
                   Dikumpulkan:{" "}
                   {item.kumpulAt ? formatWaktuWib(item.kumpulAt) : "-"}
                 </p>
+                {item.bisaLihatPembahasan ? (
+                  <div className="pt-1">
+                    <Link
+                      href={`/siswa/ujian/${item.idJadwal}/pembahasan`}
+                      className="inline-flex items-center text-xs font-semibold text-primary hover:underline"
+                    >
+                      Lihat Pembahasan →
+                    </Link>
+                  </div>
+                ) : item.pembahasanMenungguTutup ? (
+                  <p className="pt-0.5 text-[11px] text-muted-foreground">
+                    Pembahasan dibuka setelah ujian ditutup
+                  </p>
+                ) : null}
               </div>
 
               <div className="text-right">

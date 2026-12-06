@@ -104,5 +104,75 @@ describe("portal wali: nilai dengan nilai_jenis", () => {
     const hasil = await bacaNilaiAnak(client, "S-01");
     expect(hasil[0]?.item[0]?.jenis).toBe("Ulangan Harian");
     expect(hasil[0]?.item[0]?.skor).toBe(82);
+    expect(hasil[0]?.item[0]?.adalahUjianOnline).toBe(false);
+    expect(hasil[0]?.item[0]?.ujianPembahasan).toBeNull();
+  });
+
+  test("menandai nilai dari Ujian Online serta status akses pembahasan untuk wali", async () => {
+    const client = await siapkanDatabaseModern();
+    await client.executeMultiple(`
+      ALTER TABLE nilai_penilaian ADD COLUMN catatan TEXT;
+      CREATE TABLE ujian_jadwal (
+        id_jadwal TEXT PRIMARY KEY,
+        id_penilaian TEXT,
+        mode_hasil TEXT NOT NULL,
+        status TEXT NOT NULL,
+        selesai_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE ujian_peserta (
+        id_peserta TEXT PRIMARY KEY,
+        id_jadwal TEXT NOT NULL,
+        id_siswa TEXT NOT NULL,
+        status_koreksi TEXT NOT NULL,
+        kumpul_at TEXT
+      );
+
+      INSERT INTO akademik_mapel VALUES ('m1', 'Matematika');
+      INSERT INTO nilai_jenis (id_jenis, nama, bobot, urutan, is_aktif) VALUES
+        ('jns-uh', 'Ulangan Harian', 40, 2, 1);
+
+      INSERT INTO nilai_penilaian VALUES
+        ('pnl-ujn-j1', 'ta1', 'Ganjil', 'r1', 'm1', 'g1', 'Ulangan Harian', 'jns-uh', 'UH 1 Online', '2026-10-01', 10, 75, 100, '[Ujian Online]'),
+        ('pnl-ujn-j2', 'ta1', 'Ganjil', 'r1', 'm1', 'g1', 'Ulangan Harian', 'jns-uh', 'UH 2 Online', '2026-10-05', 10, 75, 100, '[Ujian Online]'),
+        ('pnl-ujn-j3', 'ta1', 'Ganjil', 'r1', 'm1', 'g1', 'Ulangan Harian', 'jns-uh', 'UH 3 Online', '2026-10-10', 10, 75, 100, '[Ujian Online]');
+
+      INSERT INTO nilai_siswa VALUES
+        ('n1', 'pnl-ujn-j1', 'S-01', 92, NULL),
+        ('n2', 'pnl-ujn-j2', 'S-01', 84, NULL),
+        ('n3', 'pnl-ujn-j3', 'S-01', 88, NULL);
+
+      INSERT INTO ujian_jadwal VALUES
+        ('j1', 'pnl-ujn-j1', 'skor_pembahasan', 'Ditutup', '2026-10-01 03:00:00', '2026-10-01 00:00:00'),
+        ('j2', 'pnl-ujn-j2', 'skor_pembahasan', 'Terbit', '2099-12-31 23:59:59', '2026-10-05 00:00:00'),
+        ('j3', 'pnl-ujn-j3', 'skor_saja', 'Ditutup', '2026-10-10 03:00:00', '2026-10-10 00:00:00');
+
+      INSERT INTO ujian_peserta VALUES
+        ('ups-1', 'j1', 'S-01', 'Selesai', '2026-10-01 01:40:00'),
+        ('ups-2', 'j2', 'S-01', 'Selesai', '2026-10-05 01:40:00'),
+        ('ups-3', 'j3', 'S-01', 'Selesai', '2026-10-10 01:40:00');
+    `);
+
+    const hasil = await bacaNilaiAnak(client, "S-01");
+    const byId = new Map(hasil[0]?.item.map((i) => [i.idPenilaian, i]));
+
+    expect(byId.get("pnl-ujn-j1")?.adalahUjianOnline).toBe(true);
+    expect(byId.get("pnl-ujn-j1")?.ujianPembahasan).toEqual({
+      idJadwal: "j1",
+      bisaLihatPembahasan: true,
+      menungguTutup: false,
+    });
+
+    expect(byId.get("pnl-ujn-j2")?.ujianPembahasan).toEqual({
+      idJadwal: "j2",
+      bisaLihatPembahasan: false,
+      menungguTutup: true,
+    });
+
+    expect(byId.get("pnl-ujn-j3")?.ujianPembahasan).toEqual({
+      idJadwal: "j3",
+      bisaLihatPembahasan: false,
+      menungguTutup: false,
+    });
   });
 });

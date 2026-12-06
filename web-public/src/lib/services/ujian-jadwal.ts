@@ -1702,7 +1702,8 @@ export async function ralatButirDanHitungUlangGuru(
 
 export type AktorGambarUjian =
   | { peran: "guru"; idGuru: string }
-  | { peran: "siswa"; idSiswa: string; idRombel: string };
+  | { peran: "siswa"; idSiswa: string; idRombel: string }
+  | { peran: "wali"; idSiswa: string };
 
 export async function bacaGambarUjianTerotorisasi(
   client: Client,
@@ -1738,7 +1739,7 @@ export async function bacaGambarUjianTerotorisasi(
       });
       diizinkan = Number(cekJawaban.rows[0]?.boleh ?? 0) === 1;
     }
-  } else {
+  } else if (aktor.peran === "siswa") {
     if (diunggahOleh === `siswa:${aktor.idSiswa}`) {
       diizinkan = true;
     } else {
@@ -1760,6 +1761,29 @@ export async function bacaGambarUjianTerotorisasi(
       });
       diizinkan = Number(cekSoal.rows[0]?.boleh ?? 0) === 1;
     }
+  } else {
+    // Portal wali hanya boleh melihat gambar soal/opsi/jawaban pada ujian yang
+    // sudah selesai dinilai, sudah ditutup, dan mengizinkan mode pembahasan.
+    const cekWali = await client.execute({
+      sql: `SELECT EXISTS(
+              SELECT 1
+                FROM ujian_peserta ps
+                JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
+                JOIN ujian_butir b ON b.id_paket = j.id_paket
+           LEFT JOIN ujian_jawaban uj ON uj.id_peserta = ps.id_peserta AND uj.id_butir = b.id_butir
+               WHERE ps.id_siswa = ?
+                 AND ps.status_koreksi = 'Selesai'
+                 AND j.mode_hasil = 'skor_pembahasan'
+                 AND (j.status = 'Ditutup' OR datetime('now') >= j.selesai_at)
+                 AND (
+                   uj.id_gambar_jawaban = ?
+                   OR b.id_gambar_soal = ?
+                   OR COALESCE(b.opsi_json, '') LIKE ?
+                 )
+            ) AS boleh;`,
+      args: [aktor.idSiswa, idGambar, idGambar, `%${idGambar}%`],
+    });
+    diizinkan = Number(cekWali.rows[0]?.boleh ?? 0) === 1;
   }
 
   if (!diizinkan) return null;
