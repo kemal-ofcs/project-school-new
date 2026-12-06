@@ -19,6 +19,7 @@ describe("PDF rekap dan kuitansi", () => {
           nama: "Tugas",
           bobot: 80,
           jumlah_penilaian: 2,
+          total_bobot_penilaian: 100,
         },
       ],
       catatan: ["Matematika: belum ada penilaian UAS"],

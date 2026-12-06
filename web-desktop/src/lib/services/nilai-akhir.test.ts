@@ -48,9 +48,9 @@ const SEED_SKENARIO = `
           ('d1', 'pm1', 'S1', 'Alfa', 'x', 'x'),
           ('d2', 'pm1', 'S2', 'Hadir', 'x', 'x');
         INSERT INTO nilai_penilaian (id_penilaian, id_tahun_ajaran, semester, id_rombel, id_mapel, id_guru, jenis, id_jenis, nama_penilaian, tanggal, bobot, nilai_maks, created_at, updated_at) VALUES
-          ('p1', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'Tugas', NULL, 'Tugas 1', '2026-07-13', 1, 100, 'x', 'x'),
-          ('p2', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'Tugas', 'jns-tugas', 'Tugas 2', '2026-07-14', 2, 50, 'x', 'x'),
-          ('p3', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'UTS', NULL, 'UTS', '2026-07-16', 1, 100, 'x', 'x');
+          ('p1', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'Tugas', NULL, 'Tugas 1', '2026-07-13', 40, 100, 'x', 'x'),
+          ('p2', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'Tugas', 'jns-tugas', 'Tugas 2', '2026-07-14', 60, 50, 'x', 'x'),
+          ('p3', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'UTS', NULL, 'UTS', '2026-07-16', 100, 100, 'x', 'x');
         INSERT INTO nilai_siswa (id_nilai, id_penilaian, id_siswa, skor, created_at, updated_at) VALUES
           ('n1', 'p1', 'S1', 80, 'x', 'x'),
           ('n2', 'p2', 'S1', 40, 'x', 'x'),
@@ -151,8 +151,12 @@ describe("nilai akhir Web terhadap skema cloud asli", () => {
     const budi = baris("S2");
     expect(budi?.kehadiran.hari_efektif).toBe(4);
     expect(budi?.kehadiran.persen).toBe(100);
-    expect(budi?.nilai_akhir).toBe(84);
+    expect(budi?.nilai_akhir).toBe(81);
     expect(budi?.kosong).toBe(1);
+    expect(
+      hasil.jenis.find((j) => j.id_jenis === "jns-tugas")
+        ?.total_bobot_penilaian,
+    ).toBe(100);
   });
 });
 
@@ -186,7 +190,7 @@ describe("bahan ekspor e-Rapor", () => {
     const rekap = (id: string) => mtk?.rekap.find((r) => r.id_siswa === id);
     expect(rekap("S1")?.nilai_akhir).toBe(75);
     expect(rekap("S1")?.rata["jns-tugas"]).toBe(80);
-    expect(rekap("S2")?.nilai_akhir).toBe(78);
+    expect(rekap("S2")?.nilai_akhir).toBe(75);
     expect(data.siswa[0]?.nisn).toBe("0012345678");
     expect(data.siswa[1]?.nisn).toBe("");
     await expect(erapor(client, "ta1", "Ganjil", "tidak-ada")).rejects.toThrow(

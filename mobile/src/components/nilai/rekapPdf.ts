@@ -1,13 +1,8 @@
 import type { RekapNilaiAkhir } from "@/lib/gateways/grades";
 
 /**
- * Rekap nilai akhir sebagai PDF (Fase N2b), untuk semua build. WebView
- * Android tidak punya dialog cetak, jadi PDF inilah jalan rekap sampai ke
- * tangan guru di ponsel; berkasnya diserahkan lewat `saveFileWithPicker`
- * (dialog SAF di Android). Pustakanya dimuat saat dibutuhkan saja dan
- * dibundel bersama aplikasi, tanpa CDN.
- *
- * Huruf bawaan jsPDF (Helvetica) memakai WinAnsi, cukup untuk teks Indonesia.
+ * Rekap nilai akhir sebagai PDF (Fase N2b) lewat `saveFileWithPicker` (SAF di Android),
+ * karena WebView Android tidak punya dialog cetak. Pustaka dibundel offline tanpa CDN.
  */
 
 export interface InfoRekap {
@@ -91,6 +86,18 @@ export async function buatRekapPdf(
     ...data.catatan.map(
       (c) => `${c}. Bobotnya dibagi ke komponen lain untuk mapel ini.`,
     ),
+    ...data.jenis.flatMap((j) => {
+      if (j.bobot <= 0 || j.jumlah_penilaian === 0) return [];
+      const total = j.total_bobot_penilaian ?? 100;
+      if (total === 100) return [];
+      return total < 100
+        ? [
+            `Total bobot penilaian ${j.nama} pada mapel ini baru ${total}% dari 100% (maksimal ${total}).`,
+          ]
+        : [
+            `Total bobot penilaian ${j.nama} tercatat ${total}% (melebihi 100%).`,
+          ];
+    }),
     ...(data.nilai_kosong > 0
       ? [`${data.nilai_kosong} nilai belum diisi dan dihitung 0.`]
       : []),

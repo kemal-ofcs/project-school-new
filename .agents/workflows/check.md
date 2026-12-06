@@ -4,7 +4,7 @@ description: Menjalankan gerbang kualitas `bun run check` di root repo Manajemen
 
 # Workflow: check
 
-Jalankan seluruh prosedur dari skill [jalankan-check](file:///c:/fr/project-school-new/.agents/skills/jalankan-check/SKILL.md):
+Jalankan seluruh prosedur dari skill `.agents/skills/jalankan-check/SKILL.md`:
 
 ## Langkah Eksekusi
 
@@ -24,7 +24,7 @@ Jalankan seluruh prosedur dari skill [jalankan-check](file:///c:/fr/project-scho
    Periksa baris ringkasan gate dan galat (cari kata kunci `error`, `FAIL`, `✗`, `panicked`, `no such column`, `warning: unused`).
 
 4. **Tulis / Timpa `.claude/HASIL.md`:**
-   Format sesuai template yang ditentukan di [SKILL.md](file:///c:/fr/project-school-new/.agents/skills/jalankan-check/SKILL.md):
+   Format sesuai template yang ditentukan di `.agents/skills/jalankan-check/SKILL.md`:
    - Waktu (WIB)
    - Commit & status perubahan berkas
    - Perintah (`bun run check` atau `bun run check:quick`)

@@ -152,6 +152,8 @@ export interface RekapNilaiAkhir {
     nama: string;
     bobot: number;
     jumlah_penilaian: number;
+    /** Jumlah bobot (%) seluruh penilaian pada jenis ini (target 100%). */
+    total_bobot_penilaian: number;
   }>;
   /** "<Mapel>: belum ada penilaian <Jenis>". */
   catatan: string[];

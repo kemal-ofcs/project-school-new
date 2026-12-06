@@ -52,6 +52,10 @@ graphify-out/
 # local MCP keys
 .vscode/mcp.json
 .agents/mcp_config.json
+.agents/plugins/context7/mcp_config.json
+
+# logs
+.claude/check.log
 
 # hasil `bun run image:build`: arsip image untuk pembeli
 /rilis/

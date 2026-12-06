@@ -57,7 +57,7 @@ export function jenisWarisan(idJenis: string): string {
   );
 }
 
-// ── Jenis dan bobot ─────────────────────────────────────────────────────────
+// Jenis dan bobot
 
 export const jenisNilaiDraftSchema = z
   .object({
@@ -127,7 +127,7 @@ export function validateBobotNilai(
   return { ok: true, value: total };
 }
 
-// ── Hari Sekolah ────────────────────────────────────────────────────────────
+// Hari sekolah
 
 /** 1 = Senin s.d. 7 = Minggu, sama dengan Jadwal Mengajar. */
 export interface HariSekolah {
@@ -209,7 +209,7 @@ export function hariSekolahUntuk(
   return (idUnit ? konfigurasi.unit[idUnit] : undefined) ?? konfigurasi.bawaan;
 }
 
-// ── Rentang semester ────────────────────────────────────────────────────────
+// Rentang semester
 
 export interface BarisTahunAjaran {
   nama_tahun: string;
@@ -260,7 +260,7 @@ export function rentangSemester(
   return { ok: true, value: { mulai, selesai } };
 }
 
-// ── Kehadiran ───────────────────────────────────────────────────────────────
+// Kehadiran
 
 export type KategoriHari =
   | "Hadir"
@@ -302,7 +302,7 @@ export function persenKehadiran(
   return pembagi > 0 ? (masuk * 100) / pembagi : null;
 }
 
-// ── Nilai akhir ─────────────────────────────────────────────────────────────
+// Nilai akhir
 
 /** Cermin `bulat_akhir`: dibulatkan SEKALI di akhir, setengah ke atas. */
 export function bulatAkhir(nilai: number): number {
@@ -315,20 +315,59 @@ export interface SkorPenilaian {
   bobot: number;
 }
 
+export const MAKS_KUOTA_BOBOT_JENIS = 100;
+
 /**
- * Cermin `rata_jenis`: rata-rata skor ternormalisasi (0 sampai 100) satu
- * jenis, ditimbang bobot per penilaian (keputusan D). Skor kosong = 0.
+ * Hitung sisa kuota bobot (%) untuk satu jenis penilaian pada mapel dan
+ * rombel tertentu. Cermin `hitung_sisa_bobot_jenis` di `nilai_akhir.rs`.
+ */
+export function hitungSisaBobotJenis(terpakaiLain: number): number {
+  return Math.max(0, MAKS_KUOTA_BOBOT_JENIS - Math.max(0, terpakaiLain));
+}
+
+/**
+ * Validasi bobot (%) penilaian terhadap kuota 100% per jenis (data warisan >100% boleh diturunkan).
+ * Cermin `validate_bobot_penilaian` di `nilai_akhir.rs`.
+ */
+export function validateBobotPenilaian(
+  bobot: number,
+  terpakaiLain: number,
+  bobotLama: number | null = null,
+): Hasil<number> {
+  if (!Number.isInteger(bobot) || bobot < 1 || bobot > MAKS_KUOTA_BOBOT_JENIS) {
+    return {
+      ok: false,
+      error: "Bobot penilaian harus bilangan bulat 1% sampai 100%.",
+    };
+  }
+  const total = terpakaiLain + bobot;
+  const memperkecilWarisan = bobotLama !== null && bobot <= bobotLama;
+  if (total > MAKS_KUOTA_BOBOT_JENIS && !memperkecilWarisan) {
+    const sisa = hitungSisaBobotJenis(terpakaiLain);
+    return {
+      ok: false,
+      error:
+        sisa === 0
+          ? "Kuota bobot untuk jenis penilaian ini sudah penuh (100%). Kurangi atau ubah bobot penilaian lain lebih dulu."
+          : `Total bobot melebihi 100% (terpakai ${terpakaiLain}%, sisa ${sisa}%). Kurangi bobot menjadi maksimal ${sisa}%.`,
+    };
+  }
+  return { ok: true, value: bobot };
+}
+
+/**
+ * Cermin `rata_jenis`: jumlah kontribusi persen tiap penilaian dalam satu
+ * jenis, `SUM((skor * bobot) / nilai_maks)`. Skor kosong = 0. Saat total bobot
+ * jenis mencapai 100% dan semua skor penuh, nilainya tepat 100.
  * Tanpa penilaian sama sekali = tanpa angka.
  */
 export function rataJenis(items: readonly SkorPenilaian[]): number | null {
+  if (items.length === 0) return null;
   let jumlah = 0;
-  let timbang = 0;
   for (const item of items) {
-    const ternormalisasi = ((item.skor ?? 0) * 100) / item.nilai_maks;
-    jumlah += ternormalisasi * item.bobot;
-    timbang += item.bobot;
+    jumlah += ((item.skor ?? 0) * item.bobot) / item.nilai_maks;
   }
-  return timbang > 0 ? jumlah / timbang : null;
+  return jumlah;
 }
 
 export interface KomponenNilai {

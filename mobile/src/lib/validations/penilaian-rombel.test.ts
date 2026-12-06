@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   filterRombelTambahanPenilaian,
+  hitungKuotaBobotJenis,
   ringkasHasilPenilaianBanyak,
+  saranBobotAwal,
   susunSasaranRombelPenilaian,
 } from "./penilaian-rombel";
 
@@ -121,5 +123,40 @@ describe("susunSasaranRombelPenilaian & ringkasHasilPenilaianBanyak", () => {
       status: "semua_gagal",
       pesan: "Semester terkunci.",
     });
+  });
+
+  test("hitungKuotaBobotJenis dan saranBobotAwal menghitung sisa dan mengecualikan penilaian yang disunting", () => {
+    const daftar = [
+      { id_penilaian: "p1", id_rombel: "r1", id_jenis: "jns-tugas", bobot: 20 },
+      { id_penilaian: "p2", id_rombel: "r1", id_jenis: "jns-tugas", bobot: 15 },
+      {
+        id_penilaian: "p3",
+        id_rombel: "r2",
+        id_jenis: "jns-tugas",
+        bobot: 100,
+      },
+      { id_penilaian: "p4", id_rombel: "r1", id_jenis: "jns-uts", bobot: 100 },
+    ];
+    expect(
+      hitungKuotaBobotJenis(daftar, { idRombel: "r1", idJenis: "jns-tugas" }),
+    ).toEqual({ terpakaiLain: 35, sisa: 65, penuh: false });
+    expect(
+      hitungKuotaBobotJenis(daftar, {
+        idRombel: "r1",
+        idJenis: "jns-tugas",
+        kecualiIdPenilaian: "p1",
+      }),
+    ).toEqual({ terpakaiLain: 15, sisa: 85, penuh: false });
+    expect(
+      hitungKuotaBobotJenis(daftar, { idRombel: "r1", idJenis: "jns-uts" }),
+    ).toEqual({ terpakaiLain: 100, sisa: 0, penuh: true });
+    expect(
+      hitungKuotaBobotJenis(daftar, { idRombel: "r1", idJenis: "jns-uas" }),
+    ).toEqual({ terpakaiLain: 0, sisa: 100, penuh: false });
+
+    expect(saranBobotAwal(100)).toBe(100);
+    expect(saranBobotAwal(80)).toBe(20);
+    expect(saranBobotAwal(15)).toBe(15);
+    expect(saranBobotAwal(0)).toBe(0);
   });
 });

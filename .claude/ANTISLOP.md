@@ -1,20 +1,24 @@
 # ANTISLOP.md — hasil antislop
 
-- Waktu: 2026-12-03 11:01 WIB
-- Commit: bef4a7a (+ 29 berkas berubah, belum commit)
-- Berkas disunting: 0
+- Waktu: 2026-12-06 17:22 WIB
+- Commit: ec4e973 (+ 51 berkas berubah, belum commit)
+- Berkas disunting: 9
 
 ## Disunting
-- Tidak ada berkas yang perlu disunting; seluruh diff pada berkas cakupan bersih dari komentar slop dan teks antarmuka generik.
+- `web-desktop/src/app/nilai/page.tsx` — komentar — rapikan JSDoc & hapus em-dash/kapital berlebih
+- `mobile/src/app/nilai/page.tsx` — komentar — ringkas JSDoc & hapus em-dash/kapital berlebih
+- `web-desktop/src/components/nilai/rekapPdf.ts` — komentar — ringkas JSDoc pembuka
+- `web-desktop/src/lib/services/grades.ts` — komentar — ringkas JSDoc modul & `deleteAssessment`
+- `web-desktop/src/lib/services/nilai-akhir.ts` — komentar — hapus pemisah dekoratif `──`
+- `web-desktop/src/lib/validations/nilai-akhir.ts` — komentar — hapus pemisah `──` & ringkas JSDoc
+- `web-desktop/src/lib/validations/penilaian-rombel.ts` — komentar — ringkas JSDoc `saranBobotAwal`
+- `web-desktop/src-tauri/src/desktop/grades.rs` — komentar — ringkas `///` & hapus em-dash/kapital berlebih
+- `web-desktop/src-tauri/src/desktop/nilai_akhir.rs` — komentar — hapus pemisah `──` & ringkas doc
 
 ## Dilewati
-- `.claude/check.log` — artefak log `.claude/`
-- `mobile/src/lib/**` & `mobile/src-tauri/src/mobile/{accounting,commands}.rs` — salinan Mobile hasil skrip sinkronisasi
-- `web-desktop/src/**/*.test.ts` — berkas tes (vektor dan fixture)
-- `mobile/src/app/payroll/slip/detail/SlipDetailClient.tsx` — hanya perubahan format baris, tanpa slop komentar/teks UI
-- `scripts/lib/titik-masuk.ts` — perubahan logika saja, tanpa komentar baru
-- `web-desktop/src-tauri/src/desktop/{accounting,commands}.rs` — doc comment sudah ringkas / perubahan hanya di `#[cfg(test)]`
-- `web-desktop/src/app/settings/page.tsx`, `web-desktop/src/lib/services/{hr-pengajuan,hr-rekrutmen,hris}.ts` — perbaikan tipe/konstanta saja
+- `.agents/**`, `.claude/**`, `CLAUDE.md`, `AGENTS.md`, `.gitignore`, `desktop-build.log` — konfigurasi agent, aturan, atau log
+- `web-desktop/src/**/*.test.ts`, `mobile/src/**/*.test.ts` — berkas tes dan vektor uji
+- `mobile/src/lib/**`, `mobile/src/components/nilai/**`, `mobile/src/types/**`, `mobile/src-tauri/src/mobile/**` — salinan turunan dari `web-desktop`
 
 ## Perlu tindakan
-- Tidak ada.
+Sinkronisasi `bun run sync:mobile` sudah dijalankan ulang. Langkah berikutnya: format Biome lalu `jalankan-check`.

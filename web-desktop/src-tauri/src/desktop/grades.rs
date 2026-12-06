@@ -38,10 +38,7 @@ fn integer(value: &Value, key: &str, fallback: i64) -> i64 {
 }
 
 /// Id baris: `<prefix><epoch detik>-<48 bit acak>`.
-///
-/// Bagian acaknya yang menjamin keunikan. Id epoch telanjang sudah pernah
-/// bertabrakan di repo ini, di dalam satu penyimpanan massal — dan penilaian
-/// satu kelas disimpan persis seperti itu, tiga puluh baris sekaligus.
+/// Bagian acak mencegah tabrakan saat menyimpan satu kelas sekaligus.
 fn new_grade_id(prefix: &str) -> String {
     let mut bytes = [0u8; 6];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut bytes);
@@ -64,13 +61,8 @@ fn sqlite_now(transaction: &rusqlite::Transaction<'_>) -> String {
 
 const JENIS_PENILAIAN: &[&str] = &["Tugas", "Ulangan Harian", "Praktik", "UTS", "UAS"];
 
-/// Jenis penilaian ditolak bila asing, TIDAK dinormalkan menjadi nilai bawaan.
-///
-/// Pelajaran `class_status` dan `notifikasi_wa`: menormalkan nilai asing
-/// mengubah bug klien menjadi baris yang salah tanpa jejak bahwa ada yang
-/// keliru. Di sini akibatnya lebih jauh lagi — CHECK constraint cloud akan
-/// menolaknya saat push, dan event-nya berhenti di `failed` dengan
-/// `next_retry_at = NULL`, hilang tanpa jalan pulih dari UI.
+/// Tolak jenis penilaian asing (jangan dinormalkan) agar tidak gagal CHECK constraint
+/// saat push dan menghentikan event di outbox secara permanen.
 fn jenis_penilaian(raw: &str) -> Result<&str, CommandError> {
     JENIS_PENILAIAN
         .iter()
@@ -88,7 +80,7 @@ fn jenis_penilaian(raw: &str) -> Result<&str, CommandError> {
 }
 
 /// Nilai saringan jenis: nama jenis lama diterjemahkan ke id bawaannya, id
-/// jenis (`jns-...`) diterima apa adanya, selain itu DITOLAK. Cermin
+/// jenis (`jns-...`) diterima apa adanya, selain itu ditolak. Cermin
 /// `jenisSaringan` di `services/grades.ts`.
 fn jenis_saringan(raw: &str) -> Result<String, CommandError> {
     if raw.starts_with("jns-") {
@@ -110,14 +102,7 @@ fn semester(raw: &str) -> Result<&str, CommandError> {
 }
 
 /// Daftar penilaian satu semester, disaring rombel, mapel, dan jenis.
-///
-/// `AVG(skor)` mengabaikan NULL dengan sendirinya — itulah yang diinginkan:
-/// rata-rata dihitung dari anak yang SUDAH dinilai, bukan dari seluruh roster
-/// dengan nol untuk yang belum. `jumlah_dinilai` dan `jumlah_siswa` dipisah
-/// supaya guru bisa melihat berapa yang masih kosong.
-///
-/// Rombel kosong berarti SEMUA rombel; karena itu `nama_rombel` ikut dibawa,
-/// supaya halamannya bisa menampilkan kolom Kelas.
+/// `AVG(skor)` mengabaikan NULL (hanya siswa yang sudah dinilai); `nama_rombel` ikut dibawa saat rombel kosong.
 pub fn list_assessments(
     state: &DesktopState,
     id_tahun_ajaran: &str,
@@ -380,13 +365,7 @@ fn jenis_untuk_simpan(
     Ok((id_jenis, jenis))
 }
 
-/// Buat atau perbarui satu penilaian.
-///
-/// `kkm` hanya diambil dari draft saat penilaian BARU dibuat; pada pembaruan,
-/// nilai yang sudah tersimpan dipertahankan. KKM yang diubah admin di tengah
-/// semester tidak boleh mengubah penilaian yang sudah berlangsung dan sudah
-/// dilihat orang tua — pola yang sama dengan `payroll_runs` yang menyimpan
-/// tarif yang dipakainya.
+// `kkm` hanya diambil saat penilaian baru dibuat; pembaruan mempertahankan nilai lama.
 // Cakupan guru (audit keamanan Fase 3b, T-34).
 
 /// Izin mengisi nilai mapel/rombel mana pun. Kembar `IZIN_NILAI_SEMUA_GURU`
@@ -567,6 +546,7 @@ pub fn tolak_nilai_terkunci(
 }
 
 pub fn save_assessment(state: &DesktopState, draft: &Value) -> Result<Value, CommandError> {
+    let client_id = sync::ensure_client_id(state)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -601,8 +581,104 @@ pub fn save_assessment(state: &DesktopState, draft: &Value) -> Result<Value, Com
         ));
     }
 
-    let bobot = integer(draft, "bobot", 1).clamp(1, 100);
-    let nilai_maks = integer(draft, "nilai_maks", 100).clamp(1, 1000);
+    let bobot_raw = match draft.get("bobot") {
+        None | Some(Value::Null) => 1,
+        Some(val) => val.as_i64().ok_or_else(|| {
+            CommandError::new(
+                "VALIDATION_ERROR",
+                "Bobot penilaian harus bilangan bulat 1% sampai 100%.",
+            )
+        })?,
+    };
+    let nilai_maks = match draft.get("nilai_maks") {
+        None | Some(Value::Null) => 100,
+        Some(val) => val.as_i64().ok_or_else(|| {
+            CommandError::new(
+                "VALIDATION_ERROR",
+                "Nilai maksimum harus bilangan bulat 1 sampai 1000.",
+            )
+        })?,
+    };
+    if !(1..=1000).contains(&nilai_maks) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Nilai maksimum harus bilangan bulat 1 sampai 1000.",
+        ));
+    }
+
+    let terpakai_lain: i64 = tx
+        .query_row(
+            &format!(
+                "SELECT COALESCE(SUM(p.bobot), 0)
+                 FROM nilai_penilaian p
+                 WHERE p.id_tahun_ajaran = ?1 AND p.semester = ?2 AND p.id_rombel = ?3
+                   AND p.id_mapel = ?4 AND {JENIS_EFEKTIF_SQL} = ?5
+                   AND p.id_penilaian <> ?6;"
+            ),
+            params![
+                id_tahun_ajaran,
+                semester_value,
+                id_rombel,
+                id_mapel,
+                id_jenis,
+                id_penilaian
+            ],
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(|_| CommandError::internal())?;
+
+    let mut bobot_lama: Option<i64> = None;
+    if !is_new {
+        let lama: Option<(i64, String, String, String, String, Option<String>, Option<f64>)> = tx
+            .query_row(
+                &format!(
+                    "SELECT p.bobot, p.id_tahun_ajaran, p.semester, p.id_rombel, p.id_mapel,
+                            {JENIS_EFEKTIF_SQL} AS id_jenis_lama,
+                            (SELECT MAX(n.skor) FROM nilai_siswa n
+                              WHERE n.id_penilaian = p.id_penilaian AND n.skor IS NOT NULL) AS maks_skor
+                     FROM nilai_penilaian p
+                     WHERE p.id_penilaian = ?1
+                     LIMIT 1;"
+                ),
+                params![id_penilaian],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|_| CommandError::internal())?;
+        if let Some((b_lama, ta_lama, sem_lama, r_lama, m_lama, j_lama, maks_skor)) = lama {
+            if let Some(maks) = maks_skor {
+                if (nilai_maks as f64) < maks {
+                    return Err(CommandError::new(
+                        "VALIDATION_ERROR",
+                        format!(
+                            "Nilai maksimum tidak boleh lebih kecil dari skor siswa yang sudah tercatat ({maks})."
+                        ),
+                    ));
+                }
+            }
+            if ta_lama == id_tahun_ajaran
+                && sem_lama == semester_value
+                && r_lama == id_rombel
+                && m_lama == id_mapel
+                && j_lama.as_deref() == Some(id_jenis.as_str())
+            {
+                bobot_lama = Some(b_lama);
+            }
+        }
+    }
+
+    let bobot = nilai_akhir::validate_bobot_penilaian(bobot_raw, terpakai_lain, bobot_lama)
+        .map_err(|pesan| CommandError::new("VALIDATION_ERROR", pesan))?;
 
     // Keunikan ditegakkan di APLIKASI, bukan lewat UNIQUE constraint. Tabel ini
     // melewati outbox: sebuah UNIQUE akan membuat push dari perangkat kedua
@@ -720,7 +796,6 @@ pub fn save_assessment(state: &DesktopState, draft: &Value) -> Result<Value, Com
     )
     .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menyimpan penilaian: {e}")))?;
 
-    let client_id = sync::ensure_client_id(state)?;
     let payload = json!({
         "id_penilaian": id_penilaian,
         "id_tahun_ajaran": id_tahun_ajaran,
@@ -764,6 +839,7 @@ pub fn save_assessment(state: &DesktopState, draft: &Value) -> Result<Value, Com
 /// bukan diubah menjadi nol. Guru yang mengosongkan kembali sebuah nilai berhak
 /// mengembalikan anak itu ke keadaan "belum dinilai".
 pub fn save_scores(state: &DesktopState, draft: &Value) -> Result<Value, CommandError> {
+    let client_id = sync::ensure_client_id(state)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -792,7 +868,6 @@ pub fn save_scores(state: &DesktopState, draft: &Value) -> Result<Value, Command
         .cloned()
         .unwrap_or_default();
 
-    let client_id = sync::ensure_client_id(state)?;
     let mut tersimpan = 0usize;
 
     for item in items {
@@ -801,9 +876,7 @@ pub fn save_scores(state: &DesktopState, draft: &Value) -> Result<Value, Command
             continue;
         }
 
-        // `as_f64()` mengembalikan None untuk `null` DAN untuk nilai yang bukan
-        // angka. Keduanya diperlakukan sebagai "belum dinilai" — yang benar,
-        // karena satu-satunya cara menjadi dinilai adalah mengirim angka.
+        // Nilai non-angka dan null sama-sama dianggap belum dinilai (None).
         let skor = item.get("skor").and_then(Value::as_f64);
         if let Some(nilai) = skor {
             if !nilai.is_finite() || nilai < 0.0 || nilai > nilai_maks as f64 {
@@ -879,13 +952,9 @@ pub fn save_scores(state: &DesktopState, draft: &Value) -> Result<Value, Command
 }
 
 /// Hapus penilaian beserta seluruh nilainya.
-///
-/// Setiap detail yang dibuang mendapat event `grade-detail/delete` SENDIRI.
-/// `nilai_siswa` disinkronkan dengan `delete_missing: false`, jadi tanpa event
-/// itu barisnya tetap hidup di cloud dan tarikan berikutnya mengembalikannya ke
-/// setiap perangkat — nilai tanpa penilaian induk, yang tidak akan pernah
-/// terlihat siapa pun sampai rekapnya salah. Pelajaran `save_class_attendance`.
+/// Setiap detail mendapat event `grade-detail/delete` sendiri karena `nilai_siswa` memakai `delete_missing: false`.
 pub fn delete_assessment(state: &DesktopState, id_penilaian: &str) -> Result<Value, CommandError> {
+    let client_id = sync::ensure_client_id(state)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
@@ -901,8 +970,6 @@ pub fn delete_assessment(state: &DesktopState, id_penilaian: &str) -> Result<Val
     if ada.is_none() {
         return Err(CommandError::new("NOT_FOUND", "Penilaian tidak ditemukan."));
     }
-
-    let client_id = sync::ensure_client_id(state)?;
 
     let detail: Vec<(String, String)> = {
         let mut stmt = tx
@@ -1082,5 +1149,174 @@ mod tests {
         let galat = list_assessments(&state, "ta1", "Ganjil", None, None, Some("Kuis"))
             .expect_err("jenis asing harus ditolak");
         assert_eq!(galat.code, "VALIDATION_ERROR");
+    }
+
+    /// Vektor kembar `grades.test.ts`: kuota bobot 100% per jenis saat buat
+    /// & ubah, serta penolakan penurunan `nilai_maks` di bawah skor tercatat.
+    #[test]
+    fn kuota_bobot_penilaian_100_persen_dan_sunting() {
+        let (_dir, state) = state_uji();
+        let conn = storage::database(&state.data_dir).expect("db");
+        conn.execute_batch(
+            r#"
+            INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel)
+            VALUES ('r8a', 'ta1', 8, 'VIII A');
+            INSERT INTO siswa_data (id_siswa, nama_lengkap, id_rombel, angkatan, status, created_at, updated_at)
+            VALUES ('s-uji', 'Cici', 'r8a', 2026, 'Aktif', 'x', 'x');
+            "#,
+        )
+        .expect("seed");
+
+        let t1 = save_assessment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "mtk",
+                "id_guru": "g",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas 1",
+                "tanggal": "2026-09-01",
+                "bobot": 20,
+                "nilai_maks": 100,
+            }),
+        )
+        .expect("t1");
+        let id_t1 = t1["id_penilaian"].as_str().expect("id t1").to_owned();
+
+        save_assessment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "mtk",
+                "id_guru": "g",
+                "id_jenis": "jns-uts",
+                "nama_penilaian": "UTS",
+                "tanggal": "2026-09-10",
+                "bobot": 100,
+                "nilai_maks": 100,
+            }),
+        )
+        .expect("uts");
+
+        let err_lebih = save_assessment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "mtk",
+                "id_guru": "g",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas 2",
+                "tanggal": "2026-09-02",
+                "bobot": 90,
+                "nilai_maks": 100,
+            }),
+        )
+        .expect_err("melebihi sisa");
+        assert!(err_lebih.message.contains("sisa 80%"));
+
+        let t2 = save_assessment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "mtk",
+                "id_guru": "g",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas 2",
+                "tanggal": "2026-09-02",
+                "bobot": 80,
+                "nilai_maks": 100,
+            }),
+        )
+        .expect("t2");
+        let id_t2 = t2["id_penilaian"].as_str().expect("id t2").to_owned();
+
+        let err_penuh = save_assessment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "mtk",
+                "id_guru": "g",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas 3",
+                "tanggal": "2026-09-03",
+                "bobot": 10,
+                "nilai_maks": 100,
+            }),
+        )
+        .expect_err("penuh");
+        assert!(err_penuh.message.contains("sudah penuh (100%)"));
+
+        save_assessment(
+            &state,
+            &json!({
+                "id_penilaian": id_t2,
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "mtk",
+                "id_guru": "g",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas 2",
+                "tanggal": "2026-09-02",
+                "bobot": 50,
+                "nilai_maks": 100,
+            }),
+        )
+        .expect("edit t2");
+
+        save_assessment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "mtk",
+                "id_guru": "g",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas 3",
+                "tanggal": "2026-09-03",
+                "bobot": 30,
+                "nilai_maks": 100,
+            }),
+        )
+        .expect("t3");
+
+        save_scores(
+            &state,
+            &json!({
+                "id_penilaian": id_t1,
+                "items": [{ "id_siswa": "s-uji", "skor": 95 }],
+            }),
+        )
+        .expect("skor");
+
+        let err_maks = save_assessment(
+            &state,
+            &json!({
+                "id_penilaian": id_t1,
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "mtk",
+                "id_guru": "g",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas 1",
+                "tanggal": "2026-09-01",
+                "bobot": 20,
+                "nilai_maks": 50,
+            }),
+        )
+        .expect_err("nilai_maks terlalu kecil");
+        assert!(err_maks.message.contains("skor siswa yang sudah tercatat (95)"));
     }
 }

@@ -1,7 +1,60 @@
+import { hitungSisaBobotJenis, MAKS_KUOTA_BOBOT_JENIS } from "./nilai-akhir";
+
 /**
- * Helper pemilihan rombel tambahan saat membuat "Penilaian Baru" untuk beberapa
- * kelas sekaligus (Web/Desktop & Mobile).
+ * Helper pemilihan rombel tambahan & ringkasan kuota bobot saat membuat atau
+ * menyunting penilaian (Web/Desktop & Mobile).
  */
+
+export interface KuotaBobotJenis {
+  terpakaiLain: number;
+  sisa: number;
+  penuh: boolean;
+}
+
+/** Hitung pemakaian bobot penilaian lain dan sisa kuota (dari 100%) untuk satu jenis. */
+export function hitungKuotaBobotJenis(
+  assessments: ReadonlyArray<{
+    id_penilaian: string;
+    id_rombel: string;
+    id_jenis?: string | null;
+    jenis?: string;
+    bobot: number;
+  }>,
+  filter: {
+    idRombel: string;
+    idJenis: string;
+    kecualiIdPenilaian?: string | null;
+  },
+): KuotaBobotJenis {
+  const rombel = filter.idRombel.trim();
+  const jenisTarget = filter.idJenis.trim();
+  const kecuali = (filter.kecualiIdPenilaian ?? "").trim();
+  let terpakaiLain = 0;
+
+  if (rombel && jenisTarget) {
+    for (const item of assessments) {
+      if (item.id_rombel !== rombel) continue;
+      if (kecuali && item.id_penilaian === kecuali) continue;
+      const jenisItem = (item.id_jenis ?? item.jenis ?? "").trim();
+      if (jenisItem !== jenisTarget) continue;
+      terpakaiLain += Math.max(0, Number(item.bobot) || 0);
+    }
+  }
+
+  const sisa = hitungSisaBobotJenis(terpakaiLain);
+  return {
+    terpakaiLain,
+    sisa,
+    penuh: sisa === 0 && terpakaiLain >= MAKS_KUOTA_BOBOT_JENIS,
+  };
+}
+
+/** Saran bobot awal di modal: 100% bila belum terpakai, 0% bila penuh, selebihnya maks 20%. */
+export function saranBobotAwal(sisa: number): number {
+  if (sisa <= 0) return 0;
+  if (sisa >= MAKS_KUOTA_BOBOT_JENIS) return MAKS_KUOTA_BOBOT_JENIS;
+  return Math.min(20, sisa);
+}
 
 export interface FilterRombelPenilaianInput {
   rombelList: Record<string, unknown>[];

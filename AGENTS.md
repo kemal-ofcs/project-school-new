@@ -19,10 +19,11 @@ bun run check:quick       # audit + lint + typecheck + test JS kedua workspace
 bun run check             # check:quick + cargo test kedua workspace (sekali di akhir)
 ```
 
-## Disiplin Hemat Konteks
+## Disiplin Hemat Konteks & Anti Baca 2x
 
-- **Jangan membaca utuh berkas >100 KB** (`turso.rs`, `inventory.rs`, `commands.rs`, `sync.rs`, `operational.rs`, `administration.rs`, `scanner.rs`, `db-migrations.ts`, `references/14-*.md`, dll.) — pakai `git grep` lalu baca potongan baris spesifik.
-- **Jangan menjalankan `bun run check` / `cargo test` penuh di tengah penulisan** — jalankan tes spesifik berkas/modul saja, dan verifikasi penuh sekali di akhir (atau via skill `jalankan-antislop` → `jalankan-check`).
+- **Jangan membaca utuh berkas >100 KB** (`turso.rs`, `inventory.rs`, `commands.rs`, `sync.rs`, `operational.rs`, `administration.rs`, `scanner.rs`, `db-migrations.ts`, `references/14-*.md`, dll.) — pakai `git grep` lalu `read_file` potongan baris (<=150 baris per blok). Jika perlu melacak banyak berkas besar sekaligus, delegasikan pencarian baris ke subagent `research`.
+- **Anti baca 2x:** Baca blok yang akan disunting utuh sekali (tanpa terpotong), jangan membaca ulang baris yang sudah dibaca, dan jangan menyunting pakai CLI (`sed`) lalu `edit_file`.
+- **Jangan menjalankan `bun run check` / `cargo test` penuh di tengah penulisan** — jalankan tes spesifik berkas/modul saja, dan verifikasi penuh sekali di akhir (atau via skill `jalankan-check`).
 - **Jangan menjalankan `graphify`** (nonaktif karena sering error/hang).
 
 ## Invarian Keras (Dilarang Dilanggar)
@@ -40,6 +41,6 @@ Detail per domain (auth/2FA, lisensi, payroll, keuangan/inventaris, HRIS, absens
 
 ## Skill Bantu
 
-- **antislop:** Untuk pekerjaan UI, copy, a11y, mobile layout, atau komentar kode, muat `.agents/skills/antislop/SKILL.md` + sub-skill terkait; pra-check pakai `jalankan-antislop`.
+- **antislop (Manual Only):** Jangan muat/jalankan otomatis; aktifkan hanya saat user memanggil `/antislop` atau `jalankan-antislop`.
 - **ponytail:** Tulis perubahan terkecil yang menyelesaikan tugas (YAGNI, reuse helper yang ada). Lihat `.agents/rules/ponytail.md` & `.agents/skills/ponytail*/`.
-- **context7:** Untuk dokumentasi library/API eksternal terkini, gunakan MCP `context7_context7` atau `.agents/skills/context7-mcp/SKILL.md`.
+- **context7:** Gunakan MCP `context7_context7` hanya untuk API baru/asing atau error versi spesifik (lihat `.agents/rules/context7.md`).

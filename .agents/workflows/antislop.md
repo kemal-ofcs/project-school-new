@@ -4,7 +4,7 @@ description: Merapikan komentar kode dan teks antarmuka pada berkas yang baru di
 
 # Workflow: antislop
 
-Jalankan seluruh prosedur dari skill [jalankan-antislop](file:///c:/fr/project-school-new/.agents/skills/jalankan-antislop/SKILL.md):
+Jalankan seluruh prosedur dari skill `.agents/skills/jalankan-antislop/SKILL.md`:
 
 ## Langkah Eksekusi
 
@@ -23,12 +23,12 @@ Jalankan seluruh prosedur dari skill [jalankan-antislop](file:///c:/fr/project-s
    - Berkas tes (`*.test.ts`, `*.test.tsx`) dan modul tes Rust (`#[cfg(test)]`).
 
 3. **Muat Aturan Antislop yang Relevan:**
-   - Aturan inti: [antislop](file:///c:/fr/project-school-new/.agents/skills/antislop/SKILL.md)
-   - Komentar kode: [antislop-code](file:///c:/fr/project-school-new/.agents/skills/antislop-code/SKILL.md)
-   - Tampilan UI / CSS: [antislop-ui](file:///c:/fr/project-school-new/.agents/skills/antislop-ui/SKILL.md)
-   - Teks, judul, pesan galat: [antislop-copywriting](file:///c:/fr/project-school-new/.agents/skills/antislop-copywriting/SKILL.md)
-   - Tata letak ponsel: [antislop-layoutmobile](file:///c:/fr/project-school-new/.agents/skills/antislop-layoutmobile/SKILL.md)
-   - Kontras dan fokus: [antislop-human](file:///c:/fr/project-school-new/.agents/skills/antislop-human/SKILL.md) (hanya laporkan, jangan ubah warna)
+   - Aturan inti: `.agents/skills/antislop/SKILL.md`
+   - Komentar kode: `.agents/skills/antislop-code/SKILL.md`
+   - Tampilan UI / CSS: `.agents/skills/antislop-ui/SKILL.md`
+   - Teks, judul, pesan galat: `.agents/skills/antislop-copywriting/SKILL.md`
+   - Tata letak ponsel: `.agents/skills/antislop-layoutmobile/SKILL.md`
+   - Kontras dan fokus: `.agents/skills/antislop-human/SKILL.md` (hanya laporkan, jangan ubah warna)
 
 4. **Sunting dengan Batasan Ketat:**
    - **Boleh**: komentar bertele-tele / AI-slop, teks antarmuka berbahasa Indonesia yang generik atau kaku.
@@ -37,7 +37,7 @@ Jalankan seluruh prosedur dari skill [jalankan-antislop](file:///c:/fr/project-s
    - **Jangan** jalankan `bun run check` dan **jangan** membuat commit git.
 
 5. **Tulis / Timpa `.claude/ANTISLOP.md`:**
-   Format sesuai template di [SKILL.md](file:///c:/fr/project-school-new/.agents/skills/jalankan-antislop/SKILL.md) (maksimal 40 baris):
+   Format sesuai template di `.agents/skills/jalankan-antislop/SKILL.md` (maksimal 40 baris):
    - Waktu (WIB), hash commit, jumlah berkas disunting.
    - Daftar berkas yang disunting dan ringkasan perubahannya.
    - Daftar berkas yang dilewati beserta alasannya.

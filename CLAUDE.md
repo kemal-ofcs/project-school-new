@@ -62,7 +62,7 @@ bun run tauri:ios:build
 
 `SPPG_BUILD_TARGET` / `NEXT_PUBLIC_SPPG_RUNTIME` (`web` | `desktop` | `mobile`) select the target at build/dev time — set by the scripts above, not manually.
 
-Quality-gate discipline: Claude does NOT run `bun run check` or `bun run check:quick` itself — their output floods the context. After a change is fully written, stop and tell the user to run, in this order on their side: Antigravity skill `jalankan-antislop` (edits comments and UI text on changed files only; summary in `.claude/ANTISLOP.md`, read that file only) and THEN `jalankan-check`. Antislop goes first because it edits files; running it after a green check makes the check stale. Claude does not run antislop itself unless the user asks. The gate skill, which writes the summary to `.claude/HASIL.md` (full log in `.claude/check.log`). Read `.claude/HASIL.md` only, never the log in full; use Grep on the log if a line must be found. Check the `Commit` and `Waktu` lines first: if they predate the change, the result is stale — say so instead of trusting it. Individual gates for a single iteration (e.g. `bun run audit:sql`) may still be run, redirected to a file.
+Quality-gate discipline: Claude does NOT run `bun run check` or `bun run check:quick` itself — their output floods the context. After a change is fully written, stop and tell the user to run `jalankan-check` (which writes the summary to `.claude/HASIL.md`; full log in `.claude/check.log`). If the user wants antislop first, run `jalankan-antislop` BEFORE `jalankan-check` (because antislop edits files, running it after a green check makes the check stale). Never auto-load or auto-run antislop unless the user explicitly asks. Read `.claude/HASIL.md` only, never the log in full; use Grep on the log if a line must be found. Check the `Commit` and `Waktu` lines first: if they predate the change, the result is stale — say so instead of trusting it. Individual gates for a single iteration (e.g. `bun run audit:sql`) may still be run, redirected to a file.
 Claude never runs the full Rust suite (`cargo test` without a test name, `bun run test:rust`): its output is thousands of lines, and every later turn re-sends it. To confirm one Rust test, run it by name, redirect output to the scratchpad, and read only the summary: `cargo test --manifest-path src-tauri/Cargo.toml <test_name> > "<scratchpad>/cargo.log" 2>&1; grep -E "^test result:|FAILED|panicked" "<scratchpad>/cargo.log"`. The same applies to `bun run test` (whole suite): run a single file instead.
 Cara kerja hemat konteks (berlaku di atas kolom "Gerbang" PRD mana pun): tulis SEMUA langkah satu sub-fase dulu, baru satu putaran cek di akhir. Di tengah jalan hanya boleh tes vektor TS modul aturan baru, sekali. Putaran akhir: `tsc` + Biome berkas yang diubah, tes berkas yang BARU atau diubah untuk fitur itu (masing-masing sekali), satu `cargo test <nama_modul>` Desktop, dan `audit:contract` bila command, rute, atau tabel bertambah. Audit lain, tes salinan Mobile, `cargo test` Mobile, dan tes modul lama yang tidak disentuh dijalankan pemilik lewat `jalankan-check`. Grep pada berkas ber-SQL panjang memakai `-o`/`head_limit`; jangan membaca ulang berkas yang sudah dibaca.
 Supaya tidak membaca dua kali: (1) saat diagnosis, baris yang akan disunting dibaca UTUH sekali (tanpa `cut -c`/pemotongan), karena teks itulah `old_string` nanti; pemotongan hanya untuk menjelajah. (2) Bagian yang baru diperlukan setelah keputusan user (opsi terpilih) baru dibaca setelah keputusan itu, satu kali. (3) Satu berkas satu alat: jangan menyunting berkas dengan `sed` lalu dengan Edit, karena `sed` memaksa Read ulang sebelum Edit. (4) Cek hasil `sync-*.ts` di salinan Mobile dengan grep literal kode satu baris yang baru ditulis (nama konstanta, potongan SQL), bukan kalimat komentar yang bisa terlipat ke baris berikutnya; grep 0 hasil berarti periksa polanya dulu sebelum menyimpulkan sinkron gagal.
@@ -152,7 +152,6 @@ Local dev database: root `absensi-sppg.db` is the reference SQLite DB for `bun r
 
 **"SPPG" survives only in technical identifiers, on purpose.** The app was renamed to Manajemen Sekolah, and nothing a user sees (UI, emails, seed data, card text) may say "SPPG". The identifiers below keep the old name because each one names something already stored on a device or in a deployment, and renaming it strands that data: env vars `SPPG_*` / `NEXT_PUBLIC_SPPG_RUNTIME` (every machine's `.env`), vault magics `SPPGTV2`/`SPPGTV3` and backup magic `SPPGBACKUPAESv1` / `.sppgbak` (existing vaults and backups become unreadable), key-derivation labels `sppg-vault-master-*` / `sppg-offline-identity-v2` (offline login fails), `sppg-hub.db` (the local hub database looks empty), cookies `sppg_session` / `sppg_wali` (everyone is logged out), storage keys `absensi_sppg_*` / `sppg_*`, and the file/folder names `absensi-sppg.db` and `.agents/skills/absensi-sppg-rules`. Test fixtures that contain "SPPG" are data, not branding, and stay too.
 
-<!-- antislop:start -->
 ## Memori
 
 - Simpan hanya yang tidak tercatat di repo: keputusan/preferensi pemilik, hal yang ditunda, rujukan luar.
@@ -160,17 +159,10 @@ Local dev database: root `absensi-sppg.db` is the reference SQLite DB for `bun r
 - Progres fase, angka, daftar berkas, dan catatan "sudah dibangun" ditulis di PRD atau `references/`, bukan di memori.
 - Satu baris per memori di `MEMORY.md`, maksimal sekitar 120 karakter.
 
-## antislop
-For UI, copy, people, mobile layout, or code comments work, load the `antislop` skill (core, installed as a plugin) and then the skill for the task:
-- UI / visual: `antislop-ui`
-- Copy & text: `antislop-copywriting`
-- People: `antislop-human`
-- Mobile / responsive: `antislop-layoutmobile`
-- Code comments: `antislop-code`
-- Runner pra-check: `jalankan-antislop` (`.agents/skills/jalankan-antislop/SKILL.md`) atau `/antislop` sebelum `/check`
-Root `DESIGN.md` is the brief for `web-public` (PMB portal) only. `web-desktop` and `mobile` have no DESIGN.md; their direction is the theme and 3D rules in this file.
-Before starting, ask the user when antislop applies: during the work, or after it is done.
-<!-- antislop:end -->
+## antislop (Manual Only)
+
+- **Jangan** memuat atau menjalankan `antislop` / `antislop-*` secara otomatis. Aktifkan hanya ketika user memanggilnya secara eksplisit (mis. `/antislop` atau skill `jalankan-antislop`).
+- Root `DESIGN.md` adalah brief untuk `web-public` (portal PMB) saja. `web-desktop` dan `mobile` mengikuti aturan tema dan 3D di dokumen ini.
 
 ## graphify
 

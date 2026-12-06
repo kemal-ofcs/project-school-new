@@ -630,6 +630,10 @@ export async function recap(
 
   const jumlahPenilaian = (id: string) =>
     penilaian.filter((p) => p.id_jenis === id).length;
+  const totalBobotPenilaian = (id: string) =>
+    penilaian
+      .filter((p) => p.id_jenis === id)
+      .reduce((sum, p) => sum + p.bobot, 0);
   const catatan = jenis
     .filter((row) => row.bobot > 0 && jumlahPenilaian(row.id_jenis) === 0)
     .map((row) => `${namaMapel}: belum ada penilaian ${row.nama}`);
@@ -703,6 +707,7 @@ export async function recap(
       nama: row.nama,
       bobot: row.bobot,
       jumlah_penilaian: jumlahPenilaian(row.id_jenis),
+      total_bobot_penilaian: totalBobotPenilaian(row.id_jenis),
     })),
     catatan,
     nilai_kosong: nilaiKosong,
@@ -711,7 +716,7 @@ export async function recap(
   };
 }
 
-// ── Ekspor e-Rapor (Fase N3) ────────────────────────────────────────────────
+// Ekspor e-Rapor (Fase N3)
 
 /**
  * Cermin `erapor`: bahan ekspor satu rombel × semester untuk semua mapel yang

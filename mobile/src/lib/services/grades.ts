@@ -2,7 +2,11 @@ import "server-only";
 
 import type { Client } from "@libsql/client";
 import { JENIS_EFEKTIF_SQL } from "@/lib/services/nilai-akhir";
-import { idJenisEfektif, jenisWarisan } from "@/lib/validations/nilai-akhir";
+import {
+  idJenisEfektif,
+  jenisWarisan,
+  validateBobotPenilaian,
+} from "@/lib/validations/nilai-akhir";
 import type {
   NilaiSiswaItem,
   PenilaianDetail,
@@ -14,16 +18,8 @@ import type {
 import { JENIS_PENILAIAN, SEMESTER_LIST } from "@/types/grades";
 
 /**
- * Sisi Web modul nilai — cerminan TypeScript dari `grades.rs`.
- *
- * Keduanya melayani halaman yang sama pada dua build berbeda: Desktop lewat
- * command Rust yang menulis ke SQLite lokal + outbox, Web lewat route handler
- * ini yang menulis langsung ke Turso. Aturannya WAJIB tetap sepadan — terutama
- * dua hal:
- *
- *   1. `skor` NULL berarti BELUM DINILAI, bukan nol. Tidak ada `?? 0` di
- *      berkas ini, dan tidak boleh ada.
- *   2. `kkm` dibekukan saat penilaian dibuat; pembaruan tidak menyentuhnya.
+ * Sisi Web modul nilai, cerminan TypeScript dari `grades.rs`.
+ * Invarian: `skor` NULL berarti belum dinilai (jangan pakai `?? 0`), dan `kkm` dibekukan saat dibuat.
  */
 
 export class GradeValidationError extends Error {
@@ -238,19 +234,74 @@ export async function saveAssessment(
   const nama = teksWajib(draft.nama_penilaian, "Nama penilaian wajib diisi.");
   const tanggal = teksWajib(draft.tanggal, "Tanggal penilaian wajib diisi.");
 
-  // Enum ditolak bila asing, TIDAK dinormalkan. Nilai yang lolos di sini
-  // tetapi ditolak CHECK constraint akan gagal saat INSERT — dan pada jalur
-  // Desktop, menghentikan push-nya permanen.
+  // Tolak enum asing (jangan dinormalkan) agar tidak gagal CHECK constraint saat INSERT/push.
   if (!(SEMESTER_LIST as readonly string[]).includes(draft.semester)) {
     throw new GradeValidationError("Semester tidak dikenal.");
   }
   const { idJenis, jenis } = await jenisUntukSimpan(client, draft, id, baru);
 
-  const bobot = Math.min(100, Math.max(1, Number(draft.bobot ?? 1)));
-  const nilaiMaks = Math.min(
-    1000,
-    Math.max(1, Number(draft.nilai_maks ?? 100)),
-  );
+  const bobotRaw =
+    draft.bobot === undefined || draft.bobot === null ? 1 : Number(draft.bobot);
+  const nilaiMaks =
+    draft.nilai_maks === undefined || draft.nilai_maks === null
+      ? 100
+      : Number(draft.nilai_maks);
+  if (!Number.isInteger(nilaiMaks) || nilaiMaks < 1 || nilaiMaks > 1000) {
+    throw new GradeValidationError(
+      "Nilai maksimum harus bilangan bulat 1 sampai 1000.",
+    );
+  }
+
+  const terpakaiRes = await client.execute({
+    sql: `SELECT COALESCE(SUM(p.bobot), 0) AS terpakai
+            FROM nilai_penilaian p
+           WHERE p.id_tahun_ajaran = ?1 AND p.semester = ?2 AND p.id_rombel = ?3
+             AND p.id_mapel = ?4 AND ${JENIS_EFEKTIF_SQL} = ?5
+             AND p.id_penilaian <> ?6;`,
+    args: [idTahunAjaran, draft.semester, idRombel, idMapel, idJenis, id],
+  });
+  const terpakaiLain = Number(terpakaiRes.rows[0]?.terpakai ?? 0);
+
+  let bobotLama: number | null = null;
+  if (!baru) {
+    const lamaRes = await client.execute({
+      sql: `SELECT p.bobot, p.id_tahun_ajaran, p.semester, p.id_rombel, p.id_mapel,
+                   ${JENIS_EFEKTIF_SQL} AS id_jenis_lama,
+                   (SELECT MAX(n.skor) FROM nilai_siswa n
+                     WHERE n.id_penilaian = p.id_penilaian AND n.skor IS NOT NULL) AS maks_skor
+              FROM nilai_penilaian p
+             WHERE p.id_penilaian = ?1
+             LIMIT 1;`,
+      args: [id],
+    });
+    const lama = lamaRes.rows[0];
+    if (lama) {
+      const maksSkor =
+        lama.maks_skor === null || lama.maks_skor === undefined
+          ? null
+          : Number(lama.maks_skor);
+      if (maksSkor !== null && nilaiMaks < maksSkor) {
+        throw new GradeValidationError(
+          `Nilai maksimum tidak boleh lebih kecil dari skor siswa yang sudah tercatat (${maksSkor}).`,
+        );
+      }
+      if (
+        String(lama.id_tahun_ajaran) === idTahunAjaran &&
+        String(lama.semester) === draft.semester &&
+        String(lama.id_rombel) === idRombel &&
+        String(lama.id_mapel) === idMapel &&
+        String(lama.id_jenis_lama ?? "") === idJenis
+      ) {
+        bobotLama = Number(lama.bobot);
+      }
+    }
+  }
+
+  const validBobot = validateBobotPenilaian(bobotRaw, terpakaiLain, bobotLama);
+  if (!validBobot.ok) {
+    throw new GradeValidationError(validBobot.error);
+  }
+  const bobot = validBobot.value;
 
   // Keunikan ditegakkan di APLIKASI, bukan UNIQUE constraint: tabel ini
   // melewati outbox pada jalur Desktop, dan UNIQUE akan mematikan push
@@ -407,12 +458,7 @@ export async function saveScores(
   return { tersimpan: pernyataan.length };
 }
 
-/**
- * Hapus penilaian beserta seluruh nilainya, atomik.
- *
- * Detailnya dihapus lebih dulu dalam batch yang sama. Tidak ada FOREIGN KEY
- * yang melakukannya — tabel tersinkronisasi sengaja tanpa FK.
- */
+/** Hapus penilaian beserta detail nilainya secara atomik dalam satu batch (tabel tersinkron tanpa FK). */
 export async function deleteAssessment(
   client: Client,
   idPenilaian: string,

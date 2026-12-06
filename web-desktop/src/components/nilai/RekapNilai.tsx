@@ -33,6 +33,22 @@ function tanggalPendek(tanggal: string): string {
   return hari && bulan ? `${hari}/${bulan}` : tanggal;
 }
 
+function catatanBobotPenilaian(data: RekapNilaiAkhir): string[] {
+  return data.jenis.flatMap((j) => {
+    if (j.bobot <= 0 || j.jumlah_penilaian === 0) return [];
+    const total = j.total_bobot_penilaian ?? 100;
+    if (total === 100) return [];
+    if (total < 100) {
+      return [
+        `Total bobot penilaian ${j.nama} pada mapel ini baru ${total}% dari 100% (nilai maksimal komponen ini sementara ${total}).`,
+      ];
+    }
+    return [
+      `Total bobot penilaian ${j.nama} tercatat ${total}% (melebihi 100%). Sesuaikan bobot di tab Penilaian.`,
+    ];
+  });
+}
+
 function catatanBolos(
   bolos: RekapNilaiAkhir["siswa"][number]["kehadiran"]["bolos"],
 ): string {
@@ -159,6 +175,9 @@ function RekapIsi({
       },
     );
     for (const catatan of data.catatan) rows.push({ Nama: catatan });
+    for (const catatan of catatanBobotPenilaian(data)) {
+      rows.push({ Nama: catatan });
+    }
     try {
       const hasil = await saveWorkbook({
         headers,
@@ -317,18 +336,31 @@ function RekapIsi({
         <p className="text-slate-300 text-sm">{kabarEkspor}</p>
       ) : null}
 
-      {data.catatan.length > 0 || data.nilai_kosong > 0 ? (
-        <ul className="list-disc space-y-1 pl-5 text-amber-100 text-sm">
-          {data.catatan.map((c) => (
-            <li key={c}>
-              {c}. Bobotnya dibagi ke komponen lain untuk mapel ini.
-            </li>
-          ))}
-          {data.nilai_kosong > 0 ? (
-            <li>{data.nilai_kosong} nilai belum diisi dan dihitung 0.</li>
-          ) : null}
-        </ul>
-      ) : null}
+      {(() => {
+        const catatanKuota = catatanBobotPenilaian(data);
+        if (
+          data.catatan.length === 0 &&
+          catatanKuota.length === 0 &&
+          data.nilai_kosong === 0
+        ) {
+          return null;
+        }
+        return (
+          <ul className="list-disc space-y-1 pl-5 text-amber-100 text-sm">
+            {data.catatan.map((c) => (
+              <li key={c}>
+                {c}. Bobotnya dibagi ke komponen lain untuk mapel ini.
+              </li>
+            ))}
+            {catatanKuota.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+            {data.nilai_kosong > 0 ? (
+              <li>{data.nilai_kosong} nilai belum diisi dan dihitung 0.</li>
+            ) : null}
+          </ul>
+        );
+      })()}
 
       <div>
         <label className="block text-slate-400 text-xs" htmlFor="rekap-cari">

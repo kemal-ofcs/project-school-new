@@ -39,10 +39,13 @@ import {
   simpanPenilaian,
 } from "@/lib/gateways/grades";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
+import { idJenisEfektif } from "@/lib/validations/nilai-akhir";
 import {
   filterRombelTambahanPenilaian,
   type GagalRombelPenilaian,
+  hitungKuotaBobotJenis,
   ringkasHasilPenilaianBanyak,
+  saranBobotAwal,
   susunSasaranRombelPenilaian,
 } from "@/lib/validations/penilaian-rombel";
 import {
@@ -60,7 +63,7 @@ const DRAFT_KOSONG = {
   id_jenis: "",
   nama_penilaian: "",
   tanggal: formatTanggalOperasional(Date.now()),
-  bobot: 1,
+  bobot: 100,
   nilai_maks: 100,
 };
 
@@ -92,10 +95,17 @@ export default function NilaiPage() {
   );
 
   const [penilaian, setPenilaian] = useState<PenilaianItem[]>([]);
+  const [penilaianKuota, setPenilaianKuota] = useState<PenilaianItem[]>([]);
+  const [penilaianSemuaRombel, setPenilaianSemuaRombel] = useState<
+    PenilaianItem[]
+  >([]);
   const [detail, setDetail] = useState<PenilaianDetail | null>(null);
   const [skor, setSkor] = useState<Record<string, string>>({});
   const [cari, setCari] = useState("");
   const [modalBaru, setModalBaru] = useState(false);
+  const [editPenilaian, setEditPenilaian] = useState<PenilaianItem | null>(
+    null,
+  );
   const [draft, setDraft] = useState(DRAFT_KOSONG);
   const [rombelTambahan, setRombelTambahan] = useState<Set<string>>(new Set());
 
@@ -133,11 +143,7 @@ export default function NilaiPage() {
 
   /**
    * Penjaga klik ganda (aturan 5, ditegakkan `audit:ui-guard`).
-   *
-   * `useRef`, bukan state: state baru terlihat setelah render berikutnya,
-   * sehingga dua klik cepat sama-sama membaca `false`. Pada tombol "Simpan
-   * nilai" akibatnya dua batch outbox untuk kelas yang sama — dan keduanya
-   * benar-benar terkirim, karena outbox tidak tahu keduanya duplikat.
+   * Pakai `useRef` agar dua klik cepat tidak mengirim batch outbox duplikat.
    */
   const isSubmittingRef = useRef(false);
 
@@ -168,8 +174,7 @@ export default function NilaiPage() {
         if (daftarTa[0]) setIdTahunAjaran(daftarTa[0].id);
       })
       .catch((error) => {
-        // Tanpa daftar ini halaman tidak bisa dipakai sama sekali, jadi
-        // kegagalannya ditampilkan — bukan disimpan diam-diam ke konsol.
+        // Kegagalan muat daftar akademik ditampilkan karena halaman tidak bisa dipakai tanpanya.
         setGalat(
           error instanceof Error
             ? error.message
@@ -209,19 +214,38 @@ export default function NilaiPage() {
   const muatPenilaian = useCallback(async () => {
     if (!idTahunAjaran) {
       setPenilaian([]);
+      setPenilaianKuota([]);
       return;
     }
     setMemuat(true);
     setGalat(null);
     try {
-      const hasil = await daftarPenilaian({
-        id_tahun_ajaran: idTahunAjaran,
-        semester,
-        id_rombel: idRombel || null,
-        id_mapel: idMapel || null,
-        jenis: jenis || null,
-      });
+      const [hasil, hasilKuota] = await Promise.all([
+        daftarPenilaian({
+          id_tahun_ajaran: idTahunAjaran,
+          semester,
+          id_rombel: idRombel || null,
+          id_mapel: idMapel || null,
+          jenis: jenis || null,
+        }),
+        idRombel && idMapel
+          ? jenis
+            ? daftarPenilaian({
+                id_tahun_ajaran: idTahunAjaran,
+                semester,
+                id_rombel: idRombel,
+                id_mapel: idMapel,
+                jenis: null,
+              })
+            : Promise.resolve(null)
+          : Promise.resolve({ items: [] as PenilaianItem[] }),
+      ]);
       setPenilaian(hasil.items);
+      if (idRombel && idMapel) {
+        setPenilaianKuota(hasilKuota ? hasilKuota.items : hasil.items);
+      } else {
+        setPenilaianKuota([]);
+      }
     } catch (error) {
       setGalat(
         error instanceof Error
@@ -229,6 +253,7 @@ export default function NilaiPage() {
           : "Gagal memuat daftar penilaian.",
       );
       setPenilaian([]);
+      setPenilaianKuota([]);
     } finally {
       setMemuat(false);
     }
@@ -237,6 +262,48 @@ export default function NilaiPage() {
   useEffect(() => {
     void muatPenilaian();
   }, [muatPenilaian]);
+
+  const modalRombelId = editPenilaian ? editPenilaian.id_rombel : idRombel;
+  const modalMapelId = editPenilaian ? editPenilaian.id_mapel : idMapel;
+
+  useEffect(() => {
+    if (!modalBaru || !idTahunAjaran || !modalMapelId) {
+      setPenilaianSemuaRombel([]);
+      return;
+    }
+    const perluMuatUlang =
+      Boolean(editPenilaian && editPenilaian.id_mapel !== idMapel) ||
+      (!editPenilaian && rombelTambahanAktif.length > 0);
+    if (!perluMuatUlang) {
+      setPenilaianSemuaRombel([]);
+      return;
+    }
+    let batal = false;
+    daftarPenilaian({
+      id_tahun_ajaran: idTahunAjaran,
+      semester,
+      id_rombel: editPenilaian ? editPenilaian.id_rombel : null,
+      id_mapel: modalMapelId,
+      jenis: null,
+    })
+      .then((res) => {
+        if (!batal) setPenilaianSemuaRombel(res.items);
+      })
+      .catch(() => {
+        if (!batal) setPenilaianSemuaRombel([]);
+      });
+    return () => {
+      batal = true;
+    };
+  }, [
+    modalBaru,
+    idTahunAjaran,
+    semester,
+    modalMapelId,
+    idMapel,
+    editPenilaian,
+    rombelTambahanAktif.length,
+  ]);
 
   async function bukaDetail(idPenilaian: string) {
     setGalat(null);
@@ -270,7 +337,7 @@ export default function NilaiPage() {
           const mentah = (skor[item.id_siswa] ?? "").trim();
           return {
             id_siswa: item.id_siswa,
-            // Kolom kosong dikirim sebagai `null` — BELUM DINILAI, bukan nol.
+            // Kolom kosong dikirim sebagai null (belum dinilai), bukan nol.
             skor: mentah === "" ? null : Number(mentah),
           };
         }),
@@ -287,6 +354,116 @@ export default function NilaiPage() {
     }
   }
 
+  const sumberKuotaModal =
+    penilaianSemuaRombel.length > 0 ? penilaianSemuaRombel : penilaianKuota;
+
+  const kuotaModalUtama = useMemo(
+    () =>
+      hitungKuotaBobotJenis(sumberKuotaModal, {
+        idRombel: modalRombelId,
+        idJenis: draft.id_jenis,
+        kecualiIdPenilaian: editPenilaian?.id_penilaian,
+      }),
+    [sumberKuotaModal, modalRombelId, draft.id_jenis, editPenilaian],
+  );
+
+  const jenisLamaEdit = editPenilaian
+    ? (editPenilaian.id_jenis ??
+      idJenisEfektif(null, editPenilaian.jenis) ??
+      "")
+    : "";
+
+  const maksBobotModal =
+    editPenilaian &&
+    draft.id_jenis === jenisLamaEdit &&
+    kuotaModalUtama.terpakaiLain + editPenilaian.bobot > 100
+      ? Math.max(kuotaModalUtama.sisa, editPenilaian.bobot)
+      : kuotaModalUtama.sisa;
+
+  const rombelTambahanKurangKuota = useMemo(() => {
+    if (editPenilaian || rombelTambahanAktif.length === 0) return [];
+    return rombelTambahanAktif
+      .map((targetId) => {
+        const k = hitungKuotaBobotJenis(sumberKuotaModal, {
+          idRombel: targetId,
+          idJenis: draft.id_jenis,
+        });
+        const nama = rombel.find((r) => r.id === targetId)?.nama ?? targetId;
+        return { id: targetId, nama, sisa: k.sisa };
+      })
+      .filter((item) => item.sisa < draft.bobot);
+  }, [
+    editPenilaian,
+    rombelTambahanAktif,
+    sumberKuotaModal,
+    draft.id_jenis,
+    draft.bobot,
+    rombel,
+  ]);
+
+  const ringkasanKuotaStrip = useMemo(() => {
+    if (!idRombel || !idMapel) return [];
+    const adaPenilaian = new Set(
+      penilaianKuota.map(
+        (p) => p.id_jenis ?? idJenisEfektif(null, p.jenis) ?? "",
+      ),
+    );
+    return daftarJenis
+      .filter(
+        (j) =>
+          (j.is_aktif === 1 && j.bobot > 0) || adaPenilaian.has(j.id_jenis),
+      )
+      .map((j) => {
+        const k = hitungKuotaBobotJenis(penilaianKuota, {
+          idRombel,
+          idJenis: j.id_jenis,
+        });
+        return {
+          id_jenis: j.id_jenis,
+          nama: j.nama,
+          terpakai: k.terpakaiLain,
+          sisa: k.sisa,
+        };
+      });
+  }, [idRombel, idMapel, daftarJenis, penilaianKuota]);
+
+  function bukaModalBaru() {
+    const aktif = daftarJenis.filter((j) => j.is_aktif === 1);
+    const idJenisAwal =
+      (aktif.some((j) => j.id_jenis === draft.id_jenis)
+        ? draft.id_jenis
+        : (aktif.find((j) => j.id_jenis === "jns-uh") ?? aktif[0])?.id_jenis) ??
+      "";
+    const kuotaAwal = hitungKuotaBobotJenis(penilaianKuota, {
+      idRombel,
+      idJenis: idJenisAwal,
+    });
+    setEditPenilaian(null);
+    setRombelTambahan(new Set());
+    setDraft({
+      ...DRAFT_KOSONG,
+      tanggal: formatTanggalOperasional(Date.now()),
+      id_jenis: idJenisAwal,
+      bobot: saranBobotAwal(kuotaAwal.sisa),
+    });
+    setModalBaru(true);
+  }
+
+  function bukaModalUbah(item: PenilaianItem) {
+    const idJenisItem =
+      item.id_jenis ?? idJenisEfektif(null, item.jenis) ?? draft.id_jenis;
+    setEditPenilaian(item);
+    setRombelTambahan(new Set());
+    setDraft({
+      id_jenis: idJenisItem,
+      nama_penilaian: item.nama_penilaian,
+      tanggal: item.tanggal,
+      bobot: item.bobot,
+      nilai_maks: item.nilai_maks,
+    });
+    setModalBaru(true);
+  }
+
   async function buatPenilaian(peristiwa: React.FormEvent<HTMLFormElement>) {
     peristiwa.preventDefault();
     if (isSubmittingRef.current) return;
@@ -297,6 +474,31 @@ export default function NilaiPage() {
       const idGuruSimpan =
         idGuruAkun ||
         (bisaSemuaGuru ? String(user?.username ?? "").trim() : "");
+
+      if (editPenilaian) {
+        await simpanPenilaian({
+          id_penilaian: editPenilaian.id_penilaian,
+          id_tahun_ajaran: editPenilaian.id_tahun_ajaran,
+          semester: editPenilaian.semester,
+          id_rombel: editPenilaian.id_rombel,
+          id_mapel: editPenilaian.id_mapel,
+          id_guru: bisaSemuaGuru ? editPenilaian.id_guru : idGuruSimpan,
+          id_jenis: draft.id_jenis,
+          nama_penilaian: draft.nama_penilaian,
+          tanggal: draft.tanggal,
+          bobot: draft.bobot,
+          nilai_maks: draft.nilai_maks,
+        });
+        setKabar("Penilaian diperbarui.");
+        setModalBaru(false);
+        setEditPenilaian(null);
+        await muatPenilaian();
+        if (detail?.penilaian.id_penilaian === editPenilaian.id_penilaian) {
+          await bukaDetail(editPenilaian.id_penilaian);
+        }
+        return;
+      }
+
       const sasaran = susunSasaranRombelPenilaian(
         idRombel,
         rombelTambahanAktif,
@@ -348,7 +550,7 @@ export default function NilaiPage() {
       await muatPenilaian();
     } catch (error) {
       setGalat(
-        error instanceof Error ? error.message : "Penilaian gagal dibuat.",
+        error instanceof Error ? error.message : "Penilaian gagal disimpan.",
       );
     } finally {
       isSubmittingRef.current = false;
@@ -427,10 +629,7 @@ export default function NilaiPage() {
             tab === "penilaian" && bolehKelola && idRombel && idMapel ? (
               <button
                 className="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950 text-sm"
-                onClick={() => {
-                  setRombelTambahan(new Set());
-                  setModalBaru(true);
-                }}
+                onClick={bukaModalBaru}
                 type="button"
               >
                 Penilaian Baru
@@ -599,7 +798,29 @@ export default function NilaiPage() {
               }}
             />
           ) : (
-            <section className="rounded-xl border border-white/10 bg-slate-900/95 p-4">
+            <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/95 p-4">
+              {ringkasanKuotaStrip.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs">
+                  <span className="font-semibold text-slate-300">
+                    Kuota bobot per jenis:
+                  </span>
+                  {ringkasanKuotaStrip.map((item) => (
+                    <span
+                      className={`rounded-md border px-2 py-0.5 ${
+                        item.terpakai === 100
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          : item.terpakai > 100
+                            ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                            : "border-white/10 bg-slate-900 text-slate-300"
+                      }`}
+                      key={item.id_jenis}
+                    >
+                      {item.nama}: <strong>{item.terpakai}%</strong>/100%
+                      {item.terpakai < 100 ? ` (sisa ${item.sisa}%)` : ""}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               {memuat ? (
                 <p className="text-slate-400 text-sm">Memuat penilaian…</p>
               ) : penilaian.length === 0 ? (
@@ -615,6 +836,7 @@ export default function NilaiPage() {
                         {semuaRombel ? <th className="py-2">Kelas</th> : null}
                         <th className="py-2">Penilaian</th>
                         <th className="py-2">Jenis</th>
+                        <th className="py-2">Bobot</th>
                         <th className="py-2">Mapel</th>
                         <th className="py-2">Dinilai</th>
                         <th className="py-2">Rata-rata</th>
@@ -641,6 +863,9 @@ export default function NilaiPage() {
                           <td className="py-2 text-slate-400">
                             {item.nama_jenis}
                           </td>
+                          <td className="py-2 font-mono text-slate-200">
+                            {item.bobot}%
+                          </td>
                           <td className="py-2 text-slate-400">
                             {item.nama_mapel}
                           </td>
@@ -666,6 +891,15 @@ export default function NilaiPage() {
                               >
                                 Input Nilai
                               </button>
+                              {bolehKelola ? (
+                                <button
+                                  className="rounded-md border border-sky-500/40 px-2 py-1 text-sky-300 text-xs"
+                                  onClick={() => bukaModalUbah(item)}
+                                  type="button"
+                                >
+                                  Ubah
+                                </button>
+                              ) : null}
                               {bolehHapus ? (
                                 <button
                                   className="rounded-md border border-rose-500/40 px-2 py-1 text-rose-300 text-xs"
@@ -806,19 +1040,24 @@ export default function NilaiPage() {
         isOpen={modalBaru}
         onClose={() => {
           setModalBaru(false);
+          setEditPenilaian(null);
           setRombelTambahan(new Set());
         }}
-        title="Penilaian Baru"
+        title={editPenilaian ? "Ubah Penilaian" : "Penilaian Baru"}
       >
         <form className="space-y-3 text-sm" onSubmit={buatPenilaian}>
           <div className="rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">
-            Rombel utama:{" "}
+            {editPenilaian ? "Rombel:" : "Rombel utama:"}{" "}
             <strong className="text-white">
-              {rombel.find((r) => r.id === idRombel)?.nama ?? "-"}
+              {editPenilaian
+                ? editPenilaian.nama_rombel
+                : (rombel.find((r) => r.id === idRombel)?.nama ?? "-")}
             </strong>{" "}
             · Mapel:{" "}
             <strong className="text-white">
-              {mapel.find((m) => m.id === idMapel)?.nama ?? "-"}
+              {editPenilaian
+                ? editPenilaian.nama_mapel
+                : (mapel.find((m) => m.id === idMapel)?.nama ?? "-")}
             </strong>
           </div>
           <div>
@@ -834,7 +1073,7 @@ export default function NilaiPage() {
               onChange={(e) =>
                 setDraft((d) => ({ ...d, nama_penilaian: e.target.value }))
               }
-              placeholder="Ulangan Harian 1"
+              placeholder="Tugas 1"
               required
               type="text"
               value={draft.nama_penilaian}
@@ -851,17 +1090,36 @@ export default function NilaiPage() {
               <PilihCari
                 className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-white"
                 id={`${id}-jenis`}
-                onChange={(e) =>
-                  setDraft((d) => ({ ...d, id_jenis: e.target.value }))
-                }
+                onChange={(e) => {
+                  const nextJenis = e.target.value;
+                  if (editPenilaian) {
+                    setDraft((d) => ({ ...d, id_jenis: nextJenis }));
+                  } else {
+                    const kuotaBaru = hitungKuotaBobotJenis(sumberKuotaModal, {
+                      idRombel: modalRombelId,
+                      idJenis: nextJenis,
+                    });
+                    setDraft((d) => ({
+                      ...d,
+                      id_jenis: nextJenis,
+                      bobot: saranBobotAwal(kuotaBaru.sisa),
+                    }));
+                  }
+                }}
                 required
                 value={draft.id_jenis}
               >
                 {daftarJenis
-                  .filter((item) => item.is_aktif === 1)
+                  .filter(
+                    (item) =>
+                      item.is_aktif === 1 ||
+                      (editPenilaian !== null &&
+                        item.id_jenis === jenisLamaEdit),
+                  )
                   .map((item) => (
                     <option key={item.id_jenis} value={item.id_jenis}>
                       {item.nama}
+                      {item.is_aktif === 1 ? "" : " (nonaktif)"}
                     </option>
                   ))}
               </PilihCari>
@@ -885,89 +1143,184 @@ export default function NilaiPage() {
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                className="block text-slate-400 text-xs"
-                htmlFor={`${id}-bobot`}
-              >
-                Bobot
-              </label>
-              <input
-                className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-white"
-                id={`${id}-bobot`}
-                max={100}
-                min={1}
-                onChange={(e) =>
-                  setDraft((d) => ({ ...d, bobot: Number(e.target.value) }))
-                }
-                type="number"
-                value={draft.bobot}
-              />
-            </div>
-            <div>
-              <label
-                className="block text-slate-400 text-xs"
-                htmlFor={`${id}-nilai-maks`}
-              >
-                Nilai maksimum
-              </label>
-              <input
-                className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-white"
-                id={`${id}-nilai-maks`}
-                max={1000}
-                min={1}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    nilai_maks: Number(e.target.value),
-                  }))
-                }
-                type="number"
-                value={draft.nilai_maks}
-              />
-            </div>
-          </div>
-          <div className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-300">
-                Terapkan juga ke rombel lain (opsional)
-              </span>
-              {rombelTambahanAktif.length > 0 ? (
-                <span className="rounded-md bg-sky-500/20 px-2 py-0.5 text-[11px] font-medium text-sky-300">
-                  +{rombelTambahanAktif.length} rombel
+          {(() => {
+            const namaJenisAktif =
+              daftarJenis.find((j) => j.id_jenis === draft.id_jenis)?.nama ??
+              "jenis ini";
+            const bobotValid =
+              Number.isInteger(draft.bobot) &&
+              draft.bobot >= 1 &&
+              draft.bobot <= maksBobotModal;
+            const penuhDanBaru = !editPenilaian && kuotaModalUtama.sisa === 0;
+            return (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        className="block text-slate-400 text-xs"
+                        htmlFor={`${id}-bobot`}
+                      >
+                        Bobot (%)
+                      </label>
+                      <span
+                        className={`text-[11px] font-medium ${
+                          kuotaModalUtama.sisa === 0
+                            ? "text-amber-300"
+                            : "text-emerald-300"
+                        }`}
+                      >
+                        Sisa {kuotaModalUtama.sisa}%
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <input
+                        className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-white"
+                        id={`${id}-bobot`}
+                        max={Math.max(1, maksBobotModal)}
+                        min={1}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            bobot: Number(e.target.value),
+                          }))
+                        }
+                        required
+                        type="number"
+                        value={draft.bobot || ""}
+                      />
+                      {kuotaModalUtama.sisa > 0 &&
+                      draft.bobot !== kuotaModalUtama.sisa ? (
+                        <button
+                          className="shrink-0 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-xs font-medium text-sky-200 hover:bg-sky-500/25"
+                          onClick={() =>
+                            setDraft((d) => ({
+                              ...d,
+                              bobot: kuotaModalUtama.sisa,
+                            }))
+                          }
+                          type="button"
+                        >
+                          Sisa ({kuotaModalUtama.sisa}%)
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div>
+                    <label
+                      className="block text-slate-400 text-xs"
+                      htmlFor={`${id}-nilai-maks`}
+                    >
+                      Nilai maksimum
+                    </label>
+                    <input
+                      className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-white"
+                      id={`${id}-nilai-maks`}
+                      max={1000}
+                      min={1}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          nilai_maks: Number(e.target.value),
+                        }))
+                      }
+                      type="number"
+                      value={draft.nilai_maks}
+                    />
+                  </div>
+                </div>
+                {penuhDanBaru ? (
+                  <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                    Kuota bobot <strong>{namaJenisAktif}</strong> sudah penuh{" "}
+                    <strong>100%</strong>. Ubah bobot penilaian lain terlebih
+                    dahulu atau pilih jenis penilaian lain.
+                  </p>
+                ) : draft.bobot > maksBobotModal ? (
+                  <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                    Bobot {draft.bobot}% melebihi sisa kuota (
+                    {kuotaModalUtama.sisa}%). Terpakai penilaian lain:{" "}
+                    {kuotaModalUtama.terpakaiLain}%.
+                  </p>
+                ) : bobotValid ? (
+                  <p className="text-xs text-slate-400">
+                    Nilai maksimal ({draft.nilai_maks}) menyumbang maks{" "}
+                    <strong className="text-slate-200">{draft.bobot}</strong>{" "}
+                    poin ke kolom {namaJenisAktif} (terpakai:{" "}
+                    {kuotaModalUtama.terpakaiLain + draft.bobot}% dari 100%,
+                    sisa{" "}
+                    {Math.max(
+                      0,
+                      100 - kuotaModalUtama.terpakaiLain - draft.bobot,
+                    )}
+                    %).
+                  </p>
+                ) : (
+                  <p className="text-xs text-amber-300">
+                    Masukkan bobot bulat 1% sampai {maksBobotModal}%.
+                  </p>
+                )}
+              </>
+            );
+          })()}
+          {!editPenilaian ? (
+            <div className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-300">
+                  Terapkan juga ke rombel lain (opsional)
                 </span>
+                {rombelTambahanAktif.length > 0 ? (
+                  <span className="rounded-md bg-sky-500/20 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+                    +{rombelTambahanAktif.length} rombel
+                  </span>
+                ) : null}
+              </div>
+              {kandidatRombelTambahan.length > 0 ? (
+                <div className="mt-2 max-h-40 overflow-y-auto pr-1">
+                  <PilihRombelBanyak
+                    kecuali={idRombel}
+                    onChange={setRombelTambahan}
+                    rombelList={kandidatRombelTambahan}
+                    terpilih={rombelTambahan}
+                  />
+                </div>
+              ) : (
+                <p className="mt-1.5 text-xs text-slate-400">
+                  {bisaSemuaGuru
+                    ? "Tidak ada rombel lain pada tahun ajaran ini."
+                    : "Tidak ada rombel lain pada penugasan Anda untuk mapel ini."}
+                </p>
+              )}
+              {rombelTambahanKurangKuota.length > 0 ? (
+                <p className="mt-2 text-xs text-amber-300">
+                  Kuota tidak cukup (akan dilewati):{" "}
+                  {rombelTambahanKurangKuota
+                    .map((item) => `${item.nama} (sisa ${item.sisa}%)`)
+                    .join(", ")}
+                  .
+                </p>
               ) : null}
             </div>
-            {kandidatRombelTambahan.length > 0 ? (
-              <div className="mt-2 max-h-40 overflow-y-auto pr-1">
-                <PilihRombelBanyak
-                  kecuali={idRombel}
-                  onChange={setRombelTambahan}
-                  rombelList={kandidatRombelTambahan}
-                  terpilih={rombelTambahan}
-                />
-              </div>
-            ) : (
-              <p className="mt-1.5 text-xs text-slate-400">
-                {bisaSemuaGuru
-                  ? "Tidak ada rombel lain pada tahun ajaran ini."
-                  : "Tidak ada rombel lain pada penugasan Anda untuk mapel ini."}
-              </p>
-            )}
-          </div>
+          ) : null}
           <p className="text-slate-400 text-xs leading-relaxed">
             KKTP diambil dari mata pelajaran dan dibekukan saat penilaian
             dibuat, sehingga perubahan KKTP di kemudian hari tidak mengubah
             penilaian ini.
           </p>
           <button
-            className="w-full rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950"
+            className="w-full rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50"
+            disabled={
+              !Number.isInteger(draft.bobot) ||
+              draft.bobot < 1 ||
+              draft.bobot > maksBobotModal ||
+              (!editPenilaian && kuotaModalUtama.sisa === 0)
+            }
             type="submit"
           >
-            {rombelTambahanAktif.length > 0
-              ? `Buat penilaian (${1 + rombelTambahanAktif.length} rombel)`
-              : "Buat penilaian"}
+            {editPenilaian
+              ? "Simpan perubahan"
+              : rombelTambahanAktif.length > 0
+                ? `Buat penilaian (${1 + rombelTambahanAktif.length} rombel)`
+                : "Buat penilaian"}
           </button>
         </form>
       </Modal>

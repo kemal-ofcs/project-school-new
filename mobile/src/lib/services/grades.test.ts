@@ -5,7 +5,9 @@ import type { JenisPenilaian } from "@/types/grades";
 
 mock.module("server-only", () => ({}));
 
-const { listAssessments } = await import("@/lib/services/grades");
+const { listAssessments, saveAssessment, saveScores } = await import(
+  "@/lib/services/grades"
+);
 
 const client: Client = createClient({ url: "file::memory:" });
 
@@ -66,5 +68,139 @@ describe("listAssessments", () => {
 
   test("jenis asing ditolak, bukan diabaikan", async () => {
     await expect(ids(null, null, "Kuis")).rejects.toThrow("tidak dikenal");
+  });
+
+  test("kuota bobot 100% per jenis ditegakkan saat buat & ubah (vektor kembar grades.rs)", async () => {
+    await client.batch(
+      [
+        `INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel)
+         VALUES ('r8a', 'ta1', 8, 'VIII A');`,
+        `INSERT INTO siswa_data (id_siswa, nama_lengkap, id_rombel, angkatan, status, created_at, updated_at)
+         VALUES ('s-uji', 'Cici', 'r8a', 2026, 'Aktif', 'x', 'x');`,
+      ],
+      "write",
+    );
+
+    const t1 = await saveAssessment(client, {
+      id_tahun_ajaran: "ta1",
+      semester: "Ganjil",
+      id_rombel: "r8a",
+      id_mapel: "mtk",
+      id_guru: "g",
+      id_jenis: "jns-tugas",
+      nama_penilaian: "Tugas 1",
+      tanggal: "2026-09-01",
+      bobot: 20,
+      nilai_maks: 100,
+    });
+
+    // Jenis lain (UTS) punya kuota 100% terpisah.
+    await saveAssessment(client, {
+      id_tahun_ajaran: "ta1",
+      semester: "Ganjil",
+      id_rombel: "r8a",
+      id_mapel: "mtk",
+      id_guru: "g",
+      id_jenis: "jns-uts",
+      nama_penilaian: "UTS",
+      tanggal: "2026-09-10",
+      bobot: 100,
+      nilai_maks: 100,
+    });
+
+    // Tugas 2 = 90% melebihi sisa 80% -> ditolak.
+    await expect(
+      saveAssessment(client, {
+        id_tahun_ajaran: "ta1",
+        semester: "Ganjil",
+        id_rombel: "r8a",
+        id_mapel: "mtk",
+        id_guru: "g",
+        id_jenis: "jns-tugas",
+        nama_penilaian: "Tugas 2",
+        tanggal: "2026-09-02",
+        bobot: 90,
+        nilai_maks: 100,
+      }),
+    ).rejects.toThrow("sisa 80%");
+
+    // Tugas 2 = 80% pas sisa -> berhasil (total 100%).
+    const t2 = await saveAssessment(client, {
+      id_tahun_ajaran: "ta1",
+      semester: "Ganjil",
+      id_rombel: "r8a",
+      id_mapel: "mtk",
+      id_guru: "g",
+      id_jenis: "jns-tugas",
+      nama_penilaian: "Tugas 2",
+      tanggal: "2026-09-02",
+      bobot: 80,
+      nilai_maks: 100,
+    });
+
+    // Kuota penuh -> tambah Tugas 3 ditolak.
+    await expect(
+      saveAssessment(client, {
+        id_tahun_ajaran: "ta1",
+        semester: "Ganjil",
+        id_rombel: "r8a",
+        id_mapel: "mtk",
+        id_guru: "g",
+        id_jenis: "jns-tugas",
+        nama_penilaian: "Tugas 3",
+        tanggal: "2026-09-03",
+        bobot: 10,
+        nilai_maks: 100,
+      }),
+    ).rejects.toThrow("sudah penuh (100%)");
+
+    // Edit Tugas 2 turun ke 50% membuka sisa 30% untuk Tugas 3.
+    await saveAssessment(client, {
+      id_penilaian: t2.idPenilaian,
+      id_tahun_ajaran: "ta1",
+      semester: "Ganjil",
+      id_rombel: "r8a",
+      id_mapel: "mtk",
+      id_guru: "g",
+      id_jenis: "jns-tugas",
+      nama_penilaian: "Tugas 2",
+      tanggal: "2026-09-02",
+      bobot: 50,
+      nilai_maks: 100,
+    });
+
+    await saveAssessment(client, {
+      id_tahun_ajaran: "ta1",
+      semester: "Ganjil",
+      id_rombel: "r8a",
+      id_mapel: "mtk",
+      id_guru: "g",
+      id_jenis: "jns-tugas",
+      nama_penilaian: "Tugas 3",
+      tanggal: "2026-09-03",
+      bobot: 30,
+      nilai_maks: 100,
+    });
+
+    // Simpan skor 95 pada Tugas 1 -> tidak boleh turunkan nilai_maks ke 50.
+    await saveScores(client, {
+      id_penilaian: t1.idPenilaian,
+      items: [{ id_siswa: "s-uji", skor: 95 }],
+    });
+    await expect(
+      saveAssessment(client, {
+        id_penilaian: t1.idPenilaian,
+        id_tahun_ajaran: "ta1",
+        semester: "Ganjil",
+        id_rombel: "r8a",
+        id_mapel: "mtk",
+        id_guru: "g",
+        id_jenis: "jns-tugas",
+        nama_penilaian: "Tugas 1",
+        tanggal: "2026-09-01",
+        bobot: 20,
+        nilai_maks: 50,
+      }),
+    ).rejects.toThrow("skor siswa yang sudah tercatat (95)");
   });
 });

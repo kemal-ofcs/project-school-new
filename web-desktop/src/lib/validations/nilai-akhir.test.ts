@@ -4,6 +4,7 @@ import {
   hadirDiGerbang,
   hariSekolahUntuk,
   hitungNilaiAkhir,
+  hitungSisaBobotJenis,
   idJenisEfektif,
   jenisNilaiDraftSchema,
   jenisWarisan,
@@ -13,6 +14,7 @@ import {
   rataJenis,
   rentangSemester,
   validateBobotNilai,
+  validateBobotPenilaian,
   validateDaftarHari,
   validateHariSekolah,
   validateJenisNilai,
@@ -173,15 +175,55 @@ describe("kehadiran", () => {
 });
 
 describe("nilai akhir", () => {
-  test("rata jenis ditimbang bobot penilaian, kosong = 0", () => {
+  test("rata jenis adalah jumlah kontribusi persen tiap penilaian, kosong = 0", () => {
     expect(
       rataJenis([
-        { skor: 80, nilai_maks: 100, bobot: 1 },
-        { skor: null, nilai_maks: 100, bobot: 1 },
-        { skor: 45, nilai_maks: 50, bobot: 2 },
+        { skor: 100, nilai_maks: 100, bobot: 50 },
+        { skor: 100, nilai_maks: 100, bobot: 15 },
       ]),
     ).toBe(65);
+    expect(
+      rataJenis([
+        { skor: 80, nilai_maks: 100, bobot: 40 },
+        { skor: null, nilai_maks: 100, bobot: 20 },
+        { skor: 40, nilai_maks: 50, bobot: 40 },
+      ]),
+    ).toBe(64);
     expect(rataJenis([])).toBeNull();
+  });
+
+  test("kuota bobot penilaian maksimal 100% per jenis (vektor kembar nilai_akhir.rs)", () => {
+    expect(hitungSisaBobotJenis(0)).toBe(100);
+    expect(hitungSisaBobotJenis(20)).toBe(80);
+    expect(hitungSisaBobotJenis(120)).toBe(0);
+
+    expect(validateBobotPenilaian(20, 0)).toEqual({ ok: true, value: 20 });
+    expect(validateBobotPenilaian(80, 20)).toEqual({ ok: true, value: 80 });
+    expect(validateBobotPenilaian(0, 0)).toEqual({
+      ok: false,
+      error: "Bobot penilaian harus bilangan bulat 1% sampai 100%.",
+    });
+    expect(validateBobotPenilaian(15.5, 0)).toEqual({
+      ok: false,
+      error: "Bobot penilaian harus bilangan bulat 1% sampai 100%.",
+    });
+    expect(validateBobotPenilaian(30, 80)).toEqual({
+      ok: false,
+      error:
+        "Total bobot melebihi 100% (terpakai 80%, sisa 20%). Kurangi bobot menjadi maksimal 20%.",
+    });
+    expect(validateBobotPenilaian(10, 100)).toEqual({
+      ok: false,
+      error:
+        "Kuota bobot untuk jenis penilaian ini sudah penuh (100%). Kurangi atau ubah bobot penilaian lain lebih dulu.",
+    });
+    // Data warisan > 100%: boleh memperkecil/menahan bobot saat ubah, tetap ditolak jika menaikkan.
+    expect(validateBobotPenilaian(40, 80, 60)).toEqual({ ok: true, value: 40 });
+    expect(validateBobotPenilaian(70, 80, 60)).toEqual({
+      ok: false,
+      error:
+        "Total bobot melebihi 100% (terpakai 80%, sisa 20%). Kurangi bobot menjadi maksimal 20%.",
+    });
   });
 
   test("bobot dibagi ulang dan dibulatkan sekali", () => {

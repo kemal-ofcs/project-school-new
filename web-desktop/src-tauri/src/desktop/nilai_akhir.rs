@@ -79,7 +79,7 @@ pub fn seed_jenis_bawaan(connection: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-// ── Aturan murni ────────────────────────────────────────────────────────────
+// Aturan murni
 
 fn panjang(value: &str) -> usize {
     value.chars().count()
@@ -362,16 +362,50 @@ pub struct SkorPenilaian {
     pub bobot: f64,
 }
 
-/// Cermin `rataJenis`.
-pub fn rata_jenis(items: &[SkorPenilaian]) -> Option<f64> {
-    let mut jumlah = 0.0;
-    let mut timbang = 0.0;
-    for item in items {
-        let ternormalisasi = (item.skor.unwrap_or(0.0) * 100.0) / item.nilai_maks;
-        jumlah += ternormalisasi * item.bobot;
-        timbang += item.bobot;
+pub const MAKS_KUOTA_BOBOT_JENIS: i64 = 100;
+
+/// Hitung sisa kuota bobot (%) untuk satu jenis penilaian pada mapel dan
+/// rombel tertentu. Cermin `hitungSisaBobotJenis` di `validations/nilai-akhir.ts`.
+pub fn hitung_sisa_bobot_jenis(terpakai_lain: i64) -> i64 {
+    (MAKS_KUOTA_BOBOT_JENIS - terpakai_lain.max(0)).max(0)
+}
+
+/// Validasi bobot (%) penilaian terhadap kuota 100% per jenis (data warisan >100% boleh diturunkan).
+/// Cermin `validateBobotPenilaian` di `validations/nilai-akhir.ts`.
+pub fn validate_bobot_penilaian(
+    bobot: i64,
+    terpakai_lain: i64,
+    bobot_lama: Option<i64>,
+) -> Result<i64, String> {
+    if !(1..=MAKS_KUOTA_BOBOT_JENIS).contains(&bobot) {
+        return Err("Bobot penilaian harus bilangan bulat 1% sampai 100%.".into());
     }
-    (timbang > 0.0).then(|| jumlah / timbang)
+    let total = terpakai_lain + bobot;
+    let memperkecil_warisan = bobot_lama.is_some_and(|lama| bobot <= lama);
+    if total > MAKS_KUOTA_BOBOT_JENIS && !memperkecil_warisan {
+        let sisa = hitung_sisa_bobot_jenis(terpakai_lain);
+        return Err(if sisa == 0 {
+            "Kuota bobot untuk jenis penilaian ini sudah penuh (100%). Kurangi atau ubah bobot penilaian lain lebih dulu.".into()
+        } else {
+            format!(
+                "Total bobot melebihi 100% (terpakai {terpakai_lain}%, sisa {sisa}%). Kurangi bobot menjadi maksimal {sisa}%."
+            )
+        });
+    }
+    Ok(bobot)
+}
+
+/// Cermin `rataJenis`: jumlah kontribusi persen tiap penilaian dalam satu
+/// jenis, `SUM((skor * bobot) / nilai_maks)`. Skor kosong = 0.
+pub fn rata_jenis(items: &[SkorPenilaian]) -> Option<f64> {
+    if items.is_empty() {
+        return None;
+    }
+    let mut jumlah = 0.0;
+    for item in items {
+        jumlah += (item.skor.unwrap_or(0.0) * item.bobot) / item.nilai_maks;
+    }
+    Some(jumlah)
 }
 
 /// Cermin `hitungNilaiAkhir`: `(nilai akhir, bobot efektif per komponen)`.
@@ -400,7 +434,7 @@ pub fn hitung_nilai_akhir(komponen: &[(f64, Option<f64>)]) -> (Option<i64>, Vec<
     )
 }
 
-// ── I/O lokal ───────────────────────────────────────────────────────────────
+// I/O lokal
 
 fn invalid(message: impl Into<String>) -> CommandError {
     CommandError::new("VALIDATION_ERROR", message)
@@ -1120,6 +1154,13 @@ pub fn recap(
             .filter(|p| p["id_jenis"].as_str() == Some(id))
             .count()
     };
+    let total_bobot_penilaian = |id: &str| -> i64 {
+        penilaian
+            .iter()
+            .filter(|p| p["id_jenis"].as_str() == Some(id))
+            .map(|p| p["bobot"].as_i64().unwrap_or(1).max(1))
+            .sum()
+    };
     let catatan: Vec<String> = jenis
         .iter()
         .filter(|row| {
@@ -1217,6 +1258,7 @@ pub fn recap(
             "nama": row["nama"],
             "bobot": row["bobot"],
             "jumlah_penilaian": jumlah_penilaian(row["id_jenis"].as_str().unwrap_or("")),
+            "total_bobot_penilaian": total_bobot_penilaian(row["id_jenis"].as_str().unwrap_or("")),
         })).collect::<Vec<_>>(),
         "catatan": catatan,
         "nilai_kosong": nilai_kosong,
@@ -1225,7 +1267,7 @@ pub fn recap(
     }))
 }
 
-// ── Ekspor e-Rapor (Fase N3) ────────────────────────────────────────────────
+// Ekspor e-Rapor (Fase N3)
 
 /// Bahan ekspor e-Rapor satu rombel × semester untuk SEMUA mapel yang punya
 /// penilaian. Rata per jenis dan nilai akhir diambil dari `recap` (rumus N2,
@@ -1379,7 +1421,7 @@ pub fn erapor(
     }))
 }
 
-// ── Penerapan event di cloud ────────────────────────────────────────────────
+// Penerapan event di cloud
 
 pub const CLOUD_UPSERT_GRADE_TYPE_SQL: &str = "INSERT INTO nilai_jenis (
         id_jenis, nama, bobot, urutan, is_aktif, created_at, updated_at
@@ -1597,13 +1639,42 @@ mod tests {
         };
         assert_eq!(
             rata_jenis(&[
-                s(Some(80.0), 100.0, 1.0),
-                s(None, 100.0, 1.0),
-                s(Some(45.0), 50.0, 2.0)
+                s(Some(100.0), 100.0, 50.0),
+                s(Some(100.0), 100.0, 15.0),
             ]),
             Some(65.0)
         );
+        assert_eq!(
+            rata_jenis(&[
+                s(Some(80.0), 100.0, 40.0),
+                s(None, 100.0, 20.0),
+                s(Some(40.0), 50.0, 40.0),
+            ]),
+            Some(64.0)
+        );
         assert_eq!(rata_jenis(&[]), None);
+        assert_eq!(hitung_sisa_bobot_jenis(0), 100);
+        assert_eq!(hitung_sisa_bobot_jenis(20), 80);
+        assert_eq!(hitung_sisa_bobot_jenis(120), 0);
+        assert_eq!(validate_bobot_penilaian(20, 0, None), Ok(20));
+        assert_eq!(validate_bobot_penilaian(80, 20, None), Ok(80));
+        assert_eq!(
+            validate_bobot_penilaian(0, 0, None),
+            Err("Bobot penilaian harus bilangan bulat 1% sampai 100%.".to_owned())
+        );
+        assert_eq!(
+            validate_bobot_penilaian(30, 80, None),
+            Err("Total bobot melebihi 100% (terpakai 80%, sisa 20%). Kurangi bobot menjadi maksimal 20%.".to_owned())
+        );
+        assert_eq!(
+            validate_bobot_penilaian(10, 100, None),
+            Err("Kuota bobot untuk jenis penilaian ini sudah penuh (100%). Kurangi atau ubah bobot penilaian lain lebih dulu.".to_owned())
+        );
+        assert_eq!(validate_bobot_penilaian(40, 80, Some(60)), Ok(40));
+        assert_eq!(
+            validate_bobot_penilaian(70, 80, Some(60)),
+            Err("Total bobot melebihi 100% (terpakai 80%, sisa 20%). Kurangi bobot menjadi maksimal 20%.".to_owned())
+        );
         assert_eq!(
             hitung_nilai_akhir(&[
                 (30.0, Some(65.0)),
@@ -1670,9 +1741,9 @@ mod tests {
           ('d1', 'pm1', 'S1', 'Alfa', 'x', 'x'),
           ('d2', 'pm1', 'S2', 'Hadir', 'x', 'x');
         INSERT INTO nilai_penilaian (id_penilaian, id_tahun_ajaran, semester, id_rombel, id_mapel, id_guru, jenis, id_jenis, nama_penilaian, tanggal, bobot, nilai_maks, created_at, updated_at) VALUES
-          ('p1', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'Tugas', NULL, 'Tugas 1', '2026-07-13', 1, 100, 'x', 'x'),
-          ('p2', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'Tugas', 'jns-tugas', 'Tugas 2', '2026-07-14', 2, 50, 'x', 'x'),
-          ('p3', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'UTS', NULL, 'UTS', '2026-07-16', 1, 100, 'x', 'x');
+          ('p1', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'Tugas', NULL, 'Tugas 1', '2026-07-13', 40, 100, 'x', 'x'),
+          ('p2', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'Tugas', 'jns-tugas', 'Tugas 2', '2026-07-14', 60, 50, 'x', 'x'),
+          ('p3', 'ta1', 'Ganjil', 'r7', 'mtk', 'g', 'UTS', NULL, 'UTS', '2026-07-16', 100, 100, 'x', 'x');
         INSERT INTO nilai_siswa (id_nilai, id_penilaian, id_siswa, skor, created_at, updated_at) VALUES
           ('n1', 'p1', 'S1', 80, 'x', 'x'),
           ('n2', 'p2', 'S1', 40, 'x', 'x'),
@@ -1781,8 +1852,15 @@ mod tests {
         let budi = baris("S2");
         assert_eq!(budi["kehadiran"]["hari_efektif"], json!(4));
         assert_eq!(budi["kehadiran"]["persen"], json!(100.0));
-        assert_eq!(budi["nilai_akhir"], json!(84));
+        assert_eq!(budi["nilai_akhir"], json!(81));
         assert_eq!(budi["kosong"], json!(1));
+        let tugas_rekap = hasil["jenis"]
+            .as_array()
+            .expect("jenis")
+            .iter()
+            .find(|j| j["id_jenis"] == "jns-tugas")
+            .expect("tugas");
+        assert_eq!(tugas_rekap["total_bobot_penilaian"], json!(100));
 
         // Leger kehadiran memakai pengklasifikasi yang sama (keputusan E).
         let leger = super::super::attendance_ledger::get_ledger_preview(
@@ -1900,7 +1978,7 @@ mod tests {
         };
         assert_eq!(rekap("S1")["nilai_akhir"], json!(75));
         assert_eq!(rekap("S1")["rata"]["jns-tugas"], json!(80.0));
-        assert_eq!(rekap("S2")["nilai_akhir"], json!(78));
+        assert_eq!(rekap("S2")["nilai_akhir"], json!(75));
         let siswa = data["siswa"].as_array().expect("siswa");
         assert_eq!(siswa[0]["nisn"], json!("0012345678"));
         assert_eq!(siswa[1]["nisn"], json!(""));
