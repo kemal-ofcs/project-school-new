@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { GantiPasswordForm } from "@/components/GantiPasswordForm";
 import { Icon } from "@/components/ui/Icon";
@@ -67,11 +68,16 @@ export function HeaderBar() {
         <div className="flex shrink-0 items-center gap-2">
           <ThemeToggle variant="compact" />
 
-          <div className="hidden min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 xl:flex">
+          <Link
+            href="/profil"
+            aria-label={`Buka profil ${user.nama_operator}`}
+            title="Profil Saya"
+            className="flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 transition hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
             <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-amber-300 to-amber-500 text-xs font-black text-slate-950">
               {user.nama_operator.charAt(0).toUpperCase()}
             </span>
-            <span className="min-w-0 leading-tight">
+            <span className="hidden min-w-0 leading-tight sm:block">
               <span className="block max-w-24 truncate text-xs font-bold text-white xl:max-w-28">
                 {user.nama_operator}
               </span>
@@ -79,7 +85,7 @@ export function HeaderBar() {
                 {user.role}
               </span>
             </span>
-          </div>
+          </Link>
 
           <button
             type="button"

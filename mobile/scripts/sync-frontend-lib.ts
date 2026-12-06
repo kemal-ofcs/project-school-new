@@ -45,6 +45,7 @@ const filesToCopy = [
   "components/BelPerangkatPanel.tsx",
   "components/LivenessCapture.tsx",
   "components/GantiPasswordForm.tsx",
+  "components/profil/ProfilSayaWorkspace.tsx",
   // Konfirmasi sebelum menyimpan formulir, dipasang di kedua shell.
   "components/KonfirmasiSimpan.tsx",
   // Nol di depan input angka ("0300" → "300"), dipasang di kedua shell.

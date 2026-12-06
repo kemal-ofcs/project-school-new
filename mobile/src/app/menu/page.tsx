@@ -55,6 +55,9 @@ export default function MenuPage() {
 
   if (!user) return null;
 
+  const tampilProfilSaya =
+    !needle || "profil saya".includes(needle) || "akun".includes(needle);
+
   return (
     <MobileAppShell>
       <div className="flex flex-col gap-4">
@@ -78,7 +81,16 @@ export default function MenuPage() {
           />
         </div>
 
-        {groups.length === 0 ? (
+        {tampilProfilSaya ? (
+          <section aria-labelledby="grup-menu-akun">
+            <HubGroupLabel id="grup-menu-akun">Akun</HubGroupLabel>
+            <div className="flex flex-col gap-2">
+              <HubRow href="/profil" icon="user" title="Profil Saya" />
+            </div>
+          </section>
+        ) : null}
+
+        {groups.length === 0 && !tampilProfilSaya ? (
           <p className="rounded-2xl border border-white/10 bg-slate-900/80 p-4 text-center text-sm text-slate-400">
             {needle
               ? `Tidak ada menu yang cocok dengan "${query.trim()}".`

@@ -91,6 +91,7 @@ const filesToSync = [
   // — versi skema, integritas, dan penolakan database asing — tidak pernah
   // berbeda antara Desktop dan Mobile.
   "portability.rs",
+  "profil_saya.rs",
   // Sumber kebenaran tunggal untuk timestamp absensi: penentuan tanggal kerja,
   // jendela scan pulang, deteksi shift fleksibel, dan cutoff Generate Alfa.
   // Berkas ini dulu dipelihara terpisah di kedua workspace tanpa alat apa pun

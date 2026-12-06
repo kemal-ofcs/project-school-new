@@ -63,6 +63,7 @@ pub mod payroll_admin;
 // Kirim slip gaji ke email karyawan (v80): SALINAN `desktop/payroll_slip_email.rs`.
 pub mod payroll_slip_email;
 pub mod portability;
+pub mod profil_saya;
 // Rapel gaji (v51): SALINAN `desktop/rapel.rs` oleh sync-rust-modules.ts.
 pub mod rapel;
 pub mod share;

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { MobileAppShell } from "@/components/MobileAppShell";
@@ -105,9 +106,26 @@ export default function SettingsPage() {
               </span>
             </div>
           </div>
+
+          <Link
+            href="/profil"
+            className="mt-3 flex min-h-10 items-center justify-between rounded-2xl border border-sky-400/25 bg-sky-500/15 px-3.5 py-2 text-xs font-bold text-sky-200 active:scale-[0.99] transition"
+          >
+            <span className="flex items-center gap-2">
+              <Icon name="user" className="size-4" />
+              <span>Lihat Profil Lengkap</span>
+            </span>
+            <Icon name="chevron-right" className="size-4" />
+          </Link>
         </div>
 
         <div className="flex flex-col gap-2">
+          <HubRow
+            href="/profil"
+            icon="user"
+            title="Profil Saya"
+            subtitle="Identitas staff/guru yang terkunci ke akun ini"
+          />
           <HubRow
             href="/settings/akun"
             icon="lock"

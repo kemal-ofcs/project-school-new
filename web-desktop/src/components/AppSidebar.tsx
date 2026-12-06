@@ -172,6 +172,21 @@ function SidebarNav({
       aria-label="Navigasi utama"
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4"
     >
+      <div className="space-y-0.5 pb-1">
+        <Link
+          href="/profil"
+          onClick={onNavigate}
+          aria-current={routeIsActive(pathname, "/profil") ? "page" : undefined}
+          className={`flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 lg:min-h-9 ${
+            routeIsActive(pathname, "/profil")
+              ? "bg-sky-400/15 text-sky-200"
+              : "text-slate-300 hover:bg-white/[0.07] hover:text-white"
+          }`}
+        >
+          <Icon name="user" className="size-4 shrink-0" />
+          <span className="truncate">Profil Saya</span>
+        </Link>
+      </div>
       {groups.map((group) =>
         group.pinned ? (
           <div key={group.label} className="space-y-0.5 pb-2">

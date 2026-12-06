@@ -1216,6 +1216,48 @@ pub async fn desktop_change_own_password(
     Ok(json!({ "sukses": true }))
 }
 
+/// Muat profil akun yang sedang login beserta data staff/guru yang terkunci
+/// ke sesi ini. Cerminan `POST /api/auth/profile`.
+#[tauri::command]
+pub async fn desktop_get_own_profile(
+    state: State<'_, DesktopState>,
+) -> Result<Value, CommandError> {
+    let actor = require_session(&state)?;
+    let mut profil = super::profil_saya::muat_profil_lokal(&state, &actor)?;
+    if profil.get("statusTautan").and_then(Value::as_str) == Some("tertaut") {
+        if let Some(id_karyawan) = actor
+            .id_karyawan
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if let Ok(foto) = load_personnel_photo(&state, id_karyawan).await {
+                if let Some(obj) = foto.as_object() {
+                    let foto_base64 = obj
+                        .get("foto_base64")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    if !foto_base64.is_empty() {
+                        profil["foto"] = json!({
+                            "fotoMime": obj
+                                .get("foto_mime")
+                                .and_then(Value::as_str)
+                                .unwrap_or("image/jpeg"),
+                            "fotoBase64": foto_base64,
+                            "updatedAt": obj
+                                .get("updated_at")
+                                .and_then(Value::as_str)
+                                .unwrap_or(""),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    Ok(profil)
+}
+
 /// Cerminan `periksaPasswordBaru` (dan `validatePasswordStrength`) di
 /// `auth/password.ts`; vektor `validations/password-baru.vektor.json`.
 pub fn periksa_password_baru(lama: &str, baru: &str) -> Option<&'static str> {

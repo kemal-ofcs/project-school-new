@@ -1,0 +1,158 @@
+{
+  "klasifikasiTautan": [
+    { "idKaryawan": null, "personilAda": false, "hasil": "belum_tertaut" },
+    { "idKaryawan": "", "personilAda": false, "hasil": "belum_tertaut" },
+    { "idKaryawan": "   ", "personilAda": true, "hasil": "belum_tertaut" },
+    {
+      "idKaryawan": "EMP-001",
+      "personilAda": false,
+      "hasil": "belum_tersinkron"
+    },
+    { "idKaryawan": "EMP-001", "personilAda": true, "hasil": "tertaut" }
+  ],
+  "formatNamaTampil": [
+    { "nama": "Budi Santoso", "gelar": null, "hasil": "Budi Santoso" },
+    { "nama": "Budi Santoso", "gelar": "", "hasil": "Budi Santoso" },
+    {
+      "nama": "Siti Aminah",
+      "gelar": "S.Pd., M.Pd.",
+      "hasil": "Siti Aminah, S.Pd., M.Pd."
+    },
+    {
+      "nama": "Siti Aminah, S.Pd.",
+      "gelar": "S.Pd.",
+      "hasil": "Siti Aminah, S.Pd."
+    }
+  ],
+  "normalisasiJenisPersonil": [
+    { "raw": "guru", "adaGuruData": false, "hasil": "Guru" },
+    { "raw": "GURU ", "adaGuruData": false, "hasil": "Guru" },
+    { "raw": "Karyawan", "adaGuruData": true, "hasil": "Guru" },
+    { "raw": " siswa ", "adaGuruData": false, "hasil": "Siswa" },
+    { "raw": "", "adaGuruData": false, "hasil": "Karyawan" },
+    { "raw": "Tendik", "adaGuruData": false, "hasil": "Tendik" }
+  ],
+  "rakitBagianPersonil": [
+    {
+      "namaKasus": "null row",
+      "row": null,
+      "personil": null,
+      "shift": null,
+      "guru": null
+    },
+    {
+      "namaKasus": "staff dengan hr_bagian dan hr_jabatan",
+      "row": {
+        "id_unik": "EMP-01",
+        "kode_karyawan": "K001",
+        "nama": "Ahmad Fauzi",
+        "jenis_personil": "Karyawan",
+        "status_aktif": "Aktif",
+        "id_keluar": "",
+        "unit": "",
+        "divisi": "TU Lama",
+        "nama_bagian": "Tata Usaha",
+        "jabatan_status": "Staf Lama",
+        "nama_jabatan": "Staf Keuangan",
+        "atasan_nama": "Kepala TU",
+        "no_hp": "08123456789",
+        "email": "ahmad@sekolah.id",
+        "lp": "L",
+        "tanggal_daftar": "2024-01-10",
+        "nama_shift": "Reguler",
+        "jam_masuk": "07:00",
+        "jam_pulang": "15:00",
+        "hari_kerja": "1,2,3,4,5",
+        "id_guru": "",
+        "nip": "",
+        "nuptk": "",
+        "gelar": "",
+        "spesialisasi_mapel": "",
+        "status_kepegawaian": "PTY"
+      },
+      "personil": {
+        "idUnik": "EMP-01",
+        "kodeKaryawan": "K001",
+        "nama": "Ahmad Fauzi",
+        "namaTampil": "Ahmad Fauzi",
+        "jenisPersonil": "Karyawan",
+        "statusAktif": "Aktif",
+        "sudahKeluar": false,
+        "unit": null,
+        "bagian": "Tata Usaha",
+        "divisi": "TU Lama",
+        "jabatan": "Staf Keuangan",
+        "statusKepegawaian": "PTY",
+        "atasanNama": "Kepala TU",
+        "noHp": "08123456789",
+        "email": "ahmad@sekolah.id",
+        "jenisKelamin": "L",
+        "tanggalDaftar": "2024-01-10"
+      },
+      "shift": {
+        "namaShift": "Reguler",
+        "jamMasuk": "07:00",
+        "jamPulang": "15:00",
+        "hariKerja": "1,2,3,4,5"
+      },
+      "guru": null
+    },
+    {
+      "namaKasus": "guru dengan gelar dan fallback divisi",
+      "row": {
+        "id_unik": "PTK-02",
+        "kode_karyawan": "G002",
+        "nama": "Dewi Lestari",
+        "jenis_personil": "guru",
+        "status_aktif": "Nonaktif",
+        "id_keluar": "kel-1",
+        "unit": "SMA",
+        "divisi": "Pendidik",
+        "nama_bagian": "",
+        "jabatan_status": "Guru Mapel",
+        "nama_jabatan": "",
+        "atasan_nama": "",
+        "no_hp": "",
+        "email": "",
+        "lp": "P",
+        "tanggal_daftar": "2022-07-01",
+        "nama_shift": "",
+        "jam_masuk": "",
+        "jam_pulang": "",
+        "hari_kerja": "",
+        "id_guru": "PTK-02",
+        "nip": "198901012022012001",
+        "nuptk": "1234567890123456",
+        "gelar": "M.Pd.",
+        "spesialisasi_mapel": "Matematika",
+        "status_kepegawaian": "GTY"
+      },
+      "personil": {
+        "idUnik": "PTK-02",
+        "kodeKaryawan": "G002",
+        "nama": "Dewi Lestari",
+        "namaTampil": "Dewi Lestari, M.Pd.",
+        "jenisPersonil": "Guru",
+        "statusAktif": "Nonaktif",
+        "sudahKeluar": true,
+        "unit": "SMA",
+        "bagian": "Pendidik",
+        "divisi": "Pendidik",
+        "jabatan": "Guru Mapel",
+        "statusKepegawaian": "GTY",
+        "atasanNama": null,
+        "noHp": null,
+        "email": null,
+        "jenisKelamin": "P",
+        "tanggalDaftar": "2022-07-01"
+      },
+      "shift": null,
+      "guru": {
+        "nip": "198901012022012001",
+        "nuptk": "1234567890123456",
+        "gelar": "M.Pd.",
+        "spesialisasiMapel": "Matematika"
+      }
+    }
+  ]
+}

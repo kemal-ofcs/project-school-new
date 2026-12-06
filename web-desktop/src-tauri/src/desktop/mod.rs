@@ -47,6 +47,7 @@ pub mod pmb_bayar;
 pub mod siswa_dapodik;
 pub mod berkas_sekolah;
 pub mod portability;
+pub mod profil_saya;
 pub mod rapel;
 pub mod teaching_journal;
 pub mod transfer;
