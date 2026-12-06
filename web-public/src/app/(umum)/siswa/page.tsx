@@ -1,6 +1,12 @@
-import { ClipboardCheck, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { getReadyPublicDatabase } from "@/lib/server/db";
+import { SchemaNotReadyError } from "@/lib/server/schema-readiness";
 import { ambilSesiSiswa } from "@/lib/server/siswa-session";
+import {
+  cekSkemaPelaksanaanUjian,
+  daftarUjianSiswa,
+} from "@/lib/services/ujian-siswa";
+import { DaftarUjianSiswa } from "./DaftarUjianSiswa";
 import { FormMasukSiswa } from "./FormMasukSiswa";
 
 export default async function HalamanPortalSiswa() {
@@ -34,6 +40,19 @@ export default async function HalamanPortalSiswa() {
   );
   const ta = taRes.rows[0];
 
+  let daftarUjian = null;
+  let skemaSiap = true;
+  try {
+    await cekSkemaPelaksanaanUjian(client);
+    daftarUjian = await daftarUjianSiswa(client, sesi.idSiswa, sesi.idRombel);
+  } catch (error) {
+    if (error instanceof SchemaNotReadyError) {
+      skemaSiap = false;
+    } else {
+      throw error;
+    }
+  }
+
   return (
     <main className="space-y-6">
       <section className="rounded-2xl border border-border bg-card p-5 sm:p-6">
@@ -59,36 +78,19 @@ export default async function HalamanPortalSiswa() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-dashed border-border bg-card p-6 text-center sm:p-8">
-        <ClipboardCheck className="mx-auto h-9 w-9 text-muted-foreground" />
-        <h2 className="mt-3 text-base font-semibold text-foreground">
-          Belum Ada Jadwal Ujian Aktif
-        </h2>
-        <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
-          Daftar kuis dan ujian yang dijadwalkan guru untuk kelas{" "}
-          <strong>{sesi.rombel || "Anda"}</strong> akan tampil di halaman ini
-          begitu ujian diterbitkan.
-        </p>
-      </section>
-
-      <section className="rounded-2xl border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">
-          Panduan Singkat Pengerjaan Ujian
-        </h2>
-        <ul className="mt-2.5 space-y-1.5 text-sm text-muted-foreground">
-          <li>
-            1. Waktu ujian mengikuti jam server sekolah, pastikan mulai tepat
-            waktu.
-          </li>
-          <li>
-            2. Jawaban tersimpan otomatis setiap perpindahan nomor soal dan aman
-            saat koneksi terputus sesaat.
-          </li>
-          <li>
-            3. Tetap berada di halaman ujian selama pengerjaan berlangsung.
-          </li>
-        </ul>
-      </section>
+      {!skemaSiap || !daftarUjian ? (
+        <section className="rounded-2xl border border-dashed border-border bg-card p-6 text-center sm:p-8">
+          <h2 className="text-base font-semibold text-foreground">
+            Jadwal Ujian Belum Tersedia
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
+            Modul pelaksanaan ujian sekolah sedang disiapkan. Silakan coba lagi
+            beberapa saat lagi.
+          </p>
+        </section>
+      ) : (
+        <DaftarUjianSiswa dataAwal={daftarUjian} />
+      )}
     </main>
   );
 }

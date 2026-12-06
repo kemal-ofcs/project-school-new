@@ -5523,6 +5523,76 @@ impl TursoClient {
             Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_paket_guru_mapel ON ujian_paket(id_guru, id_mapel, is_arsip);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_paket_updated ON ujian_paket(id_guru, updated_at);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_butir_paket_urutan ON ujian_butir(id_paket, urutan);", vec![]),
+            // ── v83: Jadwal ujian, peserta ujian, dan jawaban per butir (cloud-only) ──
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS ujian_jadwal (
+                    id_jadwal TEXT PRIMARY KEY,
+                    id_paket TEXT NOT NULL,
+                    id_tahun_ajaran TEXT NOT NULL,
+                    semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+                    id_rombel TEXT NOT NULL,
+                    id_mapel TEXT NOT NULL,
+                    id_guru TEXT NOT NULL,
+                    id_jenis TEXT NOT NULL,
+                    id_penilaian TEXT,
+                    id_jadwal_induk TEXT,
+                    kebijakan_remedial TEXT CHECK (kebijakan_remedial IS NULL OR kebijakan_remedial IN ('maks_kkm', 'nilai_terbaik', 'nilai_terakhir')),
+                    nama_penilaian TEXT NOT NULL,
+                    tanggal_nilai TEXT NOT NULL,
+                    bobot_penilaian INTEGER NOT NULL DEFAULT 10 CHECK (bobot_penilaian >= 1 AND bobot_penilaian <= 100),
+                    mulai_at TEXT NOT NULL,
+                    selesai_at TEXT NOT NULL,
+                    durasi_menit INTEGER NOT NULL CHECK (durasi_menit >= 1 AND durasi_menit <= 600),
+                    nilai_maks INTEGER NOT NULL DEFAULT 100 CHECK (nilai_maks >= 1 AND nilai_maks <= 1000),
+                    kkm INTEGER NOT NULL DEFAULT 75 CHECK (kkm >= 0 AND kkm <= 100),
+                    acak_soal INTEGER NOT NULL DEFAULT 1 CHECK (acak_soal IN (0, 1)),
+                    acak_opsi INTEGER NOT NULL DEFAULT 1 CHECK (acak_opsi IN (0, 1)),
+                    token_ruang TEXT,
+                    mode_hasil TEXT NOT NULL DEFAULT 'skor_saja' CHECK (mode_hasil IN ('sembunyikan', 'skor_saja', 'skor_pembahasan')),
+                    status TEXT NOT NULL DEFAULT 'Draf' CHECK (status IN ('Draf', 'Terbit', 'Ditutup')),
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS ujian_peserta (
+                    id_peserta TEXT PRIMARY KEY,
+                    id_jadwal TEXT NOT NULL,
+                    id_siswa TEXT NOT NULL,
+                    mulai_at TEXT,
+                    kumpul_at TEXT,
+                    batas_at TEXT,
+                    jumlah_pindah_tab INTEGER NOT NULL DEFAULT 0 CHECK (jumlah_pindah_tab >= 0),
+                    status_koreksi TEXT NOT NULL DEFAULT 'Belum_Mulai' CHECK (status_koreksi IN ('Belum_Mulai', 'Mengerjakan', 'Menunggu_Uraian', 'Selesai')),
+                    skor_akhir REAL,
+                    disinkron_nilai_at TEXT,
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS ujian_jawaban (
+                    id_jawaban TEXT PRIMARY KEY,
+                    id_peserta TEXT NOT NULL,
+                    id_butir TEXT NOT NULL,
+                    jawaban_json TEXT,
+                    id_gambar_jawaban TEXT,
+                    skor_poin REAL,
+                    dinilai_otomatis INTEGER NOT NULL DEFAULT 0 CHECK (dinilai_otomatis IN (0, 1)),
+                    catatan_guru TEXT,
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_jadwal_guru_status ON ujian_jadwal(id_guru, status, mulai_at);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_jadwal_rombel_status ON ujian_jadwal(id_rombel, status, mulai_at);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_jadwal_paket ON ujian_jadwal(id_paket);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_jadwal_induk ON ujian_jadwal(id_jadwal_induk);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_peserta_jadwal_status ON ujian_peserta(id_jadwal, status_koreksi);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_peserta_siswa ON ujian_peserta(id_siswa, updated_at);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_jawaban_peserta ON ujian_jawaban(id_peserta);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_jawaban_butir ON ujian_jawaban(id_butir);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_karyawan ON hr_reimburse(id_karyawan, tanggal);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_tanggal ON hr_reimburse(tanggal);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_hr_reimburse_keputusan_klaim ON hr_reimburse_keputusan(id_klaim);", vec![]),
@@ -6484,6 +6554,17 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // v83 / -2063: jadwal ujian, peserta ujian, dan jawaban per butir (cloud-only).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (83, 'portal-ujian-pelaksanaan', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2063, 'portal-ujian-pelaksanaan-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -7029,7 +7110,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2062;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2063;",
                 vec![],
             )
             .await
@@ -22409,6 +22490,46 @@ mod tests {
                 .expect("siapkan database v81");
             client.ensure_schema_current().await.expect("skema mutakhir");
             for tabel in ["ujian_gambar", "ujian_paket", "ujian_butir"] {
+                let ada: i64 = connection
+                    .query_row(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1;",
+                        [tabel],
+                        |row| row.get(0),
+                    )
+                    .expect("cek tabel");
+                assert_eq!(ada, 1, "tabel {tabel} tidak dibuat");
+            }
+        });
+    }
+
+    /// Database bersentinel `-2062` (v82) menerima tabel cloud-only v83
+    /// (`ujian_jadwal`, `ujian_peserta`, `ujian_jawaban`) lewat
+    /// `ensure_schema_current`.
+    #[test]
+    fn sentinel_2062_memicu_skema_portal_ujian_pelaksanaan() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let client = TursoClient::local_file(
+                Url::parse("https://sentinel-2062.sppg.invalid").expect("origin uji"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema().await.expect("provisioning lokal");
+            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            connection
+                .execute_batch(
+                    "DROP TABLE ujian_jadwal;
+                     DROP TABLE ujian_peserta;
+                     DROP TABLE ujian_jawaban;
+                     DELETE FROM schema_migration WHERE version IN (83, -2063);",
+                )
+                .expect("siapkan database v82");
+            client.ensure_schema_current().await.expect("skema mutakhir");
+            for tabel in ["ujian_jadwal", "ujian_peserta", "ujian_jawaban"] {
                 let ada: i64 = connection
                     .query_row(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1;",

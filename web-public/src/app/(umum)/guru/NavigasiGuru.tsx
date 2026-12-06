@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const MENU_GURU = [
   { href: "/guru", label: "Beranda", cocokPersis: true },
   { href: "/guru/bank-soal", label: "Bank Soal", cocokPersis: false },
+  { href: "/guru/ujian", label: "Jadwal Ujian", cocokPersis: false },
 ] as const;
 
 export function NavigasiGuru() {

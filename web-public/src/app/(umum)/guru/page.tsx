@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   BookOpen,
+  CalendarClock,
   FileText,
   GraduationCap,
   Layers,
@@ -14,6 +15,10 @@ import {
   cekSkemaBankSoal,
   daftarPaketUjianGuru,
 } from "@/lib/services/ujian-bank-soal";
+import {
+  cekSkemaPelaksanaanUjian,
+  daftarJadwalUjianGuru,
+} from "@/lib/services/ujian-jadwal";
 import { FormMasukGuru } from "./FormMasukGuru";
 
 export default async function HalamanPortalGuru() {
@@ -51,6 +56,22 @@ export default async function HalamanPortalGuru() {
   } catch (error) {
     // Skema bank soal v82 belum tentu sudah terpasang saat beranda dibuka.
     console.warn("[web-public] ringkasan bank soal belum tersedia:", error);
+  }
+
+  let ringkasanJadwal: {
+    totalTerbit: number;
+    antreanUraian: number;
+  } | null = null;
+  try {
+    await cekSkemaPelaksanaanUjian(client);
+    const jadwal = await daftarJadwalUjianGuru(client, sesi.idGuru);
+    ringkasanJadwal = {
+      totalTerbit: jadwal.filter((j) => j.status === "Terbit").length,
+      antreanUraian: jadwal.reduce((acc, j) => acc + j.jumlahMenungguUraian, 0),
+    };
+  } catch (error) {
+    // Skema pelaksanaan ujian v83 belum tentu terpasang saat beranda dibuka.
+    console.warn("[web-public] ringkasan jadwal ujian belum tersedia:", error);
   }
 
   return (
@@ -123,6 +144,31 @@ export default async function HalamanPortalGuru() {
             className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
           >
             <span>Buka Bank Soal</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background px-4 py-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-foreground">
+              <CalendarClock className="h-5 w-5 text-primary" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-foreground">
+                Jadwal Ujian &amp; Koreksi
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {ringkasanJadwal
+                  ? `${ringkasanJadwal.totalTerbit} jadwal aktif · ${ringkasanJadwal.antreanUraian} jawaban uraian menunggu koreksi`
+                  : "Terbitkan ujian ke rombel, koreksi uraian, dan sinkronkan ke buku nilai"}
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/guru/ujian"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground transition hover:bg-muted"
+          >
+            <span>Kelola Ujian</span>
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>

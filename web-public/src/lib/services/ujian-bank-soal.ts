@@ -513,6 +513,23 @@ export async function hapusPaketUjian(
     );
   }
 
+  const tabelJadwalAda = await client.execute(
+    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ujian_jadwal') AS ada;",
+  );
+  if (Number(tabelJadwalAda.rows[0]?.ada ?? 0) === 1) {
+    const terpakai = await client.execute({
+      sql: "SELECT EXISTS(SELECT 1 FROM ujian_jadwal WHERE id_paket = ?) AS ada;",
+      args: [idPaket],
+    });
+    if (Number(terpakai.rows[0]?.ada ?? 0) === 1) {
+      throw new BankSoalError(
+        "SUDAH_DIJADWALKAN",
+        "Paket soal sudah pernah dijadwalkan untuk ujian dan tidak dapat dihapus. Anda dapat mengarsipkannya.",
+        409,
+      );
+    }
+  }
+
   const tx = await client.transaction("write");
   try {
     await tx.execute({
@@ -625,6 +642,23 @@ export async function ubahButirUjian(
   }
   const idPaket = String(row.id_paket);
 
+  const tabelJawabanAda = await client.execute(
+    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ujian_jawaban') AS ada;",
+  );
+  if (Number(tabelJawabanAda.rows[0]?.ada ?? 0) === 1) {
+    const terjawab = await client.execute({
+      sql: "SELECT EXISTS(SELECT 1 FROM ujian_jawaban WHERE id_butir = ?) AS ada;",
+      args: [idButir],
+    });
+    if (Number(terjawab.rows[0]?.ada ?? 0) === 1) {
+      throw new BankSoalError(
+        "SUDAH_DIJADWALKAN",
+        "Butir soal sudah memiliki jawaban siswa dan tidak dapat dihapus. Gunakan opsi Anulir di halaman koreksi bila soal keliru.",
+        409,
+      );
+    }
+  }
+
   await verifikasiKepemilikanGambar(
     client,
     idGuru,
@@ -695,6 +729,23 @@ export async function hapusButirUjian(
     );
   }
   const idPaket = String(row.id_paket);
+
+  const tabelJawabanAda = await client.execute(
+    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ujian_jawaban') AS ada;",
+  );
+  if (Number(tabelJawabanAda.rows[0]?.ada ?? 0) === 1) {
+    const terjawab = await client.execute({
+      sql: "SELECT EXISTS(SELECT 1 FROM ujian_jawaban WHERE id_butir = ?) AS ada;",
+      args: [idButir],
+    });
+    if (Number(terjawab.rows[0]?.ada ?? 0) === 1) {
+      throw new BankSoalError(
+        "SUDAH_DIJADWALKAN",
+        "Butir soal sudah memiliki jawaban siswa dan tidak dapat dihapus. Gunakan opsi Anulir di halaman koreksi bila soal keliru.",
+        409,
+      );
+    }
+  }
 
   const sisaRes = await client.execute({
     sql: `SELECT id_butir
@@ -853,6 +904,23 @@ export async function urutkanButirUjian(
       "Paket soal tidak ditemukan atau bukan milik Anda.",
       404,
     );
+  }
+
+  const tabelJadwalAda = await client.execute(
+    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ujian_jadwal') AS ada;",
+  );
+  if (Number(tabelJadwalAda.rows[0]?.ada ?? 0) === 1) {
+    const terpakai = await client.execute({
+      sql: "SELECT EXISTS(SELECT 1 FROM ujian_jadwal WHERE id_paket = ?) AS ada;",
+      args: [idPaket],
+    });
+    if (Number(terpakai.rows[0]?.ada ?? 0) === 1) {
+      throw new BankSoalError(
+        "SUDAH_DIJADWALKAN",
+        "Paket soal sudah pernah dijadwalkan untuk ujian dan tidak dapat dihapus. Anda dapat mengarsipkannya.",
+        409,
+      );
+    }
   }
 
   const existing = await client.execute({

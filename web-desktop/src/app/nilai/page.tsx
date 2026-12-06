@@ -1002,7 +1002,17 @@ export default function NilaiPage() {
                             </td>
                           ) : null}
                           <td className="py-2 text-white">
-                            {item.nama_penilaian}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span>{item.nama_penilaian}</span>
+                              {item.id_penilaian.startsWith("pnl-ujn-") ||
+                              (item.catatan ?? "")
+                                .trim()
+                                .startsWith("[Ujian Online]") ? (
+                                <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                  Ujian Online
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                           <td className="py-2 text-slate-400">
                             {item.nama_jenis}

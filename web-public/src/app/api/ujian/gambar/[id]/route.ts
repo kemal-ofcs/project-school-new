@@ -2,11 +2,14 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { COOKIE_SESI_GURU } from "@/lib/server/guru-session";
+import { COOKIE_SESI_SISWA } from "@/lib/server/siswa-session";
 import { bacaSesiGuru } from "@/lib/services/guru-auth";
+import { bacaSesiSiswa } from "@/lib/services/siswa-auth";
 import {
   bacaGambarUjianGuru,
   cekSkemaBankSoal,
 } from "@/lib/services/ujian-bank-soal";
+import { bacaGambarUjianTerotorisasi } from "@/lib/services/ujian-jadwal";
 
 export const runtime = "nodejs";
 
@@ -16,16 +19,45 @@ export async function GET(
 ) {
   try {
     const client = await getReadyPublicDatabase();
-    const token = (await cookies()).get(COOKIE_SESI_GURU)?.value ?? "";
-    const sesi = await bacaSesiGuru(client, token);
-    if (!sesi) {
+    const cookieStore = await cookies();
+    const tokenGuru = cookieStore.get(COOKIE_SESI_GURU)?.value ?? "";
+    const tokenSiswa = cookieStore.get(COOKIE_SESI_SISWA)?.value ?? "";
+
+    const sesiGuru = tokenGuru ? await bacaSesiGuru(client, tokenGuru) : null;
+    const sesiSiswa =
+      !sesiGuru && tokenSiswa ? await bacaSesiSiswa(client, tokenSiswa) : null;
+
+    if (!sesiGuru && !sesiSiswa) {
       return new NextResponse(null, { status: 401 });
     }
 
     await cekSkemaBankSoal(client);
     const { id } = await params;
 
-    const gambar = await bacaGambarUjianGuru(client, sesi.idGuru, id);
+    // Cek apakah tabel pelaksanaan ujian (v83) sudah tersedia; jika belum, pakai pembacaan guru v82.
+    const cekV83 = await client.execute(
+      `SELECT COUNT(*) AS total FROM sqlite_master
+        WHERE type = 'table' AND name IN ('ujian_jadwal', 'ujian_peserta', 'ujian_jawaban');`,
+    );
+    const adaV83 = Number(cekV83.rows[0]?.total ?? 0) === 3;
+
+    let gambar: { mimeType: string; bytes: Buffer } | null = null;
+    if (adaV83) {
+      gambar = await bacaGambarUjianTerotorisasi(
+        client,
+        sesiGuru
+          ? { peran: "guru", idGuru: sesiGuru.idGuru }
+          : {
+              peran: "siswa",
+              idSiswa: sesiSiswa?.idSiswa ?? "",
+              idRombel: sesiSiswa?.idRombel ?? "",
+            },
+        id,
+      );
+    } else if (sesiGuru) {
+      gambar = await bacaGambarUjianGuru(client, sesiGuru.idGuru, id);
+    }
+
     if (!gambar) {
       return new NextResponse(null, { status: 404 });
     }
@@ -40,7 +72,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("[web-public] gagal membaca gambar soal:", error);
+    console.error("[web-public] gagal membaca gambar ujian:", error);
     return new NextResponse(null, { status: 404 });
   }
 }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ambilSesiSiswa } from "@/lib/server/siswa-session";
+import { NavigasiSiswa } from "./NavigasiSiswa";
 import { TombolKeluarSiswa } from "./TombolKeluarSiswa";
 
 export const metadata: Metadata = {
@@ -34,6 +35,7 @@ export default async function SiswaLayout({
             </div>
             <TombolKeluarSiswa />
           </div>
+          <NavigasiSiswa />
         </div>
       ) : null}
       {children}

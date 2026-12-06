@@ -72,7 +72,8 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'jejak_mutasi', 'perangkat_terdaftar',
         'app_payroll_slip_setting', 'payroll_slip_email',
         'guru_portal_session', 'siswa_kredensial', 'siswa_portal_session',
-        'ujian_gambar', 'ujian_paket', 'ujian_butir'
+        'ujian_gambar', 'ujian_paket', 'ujian_butir',
+        'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban'
       );
     `);
     const tableCount = Number(tablesRes.rows[0]?.count ?? 0);

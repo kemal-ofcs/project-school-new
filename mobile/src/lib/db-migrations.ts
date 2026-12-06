@@ -117,6 +117,7 @@ const TEACHING_JOURNAL_SCOPE_MIGRATION_VERSION = 79;
 const PAYROLL_SLIP_EMAIL_MIGRATION_VERSION = 80;
 const PORTAL_UJIAN_AUTH_MIGRATION_VERSION = 81;
 const PORTAL_UJIAN_BANK_SOAL_MIGRATION_VERSION = 82;
+const PORTAL_UJIAN_PELAKSANAAN_MIGRATION_VERSION = 83;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -3440,6 +3441,83 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'portal-ujian-bank-soal', ?);`,
     args: [PORTAL_UJIAN_BANK_SOAL_MIGRATION_VERSION, now],
+  });
+  // v83: jadwal ujian, peserta ujian, dan jawaban per butir (khusus cloud).
+  // DDL wajib identik dengan `turso.rs`.
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS ujian_jadwal (
+      id_jadwal TEXT PRIMARY KEY,
+      id_paket TEXT NOT NULL,
+      id_tahun_ajaran TEXT NOT NULL,
+      semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+      id_rombel TEXT NOT NULL,
+      id_mapel TEXT NOT NULL,
+      id_guru TEXT NOT NULL,
+      id_jenis TEXT NOT NULL,
+      id_penilaian TEXT,
+      id_jadwal_induk TEXT,
+      kebijakan_remedial TEXT CHECK (kebijakan_remedial IS NULL OR kebijakan_remedial IN ('maks_kkm', 'nilai_terbaik', 'nilai_terakhir')),
+      nama_penilaian TEXT NOT NULL,
+      tanggal_nilai TEXT NOT NULL,
+      bobot_penilaian INTEGER NOT NULL DEFAULT 10 CHECK (bobot_penilaian >= 1 AND bobot_penilaian <= 100),
+      mulai_at TEXT NOT NULL,
+      selesai_at TEXT NOT NULL,
+      durasi_menit INTEGER NOT NULL CHECK (durasi_menit >= 1 AND durasi_menit <= 600),
+      nilai_maks INTEGER NOT NULL DEFAULT 100 CHECK (nilai_maks >= 1 AND nilai_maks <= 1000),
+      kkm INTEGER NOT NULL DEFAULT 75 CHECK (kkm >= 0 AND kkm <= 100),
+      acak_soal INTEGER NOT NULL DEFAULT 1 CHECK (acak_soal IN (0, 1)),
+      acak_opsi INTEGER NOT NULL DEFAULT 1 CHECK (acak_opsi IN (0, 1)),
+      token_ruang TEXT,
+      mode_hasil TEXT NOT NULL DEFAULT 'skor_saja' CHECK (mode_hasil IN ('sembunyikan', 'skor_saja', 'skor_pembahasan')),
+      status TEXT NOT NULL DEFAULT 'Draf' CHECK (status IN ('Draf', 'Terbit', 'Ditutup')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS ujian_peserta (
+      id_peserta TEXT PRIMARY KEY,
+      id_jadwal TEXT NOT NULL,
+      id_siswa TEXT NOT NULL,
+      mulai_at TEXT,
+      kumpul_at TEXT,
+      batas_at TEXT,
+      jumlah_pindah_tab INTEGER NOT NULL DEFAULT 0 CHECK (jumlah_pindah_tab >= 0),
+      status_koreksi TEXT NOT NULL DEFAULT 'Belum_Mulai' CHECK (status_koreksi IN ('Belum_Mulai', 'Mengerjakan', 'Menunggu_Uraian', 'Selesai')),
+      skor_akhir REAL,
+      disinkron_nilai_at TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS ujian_jawaban (
+      id_jawaban TEXT PRIMARY KEY,
+      id_peserta TEXT NOT NULL,
+      id_butir TEXT NOT NULL,
+      jawaban_json TEXT,
+      id_gambar_jawaban TEXT,
+      skor_poin REAL,
+      dinilai_otomatis INTEGER NOT NULL DEFAULT 0 CHECK (dinilai_otomatis IN (0, 1)),
+      catatan_guru TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  for (const sql of [
+    "CREATE INDEX IF NOT EXISTS idx_ujian_jadwal_guru_status ON ujian_jadwal(id_guru, status, mulai_at);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_jadwal_rombel_status ON ujian_jadwal(id_rombel, status, mulai_at);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_jadwal_paket ON ujian_jadwal(id_paket);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_jadwal_induk ON ujian_jadwal(id_jadwal_induk);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_peserta_jadwal_status ON ujian_peserta(id_jadwal, status_koreksi);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_peserta_siswa ON ujian_peserta(id_siswa, updated_at);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_jawaban_peserta ON ujian_jawaban(id_peserta);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_jawaban_butir ON ujian_jawaban(id_butir);",
+  ]) {
+    await client.execute(sql);
+  }
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'portal-ujian-pelaksanaan', ?);`,
+    args: [PORTAL_UJIAN_PELAKSANAAN_MIGRATION_VERSION, now],
   });
   // v62: sumber jurnal `Inventaris`, lalu v65: `Cicilan`. Cermin `ensure_journal_source_values` di
   // `storage.rs`/`turso.rs`. Indeks dan trigger cloud dipasang ulang dari
