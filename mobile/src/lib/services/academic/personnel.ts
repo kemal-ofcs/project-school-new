@@ -479,7 +479,7 @@ export async function saveStudent(draft: {
     "write",
   );
 
-  return { sukses: true, id_siswa: id };
+  return { sukses: true, id_siswa: id, token_absensi: token, qr_code: qrCode };
 }
 
 export async function deleteStudent(id: string) {

@@ -53,18 +53,21 @@ export async function simpanSiswa(
   options: { tundaSinkronisasi?: boolean } = {},
 ) {
   if (isDesktopRuntime()) {
-    const result = await invokeDesktop<{ sukses: boolean; id_siswa: string }>(
-      "desktop_save_student",
-      { draft },
-    );
+    const result = await invokeDesktop<{
+      sukses: boolean;
+      id_siswa: string;
+      token_absensi?: string;
+      qr_code?: string;
+    }>("desktop_save_student", { draft });
     if (!options.tundaSinkronisasi) kickDesktopSync();
     return result;
   }
-  return requestWebApi<{ sukses: boolean; id_siswa: string }>(
-    "/api/students",
-    "POST",
-    { draft },
-  );
+  return requestWebApi<{
+    sukses: boolean;
+    id_siswa: string;
+    token_absensi?: string;
+    qr_code?: string;
+  }>("/api/students", "POST", { draft });
 }
 
 export async function hapusSiswa(id: string) {

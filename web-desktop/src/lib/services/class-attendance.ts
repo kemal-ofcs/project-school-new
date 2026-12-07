@@ -288,12 +288,11 @@ export async function getClassAttendanceDetail(idPresensiMapel: string) {
         ah.jam_masuk,
         ah.status_kehadiran AS gate_status
       FROM siswa_data s
-      JOIN master_data md ON md.id_unik = s.id_siswa
       LEFT JOIN presensi_mapel_detail d
         ON d.id_presensi_mapel = ? AND d.id_siswa = s.id_siswa
       LEFT JOIN ${GATE_SUMMARY_SUBQUERY} ah
         ON ah.id_karyawan = s.id_siswa AND ah.tanggal = ?
-      WHERE s.id_rombel = ? AND s.status = 'Aktif'
+      WHERE s.id_rombel = ? AND LOWER(TRIM(COALESCE(s.status, 'Aktif'))) = 'aktif'
       ORDER BY s.nama_lengkap ASC;
     `,
     args: [idPresensiMapel, tanggal, idRombel],
@@ -324,10 +323,9 @@ export async function getRosterForAttendance(
         ah.jam_masuk,
         ah.status_kehadiran AS gate_status
       FROM siswa_data s
-      JOIN master_data md ON md.id_unik = s.id_siswa
       LEFT JOIN ${GATE_SUMMARY_SUBQUERY} ah
         ON ah.id_karyawan = s.id_siswa AND ah.tanggal = ?
-      WHERE s.id_rombel = ? AND s.status = 'Aktif'
+      WHERE s.id_rombel = ? AND LOWER(TRIM(COALESCE(s.status, 'Aktif'))) = 'aktif'
       ORDER BY s.nama_lengkap ASC;
     `,
     args: [tanggal, idRombel],

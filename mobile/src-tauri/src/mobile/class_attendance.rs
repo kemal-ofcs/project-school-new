@@ -1037,12 +1037,11 @@ pub fn get_class_attendance_detail(
             ah.jam_masuk,
             ah.status_kehadiran AS gate_status
         FROM siswa_data s
-        JOIN master_data md ON md.id_unik = s.id_siswa
         LEFT JOIN presensi_mapel_detail d
             ON d.id_presensi_mapel = ?1 AND d.id_siswa = s.id_siswa
         LEFT JOIN {gate} ah
             ON ah.id_karyawan = s.id_siswa AND ah.tanggal = ?2
-        WHERE s.id_rombel = ?3 AND s.status = 'Aktif'
+        WHERE s.id_rombel = ?3 AND LOWER(TRIM(COALESCE(s.status, 'Aktif'))) = 'aktif'
         ORDER BY s.nama_lengkap ASC;
     "#,
         gate = GATE_SUMMARY_SUBQUERY
@@ -1100,10 +1099,9 @@ pub fn get_roster_for_attendance(
             ah.jam_masuk,
             ah.status_kehadiran AS gate_status
         FROM siswa_data s
-        JOIN master_data md ON md.id_unik = s.id_siswa
         LEFT JOIN {gate} ah
             ON ah.id_karyawan = s.id_siswa AND ah.tanggal = ?1
-        WHERE s.id_rombel = ?2 AND s.status = 'Aktif'
+        WHERE s.id_rombel = ?2 AND LOWER(TRIM(COALESCE(s.status, 'Aktif'))) = 'aktif'
         ORDER BY s.nama_lengkap ASC;
     "#,
         gate = GATE_SUMMARY_SUBQUERY
@@ -3386,5 +3384,42 @@ mod tests_cakupan_guru_t62 {
         assert!(!jam_tercakup_jadwal("1-5", &["1-2".into(), "3-4".into()]));
         assert!(jam_tercakup_jadwal("2-3", &["*".into()]));
         assert_eq!(hari_dari_tanggal("2026-12-07"), Some(1));
+    }
+
+    #[test]
+    fn roster_dan_detail_sesi_tetap_memuat_siswa_aktif_tanpa_master_data() {
+        use super::{get_class_attendance_detail, get_roster_for_attendance};
+        let (_dir, state) = state_uji();
+        let conn = storage::database(&state.data_dir).expect("db");
+        conn.execute_batch(
+            "INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel)
+               VALUES ('r-yatim', 'ta1', 10, 'X Yatim');
+             INSERT INTO siswa_data (id_siswa, nis, nama_lengkap, jenis_kelamin, id_rombel, angkatan, status, created_at, updated_at)
+               VALUES
+                 ('s-yatim-1', '224478', 'Budi Tanpa Master', 'L', 'r-yatim', 2026, 'Aktif', '2026-12-07', '2026-12-07'),
+                 ('s-yatim-2', '224479', 'Ani Kedua Aktif', 'P', 'r-yatim', 2026, 'Aktif', '2026-12-07', '2026-12-07'),
+                 ('s-lulus', '224480', 'Cici Lulus', 'P', 'r-yatim', 2026, 'Lulus', '2026-12-07', '2026-12-07');
+             INSERT INTO presensi_mapel (id_presensi_mapel, id_tahun_ajaran, id_rombel, id_mapel, id_guru, tanggal, jam_ke, created_at, updated_at)
+               VALUES ('sesi_yatim', 'ta1', 'r-yatim', 'm1', 'G1', '2026-12-07', '1', '2026-12-07', '2026-12-07');",
+        )
+        .expect("seed yatim");
+
+        let roster = get_roster_for_attendance(&state, "r-yatim", "2026-12-07").expect("roster");
+        let roster_ids: Vec<&str> = roster
+            .as_array()
+            .expect("array")
+            .iter()
+            .filter_map(|r| r["id_siswa"].as_str())
+            .collect();
+        assert_eq!(roster_ids, vec!["s-yatim-2", "s-yatim-1"]);
+
+        let detail = get_class_attendance_detail(&state, "sesi_yatim").expect("detail");
+        let detail_ids: Vec<&str> = detail["details"]
+            .as_array()
+            .expect("array")
+            .iter()
+            .filter_map(|r| r["id_siswa"].as_str())
+            .collect();
+        assert_eq!(detail_ids, vec!["s-yatim-2", "s-yatim-1"]);
     }
 }

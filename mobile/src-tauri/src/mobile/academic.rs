@@ -2711,7 +2711,12 @@ pub fn save_student(state: &MobileState, draft: &Value) -> Result<Value, Command
     enqueue_personnel_events(&tx, &client_id, &id, &token, &qr_code, token_is_new)?;
     tx.commit().map_err(|_| CommandError::internal())?;
 
-    Ok(json!({ "sukses": true, "id_siswa": id }))
+    Ok(json!({
+        "sukses": true,
+        "id_siswa": id,
+        "token_absensi": token,
+        "qr_code": qr_code,
+    }))
 }
 
 pub fn delete_student(state: &MobileState, id: &str) -> Result<Value, CommandError> {

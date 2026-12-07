@@ -13,9 +13,13 @@ mock.module("@/lib/db", () => ({
   ensureDbInitialized: async () => {},
 }));
 
-const { saveClassAttendance, saveClassAttendanceGabungan } = await import(
-  "@/lib/services/class-attendance"
-);
+const {
+  getClassAttendanceDetail,
+  getRosterForAttendance,
+  saveClassAttendance,
+  saveClassAttendanceGabungan,
+} = await import("@/lib/services/class-attendance");
+const { generateTokenMassal } = await import("@/lib/services/employee");
 const { deleteTeachingJournal, saveTeachingJournal } = await import(
   "@/lib/services/teaching-journal"
 );
@@ -284,5 +288,79 @@ describe("anti-bentrok guru, kunci jadwal, dan mode ujian (Web)", () => {
         tanggal: "2026-12-01",
       }),
     ).rejects.toThrow("dibatasi maksimal sampai jam ke-4");
+  });
+
+  test("getRosterForAttendance dan getSessionDetail tetap mengembalikan siswa aktif tanpa baris master_data", async () => {
+    await client.batch(
+      [
+        `INSERT INTO akademik_rombel (
+           id_rombel, id_tahun_ajaran, tingkat, nama_rombel, kapasitas, is_aktif
+         ) VALUES ('r_yatim', 'ta_2026', 10, 'X Yatim', 36, 1);`,
+        `INSERT INTO siswa_data (
+           id_siswa, nis, nama_lengkap, jenis_kelamin, id_rombel, angkatan, status, created_at, updated_at
+         ) VALUES
+           ('sis_yatim_1', '224478', 'Siswa Tanpa Master', 'L', 'r_yatim', 2026, 'Aktif', '2026-12-07', '2026-12-07'),
+           ('sis_yatim_2', '224479', 'Siswa Kedua Aktif', 'P', 'r_yatim', 2026, 'Aktif', '2026-12-07', '2026-12-07'),
+           ('sis_lulus', '224480', 'Siswa Lulus', 'L', 'r_yatim', 2026, 'Lulus', '2026-12-07', '2026-12-07');`,
+      ],
+      "write",
+    );
+
+    const roster = await getRosterForAttendance("r_yatim", TANGGAL);
+    expect(roster.map((r) => r.id_siswa)).toEqual([
+      "sis_yatim_2",
+      "sis_yatim_1",
+    ]);
+
+    const saved = await saveClassAttendance(
+      {
+        ...draft("r_yatim", "sis_yatim_1", "1-2"),
+        tanggal: "2026-11-20",
+      },
+      { semuaGuru: true },
+    );
+    const detail = await getClassAttendanceDetail(saved.id_presensi_mapel);
+    expect(
+      detail.details.map((d: Record<string, unknown>) => String(d.id_siswa)),
+    ).toEqual(["sis_yatim_2", "sis_yatim_1"]);
+  });
+
+  test("generateTokenMassal memulihkan siswa yatim ke master_data dan id_card dengan fallback kode_karyawan", async () => {
+    await client.batch(
+      [
+        `INSERT INTO master_data (
+           id_unik, kode_karyawan, nama, divisi, id_shift, status_aktif, token_absensi, qr_code, status_qr, jenis_personil
+         ) VALUES ('emp_bentrok', '224478', 'Karyawan Bentrok', 'TU', 1, 'Aktif', 'TOK_EMP_1', 'emp_bentrok|TOK_EMP_1', 'Generated', 'Pegawai');`,
+      ],
+      "write",
+    );
+
+    const hasil = await generateTokenMassal();
+    expect(hasil.sukses).toBe(true);
+    expect(hasil.total_generated).toBeGreaterThanOrEqual(2);
+
+    const rows = await client.execute({
+      sql: "SELECT id_unik, kode_karyawan, token_absensi, qr_code, status_qr, jenis_personil FROM master_data WHERE id_unik IN ('sis_yatim_1', 'sis_yatim_2') ORDER BY id_unik ASC;",
+      args: [],
+    });
+    expect(rows.rows.length).toBe(2);
+    const s1 = rows.rows[0];
+    const s2 = rows.rows[1];
+    // NIS '224478' sudah dipakai emp_bentrok, jadi sis_yatim_1 fallback ke id_siswa.
+    expect(String(s1.id_unik)).toBe("sis_yatim_1");
+    expect(String(s1.kode_karyawan)).toBe("sis_yatim_1");
+    expect(String(s1.status_qr)).toBe("Generated");
+    expect(String(s1.jenis_personil)).toBe("SISWA");
+    expect(String(s1.qr_code)).toBe(`sis_yatim_1|${String(s1.token_absensi)}`);
+
+    // NIS '224479' belum dipakai, jadi sis_yatim_2 memakai NIS sebagai kode_karyawan.
+    expect(String(s2.id_unik)).toBe("sis_yatim_2");
+    expect(String(s2.kode_karyawan)).toBe("224479");
+    expect(String(s2.qr_code)).toBe(`sis_yatim_2|${String(s2.token_absensi)}`);
+
+    const cardCount = await jumlah(
+      "SELECT COUNT(*) AS n FROM id_card WHERE id_unik IN ('sis_yatim_1', 'sis_yatim_2');",
+    );
+    expect(cardCount).toBe(2);
   });
 });

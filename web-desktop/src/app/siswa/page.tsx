@@ -501,9 +501,25 @@ export default function SiswaPage() {
     // belum ada, sehingga `createQrPng` melempar pesan jelas alih-alih
     // menghasilkan QR berisi id telanjang yang PASTI ditolak scanner (formatnya
     // wajib `id|token`).
-    const payload = employeeQrPayload({ ...item, id_unik: item.id_siswa });
-
     try {
+      let payload = employeeQrPayload({ ...item, id_unik: item.id_siswa });
+      if (!payload) {
+        if (!canManage) {
+          throw new Error(
+            "Barcode QR peserta didik belum diterbitkan. Minta admin menyimpan ulang data peserta didik atau menjalankan Generate QR Token Massal.",
+          );
+        }
+        const hasil = await simpanSiswa({
+          ...draftSiswaDariBaris(item),
+          is_edit: true,
+        });
+        payload = employeeQrPayload({
+          id_unik: item.id_siswa,
+          token_absensi: hasil.token_absensi,
+          qr_code: hasil.qr_code,
+        });
+        void loadData();
+      }
       const png = await createQrPng(payload, 400);
       setQrModalData({
         id_siswa: String(item.id_siswa || ""),
@@ -515,10 +531,13 @@ export default function SiswaPage() {
           : String(item.nama_rombel || "-"),
         qrPng: png,
       });
-    } catch {
+    } catch (err) {
       setFeedback({
         tone: "error",
-        message: "Gagal membuat barcode QR absensi peserta didik.",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Gagal membuat barcode QR absensi peserta didik.",
       });
     }
   };

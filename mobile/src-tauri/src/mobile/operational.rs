@@ -850,9 +850,105 @@ pub fn generate_employee_tokens(state: &MobileState) -> Result<Value, CommandErr
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|_| CommandError::internal())?
     };
+    let orphan_students = {
+        let mut statement = connection
+            .prepare(
+                "SELECT s.id_siswa, s.nis, s.nama_lengkap, s.jenis_kelamin, s.status, s.created_at FROM siswa_data s WHERE NOT EXISTS (SELECT 1 FROM master_data m WHERE m.id_unik = s.id_siswa);",
+            )
+            .map_err(|_| CommandError::internal())?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                ))
+            })
+            .map_err(|_| CommandError::internal())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|_| CommandError::internal())?
+    };
     let transaction = connection
         .transaction()
         .map_err(|_| CommandError::internal())?;
+    for (id_siswa, nis_opt, nama, jk_opt, status_opt, created_at_opt) in &orphan_students {
+        let nis_trimmed = nis_opt.as_deref().map(str::trim).unwrap_or("");
+        let kode_karyawan = if !nis_trimmed.is_empty() {
+            let bentrok: bool = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM master_data WHERE LOWER(TRIM(kode_karyawan)) = LOWER(TRIM(?1)));",
+                    params![nis_trimmed],
+                    |row| row.get(0),
+                )
+                .map_err(|_| CommandError::internal())?;
+            if bentrok {
+                id_siswa.clone()
+            } else {
+                nis_trimmed.to_string()
+            }
+        } else {
+            id_siswa.clone()
+        };
+        let event_id = sync::new_event_id(&client_id, "employee", "token");
+        let token = token_from_event(&event_id);
+        let qr_code = format!("{id_siswa}|{token}");
+        let lp = if jk_opt.as_deref().map(str::trim) == Some("P") {
+            "P"
+        } else {
+            "L"
+        };
+        let status_aktif = if status_opt
+            .as_deref()
+            .unwrap_or("Aktif")
+            .trim()
+            .eq_ignore_ascii_case("aktif")
+        {
+            "Aktif"
+        } else {
+            "Nonaktif"
+        };
+        let created_at = created_at_opt.as_deref().unwrap_or("");
+        transaction
+            .execute(
+                r#"
+                INSERT INTO master_data (
+                    id_unik, kode_karyawan, nama, divisi, jabatan_status, lp,
+                    id_shift, status_aktif, tanggal_daftar, catatan, token_absensi, qr_code,
+                    status_qr, jenis_personil, status_backup, created_at
+                ) VALUES (?1, ?2, ?3, 'Peserta Didik', 'Siswa', ?4, 1, ?5, date('now','+7 hours'), 'Data Siswa Sekolah', ?6, ?7, 'Generated', 'SISWA', 'NORMAL', COALESCE(NULLIF(?8, ''), datetime('now')));
+                "#,
+                params![
+                    id_siswa,
+                    kode_karyawan,
+                    nama,
+                    lp,
+                    status_aktif,
+                    token,
+                    qr_code,
+                    created_at
+                ],
+            )
+            .map_err(|_| CommandError::internal())?;
+        transaction
+            .execute(
+                "INSERT INTO id_card (id_unik, nama, divisi, idcard_status, tanggal_generate) SELECT ?1, ?2, 'Peserta Didik', 'Belum', date('now','+7 hours') WHERE NOT EXISTS (SELECT 1 FROM id_card WHERE id_unik = ?1);",
+                params![id_siswa, nama],
+            )
+            .map_err(|_| CommandError::internal())?;
+        sync::enqueue_employee_snapshot(&transaction, &client_id, id_siswa)?;
+        sync::enqueue(
+            &transaction,
+            &client_id,
+            "employee",
+            "token",
+            id_siswa,
+            &json!({ "id_unik": id_siswa, "token_absensi": token, "qr_code": qr_code, "status_qr": "Generated" }),
+            None,
+        )?;
+    }
     for id in &ids {
         let event_id = sync::new_event_id(&client_id, "employee", "token");
         let token = token_from_event(&event_id);
@@ -874,7 +970,7 @@ pub fn generate_employee_tokens(state: &MobileState) -> Result<Value, CommandErr
         )?;
     }
     transaction.commit().map_err(|_| CommandError::internal())?;
-    Ok(json!({ "sukses": true, "total_generated": ids.len() }))
+    Ok(json!({ "sukses": true, "total_generated": ids.len() + orphan_students.len() }))
 }
 
 /// Ganti token kartu satu personil: kartu yang hilang atau terfoto orang lain
@@ -5220,5 +5316,63 @@ mod tests_identitas_karyawan {
             .filter_map(|row| row["id_unik"].as_str())
             .collect();
         assert_eq!(ids, vec!["K-BARU", "K-LAMA"]);
+    }
+
+    #[test]
+    fn generate_employee_tokens_memulihkan_siswa_yatim_ke_master_data_dan_outbox() {
+        let (_dir, state) = fixture();
+        create_employee(&state, &karyawan("K-01", "224478", "Karyawan Bentrok")).expect("pegawai");
+        let conn = storage::database(&state.data_dir).expect("db");
+        conn.execute_batch(
+            "INSERT INTO siswa_data (id_siswa, nis, nama_lengkap, jenis_kelamin, id_rombel, angkatan, status, created_at, updated_at)
+               VALUES
+                 ('S-Y1', '224478', 'Siswa Bentrok NIS', 'L', 'r-1', 2026, 'Aktif', '2026-12-07', '2026-12-07'),
+                 ('S-Y2', '224479', 'Siswa Aman NIS', 'P', 'r-1', 2026, 'Aktif', '2026-12-07', '2026-12-07');",
+        )
+        .expect("seed siswa yatim");
+
+        let res = generate_employee_tokens(&state).expect("generate tokens");
+        assert_eq!(res["sukses"], true);
+        assert!(res["total_generated"].as_u64().unwrap_or(0) >= 2);
+
+        let (kode_y1, token_y1, qr_y1, jenis_y1): (String, String, String, String) = conn
+            .query_row(
+                "SELECT kode_karyawan, token_absensi, qr_code, jenis_personil FROM master_data WHERE id_unik = 'S-Y1';",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("master S-Y1");
+        assert_eq!(kode_y1, "S-Y1");
+        assert_eq!(jenis_y1, "SISWA");
+        assert!(!token_y1.is_empty());
+        assert_eq!(qr_y1, format!("S-Y1|{token_y1}"));
+
+        let (kode_y2, token_y2, qr_y2): (String, String, String) = conn
+            .query_row(
+                "SELECT kode_karyawan, token_absensi, qr_code FROM master_data WHERE id_unik = 'S-Y2';",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("master S-Y2");
+        assert_eq!(kode_y2, "224479");
+        assert_eq!(qr_y2, format!("S-Y2|{token_y2}"));
+
+        let card_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM id_card WHERE id_unik IN ('S-Y1', 'S-Y2');",
+                [],
+                |row| row.get(0),
+            )
+            .expect("id_card count");
+        assert_eq!(card_count, 2);
+
+        let outbox_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM desktop_sync_outbox WHERE domain = 'employee' AND entity_key IN ('S-Y1', 'S-Y2') AND operation IN ('update', 'token');",
+                [],
+                |row| row.get(0),
+            )
+            .expect("outbox count");
+        assert_eq!(outbox_count, 4);
     }
 }

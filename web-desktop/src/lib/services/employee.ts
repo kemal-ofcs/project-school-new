@@ -658,11 +658,76 @@ export async function toggleStatusKaryawan(
 export async function generateTokenMassal() {
   await ensureDbInitialized();
 
+  let updatedCount = 0;
+
+  // Backfill siswa aktif/nonaktif di `siswa_data` yang belum punya baris `master_data`.
+  const orphanStudents = await db.execute(
+    "SELECT s.id_siswa, s.nis, s.nama_lengkap, s.jenis_kelamin, s.status, s.created_at FROM siswa_data s WHERE NOT EXISTS (SELECT 1 FROM master_data m WHERE m.id_unik = s.id_siswa);",
+  );
+  for (const row of orphanStudents.rows) {
+    const idSiswa = String(row.id_siswa);
+    const nis = String(row.nis ?? "").trim();
+    let kodeKaryawan = idSiswa;
+    if (nis) {
+      const bentrok = await db.execute({
+        sql: "SELECT 1 FROM master_data WHERE LOWER(TRIM(kode_karyawan)) = LOWER(TRIM(?)) LIMIT 1;",
+        args: [nis],
+      });
+      if (bentrok.rows.length === 0) {
+        kodeKaryawan = nis;
+      }
+    }
+    const token = generateRandomToken(10);
+    const qrPayload = `${idSiswa}|${token}`;
+    const lp = String(row.jenis_kelamin ?? "").trim() === "P" ? "P" : "L";
+    const statusAktif =
+      String(row.status ?? "Aktif")
+        .trim()
+        .toLowerCase() === "aktif"
+        ? "Aktif"
+        : "Nonaktif";
+    const nama = String(row.nama_lengkap ?? "");
+    const createdAt = String(row.created_at ?? "");
+
+    await db.batch(
+      [
+        {
+          sql: `
+            INSERT INTO master_data (
+              id_unik, kode_karyawan, nama, divisi, jabatan_status, lp,
+              id_shift, status_aktif, tanggal_daftar, catatan, token_absensi, qr_code,
+              status_qr, jenis_personil, status_backup, created_at
+            ) VALUES (?, ?, ?, 'Peserta Didik', 'Siswa', ?, 1, ?, date('now','+7 hours'), 'Data Siswa Sekolah', ?, ?, 'Generated', 'SISWA', 'NORMAL', COALESCE(NULLIF(?, ''), datetime('now')));
+          `,
+          args: [
+            idSiswa,
+            kodeKaryawan,
+            nama,
+            lp,
+            statusAktif,
+            token,
+            qrPayload,
+            createdAt,
+          ],
+        },
+        {
+          sql: `
+            INSERT INTO id_card (id_unik, nama, divisi, idcard_status, tanggal_generate)
+            SELECT ?, ?, 'Peserta Didik', 'Belum', date('now','+7 hours')
+            WHERE NOT EXISTS (SELECT 1 FROM id_card WHERE id_unik = ?);
+          `,
+          args: [idSiswa, nama, idSiswa],
+        },
+      ],
+      "write",
+    );
+    updatedCount++;
+  }
+
   const listRes = await db.execute(
     "SELECT id_unik, token_absensi FROM master_data WHERE token_absensi IS NULL OR token_absensi = '' OR qr_code IS NULL OR qr_code = '' OR status_qr != 'Generated' OR status_qr IS NULL;",
   );
 
-  let updatedCount = 0;
   for (const row of listRes.rows) {
     const id = String(row.id_unik);
     const token = generateRandomToken(10);

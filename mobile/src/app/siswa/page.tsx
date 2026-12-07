@@ -311,22 +311,43 @@ export default function SiswaMobilePage() {
     [unitList, siswa],
   );
 
-  const handleShowQr = useCallback(async (item: Record<string, unknown>) => {
-    setDetail(item);
-    setQrPng(null);
-    try {
-      // Helper kanonik yang sama dengan kartu karyawan dan halaman Web.
-      const png = await createQrPng(
-        employeeQrPayload({ ...item, id_unik: item.id_siswa }),
-        360,
-      );
-      setQrPng(png);
-    } catch {
-      setErrorMsg(
-        "Barcode belum tersedia. Simpan ulang data peserta didik untuk menerbitkan token absensinya.",
-      );
-    }
-  }, []);
+  const handleShowQr = useCallback(
+    async (item: Record<string, unknown>) => {
+      setDetail(item);
+      setQrPng(null);
+      try {
+        // Helper kanonik yang sama dengan kartu karyawan dan halaman Web.
+        let payload = employeeQrPayload({ ...item, id_unik: item.id_siswa });
+        if (!payload) {
+          if (!canManage) {
+            throw new Error(
+              "Barcode QR peserta didik belum diterbitkan. Minta admin menyimpan ulang data peserta didik atau menjalankan Generate QR Token Massal.",
+            );
+          }
+          const hasil = await simpanSiswa({
+            ...draftSiswaDariBaris(item),
+            is_edit: true,
+          });
+          payload = employeeQrPayload({
+            id_unik: item.id_siswa,
+            token_absensi: hasil.token_absensi,
+            qr_code: hasil.qr_code,
+          });
+          void loadData(true);
+        }
+        const png = await createQrPng(payload, 360);
+        setQrPng(png);
+      } catch (err) {
+        setDetail(null);
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Barcode belum tersedia. Simpan ulang data peserta didik untuk menerbitkan token absensinya.",
+        );
+      }
+    },
+    [canManage, loadData],
+  );
 
   const handleEdit = useCallback((item: Record<string, unknown>) => {
     setForm(draftSiswaDariBaris(item));
