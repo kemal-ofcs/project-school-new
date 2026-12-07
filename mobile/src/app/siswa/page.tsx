@@ -50,6 +50,11 @@ import {
 import { simpanFotoPersonilBaru } from "@/lib/gateways/personnel-photo";
 import { getDaftarShift } from "@/lib/gateways/shift";
 import {
+  getSiswaCredentialStatus,
+  resetSiswaPassword,
+  type SiswaCredentialStatus,
+} from "@/lib/gateways/siswa-credential";
+import {
   getDaftarSiswa,
   hapusSiswa,
   type SiswaInput,
@@ -156,11 +161,16 @@ export default function SiswaMobilePage() {
 
   const [waliModal, setWaliModal] = useState<{
     student: Record<string, unknown>;
+    tab: "wali" | "siswa";
     statusInfo: WaliCredentialStatus | null;
     loading: boolean;
     resetting: boolean;
     /** Password sementara hasil reset; hanya ada sampai modal ditutup. */
     passwordBaru: string | null;
+    siswaStatusInfo: SiswaCredentialStatus | null;
+    siswaResetting: boolean;
+    /** Password ujian sementara hasil reset; hanya ada sampai modal ditutup. */
+    siswaPasswordBaru: string | null;
   } | null>(null);
 
   const isSubmittingRef = useRef(false);
@@ -511,16 +521,28 @@ export default function SiswaMobilePage() {
     const idSiswa = String(item.id_siswa);
     setWaliModal({
       student: item,
+      tab: "wali",
       statusInfo: null,
       loading: true,
       resetting: false,
       passwordBaru: null,
+      siswaStatusInfo: null,
+      siswaResetting: false,
+      siswaPasswordBaru: null,
     });
     try {
-      const status = await getWaliCredentialStatus(idSiswa);
+      const [status, siswaStatus] = await Promise.all([
+        getWaliCredentialStatus(idSiswa),
+        getSiswaCredentialStatus(idSiswa).catch(() => null),
+      ]);
       setWaliModal((prev) =>
         prev && String(prev.student.id_siswa) === idSiswa
-          ? { ...prev, statusInfo: status, loading: false }
+          ? {
+              ...prev,
+              statusInfo: status,
+              siswaStatusInfo: siswaStatus,
+              loading: false,
+            }
           : prev,
       );
     } catch (err) {
@@ -532,6 +554,54 @@ export default function SiswaMobilePage() {
       setWaliModal(null);
     }
   }, []);
+
+  const handleResetSiswa = useCallback(async () => {
+    if (!waliModal || !canResetWali || isSubmittingRef.current) return;
+    const idSiswa = String(waliModal.student.id_siswa);
+    const nama = String(waliModal.student.nama_lengkap || "siswa ini");
+    const setuju = await konfirmasi({
+      title: `Terbitkan sandi ujian ${nama}?`,
+      description:
+        "Sistem membuat kata sandi ujian acak 10 karakter dan langsung mencabut sesi ujian siswa yang masih aktif.",
+      confirmLabel: "Ya, terbitkan",
+    });
+    if (!setuju) return;
+
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setWaliModal((prev) => (prev ? { ...prev, siswaResetting: true } : null));
+
+    try {
+      const res = await resetSiswaPassword(idSiswa);
+      setSuccessMsg(`Kata sandi ujian untuk ${nama} sudah dibuat.`);
+      triggerHaptic("success");
+      const updatedSiswaStatus = await getSiswaCredentialStatus(idSiswa).catch(
+        () => null,
+      );
+      setWaliModal((prev) =>
+        prev && String(prev.student.id_siswa) === idSiswa
+          ? {
+              ...prev,
+              siswaStatusInfo: updatedSiswaStatus,
+              siswaResetting: false,
+              siswaPasswordBaru: res.password,
+            }
+          : prev,
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Gagal menerbitkan kata sandi ujian siswa.",
+      );
+      triggerHaptic("error");
+      setWaliModal((prev) =>
+        prev ? { ...prev, siswaResetting: false } : null,
+      );
+    } finally {
+      isSubmittingRef.current = false;
+    }
+  }, [waliModal, canResetWali, konfirmasi]);
 
   const handleResetWali = useCallback(async () => {
     if (!waliModal || !canResetWali || isSubmittingRef.current) return;
@@ -1333,15 +1403,105 @@ export default function SiswaMobilePage() {
         <Modal
           isOpen
           onClose={() => setWaliModal(null)}
-          title="Akun Portal Wali"
+          title="Akun Portal Wali & Ujian"
           subtitle={String(waliModal.student.nama_lengkap ?? "")}
         >
           <div className="flex flex-col gap-3 py-2 text-xs">
+            <div className="flex gap-1.5 rounded-xl border border-white/10 bg-slate-900/60 p-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setWaliModal((prev) =>
+                    prev ? { ...prev, tab: "wali" } : null,
+                  )
+                }
+                className={`flex-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                  waliModal.tab === "wali"
+                    ? "bg-sky-600 text-on-accent"
+                    : "text-slate-300 hover:bg-white/5"
+                }`}
+              >
+                Akun Wali
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setWaliModal((prev) =>
+                    prev ? { ...prev, tab: "siswa" } : null,
+                  )
+                }
+                className={`flex-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                  waliModal.tab === "siswa"
+                    ? "bg-sky-600 text-on-accent"
+                    : "text-slate-300 hover:bg-white/5"
+                }`}
+              >
+                Akun Ujian Siswa
+              </button>
+            </div>
             {waliModal.loading ? (
               <div className="flex flex-col items-center justify-center py-6 text-slate-400">
                 <div className="size-6 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
                 <p className="mt-2 text-[11px]">Memeriksa status...</p>
               </div>
+            ) : waliModal.tab === "siswa" ? (
+              <>
+                <div className="rounded-xl border border-white/10 bg-slate-900/60 p-3">
+                  <div className="text-[11px] text-slate-400">
+                    Status Akun Ujian (/siswa)
+                  </div>
+                  <div className="mt-1 font-semibold text-white">
+                    {waliModal.siswaStatusInfo?.status === "terbit" ? (
+                      <span className="text-emerald-400">Sudah Terbit</span>
+                    ) : (
+                      <span className="text-amber-400">Belum Diterbitkan</span>
+                    )}
+                  </div>
+                </div>
+
+                {waliModal.siswaPasswordBaru ? (
+                  <div className="rounded-xl border border-white/10 bg-slate-900/60 p-3">
+                    <div className="text-[11px] text-slate-400">
+                      Kata Sandi Ujian Siswa
+                    </div>
+                    <div className="mt-1 font-mono text-sm font-bold text-sky-300 select-all">
+                      {waliModal.siswaPasswordBaru}
+                    </div>
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Siswa masuk di /siswa memakai NIPD/NISN dan sandi ini.
+                      Sesi ujian lama otomatis dicabut.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-white/10 bg-slate-900/60 p-3 text-[11px] text-slate-400">
+                    Kata sandi ujian disimpan terenkripsi. Tekan Terbitkan /
+                    Reset Sandi untuk membuat kata sandi baru (10 karakter
+                    acak).
+                  </p>
+                )}
+
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWaliModal(null)}
+                    className="flex-1 rounded-xl border border-white/10 bg-slate-800 py-2 text-xs font-semibold text-slate-300"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="button"
+                    disabled={waliModal.siswaResetting}
+                    onClick={() => void handleResetSiswa()}
+                    className="flex-1 rounded-xl bg-amber-500 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {waliModal.siswaResetting
+                      ? "Menerbitkan..."
+                      : waliModal.siswaStatusInfo?.status === "terbit"
+                        ? "Reset Sandi Ujian"
+                        : "Terbitkan Sandi Ujian"}
+                  </button>
+                </div>
+              </>
             ) : waliModal.statusInfo ? (
               <>
                 <div className="rounded-xl border border-white/10 bg-slate-900/60 p-3">

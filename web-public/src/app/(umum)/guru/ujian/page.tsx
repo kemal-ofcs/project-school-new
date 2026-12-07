@@ -1,5 +1,7 @@
+import { headers } from "next/headers";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { wajibSesiGuru } from "@/lib/server/guru-session";
+import { HEADER_LISENSI } from "@/lib/server/license-gate";
 import { SchemaNotReadyError } from "@/lib/server/schema-readiness";
 import { muatKonteksAkademikGuru } from "@/lib/services/guru-data";
 import { daftarPaketUjianGuru } from "@/lib/services/ujian-bank-soal";
@@ -12,6 +14,7 @@ import { DaftarJadwalUjian } from "./DaftarJadwalUjian";
 export default async function HalamanJadwalUjianGuru() {
   const sesi = await wajibSesiGuru();
   const client = await getReadyPublicDatabase();
+  const modeBacaSaja = (await headers()).get(HEADER_LISENSI) === "baca-saja";
 
   try {
     await cekSkemaPelaksanaanUjian(client);
@@ -28,6 +31,7 @@ export default async function HalamanJadwalUjianGuru() {
           paketList={paketList}
           penugasanAktif={konteks.penugasanAktif}
           jenisNilai={konteks.jenisNilai}
+          modeBacaSaja={modeBacaSaja}
         />
       </main>
     );

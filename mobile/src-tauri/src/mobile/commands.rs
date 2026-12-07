@@ -1192,6 +1192,7 @@ pub async fn desktop_change_own_password(
     }
     let new_hash = super::turso::hash_password_pbkdf2(&new_password);
     let new_fingerprint = super::turso::password_fingerprint(&new_hash);
+    turso.ensure_schema_current().await?;
     turso
         .execute_atomic(vec![
             super::turso::Statement::new(
@@ -1201,6 +1202,10 @@ pub async fn desktop_change_own_password(
             super::turso::Statement::new(super::turso::NAIKKAN_RBAC_REVISION_SQL, vec![]),
             super::turso::Statement::new(
                 "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'password-diganti' WHERE operator_id = ? AND revoked_at IS NULL;",
+                vec![json!(actor.id)],
+            ),
+            super::turso::Statement::new(
+                "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'password-diganti' WHERE operator_id = ? AND revoked_at IS NULL;",
                 vec![json!(actor.id)],
             ),
         ])

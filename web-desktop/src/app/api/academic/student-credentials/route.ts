@@ -3,7 +3,10 @@ import type { NextRequest } from "next/server";
 import { hashPasswordValue } from "@/lib/auth/password";
 import { buatPasswordWaliAcak } from "@/lib/auth/wali-password";
 import { db } from "@/lib/db";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import {
+  requireWebPermission,
+  requireWebSession,
+} from "@/lib/server/auth/authorize";
 import { ensureServerDatabaseInitialized } from "@/lib/server/db";
 import {
   ApiRequestError,
@@ -29,6 +32,9 @@ const UKURAN_BATCH = 50;
 async function daftarKredensialSiswa(
   list: string[] | null | undefined,
 ): Promise<SiswaSlipCredential[]> {
+  if (Array.isArray(list) && list.length === 0) {
+    return [];
+  }
   let sql = `SELECT s.id_siswa, s.nis, s.nisn, s.nama_lengkap, r.nama_rombel, r.tingkat, m.unit,
                     k.password_hash
                FROM siswa_data s
@@ -86,6 +92,7 @@ async function pernyataanTerbitkanSiswa(
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
+    await requireWebSession(request);
     await ensureServerDatabaseInitialized();
 
     const rawBody = await readJsonBody<unknown>(request);

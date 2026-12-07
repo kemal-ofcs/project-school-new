@@ -15,9 +15,21 @@ export function TombolKeluarSiswa() {
     setKeluar(true);
     try {
       await fetch("/api/siswa/keluar", { method: "POST" });
+    } catch {
+      // Tetap arahkan keluar meski jaringan terputus sementara.
+    } finally {
+      try {
+        for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
+          const kunci = window.sessionStorage.key(i);
+          if (kunci?.startsWith("ujian_antrean_")) {
+            window.sessionStorage.removeItem(kunci);
+          }
+        }
+      } catch {
+        // Abaikan jika sessionStorage tidak dapat diakses.
+      }
       router.replace("/siswa");
       router.refresh();
-    } finally {
       isSubmittingRef.current = false;
       setKeluar(false);
     }

@@ -563,6 +563,28 @@ export async function hapusPaketUjian(
   }
 }
 
+async function wajibPaketBelumDiterbitkan(
+  client: Client,
+  idPaket: string,
+  aksi: string,
+): Promise<void> {
+  const tabelJadwalAda = await client.execute(
+    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ujian_jadwal') AS ada;",
+  );
+  if (Number(tabelJadwalAda.rows[0]?.ada ?? 0) !== 1) return;
+  const terbit = await client.execute({
+    sql: "SELECT EXISTS(SELECT 1 FROM ujian_jadwal WHERE id_paket = ? AND status IN ('Terbit', 'Ditutup')) AS ada;",
+    args: [idPaket],
+  });
+  if (Number(terbit.rows[0]?.ada ?? 0) === 1) {
+    throw new BankSoalError(
+      "SUDAH_DIJADWALKAN",
+      `Paket soal sudah diterbitkan untuk ujian dan butirnya tidak dapat ${aksi}. Gunakan fitur Ralat Kunci/Anulir di halaman koreksi atau buat paket soal baru.`,
+      409,
+    );
+  }
+}
+
 export async function buatButirUjian(
   client: Client,
   idGuru: string,
@@ -585,6 +607,7 @@ export async function buatButirUjian(
     idGuru,
     String(paketCek.rows[0].id_mapel),
   );
+  await wajibPaketBelumDiterbitkan(client, idPaket, "ditambah");
 
   await verifikasiKepemilikanGambar(
     client,
@@ -669,6 +692,7 @@ export async function buatButirUjianMassal(
     idGuru,
     String(paketCek.rows[0].id_mapel),
   );
+  await wajibPaketBelumDiterbitkan(client, idPaket, "ditambah");
 
   const ringkasRes = await client.execute({
     sql: "SELECT COUNT(*) AS total, COALESCE(MAX(urutan), 0) AS maks FROM ujian_butir WHERE id_paket = ?;",
@@ -769,6 +793,7 @@ export async function ubahButirUjian(
   }
   await verifikasiCakupanMapelGuru(client, idGuru, String(row.id_mapel));
   const idPaket = String(row.id_paket);
+  await wajibPaketBelumDiterbitkan(client, idPaket, "diubah");
 
   const tabelJawabanAda = await client.execute(
     "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ujian_jawaban') AS ada;",
@@ -858,6 +883,7 @@ export async function hapusButirUjian(
   }
   await verifikasiCakupanMapelGuru(client, idGuru, String(row.id_mapel));
   const idPaket = String(row.id_paket);
+  await wajibPaketBelumDiterbitkan(client, idPaket, "dihapus");
 
   const tabelJawabanAda = await client.execute(
     "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ujian_jawaban') AS ada;",
@@ -870,7 +896,7 @@ export async function hapusButirUjian(
     if (Number(terjawab.rows[0]?.ada ?? 0) === 1) {
       throw new BankSoalError(
         "SUDAH_DIJADWALKAN",
-        "Butir soal sudah memiliki jawaban siswa dan tidak dapat diubah. Gunakan opsi Anulir di halaman koreksi bila soal keliru.",
+        "Butir soal sudah memiliki jawaban siswa dan tidak dapat dihapus. Gunakan opsi Anulir di halaman koreksi bila soal keliru.",
         409,
       );
     }
@@ -933,6 +959,11 @@ export async function duplikatButirUjian(
     );
   }
   await verifikasiCakupanMapelGuru(client, idGuru, String(asal.id_mapel));
+  await wajibPaketBelumDiterbitkan(
+    client,
+    String(asal.id_paket),
+    "diduplikasi",
+  );
 
   if (override) {
     await verifikasiKepemilikanGambar(

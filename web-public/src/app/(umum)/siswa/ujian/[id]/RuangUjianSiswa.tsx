@@ -62,8 +62,10 @@ function formatHitungMundur(detikTotal: number): string {
 
 export function RuangUjianSiswa({
   dataAwal,
+  modeBacaSaja = false,
 }: {
   dataAwal: RuangUjianSiswaData;
+  modeBacaSaja?: boolean;
 }) {
   const id = useId();
   const kunciAntrean = `ujian_antrean_${dataAwal.idPeserta}`;
@@ -95,6 +97,7 @@ export function RuangUjianSiswa({
   const deltaPindahTabRef = useRef(0);
   const isSubmittingRef = useRef(false);
   const autoKumpulSudahDipicuRef = useRef(false);
+  const ditolakServerRef = useRef(modeBacaSaja);
 
   // Hitung mundur berbasis jam server (sisaDetik + timestamp mount).
   const targetSelesaiMsRef = useRef(
@@ -146,7 +149,9 @@ export function RuangUjianSiswa({
   }, [kunciAntrean]);
 
   const kirimAntrean = useCallback(async () => {
-    if (statusKoreksi !== "Mengerjakan") return true;
+    if (statusKoreksi !== "Mengerjakan" || ditolakServerRef.current) {
+      return false;
+    }
     const items = Array.from(antreanRef.current.values());
     const tabDelta = deltaPindahTabRef.current;
     if (items.length === 0 && tabDelta === 0) {
@@ -165,6 +170,18 @@ export function RuangUjianSiswa({
         }),
       });
       if (!res.ok) {
+        const isiGalat = await res.json().catch(() => null);
+        if (res.status === 503 || res.status === 401 || res.status === 403) {
+          ditolakServerRef.current = true;
+          setStatusSimpan("tersimpan");
+          setGalat(
+            String(
+              isiGalat?.message ??
+                "Layanan penyimpanan jawaban sementara ditutup. Silakan muat ulang atau hubungi pengawas.",
+            ),
+          );
+          return false;
+        }
         setStatusSimpan("terputus");
         return false;
       }
@@ -294,6 +311,7 @@ export function RuangUjianSiswa({
     pembaruan: Partial<JawabanTersimpanSiswa>,
     segera = false,
   ) {
+    if (modeBacaSaja) return;
     setJawabanMap((prev) => {
       const lama = prev[idButir] ?? {
         idButir,
@@ -541,6 +559,13 @@ export function RuangUjianSiswa({
         </span>
       </div>
 
+      {modeBacaSaja ? (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground">
+          Layanan pengerjaan ujian sementara dalam mode lihat saja. Perubahan
+          jawaban dan pengumpulan dinonaktifkan.
+        </div>
+      ) : null}
+
       {galat ? (
         <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -757,11 +782,12 @@ export function RuangUjianSiswa({
             ) : (
               <button
                 type="button"
+                disabled={modeBacaSaja}
                 onClick={() => {
                   void kirimAntrean();
                   setDialogKumpulBuka(true);
                 }}
-                className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-95"
+                className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
               >
                 <Send className="h-4 w-4" />
                 <span>Kumpulkan Ujian</span>

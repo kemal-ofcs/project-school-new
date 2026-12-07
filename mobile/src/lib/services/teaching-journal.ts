@@ -323,7 +323,7 @@ export async function deleteTeachingJournal(idJurnal: string) {
   if (sesiIds.length > 0) {
     const placeholders = sesiIds.map(() => "?").join(", ");
     const semuaJurnal = await db.execute({
-      sql: `SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel IN (${placeholders});`,
+      sql: `SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel IN (${placeholders}) LIMIT 100;`,
       args: sesiIds,
     });
     for (const row of semuaJurnal.rows) {

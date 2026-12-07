@@ -9074,6 +9074,7 @@ impl TursoClient {
     }
 
     pub async fn update_operator(&self, id: i64, draft: &Value) -> Result<Value, CommandError> {
+        self.ensure_schema_current().await?;
         let target = self
             .query_one(
                 "SELECT m.status, m.role_id, r.is_superadmin FROM master_operator m JOIN app_role r ON r.id = m.role_id WHERE m.id = ? LIMIT 1;",
@@ -9326,6 +9327,10 @@ impl TursoClient {
             "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'operator-security-update' WHERE operator_id = ? AND revoked_at IS NULL;",
             vec![json!(id)],
         ));
+        stmts.push(Statement::new(
+            "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'operator-security-update' WHERE operator_id = ? AND revoked_at IS NULL;",
+            vec![json!(id)],
+        ));
         self.execute_atomic(stmts).await?;
         Ok(json!({ "sukses": true }))
     }
@@ -9489,6 +9494,10 @@ impl TursoClient {
         self.execute_atomic(vec![
             Statement::new(
                 "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'operator-deleted' WHERE operator_id = ? AND revoked_at IS NULL;",
+                vec![json!(id)],
+            ),
+            Statement::new(
+                "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'operator-deleted' WHERE operator_id = ? AND revoked_at IS NULL;",
                 vec![json!(id)],
             ),
             Statement::new("DELETE FROM master_operator WHERE id = ?;", vec![json!(id)]),
@@ -9698,6 +9707,7 @@ impl TursoClient {
     }
 
     pub async fn update_role(&self, role_id: i64, draft: &Value) -> Result<Value, CommandError> {
+        self.ensure_schema_current().await?;
         let target = self
             .query_one(
                 "SELECT is_superadmin FROM app_role WHERE id = ? LIMIT 1;",
@@ -9782,6 +9792,10 @@ impl TursoClient {
                     "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'role-updated' WHERE operator_id IN (SELECT id FROM master_operator WHERE role_id = ?) AND revoked_at IS NULL;",
                     vec![json!(role_id)],
                 ),
+                Statement::new(
+                    "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'role-updated' WHERE operator_id IN (SELECT id FROM master_operator WHERE role_id = ?) AND revoked_at IS NULL;",
+                    vec![json!(role_id)],
+                ),
             ])
             .await?;
         }
@@ -9795,6 +9809,7 @@ impl TursoClient {
         permissions: &[String],
         actor_code: &str,
     ) -> Result<Value, CommandError> {
+        self.ensure_schema_current().await?;
         let target = self
             .query_one(
                 "SELECT is_superadmin FROM app_role WHERE id = ? LIMIT 1;",
@@ -9920,6 +9935,10 @@ impl TursoClient {
         stmts.push(Statement::new(NAIKKAN_RBAC_REVISION_SQL, vec![]));
         stmts.push(Statement::new(
             "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'role-permissions-updated' WHERE operator_id IN (SELECT id FROM master_operator WHERE role_id = ?) AND revoked_at IS NULL;",
+            vec![json!(role_id)],
+        ));
+        stmts.push(Statement::new(
+            "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'role-permissions-updated' WHERE operator_id IN (SELECT id FROM master_operator WHERE role_id = ?) AND revoked_at IS NULL;",
             vec![json!(role_id)],
         ));
 
@@ -17604,6 +17623,7 @@ impl TursoClient {
         code: &str,
         new_password: &str,
     ) -> Result<Value, CommandError> {
+        self.ensure_schema_current().await?;
         let identifier = identifier.trim();
         if identifier.is_empty() {
             return Err(CommandError::new(
@@ -17692,6 +17712,10 @@ impl TursoClient {
             // lama tidak boleh tetap masuk setelah pemiliknya memulihkan akunnya.
             Statement::new(
                 "UPDATE app_session SET revoked_at = datetime('now'), revoked_reason = 'password-recovery' WHERE operator_id = ? AND revoked_at IS NULL;",
+                vec![json!(operator_id)],
+            ),
+            Statement::new(
+                "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'password-recovery' WHERE operator_id = ? AND revoked_at IS NULL;",
                 vec![json!(operator_id)],
             ),
         ])
@@ -18239,6 +18263,10 @@ impl TursoClient {
             // terlanjur masuk tetap memegang sesi walau passwordnya sudah diganti.
             Statement::new(
                 "UPDATE app_session SET revoked_at = datetime('now'), revoked_reason = 'password-reset' WHERE operator_id = ? AND revoked_at IS NULL;",
+                vec![json!(operator_id)],
+            ),
+            Statement::new(
+                "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'password-reset' WHERE operator_id = ? AND revoked_at IS NULL;",
                 vec![json!(operator_id)],
             ),
         ])
@@ -22905,6 +22933,56 @@ mod tests {
             assert_eq!(status_kehadiran, "Hadir");
             assert_eq!(sumber, "Scanner");
             assert_eq!(jam_pulang, "2026-09-10 15:05:00");
+        });
+    }
+
+    #[test]
+    fn edit_operator_mencabut_guru_portal_session() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let client = TursoClient::local_file(
+                Url::parse("https://guru-sesi.sppg.invalid").expect("origin uji"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema().await.expect("ensure schema");
+
+            client
+                .execute_atomic(vec![
+                    Statement::new(
+                        "INSERT INTO app_role (id, role_key, nama_role, is_system, is_superadmin, status, created_at, updated_at) VALUES (10, 'guru', 'Guru', 0, 0, 'Aktif', datetime('now'), datetime('now'));",
+                        vec![],
+                    ),
+                    Statement::new(
+                        "INSERT INTO master_operator (id, kode_operator, username, nama_operator, password_hash, role_id, status, id_karyawan) VALUES (50, 'OP-50', 'guru50', 'Guru 50', 'hash-lama', 10, 'Aktif', 'G-50');",
+                        vec![],
+                    ),
+                    Statement::new(
+                        "INSERT INTO guru_portal_session (session_id, operator_id, id_guru, token_hash, created_at, expires_at, last_seen_at) VALUES ('gs-50', 50, 'G-50', 'tok-50', datetime('now'), datetime('now', '+1 day'), datetime('now'));",
+                        vec![],
+                    ),
+                ])
+                .await
+                .expect("seed operator dan guru_portal_session");
+
+            client
+                .update_operator(50, &json!({ "password": "SandiBaruAman123!" }))
+                .await
+                .expect("update_operator");
+
+            let conn = rusqlite::Connection::open(&hub).expect("buka hub");
+            let reason: Option<String> = conn
+                .query_row(
+                    "SELECT revoked_reason FROM guru_portal_session WHERE session_id = 'gs-50';",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("query guru_portal_session");
+            assert_eq!(reason.as_deref(), Some("operator-security-update"));
         });
     }
 }

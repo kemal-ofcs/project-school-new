@@ -1,11 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { createClient } from "@libsql/client";
 import {
   bersihkanPercobaan,
   catatPercobaan,
   type KebijakanRateLimit,
   kunciRateLimit,
+  kurangiSatuPercobaan,
   periksaRateLimit,
+  reservasiPercobaan,
 } from "./rate-limit";
 
 async function siapkanDatabase() {
@@ -138,5 +140,53 @@ describe("kunciRateLimit", () => {
     // Daftar alamat IP pengunjung situs publik tidak perlu ikut tersimpan.
     expect(kunci).not.toContain("203.0.113.42");
     expect(kunci).toStartWith("pmb:daftar:");
+  });
+});
+
+describe("reservasiPercobaan & getClientAddress (A2-34)", () => {
+  test("menahan burst paralel dan mendukung refund 1 slot", async () => {
+    const client = await siapkanDatabase();
+
+    const hasilBurst = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        reservasiPercobaan(client, "kunci-burst", KEBIJAKAN),
+      ),
+    );
+    expect(hasilBurst.filter((h) => h.diizinkan)).toHaveLength(3);
+    expect(hasilBurst.filter((h) => !h.diizinkan)).toHaveLength(5);
+
+    const r1 = await reservasiPercobaan(client, "kunci-refund", KEBIJAKAN);
+    const r2 = await reservasiPercobaan(client, "kunci-refund", KEBIJAKAN);
+    expect(r1.diizinkan).toBe(true);
+    expect(r2.diizinkan).toBe(true);
+    await kurangiSatuPercobaan(client, "kunci-refund");
+
+    const r3 = await reservasiPercobaan(client, "kunci-refund", KEBIJAKAN);
+    const r4 = await reservasiPercobaan(client, "kunci-refund", KEBIJAKAN);
+    const r5 = await reservasiPercobaan(client, "kunci-refund", KEBIJAKAN);
+    expect(r3.diizinkan).toBe(true);
+    expect(r4.diizinkan).toBe(true);
+    expect(r5.diizinkan).toBe(false);
+  });
+
+  test("getClientAddress mengembalikan unknown saat KOS_TRUSTED_PROXY_HOPS=0", async () => {
+    mock.module("server-only", () => ({}));
+    const { getClientAddress } = await import(
+      "@/lib/server/http/request-security"
+    );
+    const lama = process.env.KOS_TRUSTED_PROXY_HOPS;
+    process.env.KOS_TRUSTED_PROXY_HOPS = "0";
+    try {
+      const req = new Request("https://contoh.id/api/guru/masuk", {
+        headers: {
+          "x-forwarded-for": "1.2.3.4, 5.6.7.8",
+          "x-real-ip": "9.9.9.9",
+        },
+      });
+      expect(getClientAddress(req)).toBe("unknown");
+    } finally {
+      if (lama === undefined) delete process.env.KOS_TRUSTED_PROXY_HOPS;
+      else process.env.KOS_TRUSTED_PROXY_HOPS = lama;
+    }
   });
 });

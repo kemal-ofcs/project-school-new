@@ -1,5 +1,7 @@
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { getReadyPublicDatabase } from "@/lib/server/db";
+import { HEADER_LISENSI } from "@/lib/server/license-gate";
 import { wajibSesiSiswa } from "@/lib/server/siswa-session";
 import { UjianError } from "@/lib/services/ujian-error";
 import {
@@ -16,6 +18,7 @@ export default async function HalamanRuangUjianSiswa({
   const sesi = await wajibSesiSiswa();
   const { id } = await params;
   const client = await getReadyPublicDatabase();
+  const modeBacaSaja = (await headers()).get(HEADER_LISENSI) === "baca-saja";
 
   try {
     await cekSkemaPelaksanaanUjian(client);
@@ -27,7 +30,7 @@ export default async function HalamanRuangUjianSiswa({
     );
     return (
       <main>
-        <RuangUjianSiswa dataAwal={data} />
+        <RuangUjianSiswa dataAwal={data} modeBacaSaja={modeBacaSaja} />
       </main>
     );
   } catch (error) {

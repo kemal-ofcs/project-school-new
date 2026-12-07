@@ -24,6 +24,7 @@ export interface KasusBkAnak {
   idKasus: string;
   idTahunAjaran: string;
   namaTahun: string;
+  semester: string | null;
   tanggal: string;
   kategori: string;
   ringkasan: string;
@@ -121,8 +122,10 @@ export async function bacaBkAnak(
     bacaTahunAktif(client),
     client.execute({
       sql: `SELECT k.id_kasus, k.id_tahun_ajaran, k.kategori, k.ringkasan,
-                   k.status, k.created_at,
-                   COALESCE(ta.nama_tahun, '') AS nama_tahun
+                   k.status,
+                   COALESCE(date(k.created_at, '+7 hours'), substr(k.created_at, 1, 10)) AS tanggal_wib,
+                   COALESCE(ta.nama_tahun, '') AS nama_tahun,
+                   COALESCE(ta.semester, '') AS semester
               FROM bk_kasus k
               LEFT JOIN akademik_tahun_ajaran ta
                      ON ta.id_tahun_ajaran = k.id_tahun_ajaran
@@ -164,11 +167,14 @@ export async function bacaBkAnak(
     const idTahunAjaran = String(baris.id_tahun_ajaran ?? "");
     const sesi = sesiPerKasus.get(idKasus) ?? [];
     const konselor = [...new Set(sesi.map((s) => s.konselor).filter(Boolean))];
+    const namaTahun = String(baris.nama_tahun ?? "").trim();
+    const semester = String(baris.semester ?? "").trim() || null;
     const item: KasusBkAnak = {
       idKasus,
       idTahunAjaran,
-      namaTahun: String(baris.nama_tahun ?? "").trim() || "—",
-      tanggal: String(baris.created_at ?? "").slice(0, 10),
+      namaTahun: namaTahun || "—",
+      semester,
+      tanggal: String(baris.tanggal_wib ?? "").slice(0, 10),
       kategori: String(baris.kategori ?? ""),
       ringkasan: String(baris.ringkasan ?? ""),
       status: String(baris.status ?? ""),
@@ -176,7 +182,11 @@ export async function bacaBkAnak(
       sesi,
     };
 
-    if (!tahunAktif.idTahun || idTahunAjaran === tahunAktif.idTahun) {
+    const cocokTahunAktif =
+      !tahunAktif.idTahun ||
+      idTahunAjaran === tahunAktif.idTahun ||
+      (tahunAktif.namaTahun !== null && namaTahun === tahunAktif.namaTahun);
+    if (cocokTahunAktif) {
       kasusAktif.push(item);
     } else {
       kasusRiwayat.push(item);
@@ -217,14 +227,25 @@ export async function bacaRingkasanBkSingkat(
   idSiswa: string,
 ): Promise<RingkasanBkSingkat> {
   const tahunAktif = await bacaTahunAktif(client);
-  const filterTahun = tahunAktif.idTahun ? " AND k.id_tahun_ajaran = ?" : "";
-  const args = tahunAktif.idTahun ? [idSiswa, tahunAktif.idTahun] : [idSiswa];
+  const filterTahun =
+    tahunAktif.idTahun && tahunAktif.namaTahun
+      ? " AND (ta.nama_tahun = ? OR k.id_tahun_ajaran = ?)"
+      : tahunAktif.idTahun
+        ? " AND k.id_tahun_ajaran = ?"
+        : "";
+  const args =
+    tahunAktif.idTahun && tahunAktif.namaTahun
+      ? [idSiswa, tahunAktif.namaTahun, tahunAktif.idTahun]
+      : tahunAktif.idTahun
+        ? [idSiswa, tahunAktif.idTahun]
+        : [idSiswa];
 
   const [kasusAgg, sesiAgg] = await Promise.all([
     client.execute({
       sql: `SELECT COUNT(*) AS total_kasus,
                    SUM(CASE WHEN k.status IN ('Terbuka', 'Dalam Bimbingan') THEN 1 ELSE 0 END) AS kasus_berjalan
               FROM bk_kasus k
+         LEFT JOIN akademik_tahun_ajaran ta ON ta.id_tahun_ajaran = k.id_tahun_ajaran
              WHERE k.id_siswa = ?${filterTahun}
              -- batas: agregat, selalu satu baris
              ;`,
@@ -234,6 +255,7 @@ export async function bacaRingkasanBkSingkat(
       sql: `SELECT COUNT(*) AS total_sesi
               FROM bk_sesi s
               JOIN bk_kasus k ON k.id_kasus = s.id_kasus
+         LEFT JOIN akademik_tahun_ajaran ta ON ta.id_tahun_ajaran = k.id_tahun_ajaran
              WHERE k.id_siswa = ?${filterTahun}
              -- batas: agregat, selalu satu baris
              ;`,

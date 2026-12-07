@@ -175,19 +175,27 @@ export async function daftarUjianSiswa(
       ? String(row.id_jadwal_induk)
       : null;
     const kkm = Number(row.kkm ?? 75);
+    const indukStatus = row.induk_status ? String(row.induk_status) : null;
     const indukSudahTuntas =
       idJadwalInduk !== null &&
-      String(row.induk_status ?? "") === "Selesai" &&
+      indukStatus === "Selesai" &&
       row.induk_skor !== null &&
       row.induk_skor !== undefined &&
       Number(row.induk_skor) >= kkm;
+    const indukSedangMenunggu =
+      idJadwalInduk !== null &&
+      (indukStatus === "Mengerjakan" || indukStatus === "Menunggu_Uraian");
 
     const statusPeserta = (
       row.status_koreksi ? String(row.status_koreksi) : "Belum_Mulai"
     ) as StatusKoreksiPeserta;
 
-    // Siswa yang sudah Tuntas di jadwal induk tidak perlu mengikuti remedial
-    if (indukSudahTuntas && statusPeserta === "Belum_Mulai") {
+    // Siswa yang sudah Tuntas di jadwal induk atau masih menunggu koreksi uraian
+    // belum perlu/tidak boleh mengikuti remedial.
+    if (
+      (indukSudahTuntas || indukSedangMenunggu) &&
+      statusPeserta === "Belum_Mulai"
+    ) {
       continue;
     }
 
@@ -351,6 +359,17 @@ export async function mulaiUjianSiswa(
       args: [String(row.id_jadwal_induk), idSiswa],
     });
     const induk = indukRes.rows[0];
+    if (
+      induk &&
+      (String(induk.status_koreksi) === "Mengerjakan" ||
+        String(induk.status_koreksi) === "Menunggu_Uraian")
+    ) {
+      throw new UjianError(
+        "MENUNGGU_KOREKSI_INDUK",
+        "Hasil ujian utama Anda masih menunggu koreksi uraian dari guru. Remedial hanya tersedia bila nilai ujian utama belum mencapai KKTP.",
+        403,
+      );
+    }
     if (
       induk &&
       String(induk.status_koreksi) === "Selesai" &&
@@ -672,6 +691,21 @@ export async function simpanJawabanSiswa(
 
   const tx = await client.transaction("write");
   try {
+    const cekTx = await tx.execute({
+      sql: "SELECT status_koreksi FROM ujian_peserta WHERE id_peserta = ? LIMIT 1;",
+      args: [idPeserta],
+    });
+    const statusTx = String(
+      cekTx.rows[0]?.status_koreksi ?? "",
+    ) as StatusKoreksiPeserta;
+    if (statusTx !== "Mengerjakan") {
+      await tx.rollback();
+      return {
+        tersimpan: 0,
+        sudahSelesai: true,
+        statusKoreksi: statusTx || "Selesai",
+      };
+    }
     for (const item of input.items) {
       const idJawaban = idJawabanUjian(idPeserta, item.idButir);
       const jawabanJson = JSON.stringify({
@@ -793,6 +827,18 @@ export async function simpanGambarJawabanSiswa(
 
   const tx = await client.transaction("write");
   try {
+    const cekTx = await tx.execute({
+      sql: "SELECT status_koreksi FROM ujian_peserta WHERE id_peserta = ? LIMIT 1;",
+      args: [idPeserta],
+    });
+    if (String(cekTx.rows[0]?.status_koreksi ?? "") !== "Mengerjakan") {
+      await tx.rollback();
+      throw new UjianError(
+        "SESI_TIDAK_AKTIF",
+        "Foto jawaban hanya dapat diunggah saat ujian sedang berlangsung.",
+        403,
+      );
+    }
     await tx.execute({
       sql: `INSERT OR IGNORE INTO ujian_gambar (
               id_gambar, mime_type, ukuran_byte, data_base64, diunggah_oleh, created_at

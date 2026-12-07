@@ -218,4 +218,33 @@ describe("Autentikasi Portal Guru (web-public)", () => {
     await cabutSesiGuru(client, token);
     expect(await bacaSesiGuru(client, token)).toBeNull();
   });
+
+  test("bacaSesiGuru menolak sesi bila role mewajibkan TOTP namun operator belum mengaktifkannya", async () => {
+    const { token } = await terbitkanSesiGuru(client, 10, "G-1", null);
+    expect(await bacaSesiGuru(client, token)).not.toBeNull();
+
+    await client.execute("UPDATE app_role SET require_totp = 1 WHERE id = 1;");
+    await client.execute(
+      "UPDATE master_operator SET totp_enabled = 0 WHERE id = 10;",
+    );
+    expect(await bacaSesiGuru(client, token)).toBeNull();
+
+    await client.execute("UPDATE app_role SET require_totp = 0 WHERE id = 1;");
+  });
+
+  test("periksaBatasKanonic menolak sebelum verifikasi sandi bila operator dibatasi", async () => {
+    const res = await autentikasiGuru(
+      client,
+      "budi@sekolah.sch.id",
+      "SandiSalah",
+      undefined,
+      {
+        periksaBatasKanonic: async () => ({
+          diizinkan: false,
+          cobaLagiDetik: 120,
+        }),
+      },
+    );
+    expect(res.status).toBe("dibatasi");
+  });
 });

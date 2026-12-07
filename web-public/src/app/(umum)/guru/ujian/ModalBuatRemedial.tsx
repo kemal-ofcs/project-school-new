@@ -62,7 +62,25 @@ export function ModalBuatRemedial({
 
   if (!jadwalInduk) return null;
 
-  const idPaketEfektif = idPaket || paketSeMapel[0]?.idPaket || "";
+  const idPaketEfektif = paketSeMapel.some((p) => p.idPaket === idPaket)
+    ? idPaket
+    : (paketSeMapel[0]?.idPaket ?? "");
+
+  function tutupDanReset(buka: boolean) {
+    if (!buka) {
+      setIdPaket("");
+      setKebijakanRemedial("maks_kkm");
+      setNamaPenilaian("");
+      setDurasiMenit("45");
+      setAcakSoal(true);
+      setAcakOpsi(true);
+      setPakaiToken(false);
+      setModeHasil("skor_saja");
+      setTerbitkanLangsung(true);
+      setGalat(null);
+    }
+    onOpenChange(buka);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -101,7 +119,7 @@ export function ModalBuatRemedial({
         setGalat(String(isi?.message ?? "Gagal membuat sesi remedial."));
         return;
       }
-      onOpenChange(false);
+      tutupDanReset(false);
       await onBerhasil();
     } catch (error) {
       console.error("[web-public] gagal buat remedial:", error);
@@ -113,7 +131,7 @@ export function ModalBuatRemedial({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={tutupDanReset}>
       <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Buat Sesi Remedial</DialogTitle>

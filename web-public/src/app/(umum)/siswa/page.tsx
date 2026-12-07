@@ -1,5 +1,7 @@
 import { ShieldCheck } from "lucide-react";
+import { headers } from "next/headers";
 import { getReadyPublicDatabase } from "@/lib/server/db";
+import { HEADER_LISENSI } from "@/lib/server/license-gate";
 import { SchemaNotReadyError } from "@/lib/server/schema-readiness";
 import { ambilSesiSiswa } from "@/lib/server/siswa-session";
 import {
@@ -32,6 +34,7 @@ export default async function HalamanPortalSiswa() {
   }
 
   const client = await getReadyPublicDatabase();
+  const modeBacaSaja = (await headers()).get(HEADER_LISENSI) === "baca-saja";
   const taRes = await client.execute(
     `SELECT nama_tahun, semester
        FROM akademik_tahun_ajaran
@@ -89,7 +92,7 @@ export default async function HalamanPortalSiswa() {
           </p>
         </section>
       ) : (
-        <DaftarUjianSiswa dataAwal={daftarUjian} />
+        <DaftarUjianSiswa dataAwal={daftarUjian} modeBacaSaja={modeBacaSaja} />
       )}
     </main>
   );

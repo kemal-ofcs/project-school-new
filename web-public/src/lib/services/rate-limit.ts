@@ -155,6 +155,94 @@ export async function catatPercobaan(
 }
 
 /**
+ * Reservasi satu slot percobaan secara atomik SEBELUM verifikasi PBKDF2 berjalan,
+ * sehingga burst permintaan paralel tidak bisa menembus ambang batas (TOCTOU).
+ */
+export async function reservasiPercobaan(
+  client: Client,
+  kunci: string,
+  kebijakan: KebijakanRateLimit,
+): Promise<HasilRateLimit> {
+  const jendelaArg = `-${kebijakan.jendelaMenit} minutes`;
+  const blokirArg = `+${kebijakan.blokirMenit} minutes`;
+  const res = await client.execute({
+    sql: `INSERT INTO auth_login_rate_limit (
+            rate_key, attempt_count, window_started_at, blocked_until, updated_at
+          ) VALUES (?, 1, datetime('now'), NULL, datetime('now'))
+          ON CONFLICT(rate_key) DO UPDATE SET
+            attempt_count = CASE
+              WHEN auth_login_rate_limit.blocked_until IS NOT NULL
+               AND auth_login_rate_limit.blocked_until > datetime('now')
+                THEN auth_login_rate_limit.attempt_count
+              WHEN auth_login_rate_limit.window_started_at <= datetime('now', ?)
+                OR (auth_login_rate_limit.blocked_until IS NOT NULL AND auth_login_rate_limit.blocked_until <= datetime('now'))
+                THEN 1
+              ELSE auth_login_rate_limit.attempt_count + 1
+            END,
+            window_started_at = CASE
+              WHEN auth_login_rate_limit.blocked_until IS NOT NULL
+               AND auth_login_rate_limit.blocked_until > datetime('now')
+                THEN auth_login_rate_limit.window_started_at
+              WHEN auth_login_rate_limit.window_started_at <= datetime('now', ?)
+                OR (auth_login_rate_limit.blocked_until IS NOT NULL AND auth_login_rate_limit.blocked_until <= datetime('now'))
+                THEN datetime('now')
+              ELSE auth_login_rate_limit.window_started_at
+            END,
+            blocked_until = CASE
+              WHEN auth_login_rate_limit.blocked_until IS NOT NULL
+               AND auth_login_rate_limit.blocked_until > datetime('now')
+                THEN auth_login_rate_limit.blocked_until
+              WHEN auth_login_rate_limit.window_started_at > datetime('now', ?)
+               AND auth_login_rate_limit.blocked_until IS NULL
+               AND auth_login_rate_limit.attempt_count + 1 > ?
+                THEN datetime('now', ?)
+              ELSE NULL
+            END,
+            updated_at = datetime('now')
+          RETURNING attempt_count,
+            CASE
+              WHEN blocked_until IS NOT NULL AND blocked_until > datetime('now')
+                THEN CAST((julianday(blocked_until) - julianday('now')) * 86400 AS INTEGER)
+              ELSE 0
+            END AS sisa_detik;`,
+    args: [
+      kunci,
+      jendelaArg,
+      jendelaArg,
+      jendelaArg,
+      kebijakan.maksPercobaan,
+      blokirArg,
+    ],
+  });
+
+  const baris = res.rows[0];
+  const sisa = Number(baris?.sisa_detik ?? 0);
+  const count = Number(baris?.attempt_count ?? 1);
+  if (sisa > 0 || count > kebijakan.maksPercobaan) {
+    return { diizinkan: false, cobaLagiDetik: Math.max(1, sisa) };
+  }
+  return { diizinkan: true, cobaLagiDetik: 0 };
+}
+
+/**
+ * Kembalikan satu slot percobaan saat autentikasi berhenti di tantangan sah
+ * (misalnya langkah 1 menuju layar input TOTP).
+ */
+export async function kurangiSatuPercobaan(
+  client: Client,
+  kunci: string,
+): Promise<void> {
+  await client.execute({
+    sql: `UPDATE auth_login_rate_limit
+             SET attempt_count = MAX(0, attempt_count - 1),
+                 updated_at = datetime('now')
+           WHERE rate_key = ?
+             AND blocked_until IS NULL;`,
+    args: [kunci],
+  });
+}
+
+/**
  * Bersihkan hitungan setelah percobaan yang berhasil.
  *
  * Pendaftaran yang berhasil bukan percobaan gagal, dan tidak boleh ikut

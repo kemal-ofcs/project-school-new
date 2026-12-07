@@ -40,8 +40,10 @@ const SATUAN_UMUM: Array<{ label: string; sisip: string }> = [
 
 export function PaletRumus({
   onSisipkan,
+  sembunyikanTabel = false,
 }: {
   onSisipkan: (teks: string) => void;
+  sembunyikanTabel?: boolean;
 }) {
   const id = useId();
   const [mode, setMode] = useState<ModeBuilder>(null);
@@ -202,18 +204,20 @@ export function PaletRumus({
         >
           Matriks
         </button>
-        <button
-          type="button"
-          onClick={() => bukaMode("tabel")}
-          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-            mode === "tabel"
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-border bg-card text-foreground hover:bg-muted"
-          }`}
-        >
-          <Grid3X3 className="h-3.5 w-3.5" />
-          <span>Tabel</span>
-        </button>
+        {!sembunyikanTabel ? (
+          <button
+            type="button"
+            onClick={() => bukaMode("tabel")}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+              mode === "tabel"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-card text-foreground hover:bg-muted"
+            }`}
+          >
+            <Grid3X3 className="h-3.5 w-3.5" />
+            <span>Tabel</span>
+          </button>
+        ) : null}
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-1">

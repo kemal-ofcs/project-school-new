@@ -15,9 +15,11 @@ export function TombolKeluarGuru() {
     setKeluar(true);
     try {
       await fetch("/api/guru/keluar", { method: "POST" });
+    } catch {
+      // Tetap arahkan keluar meski jaringan terputus sementara.
+    } finally {
       router.replace("/guru");
       router.refresh();
-    } finally {
       isSubmittingRef.current = false;
       setKeluar(false);
     }

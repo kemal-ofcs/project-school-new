@@ -23,7 +23,9 @@ import {
   KEBIJAKAN_CEK_STATUS,
   KEBIJAKAN_CEK_STATUS_NOMOR,
   kunciRateLimit,
+  kurangiSatuPercobaan,
   periksaRateLimit,
+  reservasiPercobaan,
 } from "@/lib/services/rate-limit";
 
 export const runtime = "nodejs";
@@ -82,7 +84,11 @@ export async function POST(request: Request) {
       "guru-masuk-akun",
       identifier.toLowerCase(),
     );
-    const batasAkun = await periksaRateLimit(client, kunciAkun);
+    const batasAkun = await reservasiPercobaan(
+      client,
+      kunciAkun,
+      KEBIJAKAN_CEK_STATUS_NOMOR,
+    );
     if (!batasAkun.diizinkan) {
       return NextResponse.json(
         {
@@ -99,9 +105,51 @@ export async function POST(request: Request) {
       );
     }
 
-    const hasil = await autentikasiGuru(client, identifier, password, totpCode);
+    let kunciIdKanonic: string | null = null;
+    const hasil = await autentikasiGuru(
+      client,
+      identifier,
+      password,
+      totpCode,
+      {
+        periksaBatasKanonic: async (operatorId) => {
+          kunciIdKanonic = await kunciRateLimit(
+            "guru-masuk-id",
+            String(operatorId),
+          );
+          return reservasiPercobaan(
+            client,
+            kunciIdKanonic,
+            KEBIJAKAN_CEK_STATUS_NOMOR,
+          );
+        },
+      },
+    );
+
+    if (hasil.status === "dibatasi") {
+      await catatPercobaan(client, kunciIp, KEBIJAKAN_CEK_STATUS);
+      return NextResponse.json(
+        {
+          error: "TERLALU_BANYAK_PERMINTAAN",
+          message: hasil.pesan,
+        },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": String(hasil.cobaLagiDetik),
+          },
+        },
+      );
+    }
 
     if (hasil.status === "perlu_totp") {
+      await Promise.all([
+        kurangiSatuPercobaan(client, kunciAkun),
+        ...(kunciIdKanonic
+          ? [kurangiSatuPercobaan(client, kunciIdKanonic)]
+          : []),
+      ]);
       return NextResponse.json(
         {
           error: "TOTP_REQUIRED",
@@ -113,10 +161,7 @@ export async function POST(request: Request) {
     }
 
     if (hasil.status !== "sukses") {
-      await Promise.all([
-        catatPercobaan(client, kunciIp, KEBIJAKAN_CEK_STATUS),
-        catatPercobaan(client, kunciAkun, KEBIJAKAN_CEK_STATUS_NOMOR),
-      ]);
+      await catatPercobaan(client, kunciIp, KEBIJAKAN_CEK_STATUS);
       const statusHttp =
         hasil.status === "bukan_guru" || hasil.status === "totp_belum_aktif"
           ? 403
@@ -138,7 +183,10 @@ export async function POST(request: Request) {
       );
     }
 
-    await bersihkanPercobaan(client, kunciAkun);
+    await Promise.all([
+      bersihkanPercobaan(client, kunciAkun),
+      ...(kunciIdKanonic ? [bersihkanPercobaan(client, kunciIdKanonic)] : []),
+    ]);
 
     const { token } = await terbitkanSesiGuru(
       client,

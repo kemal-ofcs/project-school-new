@@ -79,7 +79,13 @@ export function ModalBuatJadwal({
   }, [penugasanAktif, paketTerpilih]);
 
   useEffect(() => {
-    if (!open || !paketTerpilih) return;
+    if (!open) {
+      setGalat(null);
+      setRombelIds([]);
+      setNamaPenilaian("");
+      return;
+    }
+    if (!paketTerpilih) return;
     const tugas = penugasanAktif.find(
       (t) => t.idMapel === paketTerpilih.idMapel,
     );
@@ -280,7 +286,6 @@ export function ModalBuatJadwal({
                 <input
                   id={`${id}-nama`}
                   type="text"
-                  required
                   value={namaPenilaian}
                   onChange={(e) => setNamaPenilaian(e.target.value)}
                   placeholder={

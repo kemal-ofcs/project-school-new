@@ -141,7 +141,6 @@ export default function BimbinganKonselingMobilePage() {
   // hook yang dilewati pada sebagian render mengubah urutan hook dan
   // menjatuhkan seluruh halaman.
   const isSubmittingRef = useRef(false);
-  const portalSubmittingRef = useRef(false);
   const [menyimpan, setMenyimpan] = useState(false);
 
   // Mobile memakai static export dan tidak punya rute `/forbidden`, jadi
@@ -190,8 +189,8 @@ export default function BimbinganKonselingMobilePage() {
   }, [authLoading, isAuthenticated, canView, muatKasus]);
 
   const ubahPortalWaliBk = async (aktif: boolean) => {
-    if (portalSubmittingRef.current || !canManage) return;
-    portalSubmittingRef.current = true;
+    if (isSubmittingRef.current || !canManage) return;
+    isSubmittingRef.current = true;
     setSavingPortal(true);
     try {
       const res = await saveCounselingPortalGateway(aktif);
@@ -211,7 +210,7 @@ export default function BimbinganKonselingMobilePage() {
           : "Gagal menyimpan pengaturan Portal Wali BK.",
       );
     } finally {
-      portalSubmittingRef.current = false;
+      isSubmittingRef.current = false;
       setSavingPortal(false);
     }
   };

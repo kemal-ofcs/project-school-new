@@ -296,4 +296,50 @@ describe("statistik-ujian & ekspor excel", () => {
     expect(hasil.kelas.sebaran).toHaveLength(10);
     expect(hasil.jumlahAnomali).toBe(0);
   });
+
+  test("ekspor Excel membersihkan karakter kontrol XML 1.0 dan nama sheet ilegal", () => {
+    const hasil = hitungStatistikUjian({
+      jadwal: buatJadwalDummy({
+        namaPenilaian: "UH\x00\x0b/Bab:1*[Aljabar]",
+      }),
+      semesterTerkunci: false,
+      butir: [
+        {
+          idButir: "b-ctrl",
+          urutan: 1,
+          tipe: "isian_singkat",
+          pertanyaanTeks: "Tulis\x07 jawaban",
+          idGambarSoal: null,
+          pembahasanTeks: null,
+          bobotPoin: 1,
+          izinkanFotoJawaban: false,
+          isAnulir: false,
+          opsi: null,
+          kunci: { jawabanBenar: ["ok\x0c"] },
+        },
+      ],
+      peserta: [buatPeserta("s1", "Budi\x08", 0, "Selesai")],
+      jawaban: [
+        {
+          idJawaban: "j-ctrl",
+          idPeserta: "s1",
+          idButir: "b-ctrl",
+          pilihanPg: null,
+          jawabanTeks: "salah\x00\x1b",
+          idGambarJawaban: null,
+          skorPoin: 0,
+          dinilaiOtomatis: true,
+          catatanGuru: null,
+          updatedAt: "2026-10-01 01:00:00",
+        },
+      ],
+    });
+    const bytes = bangunWorkbookStatistikUjian(hasil);
+    const teksZip = new TextDecoder().decode(bytes);
+    expect(teksZip).toContain("Budi");
+    expect(teksZip).not.toContain("Budi\x08");
+    expect(teksZip).not.toContain("Tulis\x07");
+    expect(teksZip).not.toContain("ok\x0c");
+    expect(teksZip).not.toContain("salah\x00");
+  });
 });

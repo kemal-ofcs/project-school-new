@@ -210,7 +210,7 @@ export function HariKhususPanel({ canManage }: HariKhususPanelProps) {
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-on-accent hover:bg-sky-500 transition-colors"
           >
             <Icon name="plus" className="h-3.5 w-3.5" />
             Tambah Hari Khusus
@@ -430,7 +430,7 @@ export function HariKhususPanel({ canManage }: HariKhususPanelProps) {
               type="button"
               onClick={handleSaveForm}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-on-accent hover:bg-sky-500 disabled:opacity-60"
             >
               <Icon name="check" className="h-3.5 w-3.5" />
               {saving ? "Menyimpan..." : "Simpan"}
@@ -496,7 +496,7 @@ export function HariKhususPanel({ canManage }: HariKhususPanelProps) {
                         type="button"
                         onClick={() => handleDelete(item)}
                         disabled={saving}
-                        className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-500 disabled:opacity-60"
+                        className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-on-accent hover:bg-rose-500 disabled:opacity-60"
                       >
                         Ya, Hapus
                       </button>

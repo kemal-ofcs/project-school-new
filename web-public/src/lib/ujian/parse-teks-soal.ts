@@ -10,7 +10,36 @@ export type BlokTeksSoal =
 function pecahSelTabel(baris: string): string[] {
   const rapi = baris.trim();
   const tanpaUjung = rapi.replace(/^\|/, "").replace(/\|$/, "");
-  return tanpaUjung.split("|").map((sel) => sel.trim());
+  const sel: string[] = [];
+  let buf = "";
+  let dalamRumus = false;
+
+  for (let i = 0; i < tanpaUjung.length; i++) {
+    const ch = tanpaUjung[i];
+    const next = tanpaUjung[i + 1];
+    if (ch === "\\" && (next === "$" || next === "|")) {
+      if (next === "|") {
+        buf += "|";
+      } else {
+        buf += "\\$";
+      }
+      i++;
+      continue;
+    }
+    if (ch === "$") {
+      dalamRumus = !dalamRumus;
+      buf += ch;
+      continue;
+    }
+    if (ch === "|" && !dalamRumus) {
+      sel.push(buf.trim());
+      buf = "";
+      continue;
+    }
+    buf += ch;
+  }
+  sel.push(buf.trim());
+  return sel;
 }
 
 function adalahGarisPemisahTabel(baris: string): boolean {
@@ -107,7 +136,12 @@ export function parseTeksSoal(mentah: string): BlokTeksSoal[] {
 
     // 1. Blok rumus `$$ ... $$`
     if (rapi.startsWith("$$")) {
-      if (rapi.endsWith("$$") && rapi.length > 4) {
+      const tutupPertama = rapi.indexOf("$$", 2);
+      if (
+        rapi.endsWith("$$") &&
+        rapi.length > 4 &&
+        tutupPertama === rapi.length - 2
+      ) {
         flushParagraf();
         blok.push({
           jenis: "rumus_blok",
@@ -116,25 +150,27 @@ export function parseTeksSoal(mentah: string): BlokTeksSoal[] {
         i++;
         continue;
       }
-      // Multi-baris `$$`
-      let j = i + 1;
-      const isiRumus: string[] = [rapi.slice(2)];
-      let ketemu = false;
-      while (j < barisList.length) {
-        const b = (barisList[j] ?? "").trim();
-        if (b.endsWith("$$")) {
-          isiRumus.push(b.slice(0, -2));
-          ketemu = true;
-          break;
+      // Multi-baris `$$` hanya dibuka jika tidak ada penutup `$$` lain di baris ini
+      if (tutupPertama === -1) {
+        let j = i + 1;
+        const isiRumus: string[] = [rapi.slice(2)];
+        let ketemu = false;
+        while (j < barisList.length) {
+          const b = (barisList[j] ?? "").trim();
+          if (b.endsWith("$$")) {
+            isiRumus.push(b.slice(0, -2));
+            ketemu = true;
+            break;
+          }
+          isiRumus.push(barisList[j] ?? "");
+          j++;
         }
-        isiRumus.push(barisList[j] ?? "");
-        j++;
-      }
-      if (ketemu) {
-        flushParagraf();
-        blok.push({ jenis: "rumus_blok", nilai: isiRumus.join("\n").trim() });
-        i = j + 1;
-        continue;
+        if (ketemu) {
+          flushParagraf();
+          blok.push({ jenis: "rumus_blok", nilai: isiRumus.join("\n").trim() });
+          i = j + 1;
+          continue;
+        }
       }
     }
 

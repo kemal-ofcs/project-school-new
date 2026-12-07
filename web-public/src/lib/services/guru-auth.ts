@@ -68,6 +68,11 @@ export type HasilAutentikasiGuru =
       namaGuru: string;
     }
   | {
+      status: "dibatasi";
+      cobaLagiDetik: number;
+      pesan: string;
+    }
+  | {
       status:
         | "perlu_totp"
         | "totp_salah"
@@ -92,6 +97,11 @@ export async function autentikasiGuru(
   identifierRaw: string,
   password: string,
   totpCode?: string,
+  opsi?: {
+    periksaBatasKanonic?: (
+      operatorId: number,
+    ) => Promise<{ diizinkan: boolean; cobaLagiDetik: number }>;
+  },
 ): Promise<HasilAutentikasiGuru> {
   const identifier = identifierRaw.trim();
   if (!identifier || !password) {
@@ -130,6 +140,16 @@ export async function autentikasiGuru(
   }
 
   const operatorId = Number(baris.id);
+  if (opsi?.periksaBatasKanonic) {
+    const batasKanonic = await opsi.periksaBatasKanonic(operatorId);
+    if (!batasKanonic.diizinkan) {
+      return {
+        status: "dibatasi",
+        cobaLagiDetik: batasKanonic.cobaLagiDetik,
+        pesan: `Terlalu banyak percobaan untuk akun ini. Coba lagi dalam ${Math.ceil(batasKanonic.cobaLagiDetik / 60)} menit.`,
+      };
+    }
+  }
   const passwordHash = String(baris.password_hash ?? "");
   const verifikasi = await verifyPassword(password, passwordHash);
   if (!verifikasi.valid) {
@@ -318,6 +338,7 @@ export async function bacaSesiGuru(
              AND s.expires_at > datetime('now')
              AND o.status = 'Aktif'
              AND r.status = 'Aktif'
+             AND (COALESCE(r.require_totp, 0) = 0 OR COALESCE(o.totp_enabled, 0) = 1)
              AND COALESCE(o.id_karyawan, '') = s.id_guru
              AND md.status_aktif = 'Aktif'
            LIMIT 1;`,

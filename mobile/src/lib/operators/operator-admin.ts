@@ -519,12 +519,24 @@ export async function removeOperator(
     );
   }
 
+  const cekPortalGuru = await client.execute(
+    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'guru_portal_session') AS ada;",
+  );
+  const adaPortalGuru = Number(cekPortalGuru.rows[0]?.ada ?? 0) === 1;
   await client.batch(
     [
       {
         sql: "UPDATE app_session SET revoked_at = ?, revoked_reason = 'operator-deleted' WHERE operator_id = ? AND revoked_at IS NULL;",
         args: [new Date().toISOString(), operatorId],
       },
+      ...(adaPortalGuru
+        ? [
+            {
+              sql: "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'operator-deleted' WHERE operator_id = ? AND revoked_at IS NULL;",
+              args: [operatorId],
+            },
+          ]
+        : []),
       {
         sql: "DELETE FROM master_operator WHERE id = ?;",
         args: [operatorId],
@@ -536,18 +548,39 @@ export async function removeOperator(
   return { success: true };
 }
 
+async function tabelGuruPortalSessionAda(client: Client): Promise<boolean> {
+  const cek = await client.execute(
+    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'guru_portal_session') AS ada;",
+  );
+  return Number(cek.rows[0]?.ada ?? 0) === 1;
+}
+
 export async function revokeOperatorSessions(
   client: Client,
   operatorId: number,
   reason: string,
 ) {
-  await client.execute({
-    sql: `
+  const adaPortalGuru = await tabelGuruPortalSessionAda(client);
+  await client.batch(
+    [
+      {
+        sql: `
       UPDATE app_session SET revoked_at = ?, revoked_reason = ?
       WHERE operator_id = ? AND revoked_at IS NULL;
     `,
-    args: [new Date().toISOString(), reason, operatorId],
-  });
+        args: [new Date().toISOString(), reason, operatorId],
+      },
+      ...(adaPortalGuru
+        ? [
+            {
+              sql: "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = ? WHERE operator_id = ? AND revoked_at IS NULL;",
+              args: [reason, operatorId],
+            },
+          ]
+        : []),
+    ],
+    "write",
+  );
 }
 
 export async function revokeRoleSessions(
@@ -555,13 +588,32 @@ export async function revokeRoleSessions(
   roleId: number,
   reason: string,
 ) {
-  await client.execute({
-    sql: `
+  const adaPortalGuru = await tabelGuruPortalSessionAda(client);
+  await client.batch(
+    [
+      {
+        sql: `
       UPDATE app_session SET revoked_at = ?, revoked_reason = ?
       WHERE operator_id IN (
         SELECT id FROM master_operator WHERE role_id = ?
       ) AND revoked_at IS NULL;
     `,
-    args: [new Date().toISOString(), reason, roleId],
-  });
+        args: [new Date().toISOString(), reason, roleId],
+      },
+      ...(adaPortalGuru
+        ? [
+            {
+              sql: `
+            UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = ?
+            WHERE operator_id IN (
+              SELECT id FROM master_operator WHERE role_id = ?
+            ) AND revoked_at IS NULL;
+          `,
+              args: [reason, roleId],
+            },
+          ]
+        : []),
+    ],
+    "write",
+  );
 }

@@ -133,4 +133,49 @@ describe("portal wali: bimbingan konseling", () => {
     expect(labelKategoriBk("kehadiran")).toBe("Kehadiran");
     expect(labelKategoriBk("sosial")).toBe("Sosial");
   });
+
+  test("menggabungkan semester Ganjil+Genap pada nama_tahun aktif dan menggeser tanggal ke WIB", async () => {
+    const client = createClient({ url: ":memory:" });
+    await client.executeMultiple(`
+      CREATE TABLE akademik_tahun_ajaran (
+        id_tahun_ajaran TEXT PRIMARY KEY,
+        nama_tahun TEXT NOT NULL,
+        semester TEXT NOT NULL,
+        is_aktif INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE bk_kasus (
+        id_kasus TEXT PRIMARY KEY,
+        id_siswa TEXT NOT NULL,
+        id_tahun_ajaran TEXT NOT NULL,
+        kategori TEXT NOT NULL,
+        ringkasan TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE bk_sesi (
+        id_sesi TEXT PRIMARY KEY,
+        id_kasus TEXT NOT NULL,
+        tanggal TEXT NOT NULL,
+        tindak_lanjut TEXT,
+        konselor TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO akademik_tahun_ajaran VALUES
+        ('ta-ganjil', '2026/2027', 'Ganjil', 0),
+        ('ta-genap', '2026/2027', 'Genap', 1);
+      INSERT INTO bk_kasus VALUES
+        ('k-ganjil', 'S-02', 'ta-ganjil', 'kedisiplinan', 'Kasus semester ganjil', 'Dalam Bimbingan', '2026-09-09 23:15:00');
+    `);
+
+    const data = await bacaBkAnak(client, "S-02");
+    expect(data.kasusAktif).toHaveLength(1);
+    expect(data.kasusRiwayat).toHaveLength(0);
+    expect(data.kasusAktif[0]?.semester).toBe("Ganjil");
+    // 2026-09-09 23:15:00 UTC = 2026-09-10 06:15:00 WIB
+    expect(data.kasusAktif[0]?.tanggal).toBe("2026-09-10");
+
+    const singkat = await bacaRingkasanBkSingkat(client, "S-02");
+    expect(singkat.totalKasus).toBe(1);
+    expect(singkat.kasusBerjalan).toBe(1);
+  });
 });

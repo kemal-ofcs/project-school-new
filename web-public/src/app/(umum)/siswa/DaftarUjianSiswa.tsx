@@ -17,7 +17,13 @@ import type {
 } from "@/lib/services/ujian-siswa";
 import { formatWaktuWib } from "@/lib/validations/ujian-pelaksanaan";
 
-export function DaftarUjianSiswa({ dataAwal }: { dataAwal: DaftarUjianData }) {
+export function DaftarUjianSiswa({
+  dataAwal,
+  modeBacaSaja = false,
+}: {
+  dataAwal: DaftarUjianData;
+  modeBacaSaja?: boolean;
+}) {
   const id = useId();
   const router = useRouter();
   const isSubmittingRef = useRef(false);
@@ -58,6 +64,7 @@ export function DaftarUjianSiswa({ dataAwal }: { dataAwal: DaftarUjianData }) {
   }
 
   function handleKlikMulai(item: JadwalUjianSiswaItem) {
+    if (modeBacaSaja) return;
     setGalat(null);
     if (item.statusPeserta === "Mengerjakan") {
       router.push(`/siswa/ujian/${item.idJadwal}`);
@@ -73,6 +80,13 @@ export function DaftarUjianSiswa({ dataAwal }: { dataAwal: DaftarUjianData }) {
 
   return (
     <div className="space-y-6">
+      {modeBacaSaja ? (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-foreground">
+          Layanan pengerjaan ujian sementara dalam mode lihat saja. Anda tetap
+          dapat melihat riwayat dan nilai yang sudah terbit.
+        </div>
+      ) : null}
+
       {galat && !ujianToken ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {galat}
@@ -134,7 +148,7 @@ export function DaftarUjianSiswa({ dataAwal }: { dataAwal: DaftarUjianData }) {
 
                     <button
                       type="button"
-                      disabled={sibuk}
+                      disabled={sibuk || modeBacaSaja}
                       onClick={() => handleKlikMulai(item)}
                       className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50"
                     >

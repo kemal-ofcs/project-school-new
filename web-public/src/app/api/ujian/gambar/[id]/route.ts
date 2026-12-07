@@ -85,7 +85,7 @@ export async function GET(
       headers: {
         "Content-Type": gambar.mimeType,
         "Content-Length": String(gambar.bytes.length),
-        "Cache-Control": "private, max-age=31536000, immutable",
+        "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });

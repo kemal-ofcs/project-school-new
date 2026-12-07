@@ -42,4 +42,41 @@ describe("Parser Teks Soal (KaTeX & Tabel)", () => {
       nilai: "\\bar{x} = \\frac{\\sum f_i x_i}{\\sum f_i}",
     });
   });
+
+  test("menangani dua rumus $$ sebaris, teks setelah $$, dan pipa | di dalam rumus tabel", () => {
+    const blok = parseTeksSoal(
+      [
+        "$$x = 1$$ atau $$x = -1$$",
+        "$$\\frac{1}{2}$$ bagian dari total",
+        "",
+        "| Persamaan | Hasil |",
+        "| --- | --- |",
+        "| $|x - 2|$ | $4$ |",
+      ].join("\n"),
+    );
+
+    expect(blok[0]?.jenis).toBe("paragraf");
+    if (blok[0]?.jenis === "paragraf") {
+      expect(
+        blok[0].isi.some(
+          (t) => t.jenis === "rumus_inline" && t.nilai === "x = 1",
+        ),
+      ).toBe(true);
+      expect(
+        blok[0].isi.some(
+          (t) => t.jenis === "rumus_inline" && t.nilai === "x = -1",
+        ),
+      ).toBe(true);
+      expect(
+        blok[0].isi.some(
+          (t) => t.jenis === "teks" && t.nilai.includes("bagian dari total"),
+        ),
+      ).toBe(true);
+    }
+    expect(blok[1]).toEqual({
+      jenis: "tabel",
+      header: ["Persamaan", "Hasil"],
+      baris: [["$|x - 2|$", "$4$"]],
+    });
+  });
 });

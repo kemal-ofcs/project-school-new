@@ -55,6 +55,8 @@ export async function cekSkemaPortalSiswa(client: Client): Promise<void> {
 
 export interface HasilAutentikasiSiswa {
   sukses: boolean;
+  dibatasi?: boolean;
+  cobaLagiDetik?: number;
   idSiswa?: string;
   namaSiswa?: string;
   pesanError?: string;
@@ -64,6 +66,11 @@ export async function autentikasiSiswa(
   client: Client,
   nomorIndukRaw: string,
   password: string,
+  opsi?: {
+    periksaBatasKanonic?: (
+      idSiswa: string,
+    ) => Promise<{ diizinkan: boolean; cobaLagiDetik: number }>;
+  },
 ): Promise<HasilAutentikasiSiswa> {
   const kunci = nomorIndukRaw.trim();
   if (!kunci || !password) {
@@ -96,6 +103,19 @@ export async function autentikasiSiswa(
       sukses: false,
       pesanError: "NIPD/NISN atau kata sandi ujian tidak cocok.",
     };
+  }
+
+  const idSiswa = String(baris.id_siswa);
+  if (opsi?.periksaBatasKanonic) {
+    const batasKanonic = await opsi.periksaBatasKanonic(idSiswa);
+    if (!batasKanonic.diizinkan) {
+      return {
+        sukses: false,
+        dibatasi: true,
+        cobaLagiDetik: batasKanonic.cobaLagiDetik,
+        pesanError: `Terlalu banyak percobaan untuk akun ini. Coba lagi dalam ${Math.ceil(batasKanonic.cobaLagiDetik / 60)} menit.`,
+      };
+    }
   }
 
   const verifikasi = await verifyPassword(password, passwordHash);

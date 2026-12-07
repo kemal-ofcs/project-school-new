@@ -125,6 +125,10 @@ async function main() {
       }
       const targetId = Number(target.id);
       const passwordHash = await hashPassword(newPassword);
+      const cekPortalGuru = await client.execute(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'guru_portal_session') AS ada;",
+      );
+      const adaPortalGuru = Number(cekPortalGuru.rows[0]?.ada ?? 0) === 1;
       await client.batch(
         [
           {
@@ -135,6 +139,14 @@ async function main() {
             sql: "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'cli-password-reset' WHERE operator_id = ? AND revoked_at IS NULL;",
             args: [targetId],
           },
+          ...(adaPortalGuru
+            ? [
+                {
+                  sql: "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'cli-password-reset' WHERE operator_id = ? AND revoked_at IS NULL;",
+                  args: [targetId],
+                },
+              ]
+            : []),
           { sql: NAIKKAN_RBAC_REVISION_SQL, args: [] },
           { sql: "DELETE FROM auth_login_rate_limit;", args: [] },
         ],
@@ -186,12 +198,24 @@ async function main() {
       );
 
       if (confirm.toLowerCase() === "y") {
+        const cekPortalGuru = await client.execute(
+          "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'guru_portal_session') AS ada;",
+        );
+        const adaPortalGuru = Number(cekPortalGuru.rows[0]?.ada ?? 0) === 1;
         await client.batch(
           [
             {
               sql: "UPDATE app_session SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'cli-superadmin-deleted' WHERE operator_id = ? AND revoked_at IS NULL;",
               args: [targetId],
             },
+            ...(adaPortalGuru
+              ? [
+                  {
+                    sql: "UPDATE guru_portal_session SET revoked_at = datetime('now'), revoked_reason = 'cli-superadmin-deleted' WHERE operator_id = ? AND revoked_at IS NULL;",
+                    args: [targetId],
+                  },
+                ]
+              : []),
             {
               sql: "DELETE FROM master_operator WHERE id = ?;",
               args: [targetId],

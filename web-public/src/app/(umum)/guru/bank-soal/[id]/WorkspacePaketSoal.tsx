@@ -69,8 +69,20 @@ export function WorkspacePaketSoal({
 
   const [memproses, setMemproses] = useState(false);
   const [galat, setGalat] = useState<string | null>(null);
+  const [galatDialogInfo, setGalatDialogInfo] = useState<string | null>(null);
   const [modalImporTerbuka, setModalImporTerbuka] = useState(false);
   const [pesanSukses, setPesanSukses] = useState<string | null>(null);
+
+  function bukaDialogInfo() {
+    setIdMapel(detail.paket.idMapel);
+    setJudul(detail.paket.judul);
+    setTingkat(
+      detail.paket.tingkat !== null ? String(detail.paket.tingkat) : "",
+    );
+    setDeskripsi(detail.paket.deskripsi ?? "");
+    setGalatDialogInfo(null);
+    setDialogInfoTerbuka(true);
+  }
 
   async function segarkanDetail() {
     const res = await fetch(
@@ -90,7 +102,7 @@ export function WorkspacePaketSoal({
     if (isSubmittingRef.current || modeBacaSaja) return;
     isSubmittingRef.current = true;
     setMemproses(true);
-    setGalat(null);
+    setGalatDialogInfo(null);
 
     try {
       const res = await fetch(
@@ -108,14 +120,16 @@ export function WorkspacePaketSoal({
       );
       const isi = await res.json();
       if (!res.ok) {
-        setGalat(String(isi?.message ?? "Gagal memperbarui info paket."));
+        setGalatDialogInfo(
+          String(isi?.message ?? "Gagal memperbarui info paket."),
+        );
         return;
       }
       setDialogInfoTerbuka(false);
       await segarkanDetail();
     } catch (error) {
       console.error("[web-public] gagal memperbarui info paket:", error);
-      setGalat("Gagal menghubungi server.");
+      setGalatDialogInfo("Gagal menghubungi server.");
     } finally {
       isSubmittingRef.current = false;
       setMemproses(false);
@@ -212,7 +226,7 @@ export function WorkspacePaketSoal({
           <button
             type="button"
             disabled={modeBacaSaja || memproses}
-            onClick={() => setDialogInfoTerbuka(true)}
+            onClick={bukaDialogInfo}
             className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
           >
             <Pencil className="h-3.5 w-3.5" />
@@ -560,6 +574,7 @@ export function WorkspacePaketSoal({
       )}
 
       <PratinjauButirSiswa
+        key={pratinjauButir?.idButir ?? "kosong"}
         butir={pratinjauButir}
         open={Boolean(pratinjauButir)}
         onOpenChange={(open) => {
@@ -654,9 +669,9 @@ export function WorkspacePaketSoal({
               />
             </div>
 
-            {galat ? (
+            {galatDialogInfo ? (
               <p className="text-sm text-destructive" role="alert">
-                {galat}
+                {galatDialogInfo}
               </p>
             ) : null}
 

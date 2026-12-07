@@ -607,5 +607,24 @@ describe("Pelaksanaan ujian, koreksi, remedial, & jembatan buku nilai (Fase 4)",
         PNG_1X1_DATA_URL,
       ),
     ).rejects.toThrow("habis");
+
+    // 11. Siswa dengan ujian utama masih Menunggu_Uraian ditolak mulai remedial
+    await client.execute({
+      sql: "UPDATE ujian_peserta SET status_koreksi = 'Menunggu_Uraian' WHERE id_jadwal = ? AND id_siswa = 'sis-3';",
+      args: [idJadwal7a],
+    });
+    await expect(
+      mulaiUjianSiswa(client, "sis-3", "rmb-7a", idRemedial),
+    ).rejects.toThrow("menunggu koreksi uraian");
+
+    // 12. Paket yang sudah diterbitkan tidak boleh ditambah butir soal baru
+    await expect(
+      buatButirUjian(client, "guru-1", idPaket, {
+        tipe: "isian_singkat",
+        pertanyaanTeks: "Tambahan ilegal?",
+        bobotPoin: 1,
+        kunci: { jawabanBenar: ["tidak"] },
+      }),
+    ).rejects.toThrow("diterbitkan");
   });
 });

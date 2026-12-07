@@ -40,11 +40,13 @@ export function DaftarJadwalUjian({
   paketList,
   penugasanAktif,
   jenisNilai,
+  modeBacaSaja = false,
 }: {
   jadwalAwal: JadwalUjianRingkas[];
   paketList: PaketUjianRingkas[];
   penugasanAktif: PenugasanGuruItem[];
   jenisNilai: JenisNilaiAktif[];
+  modeBacaSaja?: boolean;
 }) {
   const id = useId();
   const isSubmittingRef = useRef(false);
@@ -263,13 +265,22 @@ export function DaftarJadwalUjian({
         </div>
         <button
           type="button"
+          disabled={modeBacaSaja}
           onClick={() => setModalBuatBuka(true)}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-95"
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50"
         >
           <CalendarPlus className="h-4 w-4" />
           <span>Jadwalkan Ujian</span>
         </button>
       </div>
+
+      {modeBacaSaja ? (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-foreground">
+          Portal sedang dalam mode lihat saja. Anda tetap dapat melihat jadwal,
+          koreksi, dan statistik, namun pembuatan/perubahan jadwal ujian
+          dinonaktifkan.
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4">
         <div className="flex items-center gap-2">
@@ -411,7 +422,7 @@ export function DaftarJadwalUjian({
                         <button
                           type="button"
                           aria-label="Acak ulang token ruang"
-                          disabled={sibuk}
+                          disabled={sibuk || modeBacaSaja}
                           onClick={() => void acakUlangToken(item)}
                           className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                         >
@@ -468,7 +479,7 @@ export function DaftarJadwalUjian({
                   {item.status === "Draf" ? (
                     <button
                       type="button"
-                      disabled={sibuk}
+                      disabled={sibuk || modeBacaSaja}
                       onClick={() => void terbitkanJadwal(item)}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
                     >
@@ -496,7 +507,7 @@ export function DaftarJadwalUjian({
                   {item.status !== "Draf" ? (
                     <button
                       type="button"
-                      disabled={sibuk}
+                      disabled={sibuk || modeBacaSaja}
                       onClick={() => void sinkronKeBukuNilai(item)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
                     >
@@ -508,8 +519,9 @@ export function DaftarJadwalUjian({
                   {!item.adalahRemedial && item.status !== "Draf" ? (
                     <button
                       type="button"
+                      disabled={modeBacaSaja}
                       onClick={() => setIndukRemedial(item)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       <span>Buat Remedial</span>
@@ -519,7 +531,7 @@ export function DaftarJadwalUjian({
                   {item.status === "Terbit" ? (
                     <button
                       type="button"
-                      disabled={sibuk}
+                      disabled={sibuk || modeBacaSaja}
                       onClick={() => setJadwalTutup(item)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                     >
@@ -531,7 +543,7 @@ export function DaftarJadwalUjian({
                   {item.status === "Draf" && item.jumlahPesertaMulai === 0 ? (
                     <button
                       type="button"
-                      disabled={sibuk}
+                      disabled={sibuk || modeBacaSaja}
                       onClick={() => setJadwalHapus(item)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2 text-xs font-semibold text-destructive hover:bg-destructive/15 disabled:opacity-50"
                     >
@@ -556,6 +568,7 @@ export function DaftarJadwalUjian({
       />
 
       <ModalBuatRemedial
+        key={indukRemedial?.idJadwal ?? "kosong"}
         jadwalInduk={indukRemedial}
         open={Boolean(indukRemedial)}
         onOpenChange={(buka) => {

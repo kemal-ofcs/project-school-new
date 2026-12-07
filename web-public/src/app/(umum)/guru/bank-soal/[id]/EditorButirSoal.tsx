@@ -648,6 +648,7 @@ export function EditorButirSoal({
 
                   {opsiRumusAktif === idx ? (
                     <PaletRumus
+                      sembunyikanTabel
                       onSisipkan={(potongan) => {
                         setOpsiPg((prev) =>
                           prev.map((item, i) =>

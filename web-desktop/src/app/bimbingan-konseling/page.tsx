@@ -125,7 +125,6 @@ export default function BimbinganKonselingPage() {
   // Wajib berada di ATAS, sebelum setiap early return: hook yang dilewati pada
   // sebagian render mengubah urutan hook dan menjatuhkan seluruh halaman.
   const isSubmittingRef = useRef(false);
-  const portalSubmittingRef = useRef(false);
   const { konfirmasi, dialogKonfirmasi } = useConfirmDialog();
 
   const loadPortalSetting = useCallback(async () => {
@@ -227,8 +226,8 @@ export default function BimbinganKonselingPage() {
   const canDelete = hasPermission(user, "counseling.delete");
 
   const handleTogglePortalWaliBk = async (aktif: boolean) => {
-    if (portalSubmittingRef.current || !canManage) return;
-    portalSubmittingRef.current = true;
+    if (isSubmittingRef.current || !canManage) return;
+    isSubmittingRef.current = true;
     setSavingPortal(true);
     try {
       const res = await saveCounselingPortalGateway(aktif);
@@ -248,7 +247,7 @@ export default function BimbinganKonselingPage() {
             : "Gagal menyimpan pengaturan Portal Wali BK.",
       });
     } finally {
-      portalSubmittingRef.current = false;
+      isSubmittingRef.current = false;
       setSavingPortal(false);
     }
   };

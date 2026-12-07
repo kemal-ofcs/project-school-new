@@ -727,6 +727,7 @@ export function ModalImporSoal({
                   </div>
                   <textarea
                     rows={2}
+                    aria-label="Daftar kunci jawaban cepat"
                     value={kunciCepatTeks}
                     onChange={(e) => setKunciCepatTeks(e.target.value)}
                     placeholder="1. B   2. A   3. C   4. D"
@@ -877,6 +878,7 @@ export function ModalImporSoal({
                       ) : (
                         <textarea
                           rows={3}
+                          aria-label={`Teks pertanyaan soal ${indeksAsli + 1}`}
                           value={item.pertanyaanTeks}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1048,6 +1050,7 @@ export function ModalImporSoal({
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                           <input
                             type="text"
+                            aria-label={`Kunci angka soal ${indeksAsli + 1}`}
                             placeholder="Kunci angka (mis. 31,4)"
                             value={item.kunciAngkaTeks}
                             onChange={(e) => {
@@ -1061,6 +1064,7 @@ export function ModalImporSoal({
                           />
                           <input
                             type="text"
+                            aria-label={`Toleransi angka soal ${indeksAsli + 1}`}
                             placeholder="Toleransi (mis. 0)"
                             value={item.toleransiTeks}
                             onChange={(e) => {
@@ -1074,6 +1078,7 @@ export function ModalImporSoal({
                           />
                           <input
                             type="text"
+                            aria-label={`Satuan angka soal ${indeksAsli + 1}`}
                             placeholder="Satuan (opsional)"
                             value={item.satuanAngka}
                             onChange={(e) => {
@@ -1091,6 +1096,7 @@ export function ModalImporSoal({
                       {item.tipe === "isian_singkat" ? (
                         <textarea
                           rows={2}
+                          aria-label={`Variasi jawaban benar soal ${indeksAsli + 1}`}
                           placeholder="Variasi jawaban benar (satu per baris)"
                           value={item.variasiSingkatTeks}
                           onChange={(e) => {
@@ -1108,6 +1114,7 @@ export function ModalImporSoal({
                         <div className="space-y-2">
                           <textarea
                             rows={2}
+                            aria-label={`Pedoman penskoran uraian soal ${indeksAsli + 1}`}
                             placeholder="Pedoman penskoran / rubrik uraian (opsional)"
                             value={item.pedomanUraian}
                             onChange={(e) => {

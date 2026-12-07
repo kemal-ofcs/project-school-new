@@ -39,8 +39,10 @@ type TabKoreksi = "per_soal" | "per_siswa" | "ralat_kunci";
 
 export function WorkspaceKoreksiUjian({
   dataAwal,
+  modeBacaSaja = false,
 }: {
   dataAwal: WorkspaceKoreksiData;
+  modeBacaSaja?: boolean;
 }) {
   const id = useId();
   const isSubmittingRef = useRef(false);
@@ -341,7 +343,7 @@ export function WorkspaceKoreksiUjian({
                 <button
                   key={fraksi}
                   type="button"
-                  disabled={sibuk}
+                  disabled={sibuk || modeBacaSaja}
                   onClick={() => {
                     setSkorInput((prev) => ({
                       ...prev,
@@ -383,7 +385,7 @@ export function WorkspaceKoreksiUjian({
 
             <button
               type="button"
-              disabled={sibuk}
+              disabled={sibuk || modeBacaSaja}
               onClick={() => {
                 const angka = Number(teksInput);
                 if (!Number.isFinite(angka)) {
@@ -438,7 +440,7 @@ export function WorkspaceKoreksiUjian({
           </Link>
           <button
             type="button"
-            disabled={sibuk || data.semesterTerkunci}
+            disabled={sibuk || data.semesterTerkunci || modeBacaSaja}
             onClick={() => void sinkronSemua()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
           >
@@ -447,6 +449,14 @@ export function WorkspaceKoreksiUjian({
           </button>
         </div>
       </div>
+
+      {modeBacaSaja ? (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-foreground">
+          Portal sedang dalam mode lihat saja. Anda tetap dapat meninjau jawaban
+          dan statistik, namun penyimpanan skor, ralat kunci, dan sinkronisasi
+          nilai dinonaktifkan.
+        </div>
+      ) : null}
 
       {data.semesterTerkunci ? (
         <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground">
@@ -685,7 +695,7 @@ export function WorkspaceKoreksiUjian({
                         <button
                           key={o.kunci}
                           type="button"
-                          disabled={sibuk}
+                          disabled={sibuk || modeBacaSaja}
                           onClick={() =>
                             setButirRalatKonfirmasi({
                               butir: b,
@@ -707,7 +717,7 @@ export function WorkspaceKoreksiUjian({
 
                 <button
                   type="button"
-                  disabled={sibuk}
+                  disabled={sibuk || modeBacaSaja}
                   onClick={() =>
                     setButirRalatKonfirmasi({
                       butir: b,

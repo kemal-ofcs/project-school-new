@@ -19,6 +19,7 @@ import {
   KEBIJAKAN_MASUK_SISWA_IP,
   kunciRateLimit,
   periksaRateLimit,
+  reservasiPercobaan,
 } from "@/lib/services/rate-limit";
 import {
   autentikasiSiswa,
@@ -79,7 +80,11 @@ export async function POST(request: Request) {
       "siswa-masuk-nomor",
       nomorInduk.toUpperCase(),
     );
-    const batasNomor = await periksaRateLimit(client, kunciNomor);
+    const batasNomor = await reservasiPercobaan(
+      client,
+      kunciNomor,
+      KEBIJAKAN_CEK_STATUS_NOMOR,
+    );
     if (!batasNomor.diizinkan) {
       return NextResponse.json(
         {
@@ -96,12 +101,38 @@ export async function POST(request: Request) {
       );
     }
 
-    const hasil = await autentikasiSiswa(client, nomorInduk, password);
+    let kunciIdKanonic: string | null = null;
+    const hasil = await autentikasiSiswa(client, nomorInduk, password, {
+      periksaBatasKanonic: async (idSiswa) => {
+        kunciIdKanonic = await kunciRateLimit("siswa-masuk-id", idSiswa);
+        return reservasiPercobaan(
+          client,
+          kunciIdKanonic,
+          KEBIJAKAN_CEK_STATUS_NOMOR,
+        );
+      },
+    });
+    if (hasil.dibatasi) {
+      await catatPercobaan(client, kunciIp, KEBIJAKAN_MASUK_SISWA_IP);
+      const cobaLagi = hasil.cobaLagiDetik ?? 60;
+      return NextResponse.json(
+        {
+          error: "TERLALU_BANYAK_PERMINTAAN",
+          message:
+            hasil.pesanError ??
+            "Terlalu banyak percobaan untuk akun ini. Coba lagi nanti.",
+        },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": String(cobaLagi),
+          },
+        },
+      );
+    }
     if (!hasil.sukses || !hasil.idSiswa) {
-      await Promise.all([
-        catatPercobaan(client, kunciIp, KEBIJAKAN_MASUK_SISWA_IP),
-        catatPercobaan(client, kunciNomor, KEBIJAKAN_CEK_STATUS_NOMOR),
-      ]);
+      await catatPercobaan(client, kunciIp, KEBIJAKAN_MASUK_SISWA_IP);
       return NextResponse.json(
         {
           error: "KREDENSIAL_TIDAK_COCOK",
@@ -112,7 +143,10 @@ export async function POST(request: Request) {
       );
     }
 
-    await bersihkanPercobaan(client, kunciNomor);
+    await Promise.all([
+      bersihkanPercobaan(client, kunciNomor),
+      ...(kunciIdKanonic ? [bersihkanPercobaan(client, kunciIdKanonic)] : []),
+    ]);
 
     const { token } = await terbitkanSesiSiswa(
       client,

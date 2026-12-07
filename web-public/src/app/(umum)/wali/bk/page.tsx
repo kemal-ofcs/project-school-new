@@ -27,6 +27,9 @@ function KartuKasusBk({
           <span className="rounded border border-garis px-2 py-0.5 text-teks-lembut">
             {kasus.status}
           </span>
+          {kasus.semester ? (
+            <span className="text-teks-lembut">Semester {kasus.semester}</span>
+          ) : null}
           {tampilkanTahun ? (
             <span className="text-teks-lembut">TA {kasus.namaTahun}</span>
           ) : null}

@@ -117,12 +117,43 @@ function createZipArchive(files: ZipFileEntry[]): Uint8Array {
 }
 
 function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+  return (
+    str
+      // Buang unpaired UTF-16 surrogates agar XML valid
+      .replace(
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+        "",
+      )
+      // Buang karakter kontrol ilegal XML 1.0 (#x0-#x8, #xB, #xC, #xE-#x1F, #xFFFE, #xFFFF)
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: strip invalid XML 1.0 chars
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;")
+  );
+}
+
+function sanitasiNamaLembar(
+  nama: string,
+  indeks: number,
+  terpakai: Set<string>,
+): string {
+  const bersih = nama
+    .replace(/[:\\/?*[\]]/g, " ")
+    .replace(/^'+|'+$/g, "")
+    .trim();
+  const dasar = (bersih || `Sheet${indeks + 1}`).slice(0, 31);
+  let kandidat = dasar;
+  let urutan = 2;
+  while (terpakai.has(kandidat.toLowerCase())) {
+    const sufiks = ` (${urutan})`;
+    kandidat = `${dasar.slice(0, 31 - sufiks.length)}${sufiks}`;
+    urutan++;
+  }
+  terpakai.add(kandidat.toLowerCase());
+  return kandidat;
 }
 
 function columnLetter(colIndex: number): string {
@@ -250,10 +281,15 @@ ${nomor.map((n) => `  <Override PartName="/xl/worksheets/sheet${n}.xml" ContentT
 ${nomor.map((n) => `  <Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`).join("")}
 </Relationships>`;
 
+  const namaTerpakai = new Set<string>();
+  const namaLembarAman = lembar.map((l, i) =>
+    sanitasiNamaLembar(l.nama, i, namaTerpakai),
+  );
+
   const wbXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-${lembar.map((l, i) => `    <sheet name="${escapeXml(l.nama)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}
+${namaLembarAman.map((nama, i) => `    <sheet name="${escapeXml(nama)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}
   </sheets>
 </workbook>`;
 
