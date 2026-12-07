@@ -24,6 +24,7 @@ import {
   type TipeButirUjian,
 } from "@/lib/validations/ujian-bank-soal";
 import {
+  type AksiPelanggaranUjian,
   AWALAN_CATATAN_UJIAN_ONLINE,
   type BuatJadwalUjianInput,
   type BuatRemedialUjianInput,
@@ -33,13 +34,17 @@ import {
   idPenilaianUjian,
   jenisWarisanUjian,
   type KebijakanRemedial,
+  type KonfigurasiKeamananUjian,
   type ModeHasilUjian,
+  type ModeKeamananUjian,
   type NilaiKoreksiButirInput,
   normalisasiTokenRuang,
+  PRESET_KEAMANAN_UJIAN,
   type RalatButirUjianInput,
   type StatusJadwalUjian,
   type StatusKoreksiPeserta,
   type UbahJadwalUjianInput,
+  validasiPelonggaranKeamananUjian,
   validateBobotPenilaianUjian,
   wibInputKeUtcSqlite,
 } from "@/lib/validations/ujian-pelaksanaan";
@@ -81,8 +86,16 @@ export interface JadwalUjianRingkas {
   tokenRuang: string | null;
   modeHasil: ModeHasilUjian;
   status: StatusJadwalUjian;
+  modeKeamanan: ModeKeamananUjian;
+  batasPelanggaran: number;
+  aksiPelanggaran: AksiPelanggaranUjian;
+  wajibFullscreen: boolean;
+  kunciPerangkat: boolean;
+  blokirSalinTempel: boolean;
+  watermarkLayar: boolean;
   jumlahSiswaRombel: number;
   jumlahPesertaMulai: number;
+  jumlahTerkunci: number;
   jumlahSelesai: number;
   jumlahMenungguUraian: number;
   jumlahTersinkron: number;
@@ -127,6 +140,9 @@ export interface PesertaKoreksiItem {
   kumpulAt: string | null;
   batasAt: string | null;
   jumlahPindahTab: number;
+  pelanggaranEfektif: number;
+  isTerkunci: boolean;
+  alasanTerkunci: string | null;
   statusKoreksi: StatusKoreksiPeserta;
   skorAkhir: number | null;
   disinkronNilaiAt: string | null;
@@ -166,12 +182,13 @@ export async function cekSkemaPelaksanaanUjian(client: Client): Promise<void> {
       WHERE type = 'table'
         AND name IN (
           'ujian_paket', 'ujian_butir', 'ujian_gambar',
-          'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban'
+          'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban',
+          'ujian_pelanggaran'
         );`,
   );
-  if (Number(hasil.rows[0]?.total ?? 0) < 6) {
+  if (Number(hasil.rows[0]?.total ?? 0) < 7) {
     throw new SchemaNotReadyError(
-      "tabel pelaksanaan ujian (v83) belum tersedia",
+      "tabel pelaksanaan ujian (v84) belum tersedia",
     );
   }
 }
@@ -224,8 +241,20 @@ function mapBarisJadwal(baris: Record<string, unknown>): JadwalUjianRingkas {
     tokenRuang: baris.token_ruang ? String(baris.token_ruang) : null,
     modeHasil: String(baris.mode_hasil ?? "skor_saja") as ModeHasilUjian,
     status: String(baris.status ?? "Draf") as StatusJadwalUjian,
+    modeKeamanan: (String(baris.mode_keamanan ?? "standar") === "ketat"
+      ? "ketat"
+      : "standar") as ModeKeamananUjian,
+    batasPelanggaran: Number(baris.batas_pelanggaran ?? 3),
+    aksiPelanggaran: String(
+      baris.aksi_pelanggaran ?? "peringatan",
+    ) as AksiPelanggaranUjian,
+    wajibFullscreen: Number(baris.wajib_fullscreen ?? 0) === 1,
+    kunciPerangkat: Number(baris.kunci_perangkat ?? 0) === 1,
+    blokirSalinTempel: Number(baris.blokir_salin_tempel ?? 0) === 1,
+    watermarkLayar: Number(baris.watermark_layar ?? 0) === 1,
     jumlahSiswaRombel: Number(baris.jumlah_siswa_rombel ?? 0),
     jumlahPesertaMulai: Number(baris.jumlah_peserta_mulai ?? 0),
+    jumlahTerkunci: Number(baris.jumlah_terkunci ?? 0),
     jumlahSelesai: Number(baris.jumlah_selesai ?? 0),
     jumlahMenungguUraian: Number(baris.jumlah_menunggu_uraian ?? 0),
     jumlahTersinkron: Number(baris.jumlah_tersinkron ?? 0),
@@ -268,6 +297,8 @@ export async function daftarJadwalUjianGuru(
                    WHERE sd.id_rombel = j.id_rombel AND sd.status = 'Aktif') AS jumlah_siswa_rombel,
                  (SELECT COUNT(*) FROM ujian_peserta ps
                    WHERE ps.id_jadwal = j.id_jadwal AND ps.status_koreksi <> 'Belum_Mulai') AS jumlah_peserta_mulai,
+                 (SELECT COUNT(*) FROM ujian_peserta ps
+                   WHERE ps.id_jadwal = j.id_jadwal AND ps.status_koreksi = 'Mengerjakan' AND ps.is_terkunci = 1) AS jumlah_terkunci,
                  (SELECT COUNT(*) FROM ujian_peserta ps
                    WHERE ps.id_jadwal = j.id_jadwal AND ps.status_koreksi = 'Selesai') AS jumlah_selesai,
                  (SELECT COUNT(*) FROM ujian_peserta ps
@@ -314,6 +345,8 @@ export async function ambilJadwalUjianGuru(
                    WHERE sd.id_rombel = j.id_rombel AND sd.status = 'Aktif') AS jumlah_siswa_rombel,
                  (SELECT COUNT(*) FROM ujian_peserta ps
                    WHERE ps.id_jadwal = j.id_jadwal AND ps.status_koreksi <> 'Belum_Mulai') AS jumlah_peserta_mulai,
+                 (SELECT COUNT(*) FROM ujian_peserta ps
+                   WHERE ps.id_jadwal = j.id_jadwal AND ps.status_koreksi = 'Mengerjakan' AND ps.is_terkunci = 1) AS jumlah_terkunci,
                  (SELECT COUNT(*) FROM ujian_peserta ps
                    WHERE ps.id_jadwal = j.id_jadwal AND ps.status_koreksi = 'Selesai') AS jumlah_selesai,
                  (SELECT COUNT(*) FROM ujian_peserta ps
@@ -530,6 +563,17 @@ export async function buatJadwalUjianGuru(
     ? "Terbit"
     : "Draf";
   const jenisLegacy = jenisWarisanUjian(input.idJenis);
+  const presetKeamanan = PRESET_KEAMANAN_UJIAN[input.modeKeamanan ?? "standar"];
+  const keamanan: KonfigurasiKeamananUjian = {
+    modeKeamanan: input.modeKeamanan ?? presetKeamanan.modeKeamanan,
+    batasPelanggaran: input.batasPelanggaran ?? presetKeamanan.batasPelanggaran,
+    aksiPelanggaran: input.aksiPelanggaran ?? presetKeamanan.aksiPelanggaran,
+    wajibFullscreen: input.wajibFullscreen ?? presetKeamanan.wajibFullscreen,
+    kunciPerangkat: input.kunciPerangkat ?? presetKeamanan.kunciPerangkat,
+    blokirSalinTempel:
+      input.blokirSalinTempel ?? presetKeamanan.blokirSalinTempel,
+    watermarkLayar: input.watermarkLayar ?? presetKeamanan.watermarkLayar,
+  };
   const jadwalIds: string[] = [];
 
   const tx = await client.transaction("write");
@@ -547,8 +591,10 @@ export async function buatJadwalUjianGuru(
                 kebijakan_remedial, nama_penilaian, tanggal_nilai, bobot_penilaian,
                 mulai_at, selesai_at, durasi_menit, nilai_maks, kkm,
                 acak_soal, acak_opsi, token_ruang, mode_hasil, status,
+                mode_keamanan, batas_pelanggaran, aksi_pelanggaran,
+                wajib_fullscreen, kunci_perangkat, blokir_salin_tempel, watermark_layar,
                 created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'));`,
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'));`,
         args: [
           idJadwal,
           input.idPaket,
@@ -572,6 +618,13 @@ export async function buatJadwalUjianGuru(
           token,
           input.modeHasil,
           statusAwal,
+          keamanan.modeKeamanan,
+          keamanan.batasPelanggaran,
+          keamanan.aksiPelanggaran,
+          keamanan.wajibFullscreen ? 1 : 0,
+          keamanan.kunciPerangkat ? 1 : 0,
+          keamanan.blokirSalinTempel ? 1 : 0,
+          keamanan.watermarkLayar ? 1 : 0,
         ],
       });
 
@@ -695,6 +748,15 @@ export async function buatRemedialUjianGuru(
   const statusAwal: StatusJadwalUjian = input.terbitkanLangsung
     ? "Terbit"
     : "Draf";
+  const keamanan: KonfigurasiKeamananUjian = {
+    modeKeamanan: input.modeKeamanan ?? induk.modeKeamanan,
+    batasPelanggaran: input.batasPelanggaran ?? induk.batasPelanggaran,
+    aksiPelanggaran: input.aksiPelanggaran ?? induk.aksiPelanggaran,
+    wajibFullscreen: input.wajibFullscreen ?? induk.wajibFullscreen,
+    kunciPerangkat: input.kunciPerangkat ?? induk.kunciPerangkat,
+    blokirSalinTempel: input.blokirSalinTempel ?? induk.blokirSalinTempel,
+    watermarkLayar: input.watermarkLayar ?? induk.watermarkLayar,
+  };
 
   await client.execute({
     sql: `INSERT INTO ujian_jadwal (
@@ -703,8 +765,10 @@ export async function buatRemedialUjianGuru(
             kebijakan_remedial, nama_penilaian, tanggal_nilai, bobot_penilaian,
             mulai_at, selesai_at, durasi_menit, nilai_maks, kkm,
             acak_soal, acak_opsi, token_ruang, mode_hasil, status,
+            mode_keamanan, batas_pelanggaran, aksi_pelanggaran,
+            wajib_fullscreen, kunci_perangkat, blokir_salin_tempel, watermark_layar,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'));`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'));`,
     args: [
       idJadwal,
       input.idPaket,
@@ -730,6 +794,13 @@ export async function buatRemedialUjianGuru(
       token,
       input.modeHasil,
       statusAwal,
+      keamanan.modeKeamanan,
+      keamanan.batasPelanggaran,
+      keamanan.aksiPelanggaran,
+      keamanan.wajibFullscreen ? 1 : 0,
+      keamanan.kunciPerangkat ? 1 : 0,
+      keamanan.blokirSalinTempel ? 1 : 0,
+      keamanan.watermarkLayar ? 1 : 0,
     ],
   });
 
@@ -762,6 +833,53 @@ export async function ubahJadwalUjianGuru(
       "Jadwal yang sudah diterbitkan tidak dapat mengubah parameter soal atau bobot.",
       400,
     );
+  }
+
+  const adaEditKeamanan =
+    input.modeKeamanan !== undefined ||
+    input.batasPelanggaran !== undefined ||
+    input.aksiPelanggaran !== undefined ||
+    input.wajibFullscreen !== undefined ||
+    input.kunciPerangkat !== undefined ||
+    input.blokirSalinTempel !== undefined ||
+    input.watermarkLayar !== undefined;
+
+  if (lama.status === "Ditutup" && adaEditKeamanan) {
+    throw new UjianError(
+      "JADWAL_DITUTUP",
+      "Pengaturan keamanan tidak dapat diubah setelah jadwal ditutup.",
+      400,
+    );
+  }
+
+  const keamananLama: KonfigurasiKeamananUjian = {
+    modeKeamanan: lama.modeKeamanan,
+    batasPelanggaran: lama.batasPelanggaran,
+    aksiPelanggaran: lama.aksiPelanggaran,
+    wajibFullscreen: lama.wajibFullscreen,
+    kunciPerangkat: lama.kunciPerangkat,
+    blokirSalinTempel: lama.blokirSalinTempel,
+    watermarkLayar: lama.watermarkLayar,
+  };
+  const keamananBaru: KonfigurasiKeamananUjian = {
+    modeKeamanan: input.modeKeamanan ?? lama.modeKeamanan,
+    batasPelanggaran: input.batasPelanggaran ?? lama.batasPelanggaran,
+    aksiPelanggaran: input.aksiPelanggaran ?? lama.aksiPelanggaran,
+    wajibFullscreen: input.wajibFullscreen ?? lama.wajibFullscreen,
+    kunciPerangkat: input.kunciPerangkat ?? lama.kunciPerangkat,
+    blokirSalinTempel: input.blokirSalinTempel ?? lama.blokirSalinTempel,
+    watermarkLayar: input.watermarkLayar ?? lama.watermarkLayar,
+  };
+
+  if (
+    lama.status === "Terbit" &&
+    lama.jumlahPesertaMulai > 0 &&
+    adaEditKeamanan
+  ) {
+    const valid = validasiPelonggaranKeamananUjian(keamananLama, keamananBaru);
+    if (!valid.ok) {
+      throw new UjianError("KEAMANAN_TIDAK_BISA_DIPERKETAT", valid.error, 400);
+    }
   }
 
   const namaPenilaian = input.namaPenilaian?.trim() ?? lama.namaPenilaian;
@@ -858,6 +976,13 @@ export async function ubahJadwalUjianGuru(
                    mode_hasil = ?,
                    status = ?,
                    id_penilaian = ?,
+                   mode_keamanan = ?,
+                   batas_pelanggaran = ?,
+                   aksi_pelanggaran = ?,
+                   wajib_fullscreen = ?,
+                   kunci_perangkat = ?,
+                   blokir_salin_tempel = ?,
+                   watermark_layar = ?,
                    updated_at = datetime('now')
              WHERE id_jadwal = ? AND id_guru = ?;`,
       args: [
@@ -876,6 +1001,13 @@ export async function ubahJadwalUjianGuru(
         modeHasil,
         statusBaru,
         idPenilaianBaru,
+        keamananBaru.modeKeamanan,
+        keamananBaru.batasPelanggaran,
+        keamananBaru.aksiPelanggaran,
+        keamananBaru.wajibFullscreen ? 1 : 0,
+        keamananBaru.kunciPerangkat ? 1 : 0,
+        keamananBaru.blokirSalinTempel ? 1 : 0,
+        keamananBaru.watermarkLayar ? 1 : 0,
         idJadwal,
         idGuru,
       ],
@@ -1419,7 +1551,8 @@ export async function muatWorkspaceKoreksiGuru(
     client.execute({
       sql: `SELECT sd.id_siswa, sd.nama_lengkap, sd.nis, sd.nisn,
                    ps.id_peserta, ps.mulai_at, ps.kumpul_at, ps.batas_at,
-                   ps.jumlah_pindah_tab, ps.status_koreksi, ps.skor_akhir,
+                   ps.jumlah_pindah_tab, ps.pelanggaran_efektif, ps.is_terkunci,
+                   ps.alasan_terkunci, ps.status_koreksi, ps.skor_akhir,
                    ps.disinkron_nilai_at
               FROM siswa_data sd
          LEFT JOIN ujian_peserta ps
@@ -1472,6 +1605,9 @@ export async function muatWorkspaceKoreksiGuru(
     kumpulAt: row.kumpul_at ? String(row.kumpul_at) : null,
     batasAt: row.batas_at ? String(row.batas_at) : null,
     jumlahPindahTab: Number(row.jumlah_pindah_tab ?? 0),
+    pelanggaranEfektif: Number(row.pelanggaran_efektif ?? 0),
+    isTerkunci: Number(row.is_terkunci ?? 0) === 1,
+    alasanTerkunci: row.alasan_terkunci ? String(row.alasan_terkunci) : null,
     statusKoreksi: (row.status_koreksi
       ? String(row.status_koreksi)
       : "Belum_Mulai") as StatusKoreksiPeserta,
@@ -1777,7 +1913,7 @@ export async function bacaGambarUjianTerotorisasi(
                   JOIN ujian_peserta ps ON ps.id_jadwal = j.id_jadwal
                  WHERE ps.id_siswa = ?
                    AND (
-                     (j.id_rombel = ? AND ps.status_koreksi <> 'Belum_Mulai')
+                     (j.id_rombel = ? AND ps.status_koreksi <> 'Belum_Mulai' AND COALESCE(ps.is_terkunci, 0) = 0)
                      OR (
                        ps.status_koreksi = 'Selesai'
                        AND j.mode_hasil = 'skor_pembahasan'

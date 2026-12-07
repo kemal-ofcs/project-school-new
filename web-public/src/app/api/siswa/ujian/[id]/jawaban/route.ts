@@ -5,6 +5,10 @@ import { bacaJsonBerbatas } from "@/lib/server/http/json-body";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import { COOKIE_SESI_SISWA } from "@/lib/server/siswa-session";
 import {
+  COOKIE_PERANGKAT_UJIAN,
+  validasiTokenPerangkat,
+} from "@/lib/server/ujian-device";
+import {
   HEADER_NO_STORE,
   responTakBerizinSiswa,
   responValidasiGagal,
@@ -27,7 +31,8 @@ export async function POST(
     assertSameOriginMutation(request);
 
     const client = await getReadyPublicDatabase();
-    const token = (await cookies()).get(COOKIE_SESI_SISWA)?.value ?? "";
+    const cookieStore = await cookies();
+    const token = cookieStore.get(COOKIE_SESI_SISWA)?.value ?? "";
     const sesi = await bacaSesiSiswa(client, token);
     if (!sesi) return responTakBerizinSiswa();
 
@@ -42,12 +47,17 @@ export async function POST(
       );
     }
 
+    const tokenPerangkat = validasiTokenPerangkat(
+      cookieStore.get(COOKIE_PERANGKAT_UJIAN)?.value,
+    );
+
     const hasil = await simpanJawabanSiswa(
       client,
       sesi.idSiswa,
       sesi.idRombel,
       id,
       parsed.data,
+      tokenPerangkat,
     );
     return NextResponse.json(hasil, { headers: HEADER_NO_STORE });
   } catch (error) {

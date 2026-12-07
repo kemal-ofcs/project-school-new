@@ -15,10 +15,13 @@ import type {
 import type { PaketUjianRingkas } from "@/lib/services/ujian-bank-soal";
 import {
   hariIniWibIso,
+  type KonfigurasiKeamananUjian,
   LABEL_MODE_HASIL_UJIAN,
   MODE_HASIL_UJIAN,
   type ModeHasilUjian,
+  PRESET_KEAMANAN_BAWAAN_FORM,
 } from "@/lib/validations/ujian-pelaksanaan";
+import { BagianKeamananJadwal } from "./BagianKeamananJadwal";
 
 export function ModalBuatJadwal({
   open,
@@ -65,6 +68,9 @@ export function ModalBuatJadwal({
   const [pakaiToken, setPakaiToken] = useState(false);
   const [modeHasil, setModeHasil] = useState<ModeHasilUjian>("skor_saja");
   const [terbitkanLangsung, setTerbitkanLangsung] = useState(true);
+  const [keamanan, setKeamanan] = useState<KonfigurasiKeamananUjian>({
+    ...PRESET_KEAMANAN_BAWAAN_FORM,
+  });
   const [menyimpan, setMenyimpan] = useState(false);
   const [galat, setGalat] = useState<string | null>(null);
 
@@ -160,6 +166,7 @@ export function ModalBuatJadwal({
           pakaiToken,
           modeHasil,
           terbitkanLangsung,
+          ...keamanan,
         }),
       });
       const isi = await res.json();
@@ -477,6 +484,12 @@ export function ModalBuatJadwal({
                 <span>Terbitkan langsung ke siswa &amp; buku nilai</span>
               </label>
             </div>
+
+            <BagianKeamananJadwal
+              nilai={keamanan}
+              onChange={setKeamanan}
+              idPrefix={`${id}-buat`}
+            />
 
             {galat ? (
               <p className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">

@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
@@ -30,8 +31,10 @@ import type { PaketUjianRingkas } from "@/lib/services/ujian-bank-soal";
 import type { JadwalUjianRingkas } from "@/lib/services/ujian-jadwal";
 import {
   formatWaktuWib,
+  type KonfigurasiKeamananUjian,
   LABEL_KEBIJAKAN_REMEDIAL,
 } from "@/lib/validations/ujian-pelaksanaan";
+import { BagianKeamananJadwal } from "./BagianKeamananJadwal";
 import { ModalBuatJadwal } from "./ModalBuatJadwal";
 import { ModalBuatRemedial } from "./ModalBuatRemedial";
 
@@ -65,6 +68,10 @@ export function DaftarJadwalUjian({
   const [jadwalTutup, setJadwalTutup] = useState<JadwalUjianRingkas | null>(
     null,
   );
+  const [jadwalEditKeamanan, setJadwalEditKeamanan] =
+    useState<JadwalUjianRingkas | null>(null);
+  const [draftKeamanan, setDraftKeamanan] =
+    useState<KonfigurasiKeamananUjian | null>(null);
   const [pesan, setPesan] = useState<string | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
   const [memuatId, setMemuatId] = useState<string | null>(null);
@@ -251,6 +258,60 @@ export function DaftarJadwalUjian({
     }
   }
 
+  function bukaModalKeamanan(item: JadwalUjianRingkas) {
+    setGalat(null);
+    setPesan(null);
+    setJadwalEditKeamanan(item);
+    setDraftKeamanan({
+      modeKeamanan: item.modeKeamanan,
+      batasPelanggaran: item.batasPelanggaran,
+      aksiPelanggaran: item.aksiPelanggaran,
+      wajibFullscreen: item.wajibFullscreen,
+      kunciPerangkat: item.kunciPerangkat,
+      blokirSalinTempel: item.blokirSalinTempel,
+      watermarkLayar: item.watermarkLayar,
+    });
+  }
+
+  async function simpanEditKeamanan() {
+    if (!jadwalEditKeamanan || !draftKeamanan || isSubmittingRef.current) {
+      return;
+    }
+    isSubmittingRef.current = true;
+    setMemuatId(jadwalEditKeamanan.idJadwal);
+    setGalat(null);
+    setPesan(null);
+    try {
+      const res = await fetch(
+        `/api/guru/ujian/${jadwalEditKeamanan.idJadwal}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(draftKeamanan),
+        },
+      );
+      const isi = await res.json();
+      if (!res.ok) {
+        setGalat(
+          String(isi?.message ?? "Gagal memperbarui pengaturan keamanan."),
+        );
+        return;
+      }
+      setPesan(
+        `Pengaturan keamanan "${jadwalEditKeamanan.namaPenilaian}" diperbarui.`,
+      );
+      setJadwalEditKeamanan(null);
+      setDraftKeamanan(null);
+      await muatUlang();
+    } catch (error) {
+      console.error("[web-public] gagal ubah keamanan jadwal:", error);
+      setGalat("Gagal menghubungi server.");
+    } finally {
+      isSubmittingRef.current = false;
+      setMemuatId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -382,6 +443,22 @@ export function DaftarJadwalUjian({
                       <span className="rounded-md bg-muted px-2 py-0.5 text-foreground">
                         {item.namaJenis} ({item.bobotPenilaian}%)
                       </span>
+                      <span
+                        className={`rounded-md px-2 py-0.5 font-medium ${
+                          item.modeKeamanan === "ketat"
+                            ? "bg-primary/10 text-primary"
+                            : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {item.modeKeamanan === "ketat"
+                          ? `Ketat · Batas ${item.batasPelanggaran}x`
+                          : "Standar"}
+                      </span>
+                      {item.jumlahTerkunci > 0 ? (
+                        <span className="rounded-full bg-destructive/15 px-2.5 py-0.5 font-semibold text-destructive">
+                          {item.jumlahTerkunci} Terkunci
+                        </span>
+                      ) : null}
                     </div>
                     <h2 className="text-lg font-bold text-foreground">
                       {item.namaPenilaian}
@@ -528,6 +605,18 @@ export function DaftarJadwalUjian({
                     </button>
                   ) : null}
 
+                  {item.status !== "Ditutup" ? (
+                    <button
+                      type="button"
+                      disabled={sibuk || modeBacaSaja}
+                      onClick={() => bukaModalKeamanan(item)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                      <span>Atur Keamanan</span>
+                    </button>
+                  ) : null}
+
                   {item.status === "Terbit" ? (
                     <button
                       type="button"
@@ -642,6 +731,68 @@ export function DaftarJadwalUjian({
               Hapus Draf
             </button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(jadwalEditKeamanan && draftKeamanan)}
+        onOpenChange={(buka) => {
+          if (!buka) {
+            setJadwalEditKeamanan(null);
+            setDraftKeamanan(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Pengaturan Keamanan Ruang Ujian</DialogTitle>
+            <DialogDescription>
+              {jadwalEditKeamanan?.namaPenilaian}
+            </DialogDescription>
+          </DialogHeader>
+          {jadwalEditKeamanan && draftKeamanan ? (
+            <div className="mt-3 space-y-4">
+              <BagianKeamananJadwal
+                nilai={draftKeamanan}
+                onChange={setDraftKeamanan}
+                batasMinimal={
+                  jadwalEditKeamanan.status === "Terbit" &&
+                  jadwalEditKeamanan.jumlahPesertaMulai > 0
+                    ? {
+                        modeKeamanan: jadwalEditKeamanan.modeKeamanan,
+                        batasPelanggaran: jadwalEditKeamanan.batasPelanggaran,
+                        aksiPelanggaran: jadwalEditKeamanan.aksiPelanggaran,
+                        wajibFullscreen: jadwalEditKeamanan.wajibFullscreen,
+                        kunciPerangkat: jadwalEditKeamanan.kunciPerangkat,
+                        blokirSalinTempel: jadwalEditKeamanan.blokirSalinTempel,
+                        watermarkLayar: jadwalEditKeamanan.watermarkLayar,
+                      }
+                    : null
+                }
+                idPrefix={`${id}-edit-keamanan`}
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJadwalEditKeamanan(null);
+                    setDraftKeamanan(null);
+                  }}
+                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(memuatId)}
+                  onClick={() => void simpanEditKeamanan()}
+                  className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
+                >
+                  {memuatId ? "Menyimpan..." : "Simpan Perubahan"}
+                </button>
+              </div>
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
     </div>

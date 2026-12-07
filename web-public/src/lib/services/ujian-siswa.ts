@@ -4,6 +4,10 @@ import {
   cekSkemaPelaksanaanUjian,
   finalisasiPesertaUjian,
 } from "@/lib/services/ujian-jadwal";
+import {
+  hitungHashPerangkatUjian,
+  verifikasiDanIkatPerangkat,
+} from "@/lib/services/ujian-keamanan";
 import { evaluasiAksesPembahasan } from "@/lib/services/ujian-pembahasan";
 import {
   HURUF_OPSI_PG,
@@ -15,11 +19,14 @@ import {
   uraiGambarUjian,
 } from "@/lib/validations/ujian-bank-soal";
 import {
+  type AksiPelanggaranUjian,
   acakUrutanDeterministik,
   idJawabanUjian,
   idPesertaUjian,
   type KebijakanRemedial,
+  type KonfigurasiKeamananUjian,
   type ModeHasilUjian,
+  type ModeKeamananUjian,
   normalisasiTokenRuang,
   type SimpanJawabanSiswaInput,
   type StatusJadwalUjian,
@@ -45,9 +52,11 @@ export interface JadwalUjianSiswaItem {
   kkm: number;
   perluToken: boolean;
   modeHasil: ModeHasilUjian;
+  modeKeamanan: ModeKeamananUjian;
   statusJadwal: StatusJadwalUjian;
   fase: "sedang_berlangsung" | "akan_datang" | "selesai";
   statusPeserta: StatusKoreksiPeserta;
+  isTerkunci: boolean;
   batasAt: string | null;
   kumpulAt: string | null;
   skorAkhir: number | null;
@@ -107,6 +116,12 @@ export interface RuangUjianSiswaData {
   statusKoreksi: StatusKoreksiPeserta;
   skorAkhir: number | null;
   jumlahPindahTab: number;
+  keamanan: KonfigurasiKeamananUjian;
+  pelanggaranEfektif: number;
+  isTerkunci: boolean;
+  terkunciAt: string | null;
+  alasanTerkunci: string | null;
+  perluIkatPerangkat: boolean;
   butir: ButirSoalSiswa[];
   jawabanTersimpan: JawabanTersimpanSiswa[];
 }
@@ -141,6 +156,7 @@ export async function daftarUjianSiswa(
     client.execute({
       sql: `SELECT j.id_jadwal, j.nama_penilaian, j.mulai_at, j.selesai_at,
                    j.durasi_menit, j.nilai_maks, j.kkm, j.mode_hasil, j.status,
+                   j.mode_keamanan,
                    j.id_jadwal_induk, j.kebijakan_remedial,
                    CASE WHEN j.token_ruang IS NOT NULL AND TRIM(j.token_ruang) <> '' THEN 1 ELSE 0 END AS perlu_token,
                    COALESCE(pk.judul, '') AS judul_paket,
@@ -148,7 +164,7 @@ export async function daftarUjianSiswa(
                    COALESCE(nj.nama, j.id_jenis) AS nama_jenis,
                    COALESCE(md.nama, '') AS nama_guru,
                    (SELECT COUNT(*) FROM ujian_butir b WHERE b.id_paket = j.id_paket AND b.is_anulir = 0) AS jumlah_butir,
-                   ps.status_koreksi, ps.batas_at, ps.kumpul_at, ps.skor_akhir,
+                   ps.status_koreksi, ps.is_terkunci, ps.batas_at, ps.kumpul_at, ps.skor_akhir,
                    induk.status_koreksi AS induk_status, induk.skor_akhir AS induk_skor
               FROM ujian_jadwal j
          LEFT JOIN ujian_paket pk ON pk.id_paket = j.id_paket
@@ -257,9 +273,14 @@ export async function daftarUjianSiswa(
       kkm,
       perluToken: Number(row.perlu_token ?? 0) === 1,
       modeHasil,
+      modeKeamanan: (String(row.mode_keamanan ?? "standar") === "ketat"
+        ? "ketat"
+        : "standar") as ModeKeamananUjian,
       statusJadwal,
       fase,
       statusPeserta,
+      isTerkunci:
+        statusPeserta === "Mengerjakan" && Number(row.is_terkunci ?? 0) === 1,
       batasAt,
       kumpulAt: row.kumpul_at ? String(row.kumpul_at) : null,
       skorAkhir: tampilSkor,
@@ -282,12 +303,14 @@ export async function mulaiUjianSiswa(
   idRombel: string,
   idJadwal: string,
   tokenInput?: string | null,
+  tokenPerangkat?: string | null,
 ): Promise<{ idPeserta: string; statusKoreksi: StatusKoreksiPeserta }> {
   const res = await client.execute({
     sql: `SELECT j.id_jadwal, j.id_rombel, j.status, j.mulai_at, j.selesai_at,
                  j.durasi_menit, j.token_ruang, j.id_jadwal_induk, j.kkm,
+                 j.kunci_perangkat,
                  datetime('now') AS server_now,
-                 ps.id_peserta, ps.status_koreksi, ps.batas_at
+                 ps.id_peserta, ps.status_koreksi, ps.batas_at, ps.token_perangkat_hash
             FROM ujian_jadwal j
        LEFT JOIN ujian_peserta ps ON ps.id_jadwal = j.id_jadwal AND ps.id_siswa = ?
            WHERE j.id_jadwal = ?
@@ -309,6 +332,7 @@ export async function mulaiUjianSiswa(
   const mulaiAt = String(row.mulai_at ?? "");
   const selesaiAt = String(row.selesai_at ?? "");
   const durasiMenit = Number(row.durasi_menit ?? 60);
+  const kunciPerangkat = Number(row.kunci_perangkat ?? 0) === 1;
 
   if (row.id_peserta) {
     const idPeserta = String(row.id_peserta);
@@ -322,6 +346,18 @@ export async function mulaiUjianSiswa(
     ) {
       const fin = await finalisasiPesertaUjian(client, idPeserta);
       return { idPeserta, statusKoreksi: fin.statusKoreksi };
+    }
+    if (statusPeserta === "Mengerjakan") {
+      await verifikasiDanIkatPerangkat(client, {
+        idPeserta,
+        idJadwal,
+        kunciPerangkat,
+        tokenHashDb: row.token_perangkat_hash
+          ? String(row.token_perangkat_hash)
+          : null,
+        tokenPerangkat,
+        izinkanKlaimBaru: true,
+      });
     }
     if (statusPeserta !== "Belum_Mulai") {
       return { idPeserta, statusKoreksi: statusPeserta };
@@ -398,10 +434,15 @@ export async function mulaiUjianSiswa(
   }
 
   const idPeserta = idPesertaUjian(idJadwal, idSiswa);
+  const tokenHash =
+    kunciPerangkat && tokenPerangkat
+      ? await hitungHashPerangkatUjian(tokenPerangkat, idPeserta)
+      : null;
+
   await client.execute({
     sql: `INSERT INTO ujian_peserta (
             id_peserta, id_jadwal, id_siswa, mulai_at, batas_at,
-            jumlah_pindah_tab, status_koreksi, updated_at
+            jumlah_pindah_tab, status_koreksi, token_perangkat_hash, updated_at
           ) VALUES (
             ?, ?, ?, datetime('now'),
             CASE
@@ -409,7 +450,7 @@ export async function mulaiUjianSiswa(
               THEN datetime('now', '+' || ? || ' minutes')
               ELSE ?
             END,
-            0, 'Mengerjakan', datetime('now')
+            0, 'Mengerjakan', ?, datetime('now')
           )
           ON CONFLICT(id_peserta) DO NOTHING;`,
     args: [
@@ -420,6 +461,7 @@ export async function mulaiUjianSiswa(
       selesaiAt,
       durasiMenit,
       selesaiAt,
+      tokenHash,
     ],
   });
 
@@ -431,15 +473,20 @@ export async function muatRuangUjianSiswa(
   idSiswa: string,
   idRombel: string,
   idJadwal: string,
+  tokenPerangkat?: string | null,
 ): Promise<RuangUjianSiswaData> {
   const res = await client.execute({
     sql: `SELECT j.id_jadwal, j.id_paket, j.nama_penilaian, j.durasi_menit,
                  j.nilai_maks, j.kkm, j.acak_soal, j.acak_opsi, j.mode_hasil,
                  j.status, j.selesai_at, j.id_jadwal_induk,
+                 j.mode_keamanan, j.batas_pelanggaran, j.aksi_pelanggaran,
+                 j.wajib_fullscreen, j.kunci_perangkat, j.blokir_salin_tempel, j.watermark_layar,
                  COALESCE(m.nama_mapel, '') AS nama_mapel,
                  COALESCE(md.nama, '') AS nama_guru,
                  datetime('now') AS server_now,
                  ps.id_peserta, ps.mulai_at, ps.batas_at, ps.jumlah_pindah_tab,
+                 ps.pelanggaran_efektif, ps.is_terkunci, ps.terkunci_at, ps.alasan_terkunci,
+                 ps.token_perangkat_hash,
                  ps.status_koreksi, ps.skor_akhir
             FROM ujian_jadwal j
        LEFT JOIN akademik_mapel m ON m.id_mapel = j.id_mapel
@@ -468,6 +515,20 @@ export async function muatRuangUjianSiswa(
   const serverNow = String(row.server_now ?? "");
   const batasAt = String(row.batas_at ?? row.selesai_at ?? "");
 
+  const keamanan: KonfigurasiKeamananUjian = {
+    modeKeamanan: (String(row.mode_keamanan ?? "standar") === "ketat"
+      ? "ketat"
+      : "standar") as ModeKeamananUjian,
+    batasPelanggaran: Number(row.batas_pelanggaran ?? 3),
+    aksiPelanggaran: String(
+      row.aksi_pelanggaran ?? "peringatan",
+    ) as AksiPelanggaranUjian,
+    wajibFullscreen: Number(row.wajib_fullscreen ?? 0) === 1,
+    kunciPerangkat: Number(row.kunci_perangkat ?? 0) === 1,
+    blokirSalinTempel: Number(row.blokir_salin_tempel ?? 0) === 1,
+    watermarkLayar: Number(row.watermark_layar ?? 0) === 1,
+  };
+
   if (
     statusKoreksi === "Mengerjakan" &&
     (String(row.status) === "Ditutup" || serverNow > batasAt)
@@ -475,6 +536,57 @@ export async function muatRuangUjianSiswa(
     const fin = await finalisasiPesertaUjian(client, idPeserta);
     statusKoreksi = fin.statusKoreksi;
     skorAkhir = fin.skorAkhir;
+  }
+
+  let perluIkatPerangkat = false;
+  if (statusKoreksi === "Mengerjakan") {
+    const cekPerangkat = await verifikasiDanIkatPerangkat(client, {
+      idPeserta,
+      idJadwal,
+      kunciPerangkat: keamanan.kunciPerangkat,
+      tokenHashDb: row.token_perangkat_hash
+        ? String(row.token_perangkat_hash)
+        : null,
+      tokenPerangkat,
+      izinkanKlaimBaru: Boolean(tokenPerangkat),
+    });
+    perluIkatPerangkat = cekPerangkat.perluIkatPerangkat;
+  }
+
+  const isTerkunci =
+    statusKoreksi === "Mengerjakan" && Number(row.is_terkunci ?? 0) === 1;
+  const modeHasil = String(row.mode_hasil ?? "skor_saja") as ModeHasilUjian;
+  const sisaDetik =
+    statusKoreksi === "Mengerjakan" ? selisihDetikUtc(serverNow, batasAt) : 0;
+
+  if (statusKoreksi === "Mengerjakan" && (isTerkunci || perluIkatPerangkat)) {
+    return {
+      idJadwal,
+      idPeserta,
+      namaPenilaian: String(row.nama_penilaian ?? ""),
+      namaMapel: String(row.nama_mapel ?? ""),
+      namaGuru: String(row.nama_guru ?? ""),
+      adalahRemedial: Boolean(row.id_jadwal_induk),
+      durasiMenit: Number(row.durasi_menit ?? 60),
+      nilaiMaks: Number(row.nilai_maks ?? 100),
+      kkm: Number(row.kkm ?? 75),
+      modeHasil,
+      serverNow,
+      mulaiAtPeserta: String(row.mulai_at ?? ""),
+      batasAt,
+      sisaDetik,
+      statusKoreksi,
+      skorAkhir: null,
+      jumlahPindahTab: Number(row.jumlah_pindah_tab ?? 0),
+      keamanan,
+      pelanggaranEfektif: Number(row.pelanggaran_efektif ?? 0),
+      isTerkunci,
+      terkunciAt: row.terkunci_at ? String(row.terkunci_at) : null,
+      alasanTerkunci: row.alasan_terkunci ? String(row.alasan_terkunci) : null,
+      perluIkatPerangkat,
+      butir: [],
+      jawabanTersimpan: [],
+    };
   }
 
   const [butirRes, jawabanRes] = await Promise.all([
@@ -572,10 +684,6 @@ export async function muatRuangUjianSiswa(
     },
   );
 
-  const modeHasil = String(row.mode_hasil ?? "skor_saja") as ModeHasilUjian;
-  const sisaDetik =
-    statusKoreksi === "Mengerjakan" ? selisihDetikUtc(serverNow, batasAt) : 0;
-
   return {
     idJadwal,
     idPeserta,
@@ -597,6 +705,12 @@ export async function muatRuangUjianSiswa(
         ? skorAkhir
         : null,
     jumlahPindahTab: Number(row.jumlah_pindah_tab ?? 0),
+    keamanan,
+    pelanggaranEfektif: Number(row.pelanggaran_efektif ?? 0),
+    isTerkunci,
+    terkunciAt: row.terkunci_at ? String(row.terkunci_at) : null,
+    alasanTerkunci: row.alasan_terkunci ? String(row.alasan_terkunci) : null,
+    perluIkatPerangkat,
     butir,
     jawabanTersimpan,
   };
@@ -608,6 +722,7 @@ export async function simpanJawabanSiswa(
   idRombel: string,
   idJadwal: string,
   input: SimpanJawabanSiswaInput,
+  tokenPerangkat?: string | null,
 ): Promise<{
   tersimpan: number;
   sudahSelesai: boolean;
@@ -615,7 +730,8 @@ export async function simpanJawabanSiswa(
 }> {
   const res = await client.execute({
     sql: `SELECT ps.id_peserta, ps.status_koreksi, ps.batas_at,
-                 j.id_paket, j.status,
+                 ps.is_terkunci, ps.token_perangkat_hash,
+                 j.id_paket, j.status, j.kunci_perangkat,
                  CASE WHEN datetime('now') <= datetime(ps.batas_at, '+15 seconds') THEN 1 ELSE 0 END AS masih_dalam_batas
             FROM ujian_peserta ps
             JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
@@ -629,9 +745,27 @@ export async function simpanJawabanSiswa(
   }
 
   const idPeserta = String(row.id_peserta);
+  await verifikasiDanIkatPerangkat(client, {
+    idPeserta,
+    idJadwal,
+    kunciPerangkat: Number(row.kunci_perangkat ?? 0) === 1,
+    tokenHashDb: row.token_perangkat_hash
+      ? String(row.token_perangkat_hash)
+      : null,
+    tokenPerangkat,
+    izinkanKlaimBaru: false,
+  });
+
   const statusKoreksi = String(row.status_koreksi) as StatusKoreksiPeserta;
   if (statusKoreksi !== "Mengerjakan") {
     return { tersimpan: 0, sudahSelesai: true, statusKoreksi };
+  }
+  if (Number(row.is_terkunci ?? 0) === 1) {
+    throw new UjianError(
+      "UJIAN_TERKUNCI",
+      "Ujian Anda sedang dikunci karena pelanggaran. Minta pengawas membuka kunci.",
+      423,
+    );
   }
 
   if (
@@ -692,7 +826,7 @@ export async function simpanJawabanSiswa(
   const tx = await client.transaction("write");
   try {
     const cekTx = await tx.execute({
-      sql: "SELECT status_koreksi FROM ujian_peserta WHERE id_peserta = ? LIMIT 1;",
+      sql: "SELECT status_koreksi, is_terkunci FROM ujian_peserta WHERE id_peserta = ? LIMIT 1;",
       args: [idPeserta],
     });
     const statusTx = String(
@@ -705,6 +839,14 @@ export async function simpanJawabanSiswa(
         sudahSelesai: true,
         statusKoreksi: statusTx || "Selesai",
       };
+    }
+    if (Number(cekTx.rows[0]?.is_terkunci ?? 0) === 1) {
+      await tx.rollback();
+      throw new UjianError(
+        "UJIAN_TERKUNCI",
+        "Ujian Anda sedang dikunci karena pelanggaran. Minta pengawas membuka kunci.",
+        423,
+      );
     }
     for (const item of input.items) {
       const idJawaban = idJawabanUjian(idPeserta, item.idButir);
@@ -760,10 +902,13 @@ export async function simpanGambarJawabanSiswa(
   idJadwal: string,
   idButir: string,
   dataUrl: string,
+  tokenPerangkat?: string | null,
 ): Promise<{ idGambar: string; url: string }> {
   const res = await client.execute({
     sql: `SELECT ps.id_peserta, ps.status_koreksi, ps.batas_at,
-                 j.status AS status_jadwal, datetime('now') AS server_now,
+                 ps.is_terkunci, ps.token_perangkat_hash,
+                 j.status AS status_jadwal, j.kunci_perangkat,
+                 datetime('now') AS server_now,
                  b.tipe, b.izinkan_foto_jawaban
             FROM ujian_peserta ps
             JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
@@ -778,6 +923,23 @@ export async function simpanGambarJawabanSiswa(
       "SESI_TIDAK_AKTIF",
       "Foto jawaban hanya dapat diunggah saat ujian sedang berlangsung.",
       403,
+    );
+  }
+  await verifikasiDanIkatPerangkat(client, {
+    idPeserta: String(row.id_peserta),
+    idJadwal,
+    kunciPerangkat: Number(row.kunci_perangkat ?? 0) === 1,
+    tokenHashDb: row.token_perangkat_hash
+      ? String(row.token_perangkat_hash)
+      : null,
+    tokenPerangkat,
+    izinkanKlaimBaru: false,
+  });
+  if (Number(row.is_terkunci ?? 0) === 1) {
+    throw new UjianError(
+      "UJIAN_TERKUNCI",
+      "Ujian Anda sedang dikunci karena pelanggaran. Minta pengawas membuka kunci.",
+      423,
     );
   }
   if (String(row.status_jadwal) === "Ditutup") {
@@ -828,7 +990,7 @@ export async function simpanGambarJawabanSiswa(
   const tx = await client.transaction("write");
   try {
     const cekTx = await tx.execute({
-      sql: "SELECT status_koreksi FROM ujian_peserta WHERE id_peserta = ? LIMIT 1;",
+      sql: "SELECT status_koreksi, is_terkunci FROM ujian_peserta WHERE id_peserta = ? LIMIT 1;",
       args: [idPeserta],
     });
     if (String(cekTx.rows[0]?.status_koreksi ?? "") !== "Mengerjakan") {
@@ -837,6 +999,14 @@ export async function simpanGambarJawabanSiswa(
         "SESI_TIDAK_AKTIF",
         "Foto jawaban hanya dapat diunggah saat ujian sedang berlangsung.",
         403,
+      );
+    }
+    if (Number(cekTx.rows[0]?.is_terkunci ?? 0) === 1) {
+      await tx.rollback();
+      throw new UjianError(
+        "UJIAN_TERKUNCI",
+        "Ujian Anda sedang dikunci karena pelanggaran. Minta pengawas membuka kunci.",
+        423,
       );
     }
     await tx.execute({
@@ -875,13 +1045,16 @@ export async function kumpulUjianSiswa(
   idRombel: string,
   idJadwal: string,
   tambahPindahTab = 0,
+  tokenPerangkat?: string | null,
 ): Promise<{
   statusKoreksi: StatusKoreksiPeserta;
   skorAkhir: number | null;
   modeHasil: ModeHasilUjian;
 }> {
   const res = await client.execute({
-    sql: `SELECT ps.id_peserta, ps.status_koreksi, ps.skor_akhir, j.mode_hasil
+    sql: `SELECT ps.id_peserta, ps.status_koreksi, ps.skor_akhir,
+                 ps.is_terkunci, ps.token_perangkat_hash,
+                 j.mode_hasil, j.kunci_perangkat
             FROM ujian_peserta ps
             JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
            WHERE ps.id_jadwal = ? AND ps.id_siswa = ? AND j.id_rombel = ?
@@ -894,6 +1067,17 @@ export async function kumpulUjianSiswa(
   }
 
   const idPeserta = String(row.id_peserta);
+  await verifikasiDanIkatPerangkat(client, {
+    idPeserta,
+    idJadwal,
+    kunciPerangkat: Number(row.kunci_perangkat ?? 0) === 1,
+    tokenHashDb: row.token_perangkat_hash
+      ? String(row.token_perangkat_hash)
+      : null,
+    tokenPerangkat,
+    izinkanKlaimBaru: false,
+  });
+
   const modeHasil = String(row.mode_hasil ?? "skor_saja") as ModeHasilUjian;
   const statusLama = String(row.status_koreksi) as StatusKoreksiPeserta;
 
@@ -906,6 +1090,13 @@ export async function kumpulUjianSiswa(
         ? Number(row.skor_akhir)
         : null;
     return { statusKoreksi: statusLama, skorAkhir: skor, modeHasil };
+  }
+  if (Number(row.is_terkunci ?? 0) === 1) {
+    throw new UjianError(
+      "UJIAN_TERKUNCI",
+      "Ujian Anda sedang dikunci karena pelanggaran. Minta pengawas membuka kunci.",
+      423,
+    );
   }
 
   if (tambahPindahTab > 0) {

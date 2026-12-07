@@ -9,6 +9,7 @@ import {
   isDatabaseSchemaReady,
   REQUIRED_TABLE_COUNT,
 } from "@/lib/db-schema";
+import { runDatabaseMigrations } from "@/lib/db-migrations";
 
 let client: Client;
 
@@ -73,7 +74,7 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'app_payroll_slip_setting', 'payroll_slip_email',
         'guru_portal_session', 'siswa_kredensial', 'siswa_portal_session',
         'ujian_gambar', 'ujian_paket', 'ujian_butir',
-        'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban'
+        'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban', 'ujian_pelanggaran'
       );
     `);
     const tableCount = Number(tablesRes.rows[0]?.count ?? 0);
@@ -88,5 +89,100 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
     // Assert: versi dan table count tidak boleh drift
     expect(CURRENT_SCHEMA_VERSION).toBe(maxMigrationVersion);
     expect(await isDatabaseSchemaReady(client)).toBe(true);
+  });
+
+  test("migrasi v84 memperluas ujian_jadwal dan ujian_peserta serta membuat ujian_pelanggaran secara idempoten", async () => {
+    const dbV83 = createClient({ url: "file::memory:" });
+    try {
+      await initDatabaseSchema(dbV83);
+      await dbV83.executeMultiple(`
+        DROP TABLE ujian_pelanggaran;
+        DROP TABLE ujian_jadwal;
+        DROP TABLE ujian_peserta;
+        CREATE TABLE ujian_jadwal (
+          id_jadwal TEXT PRIMARY KEY,
+          id_paket TEXT NOT NULL,
+          id_tahun_ajaran TEXT NOT NULL,
+          semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+          id_rombel TEXT NOT NULL,
+          id_mapel TEXT NOT NULL,
+          id_guru TEXT NOT NULL,
+          id_jenis TEXT NOT NULL,
+          id_penilaian TEXT,
+          id_jadwal_induk TEXT,
+          kebijakan_remedial TEXT CHECK (kebijakan_remedial IS NULL OR kebijakan_remedial IN ('maks_kkm', 'nilai_terbaik', 'nilai_terakhir')),
+          nama_penilaian TEXT NOT NULL,
+          tanggal_nilai TEXT NOT NULL,
+          bobot_penilaian INTEGER NOT NULL DEFAULT 10 CHECK (bobot_penilaian >= 1 AND bobot_penilaian <= 100),
+          mulai_at TEXT NOT NULL,
+          selesai_at TEXT NOT NULL,
+          durasi_menit INTEGER NOT NULL CHECK (durasi_menit >= 1 AND durasi_menit <= 600),
+          nilai_maks INTEGER NOT NULL DEFAULT 100 CHECK (nilai_maks >= 1 AND nilai_maks <= 1000),
+          kkm INTEGER NOT NULL DEFAULT 75 CHECK (kkm >= 0 AND kkm <= 100),
+          acak_soal INTEGER NOT NULL DEFAULT 1 CHECK (acak_soal IN (0, 1)),
+          acak_opsi INTEGER NOT NULL DEFAULT 1 CHECK (acak_opsi IN (0, 1)),
+          token_ruang TEXT,
+          mode_hasil TEXT NOT NULL DEFAULT 'skor_saja' CHECK (mode_hasil IN ('sembunyikan', 'skor_saja', 'skor_pembahasan')),
+          status TEXT NOT NULL DEFAULT 'Draf' CHECK (status IN ('Draf', 'Terbit', 'Ditutup')),
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE ujian_peserta (
+          id_peserta TEXT PRIMARY KEY,
+          id_jadwal TEXT NOT NULL,
+          id_siswa TEXT NOT NULL,
+          mulai_at TEXT,
+          kumpul_at TEXT,
+          batas_at TEXT,
+          jumlah_pindah_tab INTEGER NOT NULL DEFAULT 0 CHECK (jumlah_pindah_tab >= 0),
+          status_koreksi TEXT NOT NULL DEFAULT 'Belum_Mulai' CHECK (status_koreksi IN ('Belum_Mulai', 'Mengerjakan', 'Menunggu_Uraian', 'Selesai')),
+          skor_akhir REAL,
+          disinkron_nilai_at TEXT,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        DELETE FROM schema_migration WHERE version >= 84;
+      `);
+
+      await runDatabaseMigrations(dbV83);
+      await runDatabaseMigrations(dbV83);
+
+      const jadwalCols = await dbV83.execute(
+        "PRAGMA table_info(ujian_jadwal);",
+      );
+      expect(jadwalCols.rows.map((r) => String(r.name))).toEqual(
+        expect.arrayContaining([
+          "mode_keamanan",
+          "batas_pelanggaran",
+          "aksi_pelanggaran",
+          "wajib_fullscreen",
+          "kunci_perangkat",
+          "blokir_salin_tempel",
+          "watermark_layar",
+        ]),
+      );
+
+      const pesertaCols = await dbV83.execute(
+        "PRAGMA table_info(ujian_peserta);",
+      );
+      expect(pesertaCols.rows.map((r) => String(r.name))).toEqual(
+        expect.arrayContaining([
+          "pelanggaran_efektif",
+          "is_terkunci",
+          "terkunci_at",
+          "alasan_terkunci",
+          "jumlah_buka_kunci",
+          "token_perangkat_hash",
+          "jumlah_reset_perangkat",
+        ]),
+      );
+
+      const pelanggaranTable = await dbV83.execute(
+        "SELECT COUNT(*) AS total FROM sqlite_master WHERE type = 'table' AND name = 'ujian_pelanggaran';",
+      );
+      expect(Number(pelanggaranTable.rows[0]?.total ?? 0)).toBe(1);
+      expect(await isDatabaseSchemaReady(dbV83)).toBe(true);
+    } finally {
+      dbV83.close();
+    }
   });
 });

@@ -8,12 +8,18 @@ import {
   CheckCircle2,
   Clock,
   Flag,
+  Lock,
+  Maximize2,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
   Send,
+  ShieldAlert,
+  ShieldCheck,
   WifiOff,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -31,6 +37,7 @@ import {
 } from "@/components/ui/dialog";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { TeksSoal } from "@/components/ujian/TeksSoal";
+import { usePengawasUjian } from "@/lib/client/pengawas-ujian";
 import { siapkanGambarUjian } from "@/lib/client/siapkan-gambar-ujian";
 import type {
   JawabanTersimpanSiswa,
@@ -40,7 +47,12 @@ import {
   type HurufOpsiPg,
   MAKS_BYTE_FOTO_JAWABAN_UJIAN,
 } from "@/lib/validations/ujian-bank-soal";
-import type { StatusKoreksiPeserta } from "@/lib/validations/ujian-pelaksanaan";
+import {
+  type JenisPelanggaranUjian,
+  LABEL_AKSI_PELANGGARAN_UJIAN,
+  LABEL_JENIS_PELANGGARAN,
+  type StatusKoreksiPeserta,
+} from "@/lib/validations/ujian-pelaksanaan";
 
 type StatusSimpan = "tersimpan" | "menyimpan" | "terputus";
 
@@ -64,17 +76,41 @@ function formatHitungMundur(detikTotal: number): string {
 export function RuangUjianSiswa({
   dataAwal,
   modeBacaSaja = false,
+  namaSiswa = "Peserta Ujian",
+  nis = "-",
 }: {
   dataAwal: RuangUjianSiswaData;
   modeBacaSaja?: boolean;
+  namaSiswa?: string;
+  nis?: string;
 }) {
   const id = useId();
+  const router = useRouter();
   const kunciAntrean = `ujian_antrean_${dataAwal.idPeserta}`;
+  const butuhGerbangPraMasuk =
+    dataAwal.keamanan.modeKeamanan === "ketat" ||
+    dataAwal.keamanan.wajibFullscreen;
 
   const [statusKoreksi, setStatusKoreksi] = useState<StatusKoreksiPeserta>(
     dataAwal.statusKoreksi,
   );
   const [skorAkhir, setSkorAkhir] = useState<number | null>(dataAwal.skorAkhir);
+  const [isTerkunci, setIsTerkunci] = useState(dataAwal.isTerkunci);
+  const [alasanTerkunci, setAlasanTerkunci] = useState<string | null>(
+    dataAwal.alasanTerkunci,
+  );
+  const [pelanggaranEfektif, setPelanggaranEfektif] = useState(
+    dataAwal.pelanggaranEfektif,
+  );
+  const [perangkatBerbeda, setPerangkatBerbeda] = useState(false);
+  const [mengikatPerangkat, setMengikatPerangkat] = useState(
+    dataAwal.perluIkatPerangkat,
+  );
+  const [sudahMasukRuang, setSudahMasukRuang] = useState(!butuhGerbangPraMasuk);
+  const [mengecekKunci, setMengecekKunci] = useState(false);
+  const [watermarkNonce, setWatermarkNonce] = useState(0);
+  const kontainerSoalRef = useRef<HTMLDivElement | null>(null);
+  const watermarkRef = useRef<HTMLDivElement | null>(null);
   const [indeksAktif, setIndeksAktif] = useState(0);
   const [raguSet, setRaguSet] = useState<Set<string>>(() => new Set());
   const [sidebarTerbuka, setSidebarTerbuka] = useState(true);
@@ -106,6 +142,76 @@ export function RuangUjianSiswa({
     Date.now() + Math.max(0, dataAwal.sisaDetik) * 1000,
   );
   const [sisaDetik, setSisaDetik] = useState(dataAwal.sisaDetik);
+
+  const handleUpdatePelanggaran = useCallback(
+    (info: {
+      pelanggaranEfektif: number;
+      isTerkunci: boolean;
+      alasanTerkunci: string | null;
+      statusKoreksi: StatusKoreksiPeserta;
+      skorAkhir: number | null;
+    }) => {
+      setPelanggaranEfektif(info.pelanggaranEfektif);
+      setIsTerkunci(info.isTerkunci);
+      setAlasanTerkunci(info.alasanTerkunci);
+      if (info.statusKoreksi !== "Mengerjakan") {
+        setStatusKoreksi(info.statusKoreksi);
+        setSkorAkhir(info.skorAkhir);
+      }
+    },
+    [],
+  );
+
+  const handlePerangkatBerbeda = useCallback(() => {
+    setPerangkatBerbeda(true);
+  }, []);
+
+  const pengawas = usePengawasUjian({
+    idJadwal: dataAwal.idJadwal,
+    idPeserta: dataAwal.idPeserta,
+    keamanan: dataAwal.keamanan,
+    aktif:
+      statusKoreksi === "Mengerjakan" &&
+      !modeBacaSaja &&
+      !perangkatBerbeda &&
+      !mengikatPerangkat,
+    sudahMasukRuang,
+    isTerkunci,
+    pelanggaranAwal: dataAwal.pelanggaranEfektif,
+    onUpdatePelanggaran: handleUpdatePelanggaran,
+    onPerangkatBerbeda: handlePerangkatBerbeda,
+  });
+
+  // Bila halaman dibuka setelah Reset Perangkat tanpa cookie perangkat, ikat via /mulai lalu refresh.
+  useEffect(() => {
+    if (!dataAwal.perluIkatPerangkat || statusKoreksi !== "Mengerjakan") return;
+    let batal = false;
+    async function ikatPerangkat() {
+      try {
+        const res = await fetch(`/api/siswa/ujian/${dataAwal.idJadwal}/mulai`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        if (batal) return;
+        if (res.status === 409) {
+          setPerangkatBerbeda(true);
+          setMengikatPerangkat(false);
+          return;
+        }
+        if (res.ok) {
+          setMengikatPerangkat(false);
+          router.refresh();
+        }
+      } catch (error) {
+        console.error("[web-public] gagal mengikat perangkat ujian:", error);
+      }
+    }
+    void ikatPerangkat();
+    return () => {
+      batal = true;
+    };
+  }, [dataAwal.idJadwal, dataAwal.perluIkatPerangkat, router, statusKoreksi]);
 
   const bacaAntreanStorage = useCallback(() => {
     try {
@@ -173,6 +279,16 @@ export function RuangUjianSiswa({
       });
       if (!res.ok) {
         const isiGalat = await res.json().catch(() => null);
+        if (res.status === 423) {
+          setIsTerkunci(true);
+          setStatusSimpan("tersimpan");
+          return false;
+        }
+        if (res.status === 409) {
+          setPerangkatBerbeda(true);
+          setStatusSimpan("tersimpan");
+          return false;
+        }
         if (res.status === 503 || res.status === 401 || res.status === 403) {
           ditolakServerRef.current = true;
           setStatusSimpan("tersimpan");
@@ -224,6 +340,16 @@ export function RuangUjianSiswa({
       });
       const isi = await res.json();
       if (!res.ok) {
+        if (res.status === 423) {
+          setIsTerkunci(true);
+          setDialogKumpulBuka(false);
+          return;
+        }
+        if (res.status === 409) {
+          setPerangkatBerbeda(true);
+          setDialogKumpulBuka(false);
+          return;
+        }
         setGalat(String(isi?.message ?? "Gagal mengumpulkan ujian."));
         return;
       }
@@ -269,11 +395,6 @@ export function RuangUjianSiswa({
     const handleOnline = () => {
       void kirimAntrean();
     };
-    const handleVisibility = () => {
-      if (document.hidden) {
-        deltaPindahTabRef.current = Math.min(50, deltaPindahTabRef.current + 1);
-      }
-    };
 
     const retryTimer = window.setInterval(() => {
       if (antreanRef.current.size > 0 || deltaPindahTabRef.current > 0) {
@@ -282,15 +403,109 @@ export function RuangUjianSiswa({
     }, 10000);
 
     window.addEventListener("online", handleOnline);
-    document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
       window.clearInterval(timer);
       window.clearInterval(retryTimer);
       window.removeEventListener("online", handleOnline);
-      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [statusKoreksi, jalankanKumpul, kirimAntrean]);
+
+  const cekStatusKunci = useCallback(async () => {
+    if (!isTerkunci || statusKoreksi !== "Mengerjakan") return;
+    setMengecekKunci(true);
+    try {
+      const res = await fetch(
+        `/api/siswa/ujian/${dataAwal.idJadwal}/status-kunci`,
+        { cache: "no-store" },
+      );
+      if (res.status === 409) {
+        setPerangkatBerbeda(true);
+        return;
+      }
+      if (!res.ok) return;
+      const isi = await res.json();
+      setPelanggaranEfektif(Number(isi.pelanggaranEfektif ?? 0));
+      setAlasanTerkunci(isi.alasanTerkunci ? String(isi.alasanTerkunci) : null);
+      if (isi.statusKoreksi && isi.statusKoreksi !== "Mengerjakan") {
+        setStatusKoreksi(isi.statusKoreksi);
+        setSkorAkhir(isi.skorAkhir ?? null);
+        setIsTerkunci(false);
+        return;
+      }
+      if (!isi.isTerkunci) {
+        setIsTerkunci(false);
+        router.refresh();
+      }
+    } catch {
+      // Abaikan gangguan polling sesaat; akan dicoba ulang 5 detik kemudian.
+    } finally {
+      setMengecekKunci(false);
+    }
+  }, [dataAwal.idJadwal, isTerkunci, router, statusKoreksi]);
+
+  // Auto-polling status buka kunci setiap 5 detik saat layar terkunci (berhenti saat tab tidak aktif).
+  useEffect(() => {
+    if (!isTerkunci || statusKoreksi !== "Mengerjakan") return;
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        void cekStatusKunci();
+      }
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [cekStatusKunci, isTerkunci, statusKoreksi]);
+
+  // Penjaga watermark dinamis via MutationObserver.
+  useEffect(() => {
+    if (
+      !dataAwal.keamanan.watermarkLayar ||
+      !sudahMasukRuang ||
+      isTerkunci ||
+      statusKoreksi !== "Mengerjakan"
+    ) {
+      return;
+    }
+    const container = kontainerSoalRef.current;
+    if (!container) return;
+
+    const cekWatermark = () => {
+      const wm = watermarkRef.current;
+      if (!wm || !container.contains(wm)) {
+        setWatermarkNonce((n) => n + 1);
+        pengawas.catatManipulasiTampilan();
+        return;
+      }
+      const style = window.getComputedStyle(wm);
+      if (
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        Number(style.opacity) === 0
+      ) {
+        wm.style.display = "";
+        wm.style.visibility = "";
+        wm.style.opacity = "";
+        setWatermarkNonce((n) => n + 1);
+        pengawas.catatManipulasiTampilan();
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      cekWatermark();
+    });
+    observer.observe(container, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "hidden"],
+    });
+    return () => observer.disconnect();
+  }, [
+    dataAwal.keamanan.watermarkLayar,
+    isTerkunci,
+    pengawas,
+    statusKoreksi,
+    sudahMasukRuang,
+  ]);
 
   // Debounce auto-save setiap 900ms saat mengetik isian/uraian.
   const debounceTimerRef = useRef<number | null>(null);
@@ -360,6 +575,14 @@ export function RuangUjianSiswa({
       });
       const isi = await res.json();
       if (!res.ok || !isi.idGambar) {
+        if (res.status === 423) {
+          setIsTerkunci(true);
+          return;
+        }
+        if (res.status === 409) {
+          setPerangkatBerbeda(true);
+          return;
+        }
         setGalat(String(isi?.message ?? "Gagal mengunggah foto jawaban."));
         return;
       }
@@ -368,6 +591,7 @@ export function RuangUjianSiswa({
       console.error("[web-public] gagal unggah foto cara hitung:", error);
       setGalat("Gagal mengunggah foto. Periksa koneksi Anda.");
     } finally {
+      pengawas.akhiriIzinKamera();
       setMengunggahFoto(false);
     }
   }
@@ -437,6 +661,218 @@ export function RuangUjianSiswa({
           >
             Lihat Riwayat
           </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (perangkatBerbeda) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-destructive/40 bg-card p-6 text-center sm:p-8">
+        <ShieldAlert className="mx-auto h-12 w-12 text-destructive" />
+        <h1 className="mt-4 text-xl font-bold text-foreground">
+          Akses Perangkat Berbeda
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          Ujian ini sedang aktif di perangkat lain. Jika perangkat Anda
+          sebelumnya bermasalah, minta pengawas melakukan Reset Perangkat.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground"
+          >
+            <RefreshCw className="h-4 w-4" />
+            <span>Coba Muat Ulang</span>
+          </button>
+          <Link
+            href="/siswa"
+            className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted"
+          >
+            Kembali ke Daftar Ujian
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (mengikatPerangkat) {
+    return (
+      <div className="mx-auto max-w-md rounded-2xl border border-border bg-card p-6 text-center sm:p-8">
+        <RefreshCw className="mx-auto h-10 w-10 animate-spin text-primary" />
+        <h1 className="mt-4 text-lg font-bold text-foreground">
+          Menyiapkan Ikatan Perangkat...
+        </h1>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Mohon tunggu sebentar, sedang mengonfirmasi perangkat ujian Anda.
+        </p>
+      </div>
+    );
+  }
+
+  if (pengawas.tabGanda) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-amber-500/40 bg-card p-6 text-center sm:p-8">
+        <ShieldAlert className="mx-auto h-12 w-12 text-amber-400" />
+        <h1 className="mt-4 text-xl font-bold text-foreground">
+          Ruang Ujian Sudah Aktif di Tab Lain
+        </h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Tutup tab ini dan lanjutkan mengerjakan di tab pertama agar jawaban
+          Anda tetap sinkron.
+        </p>
+        <div className="mt-6 flex justify-center">
+          <Link
+            href="/siswa"
+            className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted"
+          >
+            Kembali ke Daftar Ujian
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (isTerkunci) {
+    const labelAlasan =
+      alasanTerkunci && alasanTerkunci in LABEL_JENIS_PELANGGARAN
+        ? LABEL_JENIS_PELANGGARAN[alasanTerkunci as JenisPelanggaranUjian]
+        : "Batas pelanggaran tercapai";
+
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-destructive/40 bg-card p-6 text-center shadow-sm sm:p-8">
+        <Lock className="mx-auto h-12 w-12 text-destructive" />
+        <h1 className="mt-4 text-xl font-bold text-foreground">
+          Ruang Ujian Terkunci
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {dataAwal.namaPenilaian} · {dataAwal.namaMapel}
+        </p>
+
+        <div className="mt-5 space-y-2 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-left text-xs text-foreground">
+          <p>
+            <strong>Alasan:</strong> {labelAlasan}
+          </p>
+          <p>
+            <strong>Pelanggaran:</strong> {pelanggaranEfektif} dari{" "}
+            {dataAwal.keamanan.batasPelanggaran}
+          </p>
+          <p className="flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5 text-destructive" />
+            <span>
+              <strong>Sisa waktu ujian:</strong> {formatHitungMundur(sisaDetik)}{" "}
+              (waktu tetap berjalan)
+            </span>
+          </p>
+        </div>
+
+        <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
+          Hubungi pengawas atau guru untuk membuka kunci ujian Anda. Halaman ini
+          memeriksa status buka kunci secara otomatis setiap 5 detik.
+        </p>
+
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            disabled={mengecekKunci}
+            onClick={() => void cekStatusKunci()}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${mengecekKunci ? "animate-spin" : ""}`}
+            />
+            <span>
+              {mengecekKunci ? "Memeriksa..." : "Cek Status Buka Kunci"}
+            </span>
+          </button>
+          <Link
+            href="/siswa"
+            className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted"
+          >
+            Kembali ke Daftar
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!sudahMasukRuang) {
+    return (
+      <div className="mx-auto max-w-xl rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            <ShieldCheck className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-primary">
+              {dataAwal.namaMapel}
+            </p>
+            <h1 className="text-lg font-bold text-foreground">
+              {dataAwal.namaPenilaian}
+            </h1>
+          </div>
+        </div>
+
+        <div className="mt-5 space-y-2.5 rounded-xl border border-border bg-muted/40 p-4 text-xs text-foreground">
+          <p className="font-semibold">
+            Aturan Keamanan Ruang Ujian ({dataAwal.keamanan.batasPelanggaran}{" "}
+            kesempatan):
+          </p>
+          <ul className="list-disc space-y-1.5 pl-4 text-muted-foreground">
+            {dataAwal.keamanan.wajibFullscreen ? (
+              <li>
+                {pengawas.dukungFullscreen
+                  ? "Wajib menggunakan mode layar penuh (Fullscreen) selama ujian."
+                  : "Perangkat Anda tidak mendukung Fullscreen API standar — mode fokus ketat tetap aktif."}
+              </li>
+            ) : null}
+            <li>
+              Dilarang berpindah tab, membuka aplikasi lain, membagi layar
+              (split-screen), atau menarik panel notifikasi.
+            </li>
+            {dataAwal.keamanan.kunciPerangkat ? (
+              <li>
+                Sesi terkunci pada perangkat ini saja; login dari perangkat lain
+                akan ditolak.
+              </li>
+            ) : null}
+            {dataAwal.keamanan.blokirSalinTempel ? (
+              <li>
+                Salin-tempel, klik kanan, dan cetak halaman dinonaktifkan.
+              </li>
+            ) : null}
+            <li>
+              Sanksi bila mencapai {dataAwal.keamanan.batasPelanggaran}{" "}
+              pelanggaran berat:{" "}
+              <strong className="text-foreground">
+                {
+                  LABEL_AKSI_PELANGGARAN_UJIAN[
+                    dataAwal.keamanan.aksiPelanggaran
+                  ]
+                }
+              </strong>
+              .
+            </li>
+          </ul>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <span className="font-mono text-xs text-muted-foreground">
+            Sisa waktu: {formatHitungMundur(sisaDetik)}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void pengawas.masukLayarPenuh().then(() => {
+                setSudahMasukRuang(true);
+              });
+            }}
+            className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:opacity-95"
+          >
+            <Maximize2 className="h-4 w-4" />
+            <span>Masuk Layar Penuh &amp; Kerjakan Soal</span>
+          </button>
         </div>
       </div>
     );
@@ -548,130 +984,497 @@ export function RuangUjianSiswa({
     );
   }
 
+  const kodeJadwalRingkas = dataAwal.idJadwal.slice(-6).toUpperCase();
+  const teksWatermark = `${namaSiswa} • ${nis} • ${kodeJadwalRingkas}`;
+  const batasPelanggaran = dataAwal.keamanan.batasPelanggaran;
+
   return (
-    <div className="space-y-4 pb-20">
-      {/* Top Bar Sticky: Toggle Sidebar, Judul Ujian, Timer */}
-      <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card/95 p-3 shadow-sm backdrop-blur">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {/* Tombol Hide/Unhide Sidebar (Desktop) */}
-          <button
-            type="button"
-            onClick={() => setSidebarTerbuka((v) => !v)}
-            aria-expanded={sidebarTerbuka}
-            aria-label={
-              sidebarTerbuka
-                ? "Sembunyikan daftar soal"
-                : "Tampilkan daftar soal"
-            }
-            className="hidden min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-muted lg:inline-flex"
-          >
-            {sidebarTerbuka ? (
-              <PanelLeftClose className="h-4 w-4 text-primary" />
-            ) : (
+    <div
+      ref={kontainerSoalRef}
+      className={`ruang-ujian-aktif relative ${
+        dataAwal.keamanan.blokirSalinTempel ? "select-none" : ""
+      }`}
+    >
+      <div className="ruang-ujian-cetak-blokir">
+        Dokumen soal ujian tidak dapat dicetak atau disimpan sebagai PDF.
+      </div>
+
+      {dataAwal.keamanan.watermarkLayar ? (
+        <div
+          key={watermarkNonce}
+          ref={watermarkRef}
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-30 select-none overflow-hidden opacity-[0.07]"
+        >
+          <div className="grid h-full w-full -rotate-24 scale-125 grid-cols-3 gap-12 p-8">
+            {[
+              "wm-01",
+              "wm-02",
+              "wm-03",
+              "wm-04",
+              "wm-05",
+              "wm-06",
+              "wm-07",
+              "wm-08",
+              "wm-09",
+              "wm-10",
+              "wm-11",
+              "wm-12",
+            ].map((wmId) => (
+              <div
+                key={wmId}
+                className="flex items-center justify-center whitespace-nowrap text-xs font-bold tracking-wider text-foreground"
+              >
+                {teksWatermark}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      <div className="ruang-ujian-konten space-y-4 pb-20">
+        {/* Top Bar Sticky: Toggle Sidebar, Judul Ujian, Indikator Keamanan, Timer */}
+        <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card/95 p-3 shadow-sm backdrop-blur">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {/* Tombol Hide/Unhide Sidebar (Desktop) */}
+            <button
+              type="button"
+              onClick={() => setSidebarTerbuka((v) => !v)}
+              aria-expanded={sidebarTerbuka}
+              aria-label={
+                sidebarTerbuka
+                  ? "Sembunyikan daftar soal"
+                  : "Tampilkan daftar soal"
+              }
+              className="hidden min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-muted lg:inline-flex"
+            >
+              {sidebarTerbuka ? (
+                <PanelLeftClose className="h-4 w-4 text-primary" />
+              ) : (
+                <PanelLeftOpen className="h-4 w-4 text-primary" />
+              )}
+              <span>
+                {sidebarTerbuka ? "Sembunyikan" : "Daftar Soal"} (
+                {butirAktif.nomorTampil}/{dataAwal.butir.length})
+              </span>
+            </button>
+
+            {/* Tombol Drawer Kiri (Mobile) */}
+            <button
+              type="button"
+              onClick={() => setSheetBuka(true)}
+              aria-label="Buka daftar soal"
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-muted lg:hidden"
+            >
               <PanelLeftOpen className="h-4 w-4 text-primary" />
-            )}
-            <span>
-              {sidebarTerbuka ? "Sembunyikan" : "Daftar Soal"} (
-              {butirAktif.nomorTampil}/{dataAwal.butir.length})
-            </span>
-          </button>
+              <span>
+                {butirAktif.nomorTampil}/{dataAwal.butir.length}
+              </span>
+            </button>
 
-          {/* Tombol Drawer Kiri (Mobile) */}
-          <button
-            type="button"
-            onClick={() => setSheetBuka(true)}
-            aria-label="Buka daftar soal"
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-muted lg:hidden"
-          >
-            <PanelLeftOpen className="h-4 w-4 text-primary" />
-            <span>
-              {butirAktif.nomorTampil}/{dataAwal.butir.length}
-            </span>
-          </button>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-primary">
+                {dataAwal.namaMapel}
+              </p>
+              <p className="truncate text-sm font-bold text-foreground">
+                {dataAwal.namaPenilaian}
+              </p>
+            </div>
+          </div>
 
-          <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-primary">
-              {dataAwal.namaMapel}
-            </p>
-            <p className="truncate text-sm font-bold text-foreground">
-              {dataAwal.namaPenilaian}
-            </p>
+          <div className="flex items-center gap-2">
+            {dataAwal.keamanan.modeKeamanan === "ketat" ? (
+              <span
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold ${
+                  pelanggaranEfektif === 0
+                    ? "bg-primary/15 text-primary"
+                    : "bg-amber-500/15 text-amber-400"
+                }`}
+              >
+                {pelanggaranEfektif === 0 ? (
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                ) : (
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {pelanggaranEfektif === 0 ? "Aman" : "Peringatan"} (
+                  {pelanggaranEfektif}/{batasPelanggaran})
+                </span>
+              </span>
+            ) : null}
+
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-sm font-bold ${
+                sisaDetik <= 300
+                  ? "bg-destructive/15 text-destructive"
+                  : "bg-muted text-foreground"
+              }`}
+            >
+              <Clock className="h-4 w-4" />
+              <span>{formatHitungMundur(sisaDetik)}</span>
+            </span>
+
+            {!sidebarTerbuka ? (
+              <button
+                type="button"
+                disabled={modeBacaSaja}
+                onClick={() => {
+                  void kirimAntrean();
+                  setDialogKumpulBuka(true);
+                }}
+                className="hidden min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50 lg:inline-flex"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Kumpulkan</span>
+              </button>
+            ) : null}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-sm font-bold ${
-              sisaDetik <= 300
-                ? "bg-destructive/15 text-destructive"
-                : "bg-muted text-foreground"
-            }`}
-          >
-            <Clock className="h-4 w-4" />
-            <span>{formatHitungMundur(sisaDetik)}</span>
+        {/* Indikator Status Simpan */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5">
+            {statusSimpan === "tersimpan" ? (
+              <span className="inline-flex items-center gap-1 text-primary">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Tersimpan</span>
+              </span>
+            ) : statusSimpan === "menyimpan" ? (
+              <span className="text-muted-foreground">Menyimpan...</span>
+            ) : (
+              <span className="inline-flex items-center gap-1 font-medium text-amber-400">
+                <WifiOff className="h-3.5 w-3.5" />
+                <span>Koneksi terputus — jawaban diamankan di perangkat</span>
+              </span>
+            )}
+          </div>
+          <span className="text-muted-foreground">
+            Terjawab {ringkasanTerjawab.terjawab} dari {dataAwal.butir.length}{" "}
+            soal
           </span>
+        </div>
 
-          {!sidebarTerbuka ? (
-            <button
-              type="button"
-              disabled={modeBacaSaja}
-              onClick={() => {
-                void kirimAntrean();
-                setDialogKumpulBuka(true);
-              }}
-              className="hidden min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50 lg:inline-flex"
-            >
-              <Send className="h-3.5 w-3.5" />
-              <span>Kumpulkan</span>
-            </button>
+        {modeBacaSaja ? (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground">
+            Layanan pengerjaan ujian sementara dalam mode lihat saja. Perubahan
+            jawaban dan pengumpulan dinonaktifkan.
+          </div>
+        ) : null}
+
+        {pengawas.toastKeamanan ? (
+          <output className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 p-3 text-xs font-medium text-foreground">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>{pengawas.toastKeamanan}</span>
+          </output>
+        ) : null}
+
+        {galat ? (
+          <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{galat}</span>
+          </div>
+        ) : null}
+
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          {/* Sidebar Navigasi Nomor 1 Kolom di Sebelah Kiri (Desktop) */}
+          {sidebarTerbuka ? (
+            <aside className="hidden overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100vh-6rem)] lg:w-64 lg:shrink-0 lg:flex-col">
+              <div className="space-y-2.5 border-b border-border p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-foreground">
+                    Daftar Soal
+                  </h2>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {ringkasanTerjawab.terjawab}/{dataAwal.butir.length}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-300"
+                    style={{ width: `${persenTerjawab}%` }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-primary" />
+                    <span>Terjawab</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-amber-400" />
+                    <span>Ragu</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-muted-foreground/40" />
+                    <span>Belum</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-2.5">
+                {renderDaftarNomor()}
+              </div>
+
+              <div className="border-t border-border p-3">
+                <button
+                  type="button"
+                  disabled={modeBacaSaja}
+                  onClick={() => {
+                    void kirimAntrean();
+                    setDialogKumpulBuka(true);
+                  }}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>Kumpulkan Ujian</span>
+                </button>
+              </div>
+            </aside>
           ) : null}
-        </div>
-      </div>
 
-      {/* Indikator Status Simpan */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-1.5">
-          {statusSimpan === "tersimpan" ? (
-            <span className="inline-flex items-center gap-1 text-primary">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Tersimpan</span>
-            </span>
-          ) : statusSimpan === "menyimpan" ? (
-            <span className="text-muted-foreground">Menyimpan...</span>
-          ) : (
-            <span className="inline-flex items-center gap-1 font-medium text-amber-400">
-              <WifiOff className="h-3.5 w-3.5" />
-              <span>Koneksi terputus — jawaban diamankan di perangkat</span>
-            </span>
-          )}
-        </div>
-        <span className="text-muted-foreground">
-          Terjawab {ringkasanTerjawab.terjawab} dari {dataAwal.butir.length}{" "}
-          soal
-        </span>
-      </div>
+          {/* Panel Soal Aktif */}
+          <section className="min-w-0 flex-1 space-y-5 rounded-2xl border border-border bg-card p-4 sm:p-6 lg:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+              <span className="text-sm font-bold text-foreground">
+                Soal Nomor {butirAktif.nomorTampil}
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleRagu(butirAktif.idButir)}
+                className={`inline-flex min-h-12 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                  sedangRagu
+                    ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Flag className="h-3.5 w-3.5" />
+                <span>{sedangRagu ? "Ditandai Ragu" : "Tandai Ragu"}</span>
+              </button>
+            </div>
 
-      {modeBacaSaja ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground">
-          Layanan pengerjaan ujian sementara dalam mode lihat saja. Perubahan
-          jawaban dan pengumpulan dinonaktifkan.
-        </div>
-      ) : null}
+            <TeksSoal teks={butirAktif.pertanyaanTeks} className="text-base" />
 
-      {galat ? (
-        <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{galat}</span>
-        </div>
-      ) : null}
+            {butirAktif.idGambarSoal ? (
+              <div className="overflow-hidden rounded-xl border border-border bg-background p-2">
+                {/* biome-ignore lint/performance/noImgElement: gambar soal dari endpoint terautentikasi */}
+                <img
+                  src={`/api/ujian/gambar/${butirAktif.idGambarSoal}`}
+                  alt={`Gambar soal nomor ${butirAktif.nomorTampil}`}
+                  className="max-h-72 w-full rounded-lg object-contain"
+                />
+              </div>
+            ) : null}
 
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        {/* Sidebar Navigasi Nomor 1 Kolom di Sebelah Kiri (Desktop) */}
-        {sidebarTerbuka ? (
-          <aside className="hidden overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100vh-6rem)] lg:w-64 lg:shrink-0 lg:flex-col">
-            <div className="space-y-2.5 border-b border-border p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-foreground">
+            <div className="space-y-2.5 pt-2">
+              {butirAktif.tipe === "pg" && butirAktif.opsi
+                ? butirAktif.opsi.map((opsi) => {
+                    const terpilih = jawabanAktif?.pilihanPg === opsi.nilai;
+                    return (
+                      <button
+                        key={opsi.nilai}
+                        type="button"
+                        onClick={() =>
+                          perbaruiJawaban(
+                            butirAktif.idButir,
+                            { pilihanPg: opsi.nilai },
+                            true,
+                          )
+                        }
+                        className={`flex min-h-14 w-full items-start gap-3 rounded-xl border px-4 py-3 text-left transition ${
+                          terpilih
+                            ? "border-primary bg-primary/10 text-foreground"
+                            : "border-border bg-background text-foreground hover:bg-muted/50"
+                        }`}
+                      >
+                        <span
+                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                            terpilih
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-muted text-foreground"
+                          }`}
+                        >
+                          {opsi.labelTampil}
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-2">
+                          {opsi.teks ? (
+                            <TeksSoal teks={opsi.teks} className="text-base" />
+                          ) : null}
+                          {opsi.idGambar ? (
+                            // biome-ignore lint/performance/noImgElement: gambar opsi PG dari endpoint terautentikasi
+                            <img
+                              src={`/api/ujian/gambar/${opsi.idGambar}`}
+                              alt={`Gambar pilihan ${opsi.labelTampil}`}
+                              className="max-h-36 rounded-lg object-contain"
+                            />
+                          ) : null}
+                        </div>
+                      </button>
+                    );
+                  })
+                : null}
+
+              {butirAktif.tipe === "isian_angka" ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    id={`${id}-angka-${butirAktif.idButir}`}
+                    type="text"
+                    inputMode="decimal"
+                    aria-label={`Jawaban angka soal ${butirAktif.nomorTampil}`}
+                    value={jawabanAktif?.jawabanTeks ?? ""}
+                    onChange={(e) =>
+                      perbaruiJawaban(butirAktif.idButir, {
+                        jawabanTeks: e.target.value,
+                      })
+                    }
+                    placeholder="Ketik angka, misal 12,5 atau 3/4"
+                    className="h-12 flex-1 rounded-xl border border-border bg-background px-4 text-base text-foreground"
+                  />
+                  {butirAktif.satuan ? (
+                    <span className="flex h-12 items-center rounded-xl border border-border bg-muted px-4 text-base font-semibold text-foreground">
+                      {butirAktif.satuan}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {butirAktif.tipe === "isian_singkat" ? (
+                <input
+                  id={`${id}-singkat-${butirAktif.idButir}`}
+                  type="text"
+                  aria-label={`Jawaban singkat soal ${butirAktif.nomorTampil}`}
+                  value={jawabanAktif?.jawabanTeks ?? ""}
+                  onChange={(e) =>
+                    perbaruiJawaban(butirAktif.idButir, {
+                      jawabanTeks: e.target.value,
+                    })
+                  }
+                  placeholder="Ketik jawaban singkat Anda..."
+                  className="h-12 w-full rounded-xl border border-border bg-background px-4 text-base text-foreground"
+                />
+              ) : null}
+
+              {butirAktif.tipe === "uraian" ? (
+                <div className="space-y-3">
+                  <textarea
+                    id={`${id}-uraian-${butirAktif.idButir}`}
+                    rows={5}
+                    aria-label={`Jawaban uraian soal ${butirAktif.nomorTampil}`}
+                    value={jawabanAktif?.jawabanTeks ?? ""}
+                    onChange={(e) =>
+                      perbaruiJawaban(butirAktif.idButir, {
+                        jawabanTeks: e.target.value,
+                      })
+                    }
+                    placeholder="Tulis langkah dan jawaban lengkap Anda di sini..."
+                    className="w-full rounded-xl border border-border bg-background p-4 text-base text-foreground"
+                  />
+
+                  {butirAktif.izinkanFotoJawaban ? (
+                    <div className="space-y-2 rounded-xl border border-dashed border-border bg-muted/30 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          Opsional: Lampirkan 1 foto kertas coretan/cara hitung
+                        </span>
+                        <label
+                          htmlFor={`${id}-foto-${butirAktif.idButir}`}
+                          className={`inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted ${
+                            mengunggahFoto
+                              ? "pointer-events-none opacity-50"
+                              : ""
+                          }`}
+                        >
+                          <Camera className="h-4 w-4 text-primary" />
+                          <span>
+                            {mengunggahFoto
+                              ? "Mengompres & Mengunggah..."
+                              : jawabanAktif?.idGambarJawaban
+                                ? "Ganti Foto Cara Hitung"
+                                : "Unggah Foto Cara Hitung"}
+                          </span>
+                        </label>
+                        <input
+                          id={`${id}-foto-${butirAktif.idButir}`}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          capture="environment"
+                          className="sr-only"
+                          disabled={mengunggahFoto}
+                          onClick={() => {
+                            const boleh = pengawas.mulaiIzinKamera(
+                              butirAktif.idButir,
+                            );
+                            if (!boleh) {
+                              setGalat(
+                                "Batas izin kamera untuk soal ini sudah tercapai (maksimal 3 kali).",
+                              );
+                            }
+                          }}
+                          onChange={(e) =>
+                            void handleUnggahFotoJawaban(butirAktif.idButir, e)
+                          }
+                        />
+                      </div>
+                      {jawabanAktif?.idGambarJawaban ? (
+                        // biome-ignore lint/performance/noImgElement: foto jawaban siswa yang baru diunggah
+                        <img
+                          src={`/api/ujian/gambar/${jawabanAktif.idGambarJawaban}`}
+                          alt="Foto cara hitung Anda"
+                          className="max-h-44 rounded-lg border border-border object-contain"
+                        />
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Navigasi Sebelumnya / Berikutnya / Kumpulkan */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                disabled={indeksAktif === 0}
+                onClick={() => pindahNomor(indeksAktif - 1)}
+                className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Sebelumnya</span>
+              </button>
+
+              {indeksAktif < dataAwal.butir.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => pindahNomor(indeksAktif + 1)}
+                  className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-95"
+                >
+                  <span>Selanjutnya</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={modeBacaSaja}
+                  onClick={() => {
+                    void kirimAntrean();
+                    setDialogKumpulBuka(true);
+                  }}
+                  className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>Kumpulkan Ujian</span>
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Drawer Kiri Navigasi Nomor 1 Kolom (Mobile) */}
+        <Sheet open={sheetBuka} onOpenChange={setSheetBuka}>
+          <SheetContent
+            side="left"
+            className="flex w-[280px] max-w-[85vw] flex-col p-0"
+          >
+            <div className="space-y-2.5 border-b border-border p-4">
+              <div className="flex items-center justify-between gap-2 pr-6">
+                <h2 className="text-base font-bold text-foreground">
                   Daftar Soal
                 </h2>
                 <span className="text-xs font-semibold text-muted-foreground">
@@ -684,348 +1487,110 @@ export function RuangUjianSiswa({
                   style={{ width: `${persenTerjawab}%` }}
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-full bg-primary" />
-                  <span>Terjawab</span>
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-full bg-amber-400" />
-                  <span>Ragu</span>
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-full bg-muted-foreground/40" />
-                  <span>Belum</span>
-                </span>
-              </div>
             </div>
-
-            <div className="flex-1 overflow-y-auto p-2.5">
+            <div className="flex-1 overflow-y-auto p-3">
               {renderDaftarNomor()}
             </div>
-
             <div className="border-t border-border p-3">
               <button
                 type="button"
                 disabled={modeBacaSaja}
                 onClick={() => {
+                  setSheetBuka(false);
                   void kirimAntrean();
                   setDialogKumpulBuka(true);
                 }}
-                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50"
-              >
-                <Send className="h-3.5 w-3.5" />
-                <span>Kumpulkan Ujian</span>
-              </button>
-            </div>
-          </aside>
-        ) : null}
-
-        {/* Panel Soal Aktif */}
-        <section className="min-w-0 flex-1 space-y-5 rounded-2xl border border-border bg-card p-4 sm:p-6 lg:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-            <span className="text-sm font-bold text-foreground">
-              Soal Nomor {butirAktif.nomorTampil}
-            </span>
-            <button
-              type="button"
-              onClick={() => toggleRagu(butirAktif.idButir)}
-              className={`inline-flex min-h-12 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                sedangRagu
-                  ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
-                  : "border-border bg-background text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Flag className="h-3.5 w-3.5" />
-              <span>{sedangRagu ? "Ditandai Ragu" : "Tandai Ragu"}</span>
-            </button>
-          </div>
-
-          <TeksSoal teks={butirAktif.pertanyaanTeks} className="text-base" />
-
-          {butirAktif.idGambarSoal ? (
-            <div className="overflow-hidden rounded-xl border border-border bg-background p-2">
-              {/* biome-ignore lint/performance/noImgElement: gambar soal dari endpoint terautentikasi */}
-              <img
-                src={`/api/ujian/gambar/${butirAktif.idGambarSoal}`}
-                alt={`Gambar soal nomor ${butirAktif.nomorTampil}`}
-                className="max-h-72 w-full rounded-lg object-contain"
-              />
-            </div>
-          ) : null}
-
-          <div className="space-y-2.5 pt-2">
-            {butirAktif.tipe === "pg" && butirAktif.opsi
-              ? butirAktif.opsi.map((opsi) => {
-                  const terpilih = jawabanAktif?.pilihanPg === opsi.nilai;
-                  return (
-                    <button
-                      key={opsi.nilai}
-                      type="button"
-                      onClick={() =>
-                        perbaruiJawaban(
-                          butirAktif.idButir,
-                          { pilihanPg: opsi.nilai },
-                          true,
-                        )
-                      }
-                      className={`flex min-h-14 w-full items-start gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                        terpilih
-                          ? "border-primary bg-primary/10 text-foreground"
-                          : "border-border bg-background text-foreground hover:bg-muted/50"
-                      }`}
-                    >
-                      <span
-                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                          terpilih
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted text-foreground"
-                        }`}
-                      >
-                        {opsi.labelTampil}
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-2">
-                        {opsi.teks ? (
-                          <TeksSoal teks={opsi.teks} className="text-base" />
-                        ) : null}
-                        {opsi.idGambar ? (
-                          // biome-ignore lint/performance/noImgElement: gambar opsi PG dari endpoint terautentikasi
-                          <img
-                            src={`/api/ujian/gambar/${opsi.idGambar}`}
-                            alt={`Gambar pilihan ${opsi.labelTampil}`}
-                            className="max-h-36 rounded-lg object-contain"
-                          />
-                        ) : null}
-                      </div>
-                    </button>
-                  );
-                })
-              : null}
-
-            {butirAktif.tipe === "isian_angka" ? (
-              <div className="flex items-center gap-2">
-                <input
-                  id={`${id}-angka-${butirAktif.idButir}`}
-                  type="text"
-                  inputMode="decimal"
-                  aria-label={`Jawaban angka soal ${butirAktif.nomorTampil}`}
-                  value={jawabanAktif?.jawabanTeks ?? ""}
-                  onChange={(e) =>
-                    perbaruiJawaban(butirAktif.idButir, {
-                      jawabanTeks: e.target.value,
-                    })
-                  }
-                  placeholder="Ketik angka, misal 12,5 atau 3/4"
-                  className="h-12 flex-1 rounded-xl border border-border bg-background px-4 text-base text-foreground"
-                />
-                {butirAktif.satuan ? (
-                  <span className="flex h-12 items-center rounded-xl border border-border bg-muted px-4 text-base font-semibold text-foreground">
-                    {butirAktif.satuan}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-
-            {butirAktif.tipe === "isian_singkat" ? (
-              <input
-                id={`${id}-singkat-${butirAktif.idButir}`}
-                type="text"
-                aria-label={`Jawaban singkat soal ${butirAktif.nomorTampil}`}
-                value={jawabanAktif?.jawabanTeks ?? ""}
-                onChange={(e) =>
-                  perbaruiJawaban(butirAktif.idButir, {
-                    jawabanTeks: e.target.value,
-                  })
-                }
-                placeholder="Ketik jawaban singkat Anda..."
-                className="h-12 w-full rounded-xl border border-border bg-background px-4 text-base text-foreground"
-              />
-            ) : null}
-
-            {butirAktif.tipe === "uraian" ? (
-              <div className="space-y-3">
-                <textarea
-                  id={`${id}-uraian-${butirAktif.idButir}`}
-                  rows={5}
-                  aria-label={`Jawaban uraian soal ${butirAktif.nomorTampil}`}
-                  value={jawabanAktif?.jawabanTeks ?? ""}
-                  onChange={(e) =>
-                    perbaruiJawaban(butirAktif.idButir, {
-                      jawabanTeks: e.target.value,
-                    })
-                  }
-                  placeholder="Tulis langkah dan jawaban lengkap Anda di sini..."
-                  className="w-full rounded-xl border border-border bg-background p-4 text-base text-foreground"
-                />
-
-                {butirAktif.izinkanFotoJawaban ? (
-                  <div className="space-y-2 rounded-xl border border-dashed border-border bg-muted/30 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-muted-foreground">
-                        Opsional: Lampirkan 1 foto kertas coretan/cara hitung
-                      </span>
-                      <label
-                        htmlFor={`${id}-foto-${butirAktif.idButir}`}
-                        className={`inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted ${
-                          mengunggahFoto ? "pointer-events-none opacity-50" : ""
-                        }`}
-                      >
-                        <Camera className="h-4 w-4 text-primary" />
-                        <span>
-                          {mengunggahFoto
-                            ? "Mengompres & Mengunggah..."
-                            : jawabanAktif?.idGambarJawaban
-                              ? "Ganti Foto Cara Hitung"
-                              : "Unggah Foto Cara Hitung"}
-                        </span>
-                      </label>
-                      <input
-                        id={`${id}-foto-${butirAktif.idButir}`}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        capture="environment"
-                        className="sr-only"
-                        disabled={mengunggahFoto}
-                        onChange={(e) =>
-                          void handleUnggahFotoJawaban(butirAktif.idButir, e)
-                        }
-                      />
-                    </div>
-                    {jawabanAktif?.idGambarJawaban ? (
-                      // biome-ignore lint/performance/noImgElement: foto jawaban siswa yang baru diunggah
-                      <img
-                        src={`/api/ujian/gambar/${jawabanAktif.idGambarJawaban}`}
-                        alt="Foto cara hitung Anda"
-                        className="max-h-44 rounded-lg border border-border object-contain"
-                      />
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          {/* Navigasi Sebelumnya / Berikutnya / Kumpulkan */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-            <button
-              type="button"
-              disabled={indeksAktif === 0}
-              onClick={() => pindahNomor(indeksAktif - 1)}
-              className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>Sebelumnya</span>
-            </button>
-
-            {indeksAktif < dataAwal.butir.length - 1 ? (
-              <button
-                type="button"
-                onClick={() => pindahNomor(indeksAktif + 1)}
-                className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-95"
-              >
-                <span>Selanjutnya</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={modeBacaSaja}
-                onClick={() => {
-                  void kirimAntrean();
-                  setDialogKumpulBuka(true);
-                }}
-                className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
               >
                 <Send className="h-4 w-4" />
                 <span>Kumpulkan Ujian</span>
               </button>
-            )}
-          </div>
-        </section>
+            </div>
+          </SheetContent>
+        </Sheet>
+
+        {/* Dialog Konfirmasi Kumpulkan */}
+        <Dialog open={dialogKumpulBuka} onOpenChange={setDialogKumpulBuka}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Kumpulkan Ujian Sekarang?</DialogTitle>
+              <DialogDescription>
+                Setelah dikumpulkan, jawaban tidak dapat diubah lagi.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-muted/40 p-3 text-xs text-foreground">
+              <p>
+                Terjawab: <strong>{ringkasanTerjawab.terjawab}</strong> soal
+              </p>
+              <p>
+                Belum dijawab: <strong>{ringkasanTerjawab.belum}</strong> soal
+              </p>
+              <p>
+                Ditandai ragu: <strong>{ringkasanTerjawab.ragu}</strong> soal
+              </p>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDialogKumpulBuka(false)}
+                className="min-h-11 rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+              >
+                Kembali Periksa
+              </button>
+              <button
+                type="button"
+                disabled={mengumpulkan}
+                onClick={() => void jalankanKumpul()}
+                className="min-h-11 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
+              >
+                {mengumpulkan ? "Mengumpulkan..." : "Ya, Kumpulkan"}
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
 
-      {/* Drawer Kiri Navigasi Nomor 1 Kolom (Mobile) */}
-      <Sheet open={sheetBuka} onOpenChange={setSheetBuka}>
-        <SheetContent
-          side="left"
-          className="flex w-[280px] max-w-[85vw] flex-col p-0"
+      {pengawas.tiraiPelanggaran ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={`${id}-tirai-judul`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/95 p-4 backdrop-blur-md"
         >
-          <div className="space-y-2.5 border-b border-border p-4">
-            <div className="flex items-center justify-between gap-2 pr-6">
-              <h2 className="text-base font-bold text-foreground">
-                Daftar Soal
-              </h2>
-              <span className="text-xs font-semibold text-muted-foreground">
-                {ringkasanTerjawab.terjawab}/{dataAwal.butir.length}
-              </span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-primary transition-all duration-300"
-                style={{ width: `${persenTerjawab}%` }}
-              />
-            </div>
-          </div>
-          <div className="flex-1 overflow-y-auto p-3">
-            {renderDaftarNomor()}
-          </div>
-          <div className="border-t border-border p-3">
+          <div className="w-full max-w-md rounded-2xl border border-destructive/40 bg-card p-6 text-center shadow-lg">
+            <ShieldAlert className="mx-auto h-12 w-12 text-destructive" />
+            <h2
+              id={`${id}-tirai-judul`}
+              className="mt-4 text-lg font-bold text-foreground"
+            >
+              Peringatan Pengawasan Ujian
+            </h2>
+            <p className="mt-2 text-sm font-medium text-destructive">
+              {pengawas.tiraiPelanggaran.pesan}
+            </p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Pelanggaran {pengawas.tiraiPelanggaran.pelanggaranEfektif} dari{" "}
+              {pengawas.tiraiPelanggaran.batasPelanggaran}. Tetap berada di
+              layar penuh agar ujian tidak terkunci.
+            </p>
+            {pengawas.splitScreenAktif ? (
+              <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground">
+                Kembalikan ukuran jendela atau matikan mode layar terbagi
+                (split-screen) terlebih dahulu untuk melanjutkan.
+              </p>
+            ) : null}
             <button
               type="button"
-              disabled={modeBacaSaja}
-              onClick={() => {
-                setSheetBuka(false);
-                void kirimAntrean();
-                setDialogKumpulBuka(true);
-              }}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+              disabled={pengawas.splitScreenAktif}
+              onClick={() => void pengawas.tutupTirai()}
+              className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
             >
-              <Send className="h-4 w-4" />
-              <span>Kumpulkan Ujian</span>
+              <Maximize2 className="h-4 w-4" />
+              <span>Kembali ke Layar Penuh &amp; Lanjutkan</span>
             </button>
           </div>
-        </SheetContent>
-      </Sheet>
-
-      {/* Dialog Konfirmasi Kumpulkan */}
-      <Dialog open={dialogKumpulBuka} onOpenChange={setDialogKumpulBuka}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Kumpulkan Ujian Sekarang?</DialogTitle>
-            <DialogDescription>
-              Setelah dikumpulkan, jawaban tidak dapat diubah lagi.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-muted/40 p-3 text-xs text-foreground">
-            <p>
-              Terjawab: <strong>{ringkasanTerjawab.terjawab}</strong> soal
-            </p>
-            <p>
-              Belum dijawab: <strong>{ringkasanTerjawab.belum}</strong> soal
-            </p>
-            <p>
-              Ditandai ragu: <strong>{ringkasanTerjawab.ragu}</strong> soal
-            </p>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setDialogKumpulBuka(false)}
-              className="min-h-11 rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
-            >
-              Kembali Periksa
-            </button>
-            <button
-              type="button"
-              disabled={mengumpulkan}
-              onClick={() => void jalankanKumpul()}
-              className="min-h-11 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
-            >
-              {mengumpulkan ? "Mengumpulkan..." : "Ya, Kumpulkan"}
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        </div>
+      ) : null}
     </div>
   );
 }

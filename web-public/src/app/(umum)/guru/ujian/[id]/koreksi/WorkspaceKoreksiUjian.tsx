@@ -34,8 +34,9 @@ import {
   LABEL_TIPE_BUTIR,
 } from "@/lib/validations/ujian-bank-soal";
 import { formatWaktuWib } from "@/lib/validations/ujian-pelaksanaan";
+import { TabPengawasanUjian } from "./TabPengawasanUjian";
 
-type TabKoreksi = "per_soal" | "per_siswa" | "ralat_kunci";
+type TabKoreksi = "pengawasan" | "per_soal" | "per_siswa" | "ralat_kunci";
 
 export function WorkspaceKoreksiUjian({
   dataAwal,
@@ -48,7 +49,12 @@ export function WorkspaceKoreksiUjian({
   const isSubmittingRef = useRef(false);
 
   const [data, setData] = useState<WorkspaceKoreksiData>(dataAwal);
-  const [tab, setTab] = useState<TabKoreksi>("per_soal");
+  const [tab, setTab] = useState<TabKoreksi>(() =>
+    dataAwal.jadwal.status === "Terbit" &&
+    dataAwal.jadwal.jumlahPesertaMulai > 0
+      ? "pengawasan"
+      : "per_soal",
+  );
 
   const butirUraianPertama = useMemo(
     () =>
@@ -483,6 +489,12 @@ export function WorkspaceKoreksiUjian({
       <div className="flex flex-wrap gap-2 border-b border-border pb-3">
         {(
           [
+            [
+              "pengawasan",
+              data.jadwal.jumlahTerkunci > 0
+                ? `Pengawasan (${data.jadwal.jumlahTerkunci} Terkunci)`
+                : "Pengawasan",
+            ],
             ["per_soal", "Koreksi per Soal"],
             ["per_siswa", "Koreksi per Siswa"],
             ["ralat_kunci", "Ralat Kunci & Bonus Soal"],
@@ -502,6 +514,14 @@ export function WorkspaceKoreksiUjian({
           </button>
         ))}
       </div>
+
+      {tab === "pengawasan" ? (
+        <TabPengawasanUjian
+          idJadwal={data.jadwal.idJadwal}
+          modeBacaSaja={modeBacaSaja}
+          onPerubahan={muatUlang}
+        />
+      ) : null}
 
       {tab === "per_soal" ? (
         <div className="space-y-4">

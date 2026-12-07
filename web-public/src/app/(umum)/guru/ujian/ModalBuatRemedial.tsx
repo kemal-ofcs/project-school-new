@@ -14,11 +14,14 @@ import {
   hariIniWibIso,
   KEBIJAKAN_REMEDIAL,
   type KebijakanRemedial,
+  type KonfigurasiKeamananUjian,
   LABEL_KEBIJAKAN_REMEDIAL,
   LABEL_MODE_HASIL_UJIAN,
   MODE_HASIL_UJIAN,
   type ModeHasilUjian,
+  PRESET_KEAMANAN_BAWAAN_FORM,
 } from "@/lib/validations/ujian-pelaksanaan";
+import { BagianKeamananJadwal } from "./BagianKeamananJadwal";
 
 export function ModalBuatRemedial({
   jadwalInduk,
@@ -57,6 +60,19 @@ export function ModalBuatRemedial({
   const [pakaiToken, setPakaiToken] = useState(false);
   const [modeHasil, setModeHasil] = useState<ModeHasilUjian>("skor_saja");
   const [terbitkanLangsung, setTerbitkanLangsung] = useState(true);
+  const [keamanan, setKeamanan] = useState<KonfigurasiKeamananUjian>(() =>
+    jadwalInduk
+      ? {
+          modeKeamanan: jadwalInduk.modeKeamanan,
+          batasPelanggaran: jadwalInduk.batasPelanggaran,
+          aksiPelanggaran: jadwalInduk.aksiPelanggaran,
+          wajibFullscreen: jadwalInduk.wajibFullscreen,
+          kunciPerangkat: jadwalInduk.kunciPerangkat,
+          blokirSalinTempel: jadwalInduk.blokirSalinTempel,
+          watermarkLayar: jadwalInduk.watermarkLayar,
+        }
+      : { ...PRESET_KEAMANAN_BAWAAN_FORM },
+  );
   const [menyimpan, setMenyimpan] = useState(false);
   const [galat, setGalat] = useState<string | null>(null);
 
@@ -112,6 +128,7 @@ export function ModalBuatRemedial({
           pakaiToken,
           modeHasil,
           terbitkanLangsung,
+          ...keamanan,
         }),
       });
       const isi = await res.json();
@@ -312,6 +329,12 @@ export function ModalBuatRemedial({
               <span>Terbitkan langsung</span>
             </label>
           </div>
+
+          <BagianKeamananJadwal
+            nilai={keamanan}
+            onChange={setKeamanan}
+            idPrefix={`${id}-remedial`}
+          />
 
           {galat ? (
             <p className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">

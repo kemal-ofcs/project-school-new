@@ -52,6 +52,216 @@ export const LABEL_KEBIJAKAN_REMEDIAL: Record<KebijakanRemedial, string> = {
   nilai_terakhir: "Nilai Terakhir (timpa dengan skor remedial)",
 };
 
+export const MODE_KEAMANAN_UJIAN = ["standar", "ketat"] as const;
+export type ModeKeamananUjian = (typeof MODE_KEAMANAN_UJIAN)[number];
+
+export const LABEL_MODE_KEAMANAN_UJIAN: Record<ModeKeamananUjian, string> = {
+  standar: "Standar (Latihan / PR)",
+  ketat: "Ketat (Ujian Terawasi)",
+};
+
+export const AKSI_PELANGGARAN_UJIAN = [
+  "peringatan",
+  "kunci_pengawas",
+  "auto_kumpul",
+] as const;
+export type AksiPelanggaranUjian = (typeof AKSI_PELANGGARAN_UJIAN)[number];
+
+export const LABEL_AKSI_PELANGGARAN_UJIAN: Record<
+  AksiPelanggaranUjian,
+  string
+> = {
+  peringatan: "Peringatan saja",
+  kunci_pengawas: "Kunci layar (tunggu buka kunci pengawas)",
+  auto_kumpul: "Kumpulkan ujian otomatis",
+};
+
+export const BATAS_PELANGGARAN_MIN = 1;
+export const BATAS_PELANGGARAN_MAKS = 20;
+
+export const JENIS_PELANGGARAN_BERAT = [
+  "pindah_tab",
+  "hilang_fokus",
+  "keluar_fullscreen",
+  "split_screen",
+  "akses_perangkat_lain",
+] as const;
+
+export const JENIS_PELANGGARAN_RINGAN = [
+  "salin_tempel",
+  "shortcut_terlarang",
+  "multi_monitor",
+  "multi_tab_browser",
+  "manipulasi_tampilan",
+] as const;
+
+export const JENIS_PELANGGARAN_UJIAN = [
+  ...JENIS_PELANGGARAN_BERAT,
+  ...JENIS_PELANGGARAN_RINGAN,
+] as const;
+export type JenisPelanggaranUjian = (typeof JENIS_PELANGGARAN_UJIAN)[number];
+
+export const JENIS_PELANGGARAN_CLIENT = [
+  "pindah_tab",
+  "hilang_fokus",
+  "keluar_fullscreen",
+  "split_screen",
+  "salin_tempel",
+  "shortcut_terlarang",
+  "multi_monitor",
+  "multi_tab_browser",
+  "manipulasi_tampilan",
+] as const;
+export type JenisPelanggaranClient = (typeof JENIS_PELANGGARAN_CLIENT)[number];
+
+export const TINGKAT_PELANGGARAN_UJIAN = ["ringan", "berat"] as const;
+export type TingkatPelanggaranUjian =
+  (typeof TINGKAT_PELANGGARAN_UJIAN)[number];
+
+export const LABEL_JENIS_PELANGGARAN: Record<JenisPelanggaranUjian, string> = {
+  pindah_tab: "Berpindah tab atau aplikasi",
+  hilang_fokus: "Jendela ujian kehilangan fokus",
+  keluar_fullscreen: "Keluar dari mode layar penuh",
+  split_screen: "Menggunakan layar terbagi (split-screen) atau jendela kecil",
+  akses_perangkat_lain: "Percobaan akses dari perangkat lain",
+  salin_tempel: "Percobaan salin, tempel, atau klik kanan",
+  shortcut_terlarang: "Menekan pintasan terlarang (DevTools / Print / Simpan)",
+  multi_monitor: "Terdeteksi layar atau monitor tambahan",
+  multi_tab_browser: "Membuka ruang ujian di lebih dari satu tab",
+  manipulasi_tampilan: "Percobaan memanipulasi watermark atau tampilan soal",
+};
+
+export const MODE_BUKA_KUNCI_UJIAN = ["reset_nol", "satu_kesempatan"] as const;
+export type ModeBukaKunciUjian = (typeof MODE_BUKA_KUNCI_UJIAN)[number];
+
+export const LABEL_MODE_BUKA_KUNCI_UJIAN: Record<ModeBukaKunciUjian, string> = {
+  reset_nol: "Buka kunci & reset hitungan ke 0",
+  satu_kesempatan: "Buka kunci & beri 1 kesempatan terakhir",
+};
+
+export interface KonfigurasiKeamananUjian {
+  modeKeamanan: ModeKeamananUjian;
+  batasPelanggaran: number;
+  aksiPelanggaran: AksiPelanggaranUjian;
+  wajibFullscreen: boolean;
+  kunciPerangkat: boolean;
+  blokirSalinTempel: boolean;
+  watermarkLayar: boolean;
+}
+
+export const PRESET_KEAMANAN_UJIAN: Record<
+  ModeKeamananUjian,
+  KonfigurasiKeamananUjian
+> = {
+  standar: {
+    modeKeamanan: "standar",
+    batasPelanggaran: 5,
+    aksiPelanggaran: "peringatan",
+    wajibFullscreen: false,
+    kunciPerangkat: false,
+    blokirSalinTempel: false,
+    watermarkLayar: false,
+  },
+  ketat: {
+    modeKeamanan: "ketat",
+    batasPelanggaran: 3,
+    aksiPelanggaran: "kunci_pengawas",
+    wajibFullscreen: true,
+    kunciPerangkat: true,
+    blokirSalinTempel: true,
+    watermarkLayar: true,
+  },
+};
+
+export const PRESET_KEAMANAN_BAWAAN_FORM: KonfigurasiKeamananUjian =
+  PRESET_KEAMANAN_UJIAN.ketat;
+
+const SET_PELANGGARAN_BERAT = new Set<string>(JENIS_PELANGGARAN_BERAT);
+
+export function tingkatPelanggaranUjian(
+  jenis: JenisPelanggaranUjian,
+): TingkatPelanggaranUjian {
+  return SET_PELANGGARAN_BERAT.has(jenis) ? "berat" : "ringan";
+}
+
+export function adalahPelanggaranBerat(jenis: JenisPelanggaranUjian): boolean {
+  return SET_PELANGGARAN_BERAT.has(jenis);
+}
+
+const PRIORITAS_PELANGGARAN: Record<JenisPelanggaranUjian, number> = {
+  split_screen: 100,
+  pindah_tab: 90,
+  keluar_fullscreen: 80,
+  hilang_fokus: 70,
+  akses_perangkat_lain: 60,
+  manipulasi_tampilan: 50,
+  multi_tab_browser: 40,
+  multi_monitor: 30,
+  shortcut_terlarang: 20,
+  salin_tempel: 10,
+};
+
+/** Urutan prioritas deduplikasi 2,5 detik sesuai K-2.C (`split_screen` > `pindah_tab` > `keluar_fullscreen` > `hilang_fokus`). */
+export function prioritasPelanggaranBerat(
+  jenis: JenisPelanggaranUjian,
+): number {
+  return PRIORITAS_PELANGGARAN[jenis];
+}
+
+const PERINGKAT_AKSI_PELANGGARAN: Record<AksiPelanggaranUjian, number> = {
+  peringatan: 0,
+  kunci_pengawas: 1,
+  auto_kumpul: 2,
+};
+
+/**
+ * Keputusan D-3: setelah ujian berstatus `Terbit` dan minimal 1 peserta mulai,
+ * guru hanya boleh melonggarkan pengaturan keamanan, bukan memperketat.
+ */
+export function validasiPelonggaranKeamananUjian(
+  lama: KonfigurasiKeamananUjian,
+  baru: KonfigurasiKeamananUjian,
+): { ok: true } | { ok: false; error: string } {
+  if (lama.modeKeamanan === "standar" && baru.modeKeamanan === "ketat") {
+    return {
+      ok: false,
+      error:
+        "Mode keamanan tidak dapat diperketat dari Standar ke Ketat setelah ujian dimulai peserta.",
+    };
+  }
+  if (baru.batasPelanggaran < lama.batasPelanggaran) {
+    return {
+      ok: false,
+      error: `Batas pelanggaran tidak boleh diturunkan di bawah ${lama.batasPelanggaran} setelah ujian dimulai peserta.`,
+    };
+  }
+  if (
+    PERINGKAT_AKSI_PELANGGARAN[baru.aksiPelanggaran] >
+    PERINGKAT_AKSI_PELANGGARAN[lama.aksiPelanggaran]
+  ) {
+    return {
+      ok: false,
+      error:
+        "Aksi pelanggaran tidak dapat diperketat setelah ujian dimulai peserta.",
+    };
+  }
+  const sakelar: Array<[keyof KonfigurasiKeamananUjian, string]> = [
+    ["wajibFullscreen", "Wajib layar penuh"],
+    ["kunciPerangkat", "Kunci 1 perangkat"],
+    ["blokirSalinTempel", "Blokir salin-tempel"],
+    ["watermarkLayar", "Watermark layar"],
+  ];
+  for (const [kunci, label] of sakelar) {
+    if (!lama[kunci] && baru[kunci]) {
+      return {
+        ok: false,
+        error: `${label} tidak dapat diaktifkan setelah ujian dimulai peserta.`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
 export const AWALAN_ID_PENILAIAN_UJIAN = "pnl-ujn-";
 export const AWALAN_ID_NILAI_UJIAN = "ns-ujn-";
 export const AWALAN_CATATAN_UJIAN_ONLINE = "[Ujian Online]";
@@ -338,6 +548,27 @@ const skemaWaktuWib = z
 
 const skemaTokenOpsional = z.string().trim().max(12).nullable().optional();
 
+const bidangKeamananJadwalOpsional = {
+  modeKeamanan: z.enum(MODE_KEAMANAN_UJIAN).optional(),
+  batasPelanggaran: z
+    .number()
+    .int("Batas pelanggaran harus bilangan bulat.")
+    .min(
+      BATAS_PELANGGARAN_MIN,
+      `Batas pelanggaran minimal ${BATAS_PELANGGARAN_MIN}.`,
+    )
+    .max(
+      BATAS_PELANGGARAN_MAKS,
+      `Batas pelanggaran maksimal ${BATAS_PELANGGARAN_MAKS}.`,
+    )
+    .optional(),
+  aksiPelanggaran: z.enum(AKSI_PELANGGARAN_UJIAN).optional(),
+  wajibFullscreen: z.boolean().optional(),
+  kunciPerangkat: z.boolean().optional(),
+  blokirSalinTempel: z.boolean().optional(),
+  watermarkLayar: z.boolean().optional(),
+};
+
 export const skemaBuatJadwalUjian = z
   .object({
     idPaket: z.string().trim().min(1, "Paket soal wajib dipilih.").max(80),
@@ -386,6 +617,7 @@ export const skemaBuatJadwalUjian = z
     tokenRuang: skemaTokenOpsional,
     modeHasil: z.enum(MODE_HASIL_UJIAN),
     terbitkanLangsung: z.boolean().default(false),
+    ...bidangKeamananJadwalOpsional,
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -443,6 +675,7 @@ export const skemaBuatRemedialUjian = z
     tokenRuang: skemaTokenOpsional,
     modeHasil: z.enum(MODE_HASIL_UJIAN),
     terbitkanLangsung: z.boolean().default(false),
+    ...bidangKeamananJadwalOpsional,
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -486,6 +719,7 @@ export const skemaUbahJadwalUjian = z
     acakUlangToken: z.boolean().optional(),
     modeHasil: z.enum(MODE_HASIL_UJIAN).optional(),
     status: z.enum(["Terbit", "Ditutup"]).optional(),
+    ...bidangKeamananJadwalOpsional,
   })
   .strict();
 
@@ -531,6 +765,31 @@ export const skemaUnggahGambarJawaban = z
 export const skemaKumpulUjianSiswa = z
   .object({
     tambahPindahTab: z.number().int().min(0).max(50).optional(),
+  })
+  .strict();
+
+export const skemaCatatPelanggaranSiswa = z
+  .object({
+    jenis: z.enum(JENIS_PELANGGARAN_CLIENT),
+    detail: z
+      .string()
+      .trim()
+      .max(300, "Detail maksimal 300 karakter.")
+      .nullable()
+      .optional(),
+  })
+  .strict();
+
+export const skemaBukaKunciPeserta = z
+  .object({
+    idPeserta: z.string().trim().min(1, "ID peserta wajib diisi.").max(120),
+    mode: z.enum(MODE_BUKA_KUNCI_UJIAN),
+  })
+  .strict();
+
+export const skemaAksiPesertaPengawas = z
+  .object({
+    idPeserta: z.string().trim().min(1, "ID peserta wajib diisi.").max(120),
   })
   .strict();
 
@@ -588,6 +847,11 @@ export type UbahJadwalUjianInput = z.infer<typeof skemaUbahJadwalUjian>;
 export type SimpanJawabanSiswaInput = z.infer<typeof skemaSimpanJawabanSiswa>;
 export type NilaiKoreksiButirInput = z.infer<typeof skemaNilaiKoreksiButir>;
 export type RalatButirUjianInput = z.infer<typeof skemaRalatButirUjian>;
+export type CatatPelanggaranSiswaInput = z.infer<
+  typeof skemaCatatPelanggaranSiswa
+>;
+export type BukaKunciPesertaInput = z.infer<typeof skemaBukaKunciPeserta>;
+export type AksiPesertaPengawasInput = z.infer<typeof skemaAksiPesertaPengawas>;
 export type BatasGambarUjian = {
   maksByte: typeof MAKS_BYTE_GAMBAR_UJIAN;
   mimeDiizinkan: readonly MimeGambarUjian[];

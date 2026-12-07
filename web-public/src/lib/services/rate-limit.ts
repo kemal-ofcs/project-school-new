@@ -74,6 +74,16 @@ export const KEBIJAKAN_MASUK_SISWA_IP: KebijakanRateLimit = {
   blokirMenit: 15,
 };
 
+/**
+ * Batas pelaporan pelanggaran per peserta ujian agar endpoint tidak dibanjiri
+ * spam tanpa menghambat pelaporan insiden nyata.
+ */
+export const KEBIJAKAN_PELANGGARAN_UJIAN: KebijakanRateLimit = {
+  maksPercobaan: 60,
+  jendelaMenit: 1,
+  blokirMenit: 1,
+};
+
 export interface HasilRateLimit {
   diizinkan: boolean;
   /** Detik tersisa sampai boleh mencoba lagi; 0 bila diizinkan. */

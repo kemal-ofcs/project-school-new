@@ -226,6 +226,8 @@ describe("dynamic RBAC migration", () => {
       82,
       // v83 — pelaksanaan ujian: jadwal ujian, peserta, dan jawaban per butir (`ujian_jadwal`, `ujian_peserta`, `ujian_jawaban`).
       83,
+      // v84 — keamanan ruang ujian lapis 1 (`ujian_jadwal`, `ujian_peserta`, `ujian_pelanggaran`).
+      84,
     ]);
 
     const sessionColumns = await client.execute(

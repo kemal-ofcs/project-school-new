@@ -2,8 +2,8 @@ import type { Client } from "@libsql/client";
 import { BRANDING } from "@/lib/constants/branding";
 import { runDatabaseMigrations } from "./db-migrations";
 
-export const CURRENT_SCHEMA_VERSION = 83;
-export const REQUIRED_TABLE_COUNT = 160;
+export const CURRENT_SCHEMA_VERSION = 84;
+export const REQUIRED_TABLE_COUNT = 161;
 
 export async function isDatabaseSchemaReady(client: Client) {
   try {
@@ -60,7 +60,7 @@ export async function isDatabaseSchemaReady(client: Client) {
             'app_payroll_slip_setting', 'payroll_slip_email',
             'guru_portal_session', 'siswa_kredensial', 'siswa_portal_session',
             'ujian_gambar', 'ujian_paket', 'ujian_butir',
-            'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban'
+            'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban', 'ujian_pelanggaran'
           )
         ) AS table_count;
     `);

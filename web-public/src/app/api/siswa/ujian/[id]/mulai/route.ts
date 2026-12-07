@@ -5,6 +5,12 @@ import { bacaJsonBerbatas } from "@/lib/server/http/json-body";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import { COOKIE_SESI_SISWA } from "@/lib/server/siswa-session";
 import {
+  buatTokenPerangkatUjian,
+  COOKIE_PERANGKAT_UJIAN,
+  OPSI_COOKIE_PERANGKAT_UJIAN,
+  validasiTokenPerangkat,
+} from "@/lib/server/ujian-device";
+import {
   HEADER_NO_STORE,
   responTakBerizinSiswa,
   responValidasiGagal,
@@ -27,7 +33,8 @@ export async function POST(
     assertSameOriginMutation(request);
 
     const client = await getReadyPublicDatabase();
-    const token = (await cookies()).get(COOKIE_SESI_SISWA)?.value ?? "";
+    const cookieStore = await cookies();
+    const token = cookieStore.get(COOKIE_SESI_SISWA)?.value ?? "";
     const sesi = await bacaSesiSiswa(client, token);
     if (!sesi) return responTakBerizinSiswa();
 
@@ -43,14 +50,28 @@ export async function POST(
       );
     }
 
+    const tokenPerangkatLama = validasiTokenPerangkat(
+      cookieStore.get(COOKIE_PERANGKAT_UJIAN)?.value,
+    );
+    const tokenPerangkat = tokenPerangkatLama ?? buatTokenPerangkatUjian();
+
     const hasil = await mulaiUjianSiswa(
       client,
       sesi.idSiswa,
       sesi.idRombel,
       id,
       parsed.data.tokenRuang,
+      tokenPerangkat,
     );
-    return NextResponse.json(hasil, { headers: HEADER_NO_STORE });
+    const res = NextResponse.json(hasil, { headers: HEADER_NO_STORE });
+    if (!tokenPerangkatLama) {
+      res.cookies.set(
+        COOKIE_PERANGKAT_UJIAN,
+        tokenPerangkat,
+        OPSI_COOKIE_PERANGKAT_UJIAN,
+      );
+    }
+    return res;
   } catch (error) {
     return tanganiGalatUjian(error, "mulai ujian siswa gagal");
   }

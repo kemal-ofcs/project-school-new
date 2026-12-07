@@ -169,6 +169,13 @@ beforeAll(async () => {
       token_ruang TEXT,
       mode_hasil TEXT NOT NULL DEFAULT 'skor_saja',
       status TEXT NOT NULL DEFAULT 'Draf',
+      mode_keamanan TEXT NOT NULL DEFAULT 'standar',
+      batas_pelanggaran INTEGER NOT NULL DEFAULT 3,
+      aksi_pelanggaran TEXT NOT NULL DEFAULT 'peringatan',
+      wajib_fullscreen INTEGER NOT NULL DEFAULT 0,
+      kunci_perangkat INTEGER NOT NULL DEFAULT 0,
+      blokir_salin_tempel INTEGER NOT NULL DEFAULT 0,
+      watermark_layar INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -180,10 +187,26 @@ beforeAll(async () => {
       kumpul_at TEXT,
       batas_at TEXT,
       jumlah_pindah_tab INTEGER NOT NULL DEFAULT 0,
+      pelanggaran_efektif INTEGER NOT NULL DEFAULT 0,
+      is_terkunci INTEGER NOT NULL DEFAULT 0,
+      terkunci_at TEXT,
+      alasan_terkunci TEXT,
+      jumlah_buka_kunci INTEGER NOT NULL DEFAULT 0,
+      token_perangkat_hash TEXT,
+      jumlah_reset_perangkat INTEGER NOT NULL DEFAULT 0,
       status_koreksi TEXT NOT NULL DEFAULT 'Belum_Mulai',
       skor_akhir REAL,
       disinkron_nilai_at TEXT,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE ujian_pelanggaran (
+      id_pelanggaran TEXT PRIMARY KEY,
+      id_peserta TEXT NOT NULL,
+      id_jadwal TEXT NOT NULL,
+      jenis TEXT NOT NULL,
+      tingkat TEXT NOT NULL DEFAULT 'berat',
+      detail TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE TABLE ujian_jawaban (
       id_jawaban TEXT PRIMARY KEY,

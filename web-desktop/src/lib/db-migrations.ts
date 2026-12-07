@@ -118,6 +118,7 @@ const PAYROLL_SLIP_EMAIL_MIGRATION_VERSION = 80;
 const PORTAL_UJIAN_AUTH_MIGRATION_VERSION = 81;
 const PORTAL_UJIAN_BANK_SOAL_MIGRATION_VERSION = 82;
 const PORTAL_UJIAN_PELAKSANAAN_MIGRATION_VERSION = 83;
+const PORTAL_UJIAN_KEAMANAN_MIGRATION_VERSION = 84;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -3470,6 +3471,13 @@ export async function runDatabaseMigrations(client: Client) {
       token_ruang TEXT,
       mode_hasil TEXT NOT NULL DEFAULT 'skor_saja' CHECK (mode_hasil IN ('sembunyikan', 'skor_saja', 'skor_pembahasan')),
       status TEXT NOT NULL DEFAULT 'Draf' CHECK (status IN ('Draf', 'Terbit', 'Ditutup')),
+      mode_keamanan TEXT NOT NULL DEFAULT 'standar' CHECK (mode_keamanan IN ('standar', 'ketat')),
+      batas_pelanggaran INTEGER NOT NULL DEFAULT 3 CHECK (batas_pelanggaran >= 1 AND batas_pelanggaran <= 20),
+      aksi_pelanggaran TEXT NOT NULL DEFAULT 'peringatan' CHECK (aksi_pelanggaran IN ('peringatan', 'kunci_pengawas', 'auto_kumpul')),
+      wajib_fullscreen INTEGER NOT NULL DEFAULT 0 CHECK (wajib_fullscreen IN (0, 1)),
+      kunci_perangkat INTEGER NOT NULL DEFAULT 0 CHECK (kunci_perangkat IN (0, 1)),
+      blokir_salin_tempel INTEGER NOT NULL DEFAULT 0 CHECK (blokir_salin_tempel IN (0, 1)),
+      watermark_layar INTEGER NOT NULL DEFAULT 0 CHECK (watermark_layar IN (0, 1)),
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -3486,6 +3494,13 @@ export async function runDatabaseMigrations(client: Client) {
       status_koreksi TEXT NOT NULL DEFAULT 'Belum_Mulai' CHECK (status_koreksi IN ('Belum_Mulai', 'Mengerjakan', 'Menunggu_Uraian', 'Selesai')),
       skor_akhir REAL,
       disinkron_nilai_at TEXT,
+      pelanggaran_efektif INTEGER NOT NULL DEFAULT 0 CHECK (pelanggaran_efektif >= 0),
+      is_terkunci INTEGER NOT NULL DEFAULT 0 CHECK (is_terkunci IN (0, 1)),
+      terkunci_at TEXT,
+      alasan_terkunci TEXT,
+      jumlah_buka_kunci INTEGER NOT NULL DEFAULT 0 CHECK (jumlah_buka_kunci >= 0),
+      token_perangkat_hash TEXT,
+      jumlah_reset_perangkat INTEGER NOT NULL DEFAULT 0 CHECK (jumlah_reset_perangkat >= 0),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
@@ -3518,6 +3533,115 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'portal-ujian-pelaksanaan', ?);`,
     args: [PORTAL_UJIAN_PELAKSANAAN_MIGRATION_VERSION, now],
+  });
+  // v84: keamanan ruang ujian lapis 1 (khusus cloud).
+  // DDL wajib identik dengan `turso.rs`.
+  for (const [table, column, sql] of [
+    [
+      "ujian_jadwal",
+      "mode_keamanan",
+      "ALTER TABLE ujian_jadwal ADD COLUMN mode_keamanan TEXT NOT NULL DEFAULT 'standar' CHECK (mode_keamanan IN ('standar', 'ketat'));",
+    ],
+    [
+      "ujian_jadwal",
+      "batas_pelanggaran",
+      "ALTER TABLE ujian_jadwal ADD COLUMN batas_pelanggaran INTEGER NOT NULL DEFAULT 3 CHECK (batas_pelanggaran >= 1 AND batas_pelanggaran <= 20);",
+    ],
+    [
+      "ujian_jadwal",
+      "aksi_pelanggaran",
+      "ALTER TABLE ujian_jadwal ADD COLUMN aksi_pelanggaran TEXT NOT NULL DEFAULT 'peringatan' CHECK (aksi_pelanggaran IN ('peringatan', 'kunci_pengawas', 'auto_kumpul'));",
+    ],
+    [
+      "ujian_jadwal",
+      "wajib_fullscreen",
+      "ALTER TABLE ujian_jadwal ADD COLUMN wajib_fullscreen INTEGER NOT NULL DEFAULT 0 CHECK (wajib_fullscreen IN (0, 1));",
+    ],
+    [
+      "ujian_jadwal",
+      "kunci_perangkat",
+      "ALTER TABLE ujian_jadwal ADD COLUMN kunci_perangkat INTEGER NOT NULL DEFAULT 0 CHECK (kunci_perangkat IN (0, 1));",
+    ],
+    [
+      "ujian_jadwal",
+      "blokir_salin_tempel",
+      "ALTER TABLE ujian_jadwal ADD COLUMN blokir_salin_tempel INTEGER NOT NULL DEFAULT 0 CHECK (blokir_salin_tempel IN (0, 1));",
+    ],
+    [
+      "ujian_jadwal",
+      "watermark_layar",
+      "ALTER TABLE ujian_jadwal ADD COLUMN watermark_layar INTEGER NOT NULL DEFAULT 0 CHECK (watermark_layar IN (0, 1));",
+    ],
+    [
+      "ujian_peserta",
+      "pelanggaran_efektif",
+      "ALTER TABLE ujian_peserta ADD COLUMN pelanggaran_efektif INTEGER NOT NULL DEFAULT 0 CHECK (pelanggaran_efektif >= 0);",
+    ],
+    [
+      "ujian_peserta",
+      "is_terkunci",
+      "ALTER TABLE ujian_peserta ADD COLUMN is_terkunci INTEGER NOT NULL DEFAULT 0 CHECK (is_terkunci IN (0, 1));",
+    ],
+    [
+      "ujian_peserta",
+      "terkunci_at",
+      "ALTER TABLE ujian_peserta ADD COLUMN terkunci_at TEXT;",
+    ],
+    [
+      "ujian_peserta",
+      "alasan_terkunci",
+      "ALTER TABLE ujian_peserta ADD COLUMN alasan_terkunci TEXT;",
+    ],
+    [
+      "ujian_peserta",
+      "jumlah_buka_kunci",
+      "ALTER TABLE ujian_peserta ADD COLUMN jumlah_buka_kunci INTEGER NOT NULL DEFAULT 0 CHECK (jumlah_buka_kunci >= 0);",
+    ],
+    [
+      "ujian_peserta",
+      "token_perangkat_hash",
+      "ALTER TABLE ujian_peserta ADD COLUMN token_perangkat_hash TEXT;",
+    ],
+    [
+      "ujian_peserta",
+      "jumlah_reset_perangkat",
+      "ALTER TABLE ujian_peserta ADD COLUMN jumlah_reset_perangkat INTEGER NOT NULL DEFAULT 0 CHECK (jumlah_reset_perangkat >= 0);",
+    ],
+  ] as const) {
+    if (!(await hasColumn(client, table, column))) await client.execute(sql);
+  }
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS ujian_pelanggaran (
+      id_pelanggaran TEXT PRIMARY KEY,
+      id_peserta TEXT NOT NULL,
+      id_jadwal TEXT NOT NULL,
+      jenis TEXT NOT NULL CHECK (jenis IN (
+        'pindah_tab',
+        'hilang_fokus',
+        'keluar_fullscreen',
+        'split_screen',
+        'akses_perangkat_lain',
+        'salin_tempel',
+        'shortcut_terlarang',
+        'multi_monitor',
+        'multi_tab_browser',
+        'manipulasi_tampilan'
+      )),
+      tingkat TEXT NOT NULL DEFAULT 'berat' CHECK (tingkat IN ('ringan', 'berat')),
+      detail TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  for (const sql of [
+    "CREATE INDEX IF NOT EXISTS idx_ujian_pelanggaran_peserta ON ujian_pelanggaran(id_peserta, created_at);",
+    "CREATE INDEX IF NOT EXISTS idx_ujian_pelanggaran_jadwal ON ujian_pelanggaran(id_jadwal, created_at);",
+  ]) {
+    await client.execute(sql);
+  }
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'portal-ujian-keamanan', ?);`,
+    args: [PORTAL_UJIAN_KEAMANAN_MIGRATION_VERSION, now],
   });
   // v62: sumber jurnal `Inventaris`, lalu v65: `Cicilan`. Cermin `ensure_journal_source_values` di
   // `storage.rs`/`turso.rs`. Indeks dan trigger cloud dipasang ulang dari

@@ -3,6 +3,10 @@ import { NextResponse } from "next/server";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { COOKIE_SESI_SISWA } from "@/lib/server/siswa-session";
 import {
+  COOKIE_PERANGKAT_UJIAN,
+  validasiTokenPerangkat,
+} from "@/lib/server/ujian-device";
+import {
   HEADER_NO_STORE,
   responTakBerizinSiswa,
   tanganiGalatUjian,
@@ -21,18 +25,23 @@ export async function GET(
 ) {
   try {
     const client = await getReadyPublicDatabase();
-    const token = (await cookies()).get(COOKIE_SESI_SISWA)?.value ?? "";
+    const cookieStore = await cookies();
+    const token = cookieStore.get(COOKIE_SESI_SISWA)?.value ?? "";
     const sesi = await bacaSesiSiswa(client, token);
     if (!sesi) return responTakBerizinSiswa();
 
     await cekSkemaPelaksanaanUjian(client);
     const { id } = await params;
+    const tokenPerangkat = validasiTokenPerangkat(
+      cookieStore.get(COOKIE_PERANGKAT_UJIAN)?.value,
+    );
 
     const ruang = await muatRuangUjianSiswa(
       client,
       sesi.idSiswa,
       sesi.idRombel,
       id,
+      tokenPerangkat,
     );
     return NextResponse.json(ruang, { headers: HEADER_NO_STORE });
   } catch (error) {

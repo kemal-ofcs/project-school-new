@@ -1,6 +1,14 @@
 "use client";
 
-import { ArrowRight, Clock, KeyRound, Play, RotateCcw } from "lucide-react";
+import {
+  ArrowRight,
+  Clock,
+  KeyRound,
+  Lock,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
@@ -67,7 +75,7 @@ export function DaftarUjianSiswa({
     if (modeBacaSaja) return;
     setGalat(null);
     if (item.statusPeserta === "Mengerjakan") {
-      router.push(`/siswa/ujian/${item.idJadwal}`);
+      void mulaiUjian(item);
       return;
     }
     if (item.perluToken) {
@@ -131,6 +139,18 @@ export function DaftarUjianSiswa({
                           <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 font-medium text-amber-400">
                             <KeyRound className="h-3 w-3" />
                             <span>Perlu Token</span>
+                          </span>
+                        ) : null}
+                        {item.modeKeamanan === "ketat" ? (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 font-medium text-primary">
+                            <ShieldCheck className="h-3 w-3" />
+                            <span>Mode Ketat</span>
+                          </span>
+                        ) : null}
+                        {item.isTerkunci ? (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-destructive/15 px-2 py-0.5 font-semibold text-destructive">
+                            <Lock className="h-3 w-3" />
+                            <span>Terkunci</span>
                           </span>
                         ) : null}
                       </div>

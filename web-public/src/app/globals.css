@@ -436,3 +436,21 @@ html[data-efek="desktop"] [data-judul-halaman] {
   animation-duration: 0.45s;
   animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
+
+/* Anti-print guard ruang ujian siswa */
+.ruang-ujian-cetak-blokir {
+  display: none;
+}
+
+@media print {
+  .ruang-ujian-aktif .ruang-ujian-konten {
+    display: none !important;
+  }
+  .ruang-ujian-aktif .ruang-ujian-cetak-blokir {
+    display: block !important;
+    padding: 2rem;
+    text-align: center;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+}

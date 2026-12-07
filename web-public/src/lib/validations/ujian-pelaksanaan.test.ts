@@ -1,21 +1,34 @@
 import { describe, expect, test } from "bun:test";
 import {
   acakUrutanDeterministik,
+  adalahPelanggaranBerat,
   adalahPenilaianUjianOnline,
   buatTokenRuang,
   formatWaktuWib,
   hitungSkorSetelahRemedial,
   idNilaiSiswaUjian,
   idPenilaianUjian,
+  JENIS_PELANGGARAN_BERAT,
+  JENIS_PELANGGARAN_RINGAN,
+  JENIS_PELANGGARAN_UJIAN,
   jenisWarisanUjian,
   normalisasiTokenRuang,
+  PRESET_KEAMANAN_BAWAAN_FORM,
+  PRESET_KEAMANAN_UJIAN,
+  prioritasPelanggaranBerat,
   selisihDetikUtc,
+  skemaAksiPesertaPengawas,
   skemaBuatJadwalUjian,
   skemaBuatRemedialUjian,
+  skemaBukaKunciPeserta,
+  skemaCatatPelanggaranSiswa,
   skemaMulaiUjianSiswa,
   skemaNilaiKoreksiButir,
   skemaSimpanJawabanSiswa,
+  skemaUbahJadwalUjian,
+  tingkatPelanggaranUjian,
   utcSqliteKeWibInput,
+  validasiPelonggaranKeamananUjian,
   validateBobotPenilaianUjian,
   wibInputKeUtcSqlite,
 } from "./ujian-pelaksanaan";
@@ -176,6 +189,136 @@ describe("ujian-pelaksanaan validations & pure helpers", () => {
         idPeserta: "p1",
         idButir: "b1",
         skorPoin: 10,
+      }).success,
+    ).toBe(true);
+  });
+
+  test("klasifikasi tingkat & prioritas deduplikasi pelanggaran mencakup 10 jenis K-2", () => {
+    expect(JENIS_PELANGGARAN_UJIAN).toHaveLength(10);
+    for (const jenis of JENIS_PELANGGARAN_BERAT) {
+      expect(tingkatPelanggaranUjian(jenis)).toBe("berat");
+      expect(adalahPelanggaranBerat(jenis)).toBe(true);
+    }
+    for (const jenis of JENIS_PELANGGARAN_RINGAN) {
+      expect(tingkatPelanggaranUjian(jenis)).toBe("ringan");
+      expect(adalahPelanggaranBerat(jenis)).toBe(false);
+    }
+    expect(prioritasPelanggaranBerat("split_screen")).toBeGreaterThan(
+      prioritasPelanggaranBerat("pindah_tab"),
+    );
+    expect(prioritasPelanggaranBerat("pindah_tab")).toBeGreaterThan(
+      prioritasPelanggaranBerat("keluar_fullscreen"),
+    );
+    expect(prioritasPelanggaranBerat("keluar_fullscreen")).toBeGreaterThan(
+      prioritasPelanggaranBerat("hilang_fokus"),
+    );
+  });
+
+  test("preset bawaan form adalah Ketat (D-1) dan validasi pelonggaran menegakkan D-3", () => {
+    expect(PRESET_KEAMANAN_BAWAAN_FORM).toEqual(PRESET_KEAMANAN_UJIAN.ketat);
+    expect(PRESET_KEAMANAN_BAWAAN_FORM.modeKeamanan).toBe("ketat");
+    expect(PRESET_KEAMANAN_BAWAAN_FORM.batasPelanggaran).toBe(3);
+    expect(PRESET_KEAMANAN_BAWAAN_FORM.aksiPelanggaran).toBe("kunci_pengawas");
+
+    const ketat = PRESET_KEAMANAN_UJIAN.ketat;
+    expect(validasiPelonggaranKeamananUjian(ketat, ketat).ok).toBe(true);
+    expect(
+      validasiPelonggaranKeamananUjian(ketat, PRESET_KEAMANAN_UJIAN.standar).ok,
+    ).toBe(true);
+    expect(
+      validasiPelonggaranKeamananUjian(ketat, {
+        ...ketat,
+        batasPelanggaran: 5,
+        aksiPelanggaran: "peringatan",
+        wajibFullscreen: false,
+      }).ok,
+    ).toBe(true);
+
+    // Ditolak: memperketat mode, menurunkan batas, menaikkan aksi, menyalakan sakelar
+    expect(
+      validasiPelonggaranKeamananUjian(
+        PRESET_KEAMANAN_UJIAN.standar,
+        PRESET_KEAMANAN_UJIAN.ketat,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validasiPelonggaranKeamananUjian(ketat, {
+        ...ketat,
+        batasPelanggaran: 2,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validasiPelonggaranKeamananUjian(ketat, {
+        ...ketat,
+        aksiPelanggaran: "auto_kumpul",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validasiPelonggaranKeamananUjian(PRESET_KEAMANAN_UJIAN.standar, {
+        ...PRESET_KEAMANAN_UJIAN.standar,
+        watermarkLayar: true,
+      }).ok,
+    ).toBe(false);
+  });
+
+  test("skema keamanan baru & opsi keamanan jadwal menegakkan .strict() dan batas nilai", () => {
+    expect(
+      skemaCatatPelanggaranSiswa.safeParse({
+        jenis: "pindah_tab",
+        detail: "Tab berganti",
+      }).success,
+    ).toBe(true);
+    expect(
+      skemaCatatPelanggaranSiswa.safeParse({
+        jenis: "akses_perangkat_lain",
+      }).success,
+    ).toBe(false);
+    expect(
+      skemaCatatPelanggaranSiswa.safeParse({
+        jenis: "pindah_tab",
+        extra: 1,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      skemaBukaKunciPeserta.safeParse({
+        idPeserta: "ups-1",
+        mode: "reset_nol",
+      }).success,
+    ).toBe(true);
+    expect(
+      skemaBukaKunciPeserta.safeParse({
+        idPeserta: "ups-1",
+        mode: "satu_kesempatan",
+        extra: true,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      skemaAksiPesertaPengawas.safeParse({ idPeserta: "ups-1" }).success,
+    ).toBe(true);
+    expect(skemaAksiPesertaPengawas.safeParse({ idPeserta: "" }).success).toBe(
+      false,
+    );
+
+    expect(
+      skemaUbahJadwalUjian.safeParse({
+        modeKeamanan: "ketat",
+        batasPelanggaran: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      skemaUbahJadwalUjian.safeParse({
+        modeKeamanan: "ketat",
+        batasPelanggaran: 21,
+      }).success,
+    ).toBe(false);
+    expect(
+      skemaUbahJadwalUjian.safeParse({
+        modeKeamanan: "ketat",
+        batasPelanggaran: 5,
+        aksiPelanggaran: "kunci_pengawas",
+        wajibFullscreen: true,
       }).success,
     ).toBe(true);
   });
