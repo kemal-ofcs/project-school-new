@@ -219,4 +219,44 @@ describe("Pembaca .docx murni (impor-docx)", () => {
     const zipBanyak = await bangunZip(banyakEntry);
     await expect(ekstrakZipDocx(zipBanyak)).rejects.toThrow("komponen");
   });
+
+  test("mengonversi superscript/subscript Word dan penomoran romawi di dalam soal", async () => {
+    const enc = new TextEncoder();
+    const numberingXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:abstractNum w:abstractNumId="1">
+          <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/></w:lvl>
+          <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerRoman"/></w:lvl>
+          <w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/></w:lvl>
+        </w:abstractNum>
+        <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
+      </w:numbering>`;
+    const docXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body>
+          <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Perhatikan persamaan berikut:</w:t></w:r></w:p>
+          <w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>2x</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r><w:r><w:t> - 3y = 6</w:t></w:r></w:p>
+          <w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Luas 16 cm</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r></w:p>
+          <w:p><w:pPr><w:numPr><w:ilvl w:val="2"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>16 cm</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r></w:p>
+          <w:p><w:pPr><w:numPr><w:ilvl w:val="2"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>32 cm</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r></w:p>
+          <w:p><w:pPr><w:numPr><w:ilvl w:val="2"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>48 cm</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r></w:p>
+          <w:p><w:pPr><w:numPr><w:ilvl w:val="2"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>64 cm</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r></w:p>
+        </w:body>
+      </w:document>`;
+
+    const zip = await bangunZip([
+      { nama: "word/document.xml", data: enc.encode(docXml), deflate: true },
+      { nama: "word/numbering.xml", data: enc.encode(numberingXml) },
+    ]);
+    const hasil = await uraiDokumenDocx(zip);
+    expect(hasil.draf).toHaveLength(1);
+    expect(hasil.draf[0]?.pertanyaanTeks).toContain("(i) 2x² - 3y = 6");
+    expect(hasil.draf[0]?.pertanyaanTeks).toContain("(ii) Luas 16 cm²");
+    expect(hasil.draf[0]?.opsi.map((o) => o.teks)).toEqual([
+      "16 cm²",
+      "32 cm²",
+      "48 cm²",
+      "64 cm²",
+    ]);
+  });
 });

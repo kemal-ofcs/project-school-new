@@ -8,6 +8,7 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +42,15 @@ const PILIHAN_PORTAL = [
 
 export function PortalMasukDialog() {
   const [open, setOpen] = React.useState(false);
+  const pathname = usePathname();
+  const pathnameTerakhir = React.useRef(pathname);
+
+  React.useEffect(() => {
+    if (pathnameTerakhir.current !== pathname) {
+      pathnameTerakhir.current = pathname;
+      setOpen(false);
+    }
+  }, [pathname]);
 
   return (
     <>

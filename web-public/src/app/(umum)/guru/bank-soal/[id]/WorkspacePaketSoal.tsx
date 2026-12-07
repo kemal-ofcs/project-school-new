@@ -6,6 +6,7 @@ import {
   ArrowUp,
   CheckCircle2,
   Copy,
+  FileDown,
   FileUp,
   Pencil,
   Plus,
@@ -29,6 +30,11 @@ import type {
   MapelGuruItem,
 } from "@/lib/services/ujian-bank-soal";
 import {
+  bangunDokumenPaketDocx,
+  type GambarEksporDocx,
+  namaBerkasPaketDocx,
+} from "@/lib/ujian/ekspor-docx";
+import {
   type KunciIsianAngka,
   type KunciIsianSingkat,
   type KunciPg,
@@ -37,14 +43,52 @@ import {
 import { EditorButirSoal, type ModeEditorButir } from "./EditorButirSoal";
 import { ModalImporSoal } from "./ModalImporSoal";
 
+async function konversiWebpKePng(
+  bytes: Uint8Array,
+): Promise<Uint8Array | null> {
+  if (typeof document === "undefined") return null;
+  try {
+    const salinan = new Uint8Array(bytes.byteLength);
+    salinan.set(bytes);
+    const url = URL.createObjectURL(
+      new Blob([salinan], { type: "image/webp" }),
+    );
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Gagal membaca WEBP"));
+        el.src = url;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth || 640;
+      canvas.height = img.naturalHeight || 360;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/png"),
+      );
+      if (!blob) return null;
+      return new Uint8Array(await blob.arrayBuffer());
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    return null;
+  }
+}
+
 export function WorkspacePaketSoal({
   detailAwal,
   mapelList,
   modeBacaSaja,
+  namaSekolah,
 }: {
   detailAwal: DetailPaketUjian;
   mapelList: MapelGuruItem[];
   modeBacaSaja: boolean;
+  namaSekolah?: string;
 }) {
   const id = useId();
   const isSubmittingRef = useRef(false);
@@ -71,6 +115,8 @@ export function WorkspacePaketSoal({
   const [galat, setGalat] = useState<string | null>(null);
   const [galatDialogInfo, setGalatDialogInfo] = useState<string | null>(null);
   const [modalImporTerbuka, setModalImporTerbuka] = useState(false);
+  const [modalEksporTerbuka, setModalEksporTerbuka] = useState(false);
+  const [mengeksporWord, setMengeksporWord] = useState(false);
   const [pesanSukses, setPesanSukses] = useState<string | null>(null);
 
   function bukaDialogInfo() {
@@ -209,6 +255,100 @@ export function WorkspacePaketSoal({
     }
   }
 
+  async function jalankanEksporWord(sertakanKunci: boolean) {
+    if (isSubmittingRef.current || detail.butir.length === 0) return;
+    isSubmittingRef.current = true;
+    setMengeksporWord(true);
+    setGalat(null);
+    setPesanSukses(null);
+
+    try {
+      const idGambarUnik = new Set<string>();
+      for (const b of detail.butir) {
+        if (b.idGambarSoal) idGambarUnik.add(b.idGambarSoal);
+        if (b.opsi) {
+          for (const o of b.opsi) {
+            if (o.idGambar) idGambarUnik.add(o.idGambar);
+          }
+        }
+      }
+
+      const gambarMap = new Map<string, GambarEksporDocx>();
+      const daftarId = Array.from(idGambarUnik);
+      let gambarGagal = 0;
+
+      for (let i = 0; i < daftarId.length; i += 4) {
+        const batch = daftarId.slice(i, i + 4);
+        await Promise.all(
+          batch.map(async (idGambar) => {
+            try {
+              const res = await fetch(
+                `/api/ujian/gambar/${encodeURIComponent(idGambar)}`,
+                { cache: "force-cache" },
+              );
+              if (!res.ok) {
+                gambarGagal++;
+                return;
+              }
+              const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+              const bytes = new Uint8Array(await res.arrayBuffer());
+              if (ct.includes("webp")) {
+                const png = await konversiWebpKePng(bytes);
+                if (png) {
+                  gambarMap.set(idGambar, {
+                    bytes: png,
+                    mimeType: "image/png",
+                  });
+                } else {
+                  gambarMap.set(idGambar, { bytes, mimeType: "image/webp" });
+                }
+              } else if (ct.includes("jpeg") || ct.includes("jpg")) {
+                gambarMap.set(idGambar, { bytes, mimeType: "image/jpeg" });
+              } else {
+                gambarMap.set(idGambar, { bytes, mimeType: "image/png" });
+              }
+            } catch {
+              gambarGagal++;
+            }
+          }),
+        );
+      }
+
+      const bytesDocx = bangunDokumenPaketDocx(detail, {
+        sertakanKunci,
+        sertakanPembahasan: sertakanKunci,
+        gambarMap,
+        namaSekolah,
+      });
+      const salinan = new Uint8Array(bytesDocx.byteLength);
+      salinan.set(bytesDocx);
+      const blob = new Blob([salinan], {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = namaBerkasPaketDocx(detail.paket, sertakanKunci);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      setModalEksporTerbuka(false);
+      setPesanSukses(
+        gambarGagal > 0
+          ? `Berkas Word (.docx) berhasil diunduh (${gambarGagal} gambar tidak dapat dimuat).`
+          : `Berkas Word (.docx) ${sertakanKunci ? "versi Guru (dengan kunci)" : "versi Naskah Soal"} berhasil diunduh.`,
+      );
+    } catch (error) {
+      console.error("[web-public] gagal ekspor Word:", error);
+      setGalat("Gagal membuat berkas Microsoft Word (.docx).");
+    } finally {
+      isSubmittingRef.current = false;
+      setMengeksporWord(false);
+    }
+  }
+
   const { paket, butir } = detail;
 
   return (
@@ -231,6 +371,19 @@ export function WorkspacePaketSoal({
           >
             <Pencil className="h-3.5 w-3.5" />
             <span>Ubah Info Paket</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={butir.length === 0 || memproses || mengeksporWord}
+            onClick={() => {
+              setPesanSukses(null);
+              setModalEksporTerbuka(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+          >
+            <FileDown className="h-3.5 w-3.5 text-primary" />
+            <span>Ekspor Word</span>
           </button>
 
           <button
@@ -731,6 +884,69 @@ export function WorkspacePaketSoal({
           </div>
         </DialogContent>
       </Dialog>
+      {/* Modal Ekspor Word (.docx) */}
+      <Dialog
+        open={modalEksporTerbuka}
+        onOpenChange={(open) => {
+          if (!mengeksporWord) setModalEksporTerbuka(open);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ekspor Paket ke Word (.docx)</DialogTitle>
+            <DialogDescription>
+              Pilih versi dokumen Word yang ingin diunduh untuk {butir.length}{" "}
+              butir soal pada paket ini.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 flex flex-col gap-3">
+            <button
+              type="button"
+              disabled={mengeksporWord}
+              onClick={() => jalankanEksporWord(false)}
+              className="flex flex-col items-start gap-1 rounded-xl border border-border bg-background p-3.5 text-left transition hover:border-primary/50 hover:bg-muted/60 disabled:opacity-50"
+            >
+              <span className="text-sm font-semibold text-foreground">
+                Naskah Soal Siswa
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Tanpa kunci jawaban dan pembahasan. Siap dicetak atau dibagikan
+                ke siswa, lengkap dengan gambar dan ruang jawab isian/uraian.
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={mengeksporWord}
+              onClick={() => jalankanEksporWord(true)}
+              className="flex flex-col items-start gap-1 rounded-xl border border-border bg-background p-3.5 text-left transition hover:border-primary/50 hover:bg-muted/60 disabled:opacity-50"
+            >
+              <span className="text-sm font-semibold text-foreground">
+                Naskah Guru (+ Kunci &amp; Pembahasan)
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Menyertakan kunci jawaban di akhir dokumen, bobot, dan
+                pembahasan. Kompatibel untuk diimpor balik ke Bank Soal.
+              </span>
+            </button>
+          </div>
+          {mengeksporWord ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Menyusun dokumen Word dan menyematkan gambar...
+            </p>
+          ) : null}
+          <div className="mt-4 flex justify-end">
+            <button
+              type="button"
+              disabled={mengeksporWord}
+              onClick={() => setModalEksporTerbuka(false)}
+              className="rounded-xl border border-border px-4 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              Tutup
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <ModalImporSoal
         open={modalImporTerbuka}
         onOpenChange={setModalImporTerbuka}

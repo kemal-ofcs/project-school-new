@@ -97,8 +97,10 @@ export function pasangEfekDesktop(
       if (url.origin !== location.origin) return;
       if (url.pathname === location.pathname) return;
       if (url.pathname.startsWith("/api/")) return;
+      // Cukup `preventDefault()` tanpa `stopPropagation()`: `<Link>` Next.js
+      // melewati navigasi bila `defaultPrevented` bernilai true, tetapi tetap
+      // menjalankan `onClick` React (misal menutup dialog/drawer navigasi).
       e.preventDefault();
-      e.stopPropagation();
       document.startViewTransition(() =>
         pindahHalaman(url.pathname + url.search + url.hash),
       );

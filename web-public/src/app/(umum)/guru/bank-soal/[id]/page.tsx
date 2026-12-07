@@ -4,6 +4,8 @@ import { getReadyPublicDatabase } from "@/lib/server/db";
 import { wajibSesiGuru } from "@/lib/server/guru-session";
 import { HEADER_LISENSI } from "@/lib/server/license-gate";
 import { SchemaNotReadyError } from "@/lib/server/schema-readiness";
+import { muatProfilSekolah } from "@/lib/server/school-data";
+import { namaTampil } from "@/lib/services/school-profile";
 import {
   ambilDetailPaketGuru,
   BankSoalError,
@@ -43,11 +45,19 @@ export default async function HalamanDetailPaketSoal({
 
   let detail: Awaited<ReturnType<typeof ambilDetailPaketGuru>>;
   let mapelList: Awaited<ReturnType<typeof daftarMapelGuru>>;
+  let namaSekolah: string | undefined;
   try {
-    [detail, mapelList] = await Promise.all([
+    const [detailRes, mapelRes, profilRes] = await Promise.all([
       ambilDetailPaketGuru(client, sesi.idGuru, id),
       daftarMapelGuru(client, sesi.idGuru),
+      muatProfilSekolah().catch(() => null),
     ]);
+    detail = detailRes;
+    mapelList = mapelRes;
+    namaSekolah =
+      profilRes && profilRes.status === "ok"
+        ? namaTampil(profilRes.data)
+        : undefined;
   } catch (error) {
     if (error instanceof BankSoalError && error.status === 404) {
       notFound();
@@ -61,6 +71,7 @@ export default async function HalamanDetailPaketSoal({
         detailAwal={detail}
         mapelList={mapelList}
         modeBacaSaja={modeBacaSaja}
+        namaSekolah={namaSekolah}
       />
     </main>
   );

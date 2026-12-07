@@ -225,12 +225,45 @@ function parseNumberingXml(xml: string | undefined): PetaNumbering {
   return { numKeAbstract, levelInfo };
 }
 
+function keRomawi(nilai: number): string {
+  const tabel: ReadonlyArray<[number, string]> = [
+    [1000, "M"],
+    [900, "CM"],
+    [500, "D"],
+    [400, "CD"],
+    [100, "C"],
+    [90, "XC"],
+    [50, "L"],
+    [40, "XL"],
+    [10, "X"],
+    [9, "IX"],
+    [5, "V"],
+    [4, "IV"],
+    [1, "I"],
+  ];
+  let sisa = Math.max(1, Math.min(3999, Math.trunc(nilai)));
+  let out = "";
+  for (const [angka, simbol] of tabel) {
+    while (sisa >= angka) {
+      out += simbol;
+      sisa -= angka;
+    }
+  }
+  return out;
+}
+
 function formatNomorList(nilai: number, format: string): string {
   if (format === "lowerLetter") {
     return `${String.fromCharCode(97 + ((nilai - 1) % 26))}. `;
   }
   if (format === "upperLetter") {
     return `${String.fromCharCode(65 + ((nilai - 1) % 26))}. `;
+  }
+  if (format === "lowerRoman") {
+    return `(${keRomawi(nilai).toLowerCase()}) `;
+  }
+  if (format === "upperRoman") {
+    return `(${keRomawi(nilai)}) `;
   }
   if (format === "bullet") {
     return "";
@@ -411,6 +444,65 @@ function konversiOMathKeLatex(mathXml: string): string {
   return latex ? `$${latex}$` : "";
 }
 
+const PETA_SUPERSCRIPT: Record<string, string> = {
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+  "+": "⁺",
+  "-": "⁻",
+  "=": "⁼",
+  "(": "⁽",
+  ")": "⁾",
+};
+
+const PETA_SUBSCRIPT: Record<string, string> = {
+  "0": "₀",
+  "1": "₁",
+  "2": "₂",
+  "3": "₃",
+  "4": "₄",
+  "5": "₅",
+  "6": "₆",
+  "7": "₇",
+  "8": "₈",
+  "9": "₉",
+  "+": "₊",
+  "-": "₋",
+  "=": "₌",
+  "(": "₍",
+  ")": "₎",
+};
+
+function terapkanVertAlign(
+  teks: string,
+  jenis: "superscript" | "subscript" | null,
+): string {
+  if (!jenis || !teks) return teks;
+  const peta = jenis === "superscript" ? PETA_SUPERSCRIPT : PETA_SUBSCRIPT;
+  let semuaCocok = true;
+  let hasil = "";
+  for (const ch of teks) {
+    if (ch === " ") {
+      hasil += ch;
+      continue;
+    }
+    const ganti = peta[ch];
+    if (!ganti) {
+      semuaCocok = false;
+      break;
+    }
+    hasil += ganti;
+  }
+  return semuaCocok ? hasil : teks;
+}
+
 function ekstrakRunDanGambarParagraf(
   pXml: string,
   rels: Map<string, string>,
@@ -476,6 +568,12 @@ function ekstrakRunDanGambarParagraf(
     const highlight =
       /<w:highlight\b/.test(rPr) ||
       /<w:shd\b[^>]*w:fill=["'](?!auto|FFFFFF)([^"']+)["']/i.test(rPr);
+    const vertAlignCocok =
+      /<w:vertAlign\b[^>]*w:val=["'](superscript|subscript)["']/i.exec(rPr);
+    const vertAlign = (vertAlignCocok?.[1]?.toLowerCase() ?? null) as
+      | "superscript"
+      | "subscript"
+      | null;
 
     let bagian = "";
     const tokens = runBody.matchAll(
@@ -483,7 +581,7 @@ function ekstrakRunDanGambarParagraf(
     );
     for (const tok of tokens) {
       if (tok[1] !== undefined) {
-        bagian += dekodeEntitasXml(tok[1]);
+        bagian += terapkanVertAlign(dekodeEntitasXml(tok[1]), vertAlign);
       } else if (tok[0].startsWith("<w:tab")) {
         bagian += "\t";
       } else {
