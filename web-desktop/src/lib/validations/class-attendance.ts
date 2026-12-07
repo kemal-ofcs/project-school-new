@@ -750,7 +750,7 @@ export function periksaPresensiGabungan(
  * `SESI_GABUNGAN_TANPA_JURNAL_SQL` di `teaching_journal.rs`.
  */
 export const SESI_GABUNGAN_TANPA_JURNAL_SQL =
-  "SELECT p.id_presensi_mapel, p.jam_ke, utama.jam_ke AS jam_utama FROM presensi_mapel p JOIN presensi_mapel utama ON utama.id_presensi_mapel = ?1 WHERE p.id_presensi_mapel <> utama.id_presensi_mapel AND p.id_guru = utama.id_guru AND p.tanggal = utama.tanggal AND p.id_mapel = utama.id_mapel AND NOT EXISTS (SELECT 1 FROM jurnal_mengajar j WHERE j.id_presensi_mapel = p.id_presensi_mapel) ORDER BY p.id_presensi_mapel\n-- batas: satu guru, satu tanggal, satu mapel; paling banyak sebanyak rombel kelas gabungan\n;";
+  "SELECT p.id_presensi_mapel, p.jam_ke, utama.jam_ke AS jam_utama FROM presensi_mapel p JOIN presensi_mapel utama ON utama.id_presensi_mapel = ?1 WHERE p.id_presensi_mapel <> utama.id_presensi_mapel AND p.id_tahun_ajaran = utama.id_tahun_ajaran AND p.id_guru = utama.id_guru AND p.tanggal = utama.tanggal AND p.id_mapel = utama.id_mapel AND NOT EXISTS (SELECT 1 FROM jurnal_mengajar j WHERE j.id_presensi_mapel = p.id_presensi_mapel) ORDER BY p.id_presensi_mapel\n-- batas: satu guru, satu tanggal, satu mapel; paling banyak sebanyak rombel kelas gabungan\n;";
 
 /** Baris hasil `SESI_GABUNGAN_TANPA_JURNAL_SQL`. */
 export interface BarisSesiGabungan {

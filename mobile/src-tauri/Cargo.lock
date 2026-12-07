@@ -2389,6 +2389,7 @@ dependencies = [
  "dotenvy",
  "hex",
  "hmac",
+ "libc",
  "log",
  "pbkdf2",
  "rand_core 0.6.4",

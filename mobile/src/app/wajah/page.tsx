@@ -24,6 +24,17 @@ export default function MobileWajahPage() {
     }
   }, [isLoading, isAuthenticated, isHydrated, allowed, router]);
 
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
+  if (!isAuthenticated || !allowed) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="space-y-4 pb-16">

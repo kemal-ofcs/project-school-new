@@ -21,6 +21,8 @@ import {
   PESAN_SUNTING_PRESENSI_SENDIRI,
   parafNamaEfektif,
   pemilikSesiDitolak,
+  tanggalHapusJurnalDitolak,
+  tanggalHapusPresensiDitolak,
   tanggalJurnalDitolak,
   tanggalPresensiDitolak,
 } from "@/lib/validations/cakupan-guru";
@@ -60,11 +62,11 @@ export async function periksaTanggalPresensi(
   actor: OperatorUser,
   tanggal: string,
 ) {
-  if (punya(actor, IZIN_PRESENSI_SEMUA_GURU)) return;
+  const semuaGuru = punya(actor, IZIN_PRESENSI_SEMUA_GURU);
   const batas = await client.execute(BATAS_TANGGAL_PRESENSI_SQL);
   const pesan = tanggalPresensiDitolak({
     tanggal,
-    semuaGuru: false,
+    semuaGuru,
     hariIni: String(batas.rows[0]?.hari_ini ?? ""),
     batasAwal: String(batas.rows[0]?.batas_awal ?? ""),
   });
@@ -113,7 +115,7 @@ export async function periksaHapusPresensi(
   const sesi = (actor.idKaryawan ?? "").trim();
   if (!sesi) throw new AuthorizationError(PESAN_GURU_BELUM_TERTAUT, 403);
   const lama = await client.execute({
-    sql: "SELECT id_guru FROM presensi_mapel WHERE id_presensi_mapel = ? LIMIT 1;",
+    sql: "SELECT id_guru, tanggal FROM presensi_mapel WHERE id_presensi_mapel = ? LIMIT 1;",
     args: [idPresensiMapel.trim()],
   });
   const baris = lama.rows[0];
@@ -125,6 +127,14 @@ export async function periksaHapusPresensi(
     pesanBukanPemilik: PESAN_HAPUS_PRESENSI_SENDIRI,
   });
   if (tolak) throw new AuthorizationError(tolak, 403);
+  const batas = await client.execute(BATAS_TANGGAL_PRESENSI_SQL);
+  const tolakTanggal = tanggalHapusPresensiDitolak({
+    tanggal: String(baris.tanggal ?? ""),
+    semuaGuru: false,
+    hariIni: String(batas.rows[0]?.hari_ini ?? ""),
+    batasAwal: String(batas.rows[0]?.batas_awal ?? ""),
+  });
+  if (tolakTanggal) throw new AuthorizationError(tolakTanggal, 403);
 }
 
 /**
@@ -222,7 +232,7 @@ export async function periksaHapusJurnal(
   if (!sesi) throw new AuthorizationError(PESAN_GURU_BELUM_TERTAUT, 403);
   const lama = await client.execute({
     sql: `
-      SELECT COALESCE(p.id_guru, '') AS id_guru
+      SELECT COALESCE(p.id_guru, '') AS id_guru, COALESCE(p.tanggal, '') AS tanggal
       FROM jurnal_mengajar j
       LEFT JOIN presensi_mapel p ON p.id_presensi_mapel = j.id_presensi_mapel
       WHERE j.id_jurnal = ?
@@ -239,6 +249,17 @@ export async function periksaHapusJurnal(
     pesanBukanPemilik: PESAN_HAPUS_JURNAL_SENDIRI,
   });
   if (tolak) throw new AuthorizationError(tolak, 403);
+  const tanggal = String(baris.tanggal ?? "").trim();
+  if (tanggal) {
+    const batas = await client.execute(BATAS_TANGGAL_PRESENSI_SQL);
+    const tolakTanggal = tanggalHapusJurnalDitolak({
+      tanggal,
+      semuaGuru: false,
+      hariIni: String(batas.rows[0]?.hari_ini ?? ""),
+      batasAwal: String(batas.rows[0]?.batas_awal ?? ""),
+    });
+    if (tolakTanggal) throw new AuthorizationError(tolakTanggal, 403);
+  }
 }
 
 async function ditugaskan(

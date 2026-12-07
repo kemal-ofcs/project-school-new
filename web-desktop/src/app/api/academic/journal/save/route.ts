@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 import { requireWebPermission } from "@/lib/server/auth/authorize";
 import {
   ensureServerDatabaseInitialized,
@@ -16,6 +17,23 @@ import { saveTeachingJournal } from "@/lib/services/teaching-journal";
 
 export const runtime = "nodejs";
 
+const draftSchema = z
+  .object({
+    id_jurnal: z.string().max(200).nullish(),
+    id_presensi_mapel: z.string().trim().min(1).max(200),
+    materi_disampaikan: z.string().max(4000).nullish(),
+    kendala: z.string().max(4000).nullish(),
+    tindak_lanjut: z.string().max(4000).nullish(),
+    paraf_nama: z.string().max(200).nullish(),
+    terapkan_gabungan: z.boolean().optional(),
+  })
+  .strict();
+
+const bodySchema = z.union([
+  z.object({ draft: draftSchema }).strict(),
+  draftSchema,
+]);
+
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
@@ -24,28 +42,15 @@ export async function POST(request: NextRequest) {
       "teaching_journal.manage",
     );
     await ensureServerDatabaseInitialized();
-    const body = await readJsonBody<{
-      draft?: {
-        id_jurnal?: string;
-        id_presensi_mapel: string;
-        materi_disampaikan?: string | null;
-        kendala?: string | null;
-        tindak_lanjut?: string | null;
-        paraf_nama?: string | null;
-        terapkan_gabungan?: boolean;
-      };
-      id_jurnal?: string;
-      id_presensi_mapel?: string;
-      materi_disampaikan?: string | null;
-      kendala?: string | null;
-      tindak_lanjut?: string | null;
-      paraf_nama?: string | null;
-    }>(request);
-
-    const draft = body?.draft || body;
-    if (!draft || !draft.id_presensi_mapel) {
-      throw new ApiRequestError("Tautan sesi presensi mapel wajib diisi.", 400);
+    const parsed = bodySchema.safeParse(await readJsonBody(request));
+    if (!parsed.success) {
+      throw new ApiRequestError("Data jurnal mengajar tidak valid.", 400);
     }
+    const rawDraft = "draft" in parsed.data ? parsed.data.draft : parsed.data;
+    const draft = {
+      ...rawDraft,
+      id_jurnal: rawDraft.id_jurnal ?? undefined,
+    };
 
     // T-63: tanpa `teaching_journal.manage_all`, jurnal hanya boleh diisi oleh
     // guru pemilik sesi dalam jendela 7 hari dan nama paraf dikunci ke guru itu.

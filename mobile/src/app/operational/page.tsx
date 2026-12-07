@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MobileAppShell } from "@/components/MobileAppShell";
@@ -38,6 +37,7 @@ import {
   prosesImportOffline,
 } from "@/lib/gateways/offline-import";
 import { getDaftarShift } from "@/lib/gateways/shift";
+import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { eventImportKembar } from "@/lib/validations/operational";
 
@@ -113,6 +113,7 @@ export default function OperationalPage() {
   // State penanda sibuk tidak cukup: ia baru terlihat setelah render berikutnya,
   // sehingga dua ketukan cepat sama-sama membacanya `false`.
   const isSubmittingRef = useRef(false);
+  const loadSeqRef = useRef(0);
 
   // Form State: Koreksi Admin
   const [korIds, setKorIds] = useState<string[]>([]);
@@ -126,7 +127,6 @@ export default function OperationalPage() {
   const [bckPenggantiId, setBckPenggantiId] = useState<string>("");
   const [bckShiftId, setBckShiftId] = useState<number>(1);
   const [bckAlasan, setBckAlasan] = useState<string>("Sakit");
-  const [bckCatatan, setBckCatatan] = useState<string>("");
 
   // Form State: Entri Manual
   const [manIds, setManIds] = useState<string[]>([]);
@@ -137,6 +137,11 @@ export default function OperationalPage() {
   const [manKeterangan, setManKeterangan] = useState<string>("");
 
   const isOperational = canAccessArea(user, "operational");
+  const canViewCorrections = hasPermission(user, "corrections.view");
+  const canManageCorrections = hasPermission(user, "corrections.manage");
+  const canViewBackups = hasPermission(user, "backups.view");
+  const canManageBackups = hasPermission(user, "backups.manage");
+  const canDeleteOperational = hasPermission(user, "operational.delete");
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -149,6 +154,22 @@ export default function OperationalPage() {
       router.replace("/operasional-hub");
     }
   }, [authLoading, isAuthenticated, isOperational, router]);
+
+  useEffect(() => {
+    if (
+      (activeTab === "koreksi" || activeTab === "manual") &&
+      !canViewCorrections &&
+      canViewBackups
+    ) {
+      setActiveTab("backup");
+    } else if (
+      activeTab === "backup" &&
+      !canViewBackups &&
+      canViewCorrections
+    ) {
+      setActiveTab("koreksi");
+    }
+  }, [activeTab, canViewCorrections, canViewBackups]);
 
   // Load master data once
   useEffect(() => {
@@ -192,19 +213,30 @@ export default function OperationalPage() {
   // Load tab-specific records on date or tab change
   const loadTabRecords = useCallback(
     async (targetDate: string, tab: OperationalTab) => {
+      if (
+        (tab === "backup" && !canViewBackups) ||
+        ((tab === "koreksi" || tab === "manual") && !canViewCorrections)
+      ) {
+        return;
+      }
+      const seq = ++loadSeqRef.current;
       setLoadingList(true);
       try {
         if (tab === "koreksi") {
           const data = await getDaftarKoreksi({ tanggal: targetDate });
+          if (seq !== loadSeqRef.current) return;
           setCorrections(data || []);
         } else if (tab === "backup") {
           const data = await getDaftarBackup({ tanggal: targetDate });
+          if (seq !== loadSeqRef.current) return;
           setBackups(data || []);
         } else if (tab === "manual") {
           const data = await getDaftarImport({ tanggal: targetDate });
+          if (seq !== loadSeqRef.current) return;
           setImports(data || []);
         }
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         // Diam berarti daftar tab tampil kosong seolah memang tidak ada datanya, padahal permintaannya yang gagal.
         setFeedback({
           type: "error",
@@ -214,10 +246,10 @@ export default function OperationalPage() {
               : "Daftar gagal dimuat. Coba muat ulang.",
         });
       } finally {
-        setLoadingList(false);
+        if (seq === loadSeqRef.current) setLoadingList(false);
       }
     },
-    [],
+    [canViewCorrections, canViewBackups],
   );
 
   useEffect(() => {
@@ -226,28 +258,19 @@ export default function OperationalPage() {
     }
   }, [date, activeTab, isAuthenticated, isOperational, loadTabRecords]);
 
-  // Check RBAC Access
-  if (!authLoading && !isOperational) {
+  useEffect(() => {
+    return subscribeSyncCompleted(() => {
+      if (isAuthenticated && isOperational) {
+        void loadTabRecords(date, activeTab);
+      }
+    });
+  }, [date, activeTab, isAuthenticated, isOperational, loadTabRecords]);
+
+  if (authLoading || !isAuthenticated || !isOperational) {
     return (
-      <MobileAppShell>
-        <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-          <div className="grid size-16 place-items-center rounded-3xl bg-rose-500/10 text-rose-400 border border-rose-500/20 mb-4">
-            <Icon name="lock" className="size-8" />
-          </div>
-          <h2 className="text-lg font-black text-white">Akses Terbatas</h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-xs">
-            Akun Anda tidak memiliki wewenang untuk membuka Modul Operasional
-            (Koreksi Admin, Backup, atau Import).
-          </p>
-          <Link
-            href="/operasional-hub"
-            className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-sky-700 px-5 py-2.5 text-xs font-bold text-on-accent shadow-lg active:scale-95 transition"
-          >
-            <Icon name="home" className="size-4" />
-            <span>Kembali ke Operasional</span>
-          </Link>
-        </div>
-      </MobileAppShell>
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="size-8 rounded-full border-4 border-sky-500 border-t-transparent animate-spin" />
+      </div>
     );
   }
 
@@ -377,7 +400,6 @@ export default function OperationalPage() {
         id_karyawan_pengganti: bckPenggantiId,
         id_shift_backup: bckShiftId,
         alasan_backup: bckAlasan,
-        catatan: bckCatatan || undefined,
       });
 
       if (result.sukses) {
@@ -386,7 +408,6 @@ export default function OperationalPage() {
           type: "success",
           message: result.pesan || "Penugasan backup berhasil dibuat.",
         });
-        setBckCatatan("");
         setBckAsalId("");
         setBckPenggantiId("");
         void loadTabRecords(date, "backup");
@@ -628,7 +649,7 @@ export default function OperationalPage() {
         title: "Hapus entri manual ini?",
         description: "Baris impor manual ini dihapus permanen dari antrean.",
         preserved:
-          "Absensi yang sudah terbentuk dari entri ini tidak ikut terhapus.",
+          "Log impor terkait ikut dihapus dan absensi pada tanggal tersebut dibangun ulang dari log yang tersisa.",
         confirmLabel: "Ya, hapus",
       }))
     )
@@ -715,53 +736,59 @@ export default function OperationalPage() {
                 />
               </div>
 
-              {/* 3-Tab Segmented Control */}
+              {/* Segmented Control per izin */}
               <div className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-950/80 p-1 border border-white/10">
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic("light");
-                    setActiveTab("koreksi");
-                    setFeedback(null);
-                  }}
-                  className={`rounded-xl py-2 text-[11px] font-bold transition active:scale-95 ${
-                    activeTab === "koreksi"
-                      ? "bg-sky-700 text-on-accent shadow-md"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Koreksi Admin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic("light");
-                    setActiveTab("backup");
-                    setFeedback(null);
-                  }}
-                  className={`rounded-xl py-2 text-[11px] font-bold transition active:scale-95 ${
-                    activeTab === "backup"
-                      ? "bg-sky-700 text-on-accent shadow-md"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Backup
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic("light");
-                    setActiveTab("manual");
-                    setFeedback(null);
-                  }}
-                  className={`rounded-xl py-2 text-[11px] font-bold transition active:scale-95 ${
-                    activeTab === "manual"
-                      ? "bg-sky-700 text-on-accent shadow-md"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Entri Manual
-                </button>
+                {canViewCorrections && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setActiveTab("koreksi");
+                      setFeedback(null);
+                    }}
+                    className={`rounded-xl py-2 text-[11px] font-bold transition active:scale-95 ${
+                      activeTab === "koreksi"
+                        ? "bg-sky-700 text-on-accent shadow-md"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    Koreksi Admin
+                  </button>
+                )}
+                {canViewBackups && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setActiveTab("backup");
+                      setFeedback(null);
+                    }}
+                    className={`rounded-xl py-2 text-[11px] font-bold transition active:scale-95 ${
+                      activeTab === "backup"
+                        ? "bg-sky-700 text-on-accent shadow-md"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    Backup
+                  </button>
+                )}
+                {canViewCorrections && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setActiveTab("manual");
+                      setFeedback(null);
+                    }}
+                    className={`rounded-xl py-2 text-[11px] font-bold transition active:scale-95 ${
+                      activeTab === "manual"
+                        ? "bg-sky-700 text-on-accent shadow-md"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    Entri Manual
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -787,110 +814,113 @@ export default function OperationalPage() {
         )}
 
         {/* TAB 1: KOREKSI ADMIN */}
-        {isOperational && activeTab === "koreksi" && (
+        {isOperational && canViewCorrections && activeTab === "koreksi" && (
           <div className="flex flex-col gap-4">
-            <form
-              onSubmit={handleSubmitKoreksi}
-              className="rounded-3xl border border-white/15 bg-slate-900/90 p-4 shadow-xl backdrop-blur-xl space-y-3"
-            >
-              <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                Formulir Koreksi Absensi
-              </h3>
+            {canManageCorrections ? (
+              <form
+                onSubmit={handleSubmitKoreksi}
+                className="rounded-3xl border border-white/15 bg-slate-900/90 p-4 shadow-xl backdrop-blur-xl space-y-3"
+              >
+                <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
+                  Formulir Koreksi Absensi
+                </h3>
 
-              <PilihPersonil
-                id="kor-personil"
-                label="Pilih personil (bisa lebih dari satu)"
-                personil={personilShift}
-                terpilih={korIds}
-                onChange={setKorIds}
-                batas={BATAS_KOREKSI_MASSAL}
-                bolehPilihKelas={bolehPilihKelas}
-                disabled={loadingMaster || busy}
-              />
+                <PilihPersonil
+                  id="kor-personil"
+                  label="Pilih personil (bisa lebih dari satu)"
+                  personil={personilShift}
+                  terpilih={korIds}
+                  onChange={setKorIds}
+                  batas={BATAS_KOREKSI_MASSAL}
+                  bolehPilihKelas={bolehPilihKelas}
+                  disabled={loadingMaster || busy}
+                />
 
-              {/* Jenis Koreksi */}
-              <div>
-                <label
-                  htmlFor="kor-jenis"
-                  className="block text-[11px] font-semibold text-slate-400 mb-1"
-                >
-                  Jenis Koreksi
-                </label>
-                <select
-                  id="kor-jenis"
-                  value={korJenis}
-                  onChange={(e) =>
-                    setKorJenis(
-                      e.target.value as (typeof JENIS_KOREKSI_OPTIONS)[number],
-                    )
-                  }
-                  className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                >
-                  {JENIS_KOREKSI_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-                {["Sakit", "Izin", "Dispen"].includes(korJenis) ? (
-                  <p className="mt-1 text-[11px] text-amber-200">
-                    Untuk catatan baru, pakai Pengajuan di menu Cuti &amp; Izin
-                    (Web/Desktop).
-                  </p>
-                ) : null}
-              </div>
-
-              {/* Jam Koreksi (Kondisional) */}
-              {[
-                "Lupa Absen Masuk",
-                "Lupa Absen Pulang",
-                "Kendala Sistem - Jam Masuk",
-                "Kendala Sistem - Jam Pulang",
-                "Terlambat",
-              ].includes(korJenis) && (
+                {/* Jenis Koreksi */}
                 <div>
                   <label
-                    htmlFor="kor-jam"
+                    htmlFor="kor-jenis"
                     className="block text-[11px] font-semibold text-slate-400 mb-1"
                   >
-                    Jam Koreksi (HH:mm)
+                    Jenis Koreksi
+                  </label>
+                  <select
+                    id="kor-jenis"
+                    value={korJenis}
+                    onChange={(e) =>
+                      setKorJenis(
+                        e.target
+                          .value as (typeof JENIS_KOREKSI_OPTIONS)[number],
+                      )
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                  >
+                    {JENIS_KOREKSI_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                  {["Sakit", "Izin", "Dispen"].includes(korJenis) ? (
+                    <p className="mt-1 text-[11px] text-amber-200">
+                      Untuk catatan baru, pakai Pengajuan di menu Cuti &amp;
+                      Izin (Web/Desktop).
+                    </p>
+                  ) : null}
+                </div>
+
+                {/* Jam Koreksi (Kondisional) */}
+                {[
+                  "Lupa Absen Masuk",
+                  "Lupa Absen Pulang",
+                  "Kendala Sistem - Jam Masuk",
+                  "Kendala Sistem - Jam Pulang",
+                  "Terlambat",
+                ].includes(korJenis) && (
+                  <div>
+                    <label
+                      htmlFor="kor-jam"
+                      className="block text-[11px] font-semibold text-slate-400 mb-1"
+                    >
+                      Jam Koreksi (HH:mm)
+                    </label>
+                    <input
+                      id="kor-jam"
+                      type="time"
+                      value={korJam}
+                      onChange={(e) => setKorJam(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
+                    />
+                  </div>
+                )}
+
+                {/* Keterangan */}
+                <div>
+                  <label
+                    htmlFor="kor-keterangan"
+                    className="block text-[11px] font-semibold text-slate-400 mb-1"
+                  >
+                    Keterangan / Alasan
                   </label>
                   <input
-                    id="kor-jam"
-                    type="time"
-                    value={korJam}
-                    onChange={(e) => setKorJam(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
+                    id="kor-keterangan"
+                    type="text"
+                    value={korKeterangan}
+                    onChange={(e) => setKorKeterangan(e.target.value)}
+                    placeholder="Contoh: Surat dokter terlampir..."
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
                   />
                 </div>
-              )}
 
-              {/* Keterangan */}
-              <div>
-                <label
-                  htmlFor="kor-keterangan"
-                  className="block text-[11px] font-semibold text-slate-400 mb-1"
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-xl bg-sky-700 py-3 text-xs font-black text-on-accent shadow-lg shadow-sky-950/40 hover:bg-sky-600 disabled:opacity-50 transition active:scale-[0.98]"
                 >
-                  Keterangan / Alasan
-                </label>
-                <input
-                  id="kor-keterangan"
-                  type="text"
-                  value={korKeterangan}
-                  onChange={(e) => setKorKeterangan(e.target.value)}
-                  placeholder="Contoh: Surat dokter terlampir..."
-                  className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full rounded-xl bg-sky-700 py-3 text-xs font-black text-on-accent shadow-lg shadow-sky-950/40 hover:bg-sky-600 disabled:opacity-50 transition active:scale-[0.98]"
-              >
-                {busy ? "Menyimpan..." : "Simpan Koreksi Admin"}
-              </button>
-            </form>
+                  {busy ? "Menyimpan..." : "Simpan Koreksi Admin"}
+                </button>
+              </form>
+            ) : null}
 
             {/* Riwayat Koreksi Hari Ini */}
             <div className="space-y-2">
@@ -913,7 +943,7 @@ export default function OperationalPage() {
                     >
                       <div className="flex flex-col min-w-0 pr-2">
                         <span className="text-xs font-bold text-white truncate">
-                          {String(item.nama_karyawan || item.id_karyawan)}
+                          {String(item.nama || item.id_karyawan)}
                         </span>
                         <span className="text-[11px] text-sky-300 font-semibold">
                           {String(item.jenis_koreksi)}
@@ -924,13 +954,15 @@ export default function OperationalPage() {
                           </span>
                         ) : null}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteKoreksi(idRef)}
-                        className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20 active:scale-95 transition"
-                      >
-                        Hapus
-                      </button>
+                      {canDeleteOperational ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteKoreksi(idRef)}
+                          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20 active:scale-95 transition"
+                        >
+                          Hapus
+                        </button>
+                      ) : null}
                     </div>
                   );
                 })
@@ -940,100 +972,105 @@ export default function OperationalPage() {
         )}
 
         {/* TAB 2: BACKUP PERSONIL */}
-        {isOperational && activeTab === "backup" && (
+        {isOperational && canViewBackups && activeTab === "backup" && (
           <div className="flex flex-col gap-4">
-            <form
-              onSubmit={handleSubmitBackup}
-              className="rounded-3xl border border-white/15 bg-slate-900/90 p-4 shadow-xl backdrop-blur-xl space-y-3"
-            >
-              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                Formulir Penugasan Backup
-              </h3>
-
-              <PilihPersonil
-                id="bck-asal"
-                label="Personil asal (yang berhalangan)"
-                personil={personilBackup}
-                terpilih={bckAsalId ? [bckAsalId] : []}
-                onChange={(ids) => {
-                  setBckAsalId(ids[0] ?? "");
-                  const found = ids[0] ? cariPersonil(ids[0]) : undefined;
-                  if (found?.id_shift) setBckShiftId(Number(found.id_shift));
-                }}
-                tanpaSaringanJenis
-                disabled={loadingMaster || busy}
-              />
-
-              <PilihPersonil
-                id="bck-pengganti"
-                label="Personil pengganti"
-                personil={personilBackup}
-                terpilih={bckPenggantiId ? [bckPenggantiId] : []}
-                onChange={(ids) => setBckPenggantiId(ids[0] ?? "")}
-                tanpaSaringanJenis
-                disabled={loadingMaster || busy}
-              />
-
-              {/* Shift Target */}
-              <div>
-                <label
-                  htmlFor="bck-shift"
-                  className="block text-[11px] font-semibold text-slate-400 mb-1"
-                >
-                  Shift Penugasan
-                </label>
-                <PilihCari
-                  id="bck-shift"
-                  value={bckShiftId}
-                  onChange={(e) => setBckShiftId(Number(e.target.value))}
-                  className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                >
-                  {shifts.map((s) => (
-                    <option key={Number(s.id_shift)} value={Number(s.id_shift)}>
-                      {String(s.nama_shift)} ({String(s.jam_masuk)} -{" "}
-                      {String(s.jam_pulang)})
-                    </option>
-                  ))}
-                </PilihCari>
-              </div>
-
-              {/* Alasan */}
-              <div>
-                <label
-                  htmlFor="bck-alasan"
-                  className="block text-[11px] font-semibold text-slate-400 mb-1"
-                >
-                  Alasan Backup
-                </label>
-                <select
-                  id="bck-alasan"
-                  value={bckAlasan}
-                  onChange={(e) => setBckAlasan(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                >
-                  {[
-                    "Sakit",
-                    "Cuti",
-                    "Izin",
-                    "Tugas Luar",
-                    "Lembur Tambahan",
-                    "Lainnya",
-                  ].map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full rounded-xl bg-amber-400 py-3 text-xs font-black text-slate-950 shadow-lg shadow-amber-950/40 hover:bg-amber-300 disabled:opacity-50 transition active:scale-[0.98]"
+            {canManageBackups ? (
+              <form
+                onSubmit={handleSubmitBackup}
+                className="rounded-3xl border border-white/15 bg-slate-900/90 p-4 shadow-xl backdrop-blur-xl space-y-3"
               >
-                {busy ? "Menyimpan..." : "Tugaskan Personil Backup"}
-              </button>
-            </form>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                  Formulir Penugasan Backup
+                </h3>
+
+                <PilihPersonil
+                  id="bck-asal"
+                  label="Personil asal (yang berhalangan)"
+                  personil={personilBackup}
+                  terpilih={bckAsalId ? [bckAsalId] : []}
+                  onChange={(ids) => {
+                    setBckAsalId(ids[0] ?? "");
+                    const found = ids[0] ? cariPersonil(ids[0]) : undefined;
+                    if (found?.id_shift) setBckShiftId(Number(found.id_shift));
+                  }}
+                  tanpaSaringanJenis
+                  disabled={loadingMaster || busy}
+                />
+
+                <PilihPersonil
+                  id="bck-pengganti"
+                  label="Personil pengganti"
+                  personil={personilBackup}
+                  terpilih={bckPenggantiId ? [bckPenggantiId] : []}
+                  onChange={(ids) => setBckPenggantiId(ids[0] ?? "")}
+                  tanpaSaringanJenis
+                  disabled={loadingMaster || busy}
+                />
+
+                {/* Shift Target */}
+                <div>
+                  <label
+                    htmlFor="bck-shift"
+                    className="block text-[11px] font-semibold text-slate-400 mb-1"
+                  >
+                    Shift Penugasan
+                  </label>
+                  <PilihCari
+                    id="bck-shift"
+                    value={bckShiftId}
+                    onChange={(e) => setBckShiftId(Number(e.target.value))}
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                  >
+                    {shifts.map((s) => (
+                      <option
+                        key={Number(s.id_shift)}
+                        value={Number(s.id_shift)}
+                      >
+                        {String(s.nama_shift)} ({String(s.jam_masuk)} -{" "}
+                        {String(s.jam_pulang)})
+                      </option>
+                    ))}
+                  </PilihCari>
+                </div>
+
+                {/* Alasan */}
+                <div>
+                  <label
+                    htmlFor="bck-alasan"
+                    className="block text-[11px] font-semibold text-slate-400 mb-1"
+                  >
+                    Alasan Backup
+                  </label>
+                  <select
+                    id="bck-alasan"
+                    value={bckAlasan}
+                    onChange={(e) => setBckAlasan(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                  >
+                    {[
+                      "Sakit",
+                      "Cuti",
+                      "Izin",
+                      "Tugas Luar",
+                      "Lembur Tambahan",
+                      "Lainnya",
+                    ].map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-xl bg-amber-400 py-3 text-xs font-black text-slate-950 shadow-lg shadow-amber-950/40 hover:bg-amber-300 disabled:opacity-50 transition active:scale-[0.98]"
+                >
+                  {busy ? "Menyimpan..." : "Tugaskan Personil Backup"}
+                </button>
+              </form>
+            ) : null}
 
             {/* Riwayat Backup Hari Ini */}
             <div className="space-y-2">
@@ -1058,14 +1095,17 @@ export default function OperationalPage() {
                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-bold text-white">
                           <span className="break-all">
                             {String(
-                              item.nama_pengganti || item.id_karyawan_pengganti,
+                              item.nama_karyawan_pengganti ||
+                                item.id_karyawan_pengganti,
                             )}
                           </span>
                           <span className="text-slate-400 font-normal">
                             menggantikan
                           </span>
                           <span className="text-amber-300 break-all">
-                            {String(item.nama_asal || item.id_karyawan_asal)}
+                            {String(
+                              item.nama_karyawan_asal || item.id_karyawan_asal,
+                            )}
                           </span>
                         </div>
                         <span className="text-[11px] text-slate-400 mt-0.5">
@@ -1074,7 +1114,7 @@ export default function OperationalPage() {
                         </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        {item.status_tugas === "Aktif" ? (
+                        {item.status_tugas === "Aktif" && canManageBackups ? (
                           <button
                             type="button"
                             onClick={() => handleCancelBackup(idBck)}
@@ -1083,7 +1123,7 @@ export default function OperationalPage() {
                             Batalkan
                           </button>
                         ) : null}
-                        {hasPermission(user, "operational.delete") ? (
+                        {canDeleteOperational ? (
                           <button
                             type="button"
                             onClick={() => handleDeleteBackup(idBck)}
@@ -1102,140 +1142,142 @@ export default function OperationalPage() {
         )}
 
         {/* TAB 3: ENTRI MANUAL / DARURAT */}
-        {isOperational && activeTab === "manual" && (
+        {isOperational && canViewCorrections && activeTab === "manual" && (
           <div className="flex flex-col gap-4">
-            <form
-              onSubmit={handleSubmitManual}
-              className="rounded-3xl border border-white/15 bg-slate-900/90 p-4 shadow-xl backdrop-blur-xl space-y-3"
-            >
-              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                Formulir Entri Absensi Darurat / Manual
-              </h3>
+            {canManageCorrections ? (
+              <form
+                onSubmit={handleSubmitManual}
+                className="rounded-3xl border border-white/15 bg-slate-900/90 p-4 shadow-xl backdrop-blur-xl space-y-3"
+              >
+                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                  Formulir Entri Absensi Darurat / Manual
+                </h3>
 
-              <PilihPersonil
-                id="man-personil"
-                label="Pilih personil (bisa lebih dari satu)"
-                personil={personilShift}
-                terpilih={manIds}
-                onChange={setManIds}
-                batas={BATAS_IMPORT_MASSAL}
-                bolehPilihKelas={bolehPilihKelas}
-                disabled={loadingMaster || busy}
-              />
+                <PilihPersonil
+                  id="man-personil"
+                  label="Pilih personil (bisa lebih dari satu)"
+                  personil={personilShift}
+                  terpilih={manIds}
+                  onChange={setManIds}
+                  batas={BATAS_IMPORT_MASSAL}
+                  bolehPilihKelas={bolehPilihKelas}
+                  disabled={loadingMaster || busy}
+                />
 
-              {/* Jam hanya untuk Hadir; status lain disimpan tanpa jam. */}
-              {manStatusKehadiran === "Hadir" ? (
+                {/* Jam hanya untuk Hadir; status lain disimpan tanpa jam. */}
+                {manStatusKehadiran === "Hadir" ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label
+                        htmlFor="man-masuk"
+                        className="block text-[11px] font-semibold text-slate-400 mb-1"
+                      >
+                        Jam Masuk
+                      </label>
+                      <input
+                        id="man-masuk"
+                        type="time"
+                        value={manJamMasuk}
+                        onChange={(e) => setManJamMasuk(e.target.value)}
+                        className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="man-pulang"
+                        className="block text-[11px] font-semibold text-slate-400 mb-1"
+                      >
+                        Jam Pulang
+                      </label>
+                      <input
+                        id="man-pulang"
+                        type="time"
+                        value={manJamPulang}
+                        onChange={(e) => setManJamPulang(e.target.value)}
+                        className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400">
+                    {manStatusKehadiran} disimpan tanpa jam masuk dan pulang,
+                    sehingga tidak dihitung sebagai jam kerja.
+                  </p>
+                )}
+
+                {/* Status Kehadiran */}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label
-                      htmlFor="man-masuk"
+                      htmlFor="man-kehadiran"
                       className="block text-[11px] font-semibold text-slate-400 mb-1"
                     >
-                      Jam Masuk
-                    </label>
-                    <input
-                      id="man-masuk"
-                      type="time"
-                      value={manJamMasuk}
-                      onChange={(e) => setManJamMasuk(e.target.value)}
-                      className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="man-pulang"
-                      className="block text-[11px] font-semibold text-slate-400 mb-1"
-                    >
-                      Jam Pulang
-                    </label>
-                    <input
-                      id="man-pulang"
-                      type="time"
-                      value={manJamPulang}
-                      onChange={(e) => setManJamPulang(e.target.value)}
-                      className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-400">
-                  {manStatusKehadiran} disimpan tanpa jam masuk dan pulang,
-                  sehingga tidak dihitung sebagai jam kerja.
-                </p>
-              )}
-
-              {/* Status Kehadiran */}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label
-                    htmlFor="man-kehadiran"
-                    className="block text-[11px] font-semibold text-slate-400 mb-1"
-                  >
-                    Status Kehadiran
-                  </label>
-                  <select
-                    id="man-kehadiran"
-                    value={manStatusKehadiran}
-                    onChange={(e) => setManStatusKehadiran(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                  >
-                    {["Hadir", "Izin", "Sakit", "Alfa", "Dispen"].map((k) => (
-                      <option key={k} value={k}>
-                        {k}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {manStatusKehadiran === "Hadir" ? (
-                  <div>
-                    <label
-                      htmlFor="man-absen"
-                      className="block text-[11px] font-semibold text-slate-400 mb-1"
-                    >
-                      Status Absen
+                      Status Kehadiran
                     </label>
                     <select
-                      id="man-absen"
-                      value={manStatusAbsen}
-                      onChange={(e) => setManStatusAbsen(e.target.value)}
+                      id="man-kehadiran"
+                      value={manStatusKehadiran}
+                      onChange={(e) => setManStatusKehadiran(e.target.value)}
                       className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
                     >
-                      {STATUS_ABSEN_MANUAL_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
+                      {["Hadir", "Izin", "Sakit", "Alfa", "Dispen"].map((k) => (
+                        <option key={k} value={k}>
+                          {k}
                         </option>
                       ))}
                     </select>
                   </div>
-                ) : null}
-              </div>
+                  {manStatusKehadiran === "Hadir" ? (
+                    <div>
+                      <label
+                        htmlFor="man-absen"
+                        className="block text-[11px] font-semibold text-slate-400 mb-1"
+                      >
+                        Status Absen
+                      </label>
+                      <select
+                        id="man-absen"
+                        value={manStatusAbsen}
+                        onChange={(e) => setManStatusAbsen(e.target.value)}
+                        className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                      >
+                        {STATUS_ABSEN_MANUAL_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                </div>
 
-              {/* Keterangan */}
-              <div>
-                <label
-                  htmlFor="man-keterangan"
-                  className="block text-[11px] font-semibold text-slate-400 mb-1"
+                {/* Keterangan */}
+                <div>
+                  <label
+                    htmlFor="man-keterangan"
+                    className="block text-[11px] font-semibold text-slate-400 mb-1"
+                  >
+                    Keterangan
+                  </label>
+                  <input
+                    id="man-keterangan"
+                    type="text"
+                    value={manKeterangan}
+                    onChange={(e) => setManKeterangan(e.target.value)}
+                    placeholder="Contoh: QR rusak / kendala scanner"
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-xl bg-emerald-400 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-950/40 hover:bg-emerald-300 disabled:opacity-50 transition active:scale-[0.98]"
                 >
-                  Keterangan
-                </label>
-                <input
-                  id="man-keterangan"
-                  type="text"
-                  value={manKeterangan}
-                  onChange={(e) => setManKeterangan(e.target.value)}
-                  placeholder="Contoh: QR rusak / kendala scanner"
-                  className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full rounded-xl bg-emerald-400 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-950/40 hover:bg-emerald-300 disabled:opacity-50 transition active:scale-[0.98]"
-              >
-                {busy ? "Menyimpan..." : "Simpan Entri Manual"}
-              </button>
-            </form>
+                  {busy ? "Menyimpan..." : "Simpan Entri Manual"}
+                </button>
+              </form>
+            ) : null}
 
             {/* Riwayat Import Manual Hari Ini */}
             <div className="space-y-2">
@@ -1258,7 +1300,7 @@ export default function OperationalPage() {
                     >
                       <div className="flex flex-col min-w-0 pr-2">
                         <span className="text-xs font-bold text-white truncate">
-                          {String(item.nama || item.id_karyawan)}
+                          {String(item.nama || item.id_unik)}
                         </span>
                         <span className="text-[11px] text-slate-300 mt-0.5">
                           {String(item.jam_masuk || "--:--")} -{" "}
@@ -1271,13 +1313,15 @@ export default function OperationalPage() {
                           </span>
                         ) : null}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteImport(evKey)}
-                        className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20 active:scale-95 transition shrink-0"
-                      >
-                        Hapus
-                      </button>
+                      {canDeleteOperational ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteImport(evKey)}
+                          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20 active:scale-95 transition shrink-0"
+                        >
+                          Hapus
+                        </button>
+                      ) : null}
                     </div>
                   );
                 })

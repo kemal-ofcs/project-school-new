@@ -6,7 +6,7 @@ import { MobileAppShell } from "@/components/MobileAppShell";
 import { ScannerSafetyCard } from "@/components/settings/ScannerSafetyCard";
 import { BackHeader } from "@/components/ui/HubRow";
 import { Sakelar } from "@/components/ui/Sakelar";
-import { hasPermission } from "@/lib/auth/access";
+import { canAccessArea } from "@/lib/auth/access";
 import {
   calculateDistanceMeters,
   getCurrentCoordinates,
@@ -34,28 +34,24 @@ import { validateIpAllowlistEntries } from "@/lib/validations/ip-allowlist";
 
 export default function KeamananAbsensiPage() {
   const isSubmittingRef = useRef(false);
+  const geofenceDirtyRef = useRef(false);
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const router = useRouter();
 
-  const canManageGeofence = Boolean(
-    user?.isSuperadmin || hasPermission(user, "branding.manage"),
-  );
+  const canManageGeofence =
+    Boolean(user?.isSuperadmin) && canAccessArea(user, "settings");
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
       router.replace("/login");
       return;
     }
-    // Keamanan absensi (foto bukti, IP allowlist, geofencing, keamanan
-    // pemindai) adalah wewenang konfigurasi, bukan tontonan umum — hanya
-    // Superadmin atau pemegang `branding.manage` yang boleh membuka layar ini.
     if (
       !authLoading &&
       isAuthenticated &&
-      !user?.isSuperadmin &&
-      !hasPermission(user, "branding.manage")
+      (!user?.isSuperadmin || !canAccessArea(user, "settings"))
     ) {
-      router.replace("/settings");
+      router.replace("/dashboard");
     }
   }, [authLoading, isAuthenticated, user, router]);
 
@@ -107,7 +103,10 @@ export default function KeamananAbsensiPage() {
     async function loadGeofence() {
       try {
         const settings = await getGeofenceSettings();
-        if (!cancelled) setGeofence(settings);
+        if (!cancelled) {
+          setGeofence(settings);
+          geofenceDirtyRef.current = false;
+        }
       } catch {
         // Pengaturan geofence gagal dimuat: formulirnya tetap tampil dengan
         // nilai bawaan, dan penyimpanan berikutnya menulis ulang nilainya.
@@ -123,7 +122,10 @@ export default function KeamananAbsensiPage() {
 
     const onSyncCompleted = () => {
       if (isAuthenticated && canManageGeofence) {
-        void loadGeofence();
+        void loadScanSecurity();
+        if (!geofenceDirtyRef.current) {
+          void loadGeofence();
+        }
       }
     };
     const lepas = subscribeSyncCompleted(onSyncCompleted);
@@ -148,6 +150,7 @@ export default function KeamananAbsensiPage() {
       return;
     }
     setCurrentDeviceCoords({ lat: coordinates.lat, lng: coordinates.lng });
+    geofenceDirtyRef.current = true;
     setGeofence((curr) => ({
       ...curr,
       latitude: Number(coordinates.lat.toFixed(7)),
@@ -174,6 +177,7 @@ export default function KeamananAbsensiPage() {
     try {
       const saved = await saveGeofenceSettings(geofence);
       setGeofence(saved);
+      geofenceDirtyRef.current = false;
       triggerHaptic("success");
       setSaveMessage(
         "Pengaturan Geofencing berhasil disimpan dan disinkronkan.",
@@ -273,6 +277,14 @@ export default function KeamananAbsensiPage() {
       isSubmittingRef.current = false;
     }
   };
+
+  if (authLoading || !isAuthenticated || !canManageGeofence) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="size-8 rounded-full border-4 border-sky-500 border-t-transparent animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <MobileAppShell>
@@ -504,12 +516,13 @@ export default function KeamananAbsensiPage() {
                     min={-90}
                     max={90}
                     value={geofence.latitude}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      geofenceDirtyRef.current = true;
                       setGeofence((c) => ({
                         ...c,
                         latitude: Number(e.target.value),
-                      }))
-                    }
+                      }));
+                    }}
                     className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
                   />
                 </label>
@@ -521,12 +534,13 @@ export default function KeamananAbsensiPage() {
                     min={-180}
                     max={180}
                     value={geofence.longitude}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      geofenceDirtyRef.current = true;
                       setGeofence((c) => ({
                         ...c,
                         longitude: Number(e.target.value),
-                      }))
-                    }
+                      }));
+                    }}
                     className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
                   />
                 </label>
@@ -545,12 +559,13 @@ export default function KeamananAbsensiPage() {
                   min={10}
                   max={10000}
                   value={geofence.radiusMeter}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    geofenceDirtyRef.current = true;
                     setGeofence((c) => ({
                       ...c,
                       radiusMeter: Number(e.target.value),
-                    }))
-                  }
+                    }));
+                  }}
                   className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
                 />
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -560,6 +575,7 @@ export default function KeamananAbsensiPage() {
                       type="button"
                       onClick={() => {
                         triggerHaptic("light");
+                        geofenceDirtyRef.current = true;
                         setGeofence((c) => ({ ...c, radiusMeter: preset }));
                       }}
                       className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${

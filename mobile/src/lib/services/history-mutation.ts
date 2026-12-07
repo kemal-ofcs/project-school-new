@@ -38,10 +38,71 @@ function formatDateTime(dateStr: string, timeStr: string): string {
   return `${dateStr} ${h}:${m}:${s}`;
 }
 
+export interface AktorRiwayat {
+  isSuperadmin?: boolean;
+  idKaryawan?: string | null;
+}
+
+const PESAN_TOLAK_SOD =
+  "Anda tidak diizinkan mengubah, mengoreksi, atau mengimpor data absensi milik akun Anda sendiri.";
+
+const ALLOWED_STATUS_KEHADIRAN = new Set([
+  "Hadir",
+  "Terlambat",
+  "Sakit",
+  "Izin",
+  "Dispen",
+  "Alfa",
+]);
+
+const ALLOWED_STATUS_ABSEN = new Set([
+  "Lengkap",
+  "Belum Pulang",
+  "Perlu Verifikasi",
+  "Tidak Hadir",
+]);
+
+function isStrictClockTime(raw: string): boolean {
+  const trimmed = raw.trim();
+  const clockPart = trimmed.includes(" ")
+    ? (trimmed.split(" ")[1] ?? "")
+    : trimmed.includes("T")
+      ? (trimmed.split("T")[1] ?? "")
+      : trimmed;
+  if (trimmed !== clockPart) {
+    const datePart = trimmed.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return false;
+  }
+  const m = clockPart.match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return false;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  const sec = m[3] ? Number(m[3]) : 0;
+  return h >= 0 && h <= 23 && min >= 0 && min <= 59 && sec >= 0 && sec <= 59;
+}
+
+function addCalendarDays(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 1970, (m || 1) - 1, (d || 1) + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function isSelfMutationBlocked(
+  aktor: AktorRiwayat | undefined,
+  targetIdKaryawan: string,
+): boolean {
+  if (!aktor || aktor.isSuperadmin) return false;
+  const ownId = aktor.idKaryawan?.trim() ?? "";
+  return Boolean(
+    ownId && targetIdKaryawan.trim() && ownId === targetIdKaryawan.trim(),
+  );
+}
+
 export async function editAbsensiHarian(
   idSesi: string,
   patch: EditAbsensiHarianPatch,
   kodeOperator: string,
+  aktor?: AktorRiwayat,
 ) {
   await ensureDbInitialized();
 
@@ -55,9 +116,46 @@ export async function editAbsensiHarian(
   }
 
   const current = existRes.rows[0] as Record<string, unknown>;
+  const idKaryawan = String(current.id_karyawan ?? "");
+  if (isSelfMutationBlocked(aktor, idKaryawan)) {
+    return { sukses: false, forbidden: true, pesan: PESAN_TOLAK_SOD };
+  }
+
+  if (patch.jam_masuk !== undefined && patch.jam_masuk.trim() !== "") {
+    if (!isStrictClockTime(patch.jam_masuk)) {
+      return {
+        sukses: false,
+        pesan:
+          "Format jam masuk harus HH:mm atau HH:mm:ss yang valid (00:00–23:59).",
+      };
+    }
+  }
+  if (patch.jam_pulang !== undefined && patch.jam_pulang.trim() !== "") {
+    if (!isStrictClockTime(patch.jam_pulang)) {
+      return {
+        sukses: false,
+        pesan:
+          "Format jam pulang harus HH:mm atau HH:mm:ss yang valid (00:00–23:59).",
+      };
+    }
+  }
+  if (
+    patch.status_kehadiran !== undefined &&
+    patch.status_kehadiran.trim() !== "" &&
+    !ALLOWED_STATUS_KEHADIRAN.has(patch.status_kehadiran.trim())
+  ) {
+    return { sukses: false, pesan: "Status kehadiran tidak valid." };
+  }
+  if (
+    patch.status_absen !== undefined &&
+    patch.status_absen.trim() !== "" &&
+    !ALLOWED_STATUS_ABSEN.has(patch.status_absen.trim())
+  ) {
+    return { sukses: false, pesan: "Status absen tidak valid." };
+  }
+
   const tanggal = String(current.tanggal);
   const idShift = Number(current.id_shift || 1);
-  const nowStr = new Date().toISOString();
 
   // Fetch shift details
   const shiftRes = await db.execute({
@@ -67,7 +165,6 @@ export async function editAbsensiHarian(
   const aturanShiftBase = aturanShiftDariBaris(
     shiftRes.rows[0] as Record<string, unknown> | undefined,
   );
-  const idKaryawan = String(current.id_karyawan ?? "");
   const daftarHk = await bacaDaftarHariKhususDb(db);
   const adalahSiswa = await cekPersonilSiswaDb(db, idKaryawan);
   const jamPulangKhusus = cariJamPulangKhususTanggal(
@@ -80,11 +177,7 @@ export async function editAbsensiHarian(
   const shiftOutMin = parseTimeToMinutes(aturanShift.jamPulang) ?? 900;
   const isOvernightShift = shiftOutMin < shiftInMin;
 
-  const nextDate = (() => {
-    const d = new Date(tanggal);
-    d.setDate(d.getDate() + 1);
-    return d.toISOString().slice(0, 10);
-  })();
+  const nextDate = addCalendarDays(tanggal, 1);
 
   // Format jam masuk and jam pulang cleanly
   let checkInVal =
@@ -176,7 +269,8 @@ export async function editAbsensiHarian(
             status_kehadiran = ?,
             status_absen = ?,
             keterangan = ?,
-            update_terakhir = ?,
+            sumber = 'Koreksi Admin',
+            update_terakhir = strftime('%Y-%m-%d %H:%M:%S', 'now', '+7 hours'),
             menit_terlambat = ?,
             menit_datang_awal = ?,
             jam_kerja = ?,
@@ -189,7 +283,6 @@ export async function editAbsensiHarian(
         statusKehadiran,
         statusAbsen,
         keterangan,
-        nowStr,
         calculatedLate,
         calculatedEarly,
         calculatedWork,
@@ -203,9 +296,8 @@ export async function editAbsensiHarian(
     await tx.execute({
       sql: `INSERT INTO audit_absensi (
             waktu, jenis, tanggal, id_karyawan, nama, baris_referensi, detail, status
-          ) VALUES (?, 'Edit Absensi', ?, ?, ?, ?, ?, 'Berhasil');`,
+          ) VALUES (strftime('%Y-%m-%d %H:%M:%S', 'now', '+7 hours'), 'Edit Absensi', ?, ?, ?, ?, ?, 'Berhasil');`,
       args: [
-        nowStr,
         tanggal,
         String(current.id_karyawan),
         String(current.nama),
@@ -231,6 +323,7 @@ export async function editAbsensiHarian(
 export async function hapusAbsensiHarian(
   idSesi: string,
   kodeOperator = "SYSTEM",
+  aktor?: AktorRiwayat,
 ) {
   await ensureDbInitialized();
 
@@ -244,6 +337,9 @@ export async function hapusAbsensiHarian(
   }
 
   const current = existRes.rows[0] as Record<string, unknown>;
+  if (isSelfMutationBlocked(aktor, String(current.id_karyawan ?? ""))) {
+    return { sukses: false, forbidden: true, pesan: PESAN_TOLAK_SOD };
+  }
 
   // Satu batch: penghapusan tanpa jejak audit tidak boleh terjadi. Waktu dari
   // jam database dalam WIB, format yang sama dengan jalur Rust.
@@ -278,6 +374,7 @@ export async function hapusAbsensiHarian(
 export async function hapusLogScan(
   idLog: number | string,
   kodeOperator = "SYSTEM",
+  aktor?: AktorRiwayat,
 ) {
   await ensureDbInitialized();
 
@@ -292,6 +389,9 @@ export async function hapusLogScan(
 
   const log = logRes.rows[0] as Record<string, unknown>;
   const idKaryawan = String(log.id_karyawan);
+  if (isSelfMutationBlocked(aktor, idKaryawan)) {
+    return { sukses: false, forbidden: true, pesan: PESAN_TOLAK_SOD };
+  }
   const tanggalKerja = String(log.tanggal_kerja);
   const jenisScanDeleted = String(log.jenis_scan || "");
   const referensi = String(log.id_referensi ?? "");
@@ -403,6 +503,7 @@ const SQL_HAPUS_LOG_IMPORT = `
 export async function hapusImportOffline(
   eventKey: string,
   kodeOperator: string,
+  aktor?: AktorRiwayat,
 ) {
   await ensureDbInitialized();
 
@@ -417,6 +518,9 @@ export async function hapusImportOffline(
 
   const imp = importRes.rows[0] as Record<string, unknown>;
   const idUnik = String(imp.id_unik);
+  if (isSelfMutationBlocked(aktor, idUnik)) {
+    return { sukses: false, forbidden: true, pesan: PESAN_TOLAK_SOD };
+  }
   const tanggal = String(imp.tanggal);
   // Baris "Gagal" tidak pernah menulis absensi maupun log.
   const pernahDiterapkan = String(imp.status_proses) !== "Gagal";

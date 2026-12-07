@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MobileAppShell } from "@/components/MobileAppShell";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
@@ -59,7 +59,10 @@ export default function MobileLegerKehadiranPage() {
   // Modals
   const [showFreezeConfirm, setShowFreezeConfirm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
+  const masterSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
 
   // Client guard untuk Mobile static export
   useEffect(() => {
@@ -75,29 +78,58 @@ export default function MobileLegerKehadiranPage() {
     }
   }, [authLoading, isAuthenticated, isHydrated, user, router]);
 
+  const rombelTa = useMemo(
+    () =>
+      selectedTa
+        ? rombelList.filter((r) => String(r.id_tahun_ajaran) === selectedTa)
+        : rombelList,
+    [rombelList, selectedTa],
+  );
+
+  useEffect(() => {
+    if (
+      selectedRombel &&
+      !rombelTa.some((r) => String(r.id_rombel) === selectedRombel)
+    ) {
+      setSelectedRombel(String(rombelTa[0]?.id_rombel ?? ""));
+    }
+  }, [rombelTa, selectedRombel]);
+
   // Load masters
   const loadMasterData = useCallback(async () => {
+    const seq = ++masterSeqRef.current;
     try {
       const [taData, rData] = await Promise.all([
         getDaftarTahunAjaran(),
         getDaftarRombel(),
       ]);
+      if (seq !== masterSeqRef.current) return;
       setTahunAjaranList(taData || []);
       setRombelList(rData || []);
 
       const activeTa = taData?.find(
         (ta) => ta.is_aktif === 1 || ta.is_aktif === "1",
       );
+      const nextTa = activeTa
+        ? String(activeTa.id_tahun_ajaran)
+        : taData?.[0]
+          ? String(taData[0].id_tahun_ajaran)
+          : "";
       if (activeTa) {
-        setSelectedTa(String(activeTa.id_tahun_ajaran));
+        setSelectedTa(nextTa);
         if (activeTa.semester) {
           setSelectedSemester(String(activeTa.semester));
         }
-      } else if (taData && taData.length > 0) {
-        setSelectedTa(String(taData[0].id_tahun_ajaran));
+      } else if (nextTa) {
+        setSelectedTa(nextTa);
       }
 
-      if (rData && rData.length > 0) {
+      const matchingRombel = (rData || []).filter(
+        (r) => !nextTa || String(r.id_tahun_ajaran) === nextTa,
+      );
+      if (matchingRombel.length > 0) {
+        setSelectedRombel(String(matchingRombel[0].id_rombel));
+      } else if (rData && rData.length > 0) {
         setSelectedRombel(String(rData[0].id_rombel));
       }
     } catch {
@@ -106,53 +138,70 @@ export default function MobileLegerKehadiranPage() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && canAccessArea(user, "leger_kehadiran")) {
       void loadMasterData();
     }
-  }, [isAuthenticated, loadMasterData]);
+  }, [isAuthenticated, user, loadMasterData]);
 
   // Load ledger data
-  const loadLedger = useCallback(async () => {
-    if (!selectedTa) return;
-    setLoading(true);
-    try {
-      if (activeTab === "preview") {
-        const res = await getLedgerPreview(
-          selectedTa,
-          selectedSemester,
-          selectedRombel || undefined,
-        );
-        setPreviewStudents(res.students || []);
-        setTotalHariEfektif(res.total_hari_efektif || 0);
-      } else {
-        const res = await getFrozenLedger(
-          selectedTa,
-          selectedSemester,
-          selectedRombel || undefined,
-        );
-        setFrozenStudents(res || []);
+  const loadLedger = useCallback(
+    async (targetTab?: ModeTab): Promise<boolean> => {
+      if (!selectedTa) return false;
+      const tabToLoad = targetTab ?? activeTab;
+      const seq = ++loadSeqRef.current;
+      setLoading(true);
+      try {
+        if (tabToLoad === "preview") {
+          const res = await getLedgerPreview(
+            selectedTa,
+            selectedSemester,
+            selectedRombel || undefined,
+          );
+          if (seq !== loadSeqRef.current) return false;
+          setPreviewStudents(res.students || []);
+          setTotalHariEfektif(res.total_hari_efektif || 0);
+        } else {
+          const res = await getFrozenLedger(
+            selectedTa,
+            selectedSemester,
+            selectedRombel || undefined,
+          );
+          if (seq !== loadSeqRef.current) return false;
+          setFrozenStudents(res || []);
+        }
+        return true;
+      } catch (err: unknown) {
+        if (seq !== loadSeqRef.current) return false;
+        const msg =
+          err instanceof Error ? err.message : "Gagal memuat data leger.";
+        setFeedback({ type: "error", message: msg });
+        return false;
+      } finally {
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+        }
       }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Gagal memuat data leger.";
-      setFeedback({ type: "error", message: msg });
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedTa, selectedSemester, selectedRombel, activeTab]);
+    },
+    [selectedTa, selectedSemester, selectedRombel, activeTab],
+  );
 
   useEffect(() => {
-    if (isAuthenticated && selectedTa) {
+    if (
+      isAuthenticated &&
+      canAccessArea(user, "leger_kehadiran") &&
+      selectedTa
+    ) {
       void loadLedger();
     }
-  }, [isAuthenticated, selectedTa, loadLedger]);
+  }, [isAuthenticated, user, selectedTa, loadLedger]);
 
   // Background sync listener
   useEffect(() => {
+    if (!isAuthenticated || !canAccessArea(user, "leger_kehadiran")) return;
     return subscribeSyncCompleted(() => {
       void loadLedger();
     });
-  }, [loadLedger]);
+  }, [isAuthenticated, user, loadLedger]);
 
   const handleRefresh = async () => {
     triggerHaptic("light");
@@ -161,16 +210,19 @@ export default function MobileLegerKehadiranPage() {
     } catch {
       // Abaikan galat sinkronisasi sementara
     }
-    await loadLedger();
-    setFeedback({
-      type: "success",
-      message: "Data leger kehadiran berhasil dimuat ulang.",
-    });
+    const ok = await loadLedger();
+    if (ok) {
+      setFeedback({
+        type: "success",
+        message: "Data leger kehadiran berhasil dimuat ulang.",
+      });
+    }
   };
 
   const handleFreeze = async () => {
     if (isSubmittingRef.current || !selectedTa || !selectedRombel) return;
     isSubmittingRef.current = true;
+    setIsSubmitting(true);
     try {
       const result = await freezeAttendanceLedger({
         id_tahun_ajaran: selectedTa,
@@ -184,7 +236,7 @@ export default function MobileLegerKehadiranPage() {
         message: `Leger berhasil dibekukan untuk ${result.total_dibekukan} siswa.`,
       });
       setActiveTab("frozen");
-      await loadLedger();
+      await loadLedger("frozen");
     } catch (err: unknown) {
       triggerHaptic("error");
       const msg =
@@ -192,12 +244,14 @@ export default function MobileLegerKehadiranPage() {
       setFeedback({ type: "error", message: msg });
     } finally {
       isSubmittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
   const handleDeleteFrozen = async () => {
     if (isSubmittingRef.current || !selectedTa || !selectedRombel) return;
     isSubmittingRef.current = true;
+    setIsSubmitting(true);
     try {
       const result = await deleteFrozenLedger(
         selectedTa,
@@ -218,9 +272,17 @@ export default function MobileLegerKehadiranPage() {
       setFeedback({ type: "error", message: msg });
     } finally {
       isSubmittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
   if (!isAuthenticated || !canAccessArea(user, "leger_kehadiran")) {
     return null;
   }
@@ -304,7 +366,7 @@ export default function MobileLegerKehadiranPage() {
                     key={String(ta.id_tahun_ajaran)}
                     value={String(ta.id_tahun_ajaran)}
                   >
-                    {String(ta.tahun)}
+                    {String(ta.nama_tahun || ta.tahun || ta.id_tahun_ajaran)}
                   </option>
                 ))}
               </PilihCari>
@@ -336,8 +398,8 @@ export default function MobileLegerKehadiranPage() {
               onChange={(e) => setSelectedRombel(e.target.value)}
               className="w-full text-xs rounded-xl px-2.5 py-2 bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500"
             >
-              <option value="">Pilih Rombel...</option>
-              {rombelList.map((r) => (
+              <option value="">Semua Rombel</option>
+              {rombelTa.map((r) => (
                 <option key={String(r.id_rombel)} value={String(r.id_rombel)}>
                   {String(r.nama_rombel)}
                 </option>
@@ -645,6 +707,7 @@ export default function MobileLegerKehadiranPage() {
             isOpen={true}
             onClose={() => setShowFreezeConfirm(false)}
             title="Bekukan Leger Kehadiran"
+            hideFooter
           >
             <div className="space-y-4">
               <p className="text-xs text-slate-300">
@@ -669,7 +732,7 @@ export default function MobileLegerKehadiranPage() {
                 <button
                   type="button"
                   onClick={() => void handleFreeze()}
-                  disabled={isSubmittingRef.current}
+                  disabled={isSubmitting}
                   className="px-4 py-2 text-xs font-bold rounded-xl bg-sky-700 text-on-accent shadow active:scale-95 transition disabled:opacity-50"
                 >
                   Ya, Bekukan Sekarang
@@ -685,6 +748,7 @@ export default function MobileLegerKehadiranPage() {
             isOpen={true}
             onClose={() => setShowDeleteConfirm(false)}
             title="Konfirmasi Hapus Arsip Leger"
+            hideFooter
           >
             <div className="space-y-4">
               <p className="text-xs text-slate-300">
@@ -708,7 +772,7 @@ export default function MobileLegerKehadiranPage() {
                 <button
                   type="button"
                   onClick={() => void handleDeleteFrozen()}
-                  disabled={isSubmittingRef.current}
+                  disabled={isSubmitting}
                   className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 text-on-accent shadow active:scale-95 transition disabled:opacity-50"
                 >
                   Hapus Arsip

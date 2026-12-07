@@ -395,7 +395,7 @@ pub const PESAN_NILAI_DI_LUAR_TUGAS: &str = "Nilai hanya bisa diisi untuk mapel 
 /// Kembar `NILAI_CAKUPAN_SQL` di `validations/cakupan-guru.ts`.
 const NILAI_CAKUPAN_SQL: &str = "SELECT EXISTS(SELECT 1 FROM akademik_guru_mapel WHERE id_guru = ? AND id_mapel = ? AND id_rombel = ?) AS boleh;";
 
-fn semua_guru(operator: &super::models::OperatorUser) -> bool {
+pub(crate) fn semua_guru(operator: &super::models::OperatorUser) -> bool {
     operator.is_superadmin || operator.permissions.iter().any(|p| p == IZIN_NILAI_SEMUA_GURU)
 }
 

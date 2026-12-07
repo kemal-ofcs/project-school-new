@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
@@ -27,6 +27,8 @@ export default function DasborKehadiranPage() {
   const [selectedDate, setSelectedDate] = useState(() =>
     formatTanggalOperasional(new Date()),
   );
+  const loadSeqRef = useRef(0);
+  const canAccess = canAccessArea(user, "dasbor_kehadiran");
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<AttendanceDashboardMetrics | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -35,14 +37,18 @@ export default function DasborKehadiranPage() {
   } | null>(null);
 
   const loadMetrics = useCallback(
-    async (targetDate?: string) => {
+    async (targetDate?: string): Promise<boolean> => {
+      const seq = ++loadSeqRef.current;
       setLoading(true);
       try {
         const res = await getAttendanceDashboardMetrics({
           tanggal: targetDate || selectedDate,
         });
+        if (seq !== loadSeqRef.current) return false;
         setData(res);
+        return true;
       } catch (err) {
+        if (seq !== loadSeqRef.current) return false;
         setFeedback({
           tone: "error",
           message:
@@ -50,25 +56,28 @@ export default function DasborKehadiranPage() {
               ? err.message
               : "Gagal memuat data dasbor audit kehadiran.",
         });
+        return false;
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current) setLoading(false);
       }
     },
     [selectedDate],
   );
 
   useEffect(() => {
-    if (!authLoading && isAuthenticated) {
+    if (!authLoading && isAuthenticated && canAccess) {
       void loadMetrics(selectedDate);
     }
-  }, [authLoading, isAuthenticated, selectedDate, loadMetrics]);
+  }, [authLoading, isAuthenticated, canAccess, selectedDate, loadMetrics]);
 
   // Listener reaktivitas sinkronisasi latar belakang
   useEffect(() => {
     return subscribeSyncCompleted(() => {
-      void loadMetrics(selectedDate);
+      if (!authLoading && isAuthenticated && canAccess) {
+        void loadMetrics(selectedDate);
+      }
     });
-  }, [selectedDate, loadMetrics]);
+  }, [authLoading, isAuthenticated, canAccess, selectedDate, loadMetrics]);
 
   const handleRefresh = async () => {
     setLoading(true);
@@ -77,24 +86,25 @@ export default function DasborKehadiranPage() {
     } catch {
       // Abaikan error sync, tetap muat data lokal
     }
-    await loadMetrics(selectedDate);
-    setFeedback({
-      tone: "success",
-      message: "Data dasbor kehadiran berhasil disinkronkan dan dimuat ulang.",
-    });
+    const ok = await loadMetrics(selectedDate);
+    if (ok) {
+      setFeedback({
+        tone: "success",
+        message:
+          "Data dasbor kehadiran berhasil disinkronkan dan dimuat ulang.",
+      });
+    }
   };
 
-  if (!authLoading && !isAuthenticated) {
-    redirect("/login");
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-slate-100 font-sans">
+        <div className="w-10 h-10 border-4 border-sky-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
   }
-
-  if (
-    !authLoading &&
-    isAuthenticated &&
-    !canAccessArea(user, "dasbor_kehadiran")
-  ) {
-    redirect("/forbidden");
-  }
+  if (!isAuthenticated) redirect("/login");
+  if (!canAccess) redirect("/forbidden");
 
   const siswa = data?.siswa || {
     total: 0,
@@ -332,12 +342,14 @@ export default function DasborKehadiranPage() {
                     </p>
                   </div>
                 </div>
-                <Link
-                  href="/presensi-kelas"
-                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-on-accent transition hover:bg-rose-500"
-                >
-                  Buka Rekonsiliasi
-                </Link>
+                {canAccessArea(user, "presensi_kelas") ? (
+                  <Link
+                    href="/presensi-kelas"
+                    className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-on-accent transition hover:bg-rose-500"
+                  >
+                    Buka Rekonsiliasi
+                  </Link>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -528,13 +540,15 @@ export default function DasborKehadiranPage() {
                     </p>
                   </div>
                 </div>
-                <Link
-                  href="/presensi-kelas"
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-on-accent transition hover:bg-indigo-500"
-                >
-                  <Icon name="chevron-right" className="h-4 w-4" />
-                  <span>Buka Modul Rekonsiliasi</span>
-                </Link>
+                {canAccessArea(user, "presensi_kelas") ? (
+                  <Link
+                    href="/presensi-kelas"
+                    className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-on-accent transition hover:bg-indigo-500"
+                  >
+                    <Icon name="chevron-right" className="h-4 w-4" />
+                    <span>Buka Modul Rekonsiliasi</span>
+                  </Link>
+                ) : null}
               </div>
 
               <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2">

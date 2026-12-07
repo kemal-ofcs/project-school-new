@@ -7,9 +7,10 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
 use super::class_attendance::{
-    normalize_jam_ke, paraf_nama_efektif, pemilik_sesi_ditolak, tanggal_jurnal_ditolak,
-    BATAS_TANGGAL_PRESENSI_SQL, IZIN_JURNAL_SEMUA_GURU, PESAN_GURU_BELUM_TERTAUT,
-    PESAN_HAPUS_JURNAL_SENDIRI, PESAN_JURNAL_SENDIRI, PESAN_JURNAL_SESI_TIDAK_COCOK,
+    normalize_jam_ke, paraf_nama_efektif, pemilik_sesi_ditolak, tanggal_hapus_jurnal_ditolak,
+    tanggal_jurnal_ditolak, BATAS_TANGGAL_PRESENSI_SQL, IZIN_JURNAL_SEMUA_GURU,
+    PESAN_GURU_BELUM_TERTAUT, PESAN_HAPUS_JURNAL_SENDIRI, PESAN_JURNAL_SENDIRI,
+    PESAN_JURNAL_SESI_TIDAK_COCOK,
 };
 use super::{
     config::MobileState,
@@ -128,7 +129,7 @@ pub fn list_teaching_journals(
           AND (?3 IS NULL OR p.id_guru = ?3)
           AND (?4 IS NULL OR p.tanggal >= ?4)
           AND (?5 IS NULL OR p.tanggal <= ?5)
-        ORDER BY p.tanggal DESC, CAST(p.jam_ke AS INTEGER) DESC
+        ORDER BY p.tanggal DESC, CAST(p.jam_ke AS INTEGER) DESC, p.jam_ke DESC, j.id_jurnal DESC
         LIMIT ?6;
     "#;
 
@@ -292,21 +293,21 @@ pub fn periksa_hapus_jurnal(
         ));
     }
     let conn = storage::database(&state.data_dir)?;
-    let pemilik: Option<String> = conn
+    let pemilik: Option<(String, String)> = conn
         .query_row(
             r#"
-            SELECT COALESCE(p.id_guru, '')
+            SELECT COALESCE(p.id_guru, ''), COALESCE(p.tanggal, '')
             FROM jurnal_mengajar j
             LEFT JOIN presensi_mapel p ON p.id_presensi_mapel = j.id_presensi_mapel
             WHERE j.id_jurnal = ?1
             LIMIT 1;
             "#,
             params![id_jurnal.trim()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .map_err(|_| CommandError::internal())?;
-    let Some(id_guru_pemilik) = pemilik else {
+    let Some((id_guru_pemilik, tanggal)) = pemilik else {
         return Ok(());
     };
     if let Some(pesan) = pemilik_sesi_ditolak(
@@ -316,6 +317,18 @@ pub fn periksa_hapus_jurnal(
         PESAN_HAPUS_JURNAL_SENDIRI,
     ) {
         return Err(CommandError::new("DESKTOP_ACCESS_DENIED", pesan));
+    }
+    if !tanggal.trim().is_empty() {
+        let (hari_ini, batas_awal): (String, String) = conn
+            .query_row(BATAS_TANGGAL_PRESENSI_SQL, [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .map_err(|_| CommandError::internal())?;
+        if let Some(pesan) =
+            tanggal_hapus_jurnal_ditolak(&tanggal, false, &hari_ini, &batas_awal)
+        {
+            return Err(CommandError::new("VALIDATION_ERROR", pesan));
+        }
     }
     Ok(())
 }
@@ -380,10 +393,10 @@ pub fn save_teaching_journal(
         .optional()
         .map_err(|_| CommandError::internal())?;
 
-    let id = match (draft_id.is_empty(), existing_id) {
-        (false, _) => draft_id.to_owned(),
-        (true, Some(existing)) => existing,
-        (true, None) => new_journal_id(),
+    let id = match (existing_id, draft_id.is_empty()) {
+        (Some(existing), _) => existing,
+        (None, false) => draft_id.to_owned(),
+        (None, true) => new_journal_id(),
     };
 
     let materi = optional_text(draft, "materi_disampaikan");
@@ -558,7 +571,7 @@ pub fn pilih_semua_sesi_gabungan(
 /// jurnal. Teksnya harfiah sama dengan `SESI_GABUNGAN_TANPA_JURNAL_SQL` di
 /// `validations/class-attendance.ts` (diperiksa `class-attendance.test.ts`).
 #[allow(dead_code)]
-pub const SESI_GABUNGAN_TANPA_JURNAL_SQL: &str = "SELECT p.id_presensi_mapel, p.jam_ke, utama.jam_ke AS jam_utama FROM presensi_mapel p JOIN presensi_mapel utama ON utama.id_presensi_mapel = ?1 WHERE p.id_presensi_mapel <> utama.id_presensi_mapel AND p.id_guru = utama.id_guru AND p.tanggal = utama.tanggal AND p.id_mapel = utama.id_mapel AND NOT EXISTS (SELECT 1 FROM jurnal_mengajar j WHERE j.id_presensi_mapel = p.id_presensi_mapel) ORDER BY p.id_presensi_mapel\n-- batas: satu guru, satu tanggal, satu mapel; paling banyak sebanyak rombel kelas gabungan\n;";
+pub const SESI_GABUNGAN_TANPA_JURNAL_SQL: &str = "SELECT p.id_presensi_mapel, p.jam_ke, utama.jam_ke AS jam_utama FROM presensi_mapel p JOIN presensi_mapel utama ON utama.id_presensi_mapel = ?1 WHERE p.id_presensi_mapel <> utama.id_presensi_mapel AND p.id_tahun_ajaran = utama.id_tahun_ajaran AND p.id_guru = utama.id_guru AND p.tanggal = utama.tanggal AND p.id_mapel = utama.id_mapel AND NOT EXISTS (SELECT 1 FROM jurnal_mengajar j WHERE j.id_presensi_mapel = p.id_presensi_mapel) ORDER BY p.id_presensi_mapel\n-- batas: satu guru, satu tanggal, satu mapel; paling banyak sebanyak rombel kelas gabungan\n;";
 
 /// Id sesi yang jamnya SAMA dengan sesi utama; baris = (id, jam_ke, jam_utama).
 /// Jam utama yang tidak terbaca berarti tidak ada gabungan.

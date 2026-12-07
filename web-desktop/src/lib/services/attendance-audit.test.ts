@@ -359,4 +359,33 @@ describe("Audit Kualitas Absensi", () => {
       expect(hasil.ringkasan.wajibAbsen).toBe(2);
     });
   });
+
+  describe("A2-131 whitelist libur & status Terlambat", () => {
+    test("scan di hari libur untuk divisi whitelist tidak memicu masukSaatLibur dan Terlambat dihitung hadir", async () => {
+      await tambahHariLibur({
+        tanggal: TANGGAL,
+        nama_libur: "Libur Uji Whitelist",
+        jenis_libur: "Libur Khusus",
+        keterangan: "",
+        status_aktif: 1,
+      });
+      await db.execute({
+        sql: `INSERT INTO hari_libur_whitelist (id, scope_type, scope_value, tanggal_libur, keterangan, status_aktif, created_at, updated_at)
+              VALUES ('wl-it', 'DIVISI', 'IT', ?, 'Piket IT', 1, 'x', 'x');`,
+        args: [TANGGAL],
+      });
+      await seedAbsensi({
+        id: "K001",
+        nama: "Budi Santoso",
+        jamMasuk: "07:20",
+        statusKehadiran: "Terlambat",
+        menitTerlambat: 20,
+      });
+
+      const hasil = await auditKualitasAbsensi(TANGGAL, waktu("09:00"));
+      expect(hasil.ringkasan.wajibAbsen).toBe(1);
+      expect(hasil.ringkasan.hadir).toBe(1);
+      expect(hasil.ringkasan.terlambat).toBe(1);
+    });
+  });
 });

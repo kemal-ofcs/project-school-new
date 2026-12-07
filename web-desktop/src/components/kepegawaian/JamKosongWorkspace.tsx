@@ -84,12 +84,17 @@ export function JamKosongWorkspace() {
   const [dialog, setDialog] = useState<{ j: JpTersusun; aksi: Aksi } | null>(
     null,
   );
+  const loadSeqRef = useRef(0);
 
   const muat = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     try {
-      setData(await muatJpTerdampak({ tanggal }));
+      const res = await muatJpTerdampak({ tanggal });
+      if (seq !== loadSeqRef.current) return;
+      setData(res);
       setGalat(null);
     } catch (error) {
+      if (seq !== loadSeqRef.current) return;
       setGalat(pesanGalat(error, "Jam kosong gagal dimuat."));
     }
   }, [tanggal]);

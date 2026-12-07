@@ -425,7 +425,7 @@ export function terapkanJamPulangKhusus<T extends AturanShiftDariJam>(
   if (pulangMenit <= masukMenit) return shift;
   if (khususMenit <= masukMenit || khususMenit >= pulangMenit) return shift;
 
-  const jamKhususTrim = jamPulangKhusus!.trim();
+  const jamKhususTrim = (jamPulangKhusus ?? "").trim();
   return {
     ...shift,
     jamPulangEfektif: jamKhususTrim,

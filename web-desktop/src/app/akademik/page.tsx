@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { PilihMapelDropdown } from "@/components/akademik/PilihMapelDropdown";
-import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import {
   createInitialRombelMassalState,
   createInitialRombelSatuanState,
@@ -15,6 +14,7 @@ import {
   RombelSatuanFields,
   resolveUniqueTingkatOptions,
 } from "@/components/akademik/RombelMassalFields";
+import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";

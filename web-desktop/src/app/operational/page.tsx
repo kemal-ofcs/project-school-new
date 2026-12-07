@@ -500,11 +500,14 @@ export default function OperationalPage() {
 
   if (isLoading || !hydrated) {
     return (
-      <AppShell>
-        <div className="flex items-center justify-center p-12 text-slate-400 font-mono text-sm">
-          Memuat modul operasional absensi...
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-slate-100 font-sans">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-4 border-sky-500 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs text-slate-400 font-mono animate-pulse">
+            Memuat modul operasional absensi...
+          </p>
         </div>
-      </AppShell>
+      </div>
     );
   }
 

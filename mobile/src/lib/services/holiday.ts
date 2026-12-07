@@ -2,7 +2,8 @@ import "server-only";
 
 import type { Client } from "@libsql/client";
 import { db, ensureDbInitialized } from "@/lib/db";
-import type { LiburMassal } from "@/lib/validations/hari-kerja";
+import { isTanggalKalenderValid } from "@/lib/validations/cakupan-guru";
+import { JENIS_LIBUR, type LiburMassal } from "@/lib/validations/hari-kerja";
 
 export interface HariLiburRecord {
   id_libur: number;
@@ -74,6 +75,15 @@ export async function tambahHariLibur(
   if (!tanggal || !namaLibur) {
     throw new Error("Tanggal dan nama hari libur wajib diisi.");
   }
+  if (!isTanggalKalenderValid(tanggal)) {
+    throw new Error(
+      "Tanggal hari libur harus berformat YYYY-MM-DD yang valid.",
+    );
+  }
+  const jenisLibur = data.jenis_libur?.trim() || "Libur Nasional";
+  if (!(JENIS_LIBUR as readonly string[]).includes(jenisLibur)) {
+    throw new Error("Jenis hari libur tidak dikenal.");
+  }
 
   const existing = await targetDb.execute({
     sql: "SELECT id_libur FROM tbl_hari_libur WHERE tanggal = ? LIMIT 1;",
@@ -95,7 +105,7 @@ export async function tambahHariLibur(
     args: [
       tanggal,
       namaLibur,
-      data.jenis_libur?.trim() || "Libur Nasional",
+      jenisLibur,
       data.keterangan?.trim() || null,
       statusAktif,
     ],
@@ -147,6 +157,11 @@ export async function updateHariLibur(
 
   if (data.tanggal !== undefined) {
     const tanggal = data.tanggal.trim().split("T")[0];
+    if (!isTanggalKalenderValid(tanggal)) {
+      throw new Error(
+        "Tanggal hari libur harus berformat YYYY-MM-DD yang valid.",
+      );
+    }
     const existing = await targetDb.execute({
       sql: "SELECT id_libur FROM tbl_hari_libur WHERE tanggal = ? AND id_libur != ? LIMIT 1;",
       args: [tanggal, id_libur],
@@ -159,13 +174,21 @@ export async function updateHariLibur(
   }
 
   if (data.nama_libur !== undefined) {
+    const nama = data.nama_libur.trim();
+    if (!nama) {
+      throw new Error("Nama hari libur wajib diisi.");
+    }
     updates.push("nama_libur = ?");
-    args.push(data.nama_libur.trim());
+    args.push(nama);
   }
 
   if (data.jenis_libur !== undefined) {
+    const jenis = data.jenis_libur.trim() || "Libur Nasional";
+    if (!(JENIS_LIBUR as readonly string[]).includes(jenis)) {
+      throw new Error("Jenis hari libur tidak dikenal.");
+    }
     updates.push("jenis_libur = ?");
-    args.push(data.jenis_libur.trim() || "Libur Nasional");
+    args.push(jenis);
   }
 
   if (data.keterangan !== undefined) {

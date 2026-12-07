@@ -310,29 +310,51 @@ export async function getRekapBulanan(filter?: {
     filter?.bulan || monthNames[operationalMonth - 1] || "Agustus";
   const tahunNum = filter?.tahun || operationalYear;
 
-  let query = `
-    SELECT 
-      id_karyawan, nama, kelas_divisi as divisi,
-      SUM(CASE WHEN status_kehadiran = 'Hadir' THEN 1 ELSE 0 END) as totalHadir,
-      SUM(menit_terlambat) as totalTerlambat,
-      SUM(CASE WHEN menit_terlambat > 0 THEN 1 ELSE 0 END) as frekuensiTelat,
-      SUM(CASE WHEN status_kehadiran = 'Sakit' THEN 1 ELSE 0 END) as totalSakit,
-      SUM(CASE WHEN status_kehadiran = 'Izin' THEN 1 ELSE 0 END) as totalIzin,
-      SUM(CASE WHEN status_kehadiran = 'Dispen' THEN 1 ELSE 0 END) as totalDispen,
-      SUM(CASE WHEN status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) as totalAlfa,
-      ROUND(SUM(jam_kerja) / 60.0, 1) as totalJamKerja,
-      ROUND(SUM(lembur) / 60.0, 1) as totalLembur
-    FROM absensi_harian
-    WHERE bulan = ? AND tahun = ?
-  `;
   const params: (string | number | boolean | null)[] = [bulanStr, tahunNum];
-
+  let divisiClause = "";
   if (filter?.divisi) {
-    query += " AND kelas_divisi = ?";
+    divisiClause = " AND kelas_divisi = ?";
     params.push(filter.divisi);
   }
 
-  query += " GROUP BY id_karyawan ORDER BY nama ASC;";
+  const query = `
+    SELECT
+      id_karyawan,
+      MAX(nama) AS nama,
+      MAX(divisi) AS divisi,
+      SUM(CASE WHEN status_harian = 'Hadir' THEN 1 ELSE 0 END) AS totalHadir,
+      SUM(menit_terlambat) AS totalTerlambat,
+      SUM(CASE WHEN menit_terlambat > 0 THEN 1 ELSE 0 END) AS frekuensiTelat,
+      SUM(CASE WHEN status_harian = 'Sakit' THEN 1 ELSE 0 END) AS totalSakit,
+      SUM(CASE WHEN status_harian = 'Izin' THEN 1 ELSE 0 END) AS totalIzin,
+      SUM(CASE WHEN status_harian = 'Dispen' THEN 1 ELSE 0 END) AS totalDispen,
+      SUM(CASE WHEN status_harian = 'Alfa' THEN 1 ELSE 0 END) AS totalAlfa,
+      ROUND(SUM(jam_kerja) / 60.0, 1) AS totalJamKerja,
+      ROUND(SUM(lembur) / 60.0, 1) AS totalLembur
+    FROM (
+      SELECT
+        id_karyawan,
+        tanggal,
+        MAX(nama) AS nama,
+        MAX(kelas_divisi) AS divisi,
+        CASE
+          WHEN MAX(CASE WHEN status_kehadiran IN ('Hadir', 'Terlambat') THEN 1 ELSE 0 END) = 1 THEN 'Hadir'
+          WHEN MAX(CASE WHEN status_kehadiran = 'Sakit' THEN 1 ELSE 0 END) = 1 THEN 'Sakit'
+          WHEN MAX(CASE WHEN status_kehadiran = 'Izin' THEN 1 ELSE 0 END) = 1 THEN 'Izin'
+          WHEN MAX(CASE WHEN status_kehadiran IN ('Dispen', 'Dispensasi') THEN 1 ELSE 0 END) = 1 THEN 'Dispen'
+          WHEN MAX(CASE WHEN status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) = 1 THEN 'Alfa'
+          ELSE ''
+        END AS status_harian,
+        MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat,
+        SUM(COALESCE(jam_kerja, 0)) AS jam_kerja,
+        SUM(COALESCE(lembur, 0)) AS lembur
+      FROM absensi_harian
+      WHERE bulan = ? AND tahun = ?${divisiClause}
+      GROUP BY id_karyawan, tanggal
+    ) daily
+    GROUP BY id_karyawan
+    ORDER BY nama ASC;
+  `;
 
   const res = await db.execute({ sql: query, args: params });
 
@@ -468,12 +490,23 @@ export async function getTopKaryawanTerajin(limit = 5) {
 
   const res = await db.execute({
     sql: `
-      SELECT 
-        id_karyawan, nama, kelas_divisi as divisi,
-        COUNT(*) as total_kehadiran,
-        SUM(menit_terlambat) as total_telat
-      FROM absensi_harian
-      WHERE status_kehadiran = 'Hadir'
+      SELECT
+        id_karyawan,
+        MAX(nama) AS nama,
+        MAX(divisi) AS divisi,
+        COUNT(*) AS total_kehadiran,
+        SUM(menit_terlambat) AS total_telat
+      FROM (
+        SELECT
+          id_karyawan,
+          tanggal,
+          MAX(nama) AS nama,
+          MAX(kelas_divisi) AS divisi,
+          MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat
+        FROM absensi_harian
+        WHERE status_kehadiran IN ('Hadir', 'Terlambat')
+        GROUP BY id_karyawan, tanggal
+      ) daily
       GROUP BY id_karyawan
       ORDER BY total_kehadiran DESC, total_telat ASC
       LIMIT ?;

@@ -140,7 +140,10 @@ export default function HistoryPage() {
   const [exporting, setExporting] = useState(false);
 
   const isSubmittingRef = useRef(false);
+  const exportingRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const [actionBusy, setActionBusy] = useState(false);
+  const canExportHistory = hasPermission(user, "dashboard.export");
 
   // Edit Modal State
   const [editData, setEditData] = useState<{
@@ -228,6 +231,7 @@ export default function HistoryPage() {
 
   const load = useCallback(
     async (silent = false) => {
+      const seq = ++loadSeqRef.current;
       if (!silent) setLoading(true);
       try {
         const data =
@@ -245,16 +249,18 @@ export default function HistoryPage() {
                 limit: BARIS_PER_HALAMAN,
                 offset: page * BARIS_PER_HALAMAN,
               });
+        if (seq !== loadSeqRef.current) return;
         setRows(data);
         setError(null);
       } catch (cause) {
+        if (seq !== loadSeqRef.current) return;
         if (!silent) {
           setError(
             cause instanceof Error ? cause.message : "Riwayat gagal dimuat.",
           );
         }
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent && seq === loadSeqRef.current) setLoading(false);
       }
     },
     [page, tab, tanggalMulai, tanggalSelesai, selectedDivisi],
@@ -595,7 +601,9 @@ export default function HistoryPage() {
   );
 
   const handleExportCSV = async () => {
-    if (filteredRows.length === 0) return;
+    if (!canExportHistory || exportingRef.current || filteredRows.length === 0)
+      return;
+    exportingRef.current = true;
     setExporting(true);
     try {
       const {
@@ -615,12 +623,15 @@ export default function HistoryPage() {
         err instanceof Error ? err.message : "Gagal mengekspor data CSV.",
       );
     } finally {
+      exportingRef.current = false;
       setExporting(false);
     }
   };
 
   const handleExportExcel = async () => {
-    if (filteredRows.length === 0) return;
+    if (!canExportHistory || exportingRef.current || filteredRows.length === 0)
+      return;
+    exportingRef.current = true;
     setExporting(true);
     try {
       const {
@@ -641,6 +652,7 @@ export default function HistoryPage() {
         err instanceof Error ? err.message : "Gagal mengekspor data Excel.",
       );
     } finally {
+      exportingRef.current = false;
       setExporting(false);
     }
   };
@@ -667,26 +679,28 @@ export default function HistoryPage() {
         title="Riwayat Presensi & Log Scan"
         description="Audit rekaman data absensi harian dan log transmisi pemindai gerbang."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              disabled={loading || exporting || filteredRows.length === 0}
-              className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-bold text-sky-300 shadow-md transition hover:bg-slate-700 disabled:opacity-50"
-            >
-              <Icon name="download" className="size-3.5" />
-              <span>Ekspor CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={loading || exporting || filteredRows.length === 0}
-              className="flex items-center gap-2 rounded-xl border border-emerald-700/60 bg-emerald-950/80 px-4 py-2.5 text-xs font-bold text-emerald-300 shadow-md transition hover:bg-emerald-900 disabled:opacity-50"
-            >
-              <Icon name="document" className="size-3.5" />
-              <span>Ekspor Excel (.xlsx)</span>
-            </button>
-          </div>
+          canExportHistory ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                disabled={loading || exporting || filteredRows.length === 0}
+                className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-bold text-sky-300 shadow-md transition hover:bg-slate-700 disabled:opacity-50"
+              >
+                <Icon name="download" className="size-3.5" />
+                <span>Ekspor CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={loading || exporting || filteredRows.length === 0}
+                className="flex items-center gap-2 rounded-xl border border-emerald-700/60 bg-emerald-950/80 px-4 py-2.5 text-xs font-bold text-emerald-300 shadow-md transition hover:bg-emerald-900 disabled:opacity-50"
+              >
+                <Icon name="document" className="size-3.5" />
+                <span>Ekspor Excel (.xlsx)</span>
+              </button>
+            </div>
+          ) : undefined
         }
       />
 

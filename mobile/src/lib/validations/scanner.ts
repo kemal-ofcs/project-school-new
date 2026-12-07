@@ -4,14 +4,31 @@ export function hitungJarakHaversine(
   lat2: number,
   lon2: number,
 ): number {
+  if (
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lon1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lon2) ||
+    lat1 < -90 ||
+    lat1 > 90 ||
+    lat2 < -90 ||
+    lat2 > 90 ||
+    lon1 < -180 ||
+    lon1 > 180 ||
+    lon2 < -180 ||
+    lon2 > 180
+  ) {
+    return Number.MAX_SAFE_INTEGER;
+  }
   const earthRadiusMeters = 6_371_000;
   const latitudeDelta = ((lat2 - lat1) * Math.PI) / 180;
   const longitudeDelta = ((lon2 - lon1) * Math.PI) / 180;
-  const haversine =
+  const raw =
     Math.sin(latitudeDelta / 2) ** 2 +
     Math.cos((lat1 * Math.PI) / 180) *
       Math.cos((lat2 * Math.PI) / 180) *
       Math.sin(longitudeDelta / 2) ** 2;
+  const haversine = Math.min(1, Math.max(0, raw));
   const angularDistance =
     2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
   return Math.round(earthRadiusMeters * angularDistance);

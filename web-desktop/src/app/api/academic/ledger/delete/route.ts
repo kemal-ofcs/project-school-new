@@ -9,13 +9,17 @@ import {
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
 import { deleteFrozenLedger } from "@/lib/services/attendance-ledger";
+import { IZIN_NILAI_SEMUA_GURU } from "@/lib/validations/cakupan-guru";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
-    await requireWebPermission(request, "attendance_ledger.delete");
+    const actor = await requireWebPermission(
+      request,
+      "attendance_ledger.delete",
+    );
     await ensureServerDatabaseInitialized();
     const body = await readJsonBody<{
       id_tahun_ajaran?: string;
@@ -30,10 +34,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const bolehBukaKunci =
+      actor.isSuperadmin || actor.permissions.includes(IZIN_NILAI_SEMUA_GURU);
     const result = await deleteFrozenLedger(
       body.id_tahun_ajaran,
       body.semester,
       body.id_rombel,
+      { bolehBukaKunci },
     );
     return noStoreJson(result);
   } catch (error) {

@@ -27,7 +27,9 @@ const SQL_SELARASKAN_STATUS_BACKUP = `UPDATE master_data
     SET status_backup = CASE
       WHEN EXISTS(
         SELECT 1 FROM backup_karyawan
-        WHERE id_karyawan_pengganti = ?1 AND status_tugas = 'Aktif'
+        WHERE id_karyawan_pengganti = ?1
+          AND status_tugas = 'Aktif'
+          AND tanggal_tugas >= date('now', '+7 hours')
       ) THEN 'BACKUP' ELSE 'NORMAL' END
     WHERE id_unik = ?1;`;
 
@@ -267,7 +269,7 @@ export async function getDaftarBackup(filter?: {
     params.push(filter.status_tugas);
   }
 
-  query += " ORDER BY waktu_input DESC;";
+  query += " ORDER BY waktu_input DESC LIMIT 500;";
 
   const res = await db.execute({ sql: query, args: params });
   return res.rows as unknown as Record<string, unknown>[];

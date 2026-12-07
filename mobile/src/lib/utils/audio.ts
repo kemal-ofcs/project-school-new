@@ -13,6 +13,9 @@ class AudioSynthesizer {
         this.audioCtx = new AudioContextClass();
       }
     }
+    if (this.audioCtx?.state === "suspended") {
+      void this.audioCtx.resume().catch(() => {});
+    }
   }
 
   public playSuccessBeep() {
@@ -217,24 +220,19 @@ class AudioSynthesizer {
   private cachedVoices: SpeechSynthesisVoice[] = [];
   private voicesInitialized = false;
 
-  constructor() {
-    if (typeof window !== "undefined") {
-      this.initVoices();
-    }
-  }
-
   private initVoices() {
     if (
       this.voicesInitialized ||
       typeof window === "undefined" ||
-      !("speechSynthesis" in window)
+      !("speechSynthesis" in window) ||
+      !window.speechSynthesis
     ) {
       return;
     }
     this.voicesInitialized = true;
     const update = () => {
       try {
-        const v = window.speechSynthesis.getVoices();
+        const v = window.speechSynthesis?.getVoices?.();
         if (v && v.length > 0) {
           this.cachedVoices = v;
         }
@@ -243,10 +241,14 @@ class AudioSynthesizer {
       }
     };
     update();
-    if (typeof window.speechSynthesis.addEventListener === "function") {
-      window.speechSynthesis.addEventListener("voiceschanged", update);
-    } else {
-      window.speechSynthesis.onvoiceschanged = update;
+    try {
+      if (typeof window.speechSynthesis.addEventListener === "function") {
+        window.speechSynthesis.addEventListener("voiceschanged", update);
+      } else {
+        window.speechSynthesis.onvoiceschanged = update;
+      }
+    } catch {
+      // Ignore WebView speechSynthesis event errors
     }
   }
 

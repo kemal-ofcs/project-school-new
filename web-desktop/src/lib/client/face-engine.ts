@@ -104,7 +104,10 @@ async function detectPrimaryFace(
   if (!isFaceSourceReady(source)) return null;
   const human = await loadFaceEngine();
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const detection = human.detect(source).catch(() => null);
+  const detection = human.detect(source).catch(() => {
+    engine = null;
+    return null;
+  });
   try {
     const result = await Promise.race([
       detection,

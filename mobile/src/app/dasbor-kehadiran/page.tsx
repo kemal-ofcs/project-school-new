@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MobileAppShell } from "@/components/MobileAppShell";
 import { StatTile } from "@/components/ui/StatTile";
 import { canAccessArea } from "@/lib/auth/access";
@@ -12,6 +12,7 @@ import {
   type AttendanceDashboardMetrics,
   getAttendanceDashboardMetrics,
 } from "@/lib/gateways/attendance-dashboard";
+import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 
 /**
  * Dasbor Audit Kehadiran versi genggam.
@@ -86,6 +87,7 @@ export default function DasborKehadiranMobilePage() {
   const [data, setData] = useState<AttendanceDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
   // Mobile memakai static export dan tidak punya rute `/forbidden`, jadi
   // proteksinya lewat `router.replace`, bukan `redirect()`.
@@ -101,23 +103,26 @@ export default function DasborKehadiranMobilePage() {
   }, [authLoading, isAuthenticated, canView, router]);
 
   const loadData = useCallback(async (targetTanggal?: string) => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const hasil = await getAttendanceDashboardMetrics({
         tanggal: targetTanggal || undefined,
       });
+      if (seq !== loadSeqRef.current) return;
       setData(hasil);
       // Tanggal operasional ditentukan backend (WIB), bukan jam perangkat.
       setTanggal((current) => current || hasil.tanggal);
       setError(null);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(
         err instanceof Error
           ? err.message
           : "Gagal memuat dasbor audit kehadiran.",
       );
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -125,6 +130,24 @@ export default function DasborKehadiranMobilePage() {
     if (authLoading || !isAuthenticated || !canView) return;
     void loadData();
   }, [authLoading, isAuthenticated, canView, loadData]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !canView) return;
+    return subscribeSyncCompleted(() => {
+      void loadData(tanggal || undefined);
+    });
+  }, [isAuthenticated, canView, loadData, tanggal]);
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
+  if (!isAuthenticated || !canView) {
+    return null;
+  }
 
   return (
     <MobileAppShell>
@@ -134,9 +157,9 @@ export default function DasborKehadiranMobilePage() {
             type="button"
             onClick={() => {
               triggerHaptic("light");
-              router.push("/settings");
+              router.push("/operasional-hub");
             }}
-            aria-label="Kembali ke Pengaturan"
+            aria-label="Kembali ke Pusat Operasional"
             className="grid size-9 place-items-center rounded-2xl bg-white/5 text-slate-300 transition hover:bg-white/10 active:scale-95"
           >
             <svg

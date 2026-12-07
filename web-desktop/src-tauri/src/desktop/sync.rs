@@ -280,7 +280,7 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
         ],
         conflict_column: "id_backup",
         entity_column: "id_backup",
-        delete_missing: false,
+        delete_missing: true,
     },
     SnapshotTable {
         payload_key: "corrections",
@@ -2287,6 +2287,16 @@ impl PendingGuard {
                 !shift_id.is_empty() && self.has("shift", &shift_id)
             }
             "attendance" => self.attendance_sessions.contains(key),
+            "attendance-ledger" => {
+                let scope_key = format!(
+                    "{}_{}_{}",
+                    entity_key(row, "id_tahun_ajaran"),
+                    entity_key(row, "semester"),
+                    entity_key(row, "id_rombel")
+                );
+                !scope_key.starts_with('_')
+                    && self.has("attendance-ledger", &scope_key)
+            }
             "log-scan" => self.scan_logs.contains(&(
                 entity_key(row, "timestamp_scan"),
                 entity_key(row, "id_karyawan"),
@@ -2752,27 +2762,33 @@ pub fn ensure_client_id(state: &DesktopState) -> Result<String, CommandError> {
         .map_err(|_| CommandError::internal())
 }
 
+static ID_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 pub fn new_event_id(client_id: &str, domain: &str, operation: &str) -> String {
     let nanos = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or_default();
+    let seq = ID_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut hasher = Sha256::new();
     hasher.update(client_id.as_bytes());
     hasher.update(domain.as_bytes());
     hasher.update(operation.as_bytes());
     hasher.update(nanos.to_le_bytes());
+    hasher.update(seq.to_le_bytes());
     hasher.update(std::process::id().to_le_bytes());
     format!("evt-{}", hex::encode(hasher.finalize()))
 }
 
 pub fn new_local_id() -> i64 {
-    let nanos = SystemTime::now()
+    let millis = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
+        .map(|duration| duration.as_millis())
         .unwrap_or(1);
+    let seq = ID_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u128;
     const MAX_SAFE_JSON_INTEGER: u128 = 9_007_199_254_740_991;
-    -((nanos % (MAX_SAFE_JSON_INTEGER - 1)) as i64 + 1)
+    let combined = ((millis & 0xFFFF_FFFF) << 20) | (seq & 0xF_FFFF);
+    -((combined % (MAX_SAFE_JSON_INTEGER - 1)) as i64 + 1)
 }
 
 /// Daftarkan snapshot terkini satu karyawan ke outbox sebagai `employee/update`.
@@ -3624,6 +3640,12 @@ fn apply_push_results(
                             params![server_id, local_id],
                         )
                         .map_err(|_| CommandError::internal())?;
+                    transaction
+                        .execute(
+                            "UPDATE backup_karyawan SET id_shift_backup = ? WHERE id_shift_backup = ?;",
+                            params![server_id, local_id],
+                        )
+                        .map_err(|_| CommandError::internal())?;
                     let server_shift_exists = transaction
                         .query_row(
                             "SELECT EXISTS(SELECT 1 FROM tbl_shift WHERE id_shift = ?);",
@@ -3653,10 +3675,17 @@ fn apply_push_results(
                 payload_json = CASE
                   WHEN json_extract(payload_json, '$.id_shift') = ?
                   THEN json_set(payload_json, '$.id_shift', ?)
+                  WHEN json_extract(payload_json, '$.id_shift_backup') = ?
+                  THEN json_set(payload_json, '$.id_shift_backup', ?)
+                  WHEN json_extract(payload_json, '$.backup.id_shift_backup') = ?
+                  THEN json_set(payload_json, '$.backup.id_shift_backup', ?)
                   ELSE payload_json END
               WHERE status IN ('pending', 'failed');
               "#,
-                            params![local_id, server_id, local_id, server_id],
+                            params![
+                                local_id, server_id, local_id, server_id, local_id, server_id,
+                                local_id, server_id
+                            ],
                         )
                         .map_err(|_| CommandError::internal())?;
                 }
@@ -3693,12 +3722,34 @@ fn apply_push_results(
                         .map_err(|_| CommandError::internal())?;
                 }
                 if server_log_id > 0 {
-                    transaction
+                    let updated = transaction
                         .execute(
-                            "UPDATE log_scan SET id_log = ? WHERE id_referensi = ? AND sumber_data = 'Koreksi Admin';",
+                            "UPDATE log_scan SET id_log = ? WHERE id_referensi = ? AND sumber_data = 'Koreksi Admin' AND id_log < 0;",
                             params![server_log_id, entity_key],
                         )
                         .map_err(|_| CommandError::internal())?;
+                    if updated == 0 {
+                        let local = serde_json::from_str::<Value>(&local_payload).unwrap_or(Value::Null);
+                        if let Some(log) = local.get("log") {
+                            transaction
+                                .execute(
+                                    r#"
+                  UPDATE log_scan SET id_log = ? WHERE id_log = (
+                    SELECT id_log FROM log_scan WHERE id_log < 0
+                      AND sumber_data = 'Koreksi Admin' AND timestamp_scan = ?
+                      AND id_karyawan = ? AND jenis_scan = ? LIMIT 1
+                  );
+                  "#,
+                                    params![
+                                        server_log_id,
+                                        log.get("timestamp_scan").and_then(Value::as_str),
+                                        log.get("id_karyawan").and_then(Value::as_str),
+                                        log.get("jenis_scan").and_then(Value::as_str),
+                                    ],
+                                )
+                                .map_err(|_| CommandError::internal())?;
+                        }
+                    }
                 }
             }
             if domain == "offline-import" {

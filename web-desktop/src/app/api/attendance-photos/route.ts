@@ -42,11 +42,20 @@ export async function DELETE(request: NextRequest) {
     if (typeof body.photoId === "string") {
       return noStoreJson(await deleteAttendancePhoto(database, body.photoId));
     }
-    const days = Number(body.olderThanDays);
-    if (!Number.isFinite(days)) {
-      throw new ApiRequestError("Sertakan photoId atau olderThanDays.", 400);
+    if (
+      typeof body.olderThanDays !== "number" ||
+      !Number.isInteger(body.olderThanDays) ||
+      body.olderThanDays < 1 ||
+      body.olderThanDays > 3650
+    ) {
+      throw new ApiRequestError(
+        "Rentang hari pembersihan harus bilangan bulat 1 sampai 3650 hari.",
+        400,
+      );
     }
-    return noStoreJson(await purgeAttendancePhotos(database, Math.trunc(days)));
+    return noStoreJson(
+      await purgeAttendancePhotos(database, body.olderThanDays),
+    );
   } catch (error) {
     return toApiErrorResponse(error);
   }

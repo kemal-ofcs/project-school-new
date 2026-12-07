@@ -1,23 +1,28 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { hasPermission } from "@/lib/auth/access";
 import { useAuth } from "@/lib/context/AuthContext";
 import { triggerGenerateAlfa } from "@/lib/gateways/alfa";
 
 const AUTO_ALFA_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+const VISIBILITY_THROTTLE_MS = 60 * 1000;
 
 export function AutoAlfaRunner() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const canTriggerAlfa = isAuthenticated && hasPermission(user, "alfa.trigger");
   const isRunningRef = useRef(false);
+  const lastRunAtRef = useRef(0);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!canTriggerAlfa) return;
 
     const runAutoAlfa = async () => {
       // Skip silently if tab is hidden — don't waste CPU/network in background
       if (document.visibilityState !== "visible") return;
       if (isRunningRef.current) return;
       isRunningRef.current = true;
+      lastRunAtRef.current = Date.now();
       try {
         await triggerGenerateAlfa();
       } catch (error) {
@@ -40,9 +45,12 @@ export function AutoAlfaRunner() {
       void runAutoAlfa();
     }, AUTO_ALFA_INTERVAL_MS);
 
-    // When the user switches back to this tab, run immediately if overdue
+    // When the user switches back to this tab, run only if throttle window elapsed
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastRunAtRef.current >= VISIBILITY_THROTTLE_MS
+      ) {
         void runAutoAlfa();
       }
     };
@@ -53,7 +61,7 @@ export function AutoAlfaRunner() {
       clearInterval(intervalTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [isAuthenticated]);
+  }, [canTriggerAlfa]);
 
   return null;
 }

@@ -149,6 +149,7 @@ export default function HistoryPage() {
   // sumber perhitungan payroll. Backend Rust tetap memeriksa ulang izinnya.
   const canEditHistory = hasPermission(user, "history.edit");
   const canDeleteHistory = hasPermission(user, "history.delete");
+  const canExportHistory = hasPermission(user, "dashboard.export");
 
   const [activeTab, setActiveTab] = useState<HistoryTab>("daily");
   const [tanggalMulai, setTanggalMulai] = useState<string>(() =>
@@ -180,6 +181,8 @@ export default function HistoryPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const isSubmittingRef = useRef(false);
+  const exportingRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const [exporting, setExporting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -205,18 +208,31 @@ export default function HistoryPage() {
 
   const loadData = useCallback(
     async (mulai: string, selesai: string, tab: HistoryTab) => {
+      const seq = ++loadSeqRef.current;
       setIsLoading(true);
       try {
         if (tab === "daily") {
-          setDailyRecords(await fetchAllDaily(mulai, selesai));
+          const rows = await fetchAllDaily(mulai, selesai);
+          if (seq !== loadSeqRef.current) return;
+          setDailyRecords(rows);
         } else {
-          setScanLogs(await fetchAllScanLogs(mulai, selesai));
+          const rows = await fetchAllScanLogs(mulai, selesai);
+          if (seq !== loadSeqRef.current) return;
+          setScanLogs(rows);
         }
-      } catch {
+      } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         if (tab === "daily") setDailyRecords([]);
         else setScanLogs([]);
+        setFeedback({
+          type: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Data riwayat gagal dimuat. Coba muat ulang.",
+        });
       } finally {
-        setIsLoading(false);
+        if (seq === loadSeqRef.current) setIsLoading(false);
       }
     },
     [],
@@ -426,8 +442,10 @@ export default function HistoryPage() {
    * diserahkan ke dialog "Simpan ke…" (`mobile_save_file_to_device`).
    */
   const handleExport = async (format: "csv" | "excel") => {
+    if (!canExportHistory) return;
     const rows = activeTab === "daily" ? filteredDaily : filteredScanLogs;
-    if (exporting || rows.length === 0) return;
+    if (exportingRef.current || rows.length === 0) return;
+    exportingRef.current = true;
     setExporting(true);
     triggerHaptic("light");
     try {
@@ -459,6 +477,7 @@ export default function HistoryPage() {
         message: err instanceof Error ? err.message : "Ekspor gagal.",
       });
     } finally {
+      exportingRef.current = false;
       setExporting(false);
     }
   };
@@ -466,31 +485,11 @@ export default function HistoryPage() {
   const exportRowCount =
     activeTab === "daily" ? filteredDaily.length : filteredScanLogs.length;
 
-  if (!authLoading && isAuthenticated && !canViewHistory) {
+  if (authLoading || !isAuthenticated || !canViewHistory) {
     return (
-      <MobileAppShell>
-        <div className="flex min-h-[65vh] flex-col items-center justify-center p-6 text-center">
-          <div className="mb-4 grid size-16 place-items-center rounded-3xl border border-amber-500/30 bg-amber-500/10 text-amber-400 shadow-inner">
-            <Icon name="clock" className="size-8 stroke-[2.2]" />
-          </div>
-          <h2 className="text-lg font-black text-white">Akses Dibatasi</h2>
-          <p className="mt-2 max-w-xs text-xs leading-relaxed text-slate-400">
-            Akun operator Anda ({user?.role || "Scanner"}) tidak memiliki hak
-            akses untuk melihat rekap riwayat absensi. Hubungi administrator
-            jika membutuhkan akses ini.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic("light");
-              router.replace("/dashboard");
-            }}
-            className="mt-6 rounded-2xl bg-sky-700 px-6 py-2.5 text-xs font-black text-on-accent shadow-lg transition active:scale-95 hover:bg-sky-600"
-          >
-            Kembali ke Beranda
-          </button>
-        </div>
-      </MobileAppShell>
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="size-8 rounded-full border-4 border-sky-500 border-t-transparent animate-spin" />
+      </div>
     );
   }
 
@@ -622,27 +621,29 @@ export default function HistoryPage() {
             ))}
           </div>
 
-          {/* Ekspor tab aktif */}
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => void handleExport("csv")}
-              disabled={isLoading || exporting || exportRowCount === 0}
-              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-[11px] font-bold text-sky-300 transition active:scale-95 disabled:opacity-40"
-            >
-              <Icon name="download" className="size-4" />
-              Ekspor CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleExport("excel")}
-              disabled={isLoading || exporting || exportRowCount === 0}
-              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-[11px] font-bold text-emerald-300 transition active:scale-95 disabled:opacity-40"
-            >
-              <Icon name="document" className="size-4" />
-              {exporting ? "Menyiapkan..." : "Ekspor Excel"}
-            </button>
-          </div>
+          {/* Ekspor tab aktif (izin dashboard.export) */}
+          {canExportHistory ? (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => void handleExport("csv")}
+                disabled={isLoading || exporting || exportRowCount === 0}
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-[11px] font-bold text-sky-300 transition active:scale-95 disabled:opacity-40"
+              >
+                <Icon name="download" className="size-4" />
+                Ekspor CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExport("excel")}
+                disabled={isLoading || exporting || exportRowCount === 0}
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-[11px] font-bold text-emerald-300 transition active:scale-95 disabled:opacity-40"
+              >
+                <Icon name="document" className="size-4" />
+                {exporting ? "Menyiapkan..." : "Ekspor Excel"}
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {feedback ? (
@@ -662,7 +663,8 @@ export default function HistoryPage() {
                 : `Daftar Log Scan (${filteredScanLogs.length})`}
             </span>
             <span className="text-[11px] text-slate-500">
-              {(activeTab === "daily" && canEditHistory) ||
+              {(activeTab === "daily" &&
+                (canEditHistory || canDeleteHistory)) ||
               (activeTab === "scan-logs" && canDeleteHistory)
                 ? "Klik card untuk detail & aksi"
                 : "Klik card untuk detail"}

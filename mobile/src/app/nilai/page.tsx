@@ -797,12 +797,9 @@ export default function NilaiMobilePage() {
           />
         ) : null}
         {tampilBannerCakupan ? (
-          <div
-            className="rounded-2xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-amber-200 text-xs leading-relaxed"
-            role="status"
-          >
+          <output className="block rounded-2xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-amber-200 text-xs leading-relaxed">
             {pesanDiagnostikKosong}
-          </div>
+          </output>
         ) : null}
 
         <section className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/95 p-4">

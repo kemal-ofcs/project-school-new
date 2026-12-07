@@ -34,11 +34,13 @@ export async function exportToExcel(
  * `.xlsx` tidak perlu ini: teksnya ditulis sebagai `inlineStr`.
  */
 export function netralkanFormula(teks: string): string {
-  if (/^[=@\t\r]/.test(teks)) return `'${teks}`;
+  if (/^[\t\r\n]/.test(teks) || /^\s*[=@]/.test(teks)) return `'${teks}`;
+  const trimmed = teks.trim();
   if (
-    /^[+-]/.test(teks) &&
-    teks.length > 1 &&
-    !/^[+-]\d+([.,]\d+)?$/.test(teks)
+    /^\s*[+-]/.test(teks) &&
+    trimmed !== "-" &&
+    trimmed !== "+" &&
+    !/^\s*[+-]\d+([.,]\d+)?$/.test(teks)
   ) {
     return `'${teks}`;
   }

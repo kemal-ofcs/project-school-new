@@ -528,15 +528,17 @@ describe("guard dan konsistensi integrasi Web", () => {
     expect(await tableCount("absensi_harian")).toBe(0);
   });
 
-  test("Koreksi Admin tidak ditimpa scanner", async () => {
+  test("Koreksi Admin tidak ditimpa scanner (proteksi per kolom)", async () => {
     const first = await scanAt(jakarta("2026-08-12", "07:00"));
     await client.execute({
       sql: `UPDATE absensi_harian SET sumber = 'Koreksi Admin',
+            jam_pulang = '2026-08-12 15:00:00',
+            status_absen = 'Lengkap',
             keterangan = 'Koreksi manual' WHERE id_sesi = ?;`,
       args: [first.idSesi ?? ""],
     });
 
-    const result = await scanAt(jakarta("2026-08-12", "15:00"));
+    const result = await scanAt(jakarta("2026-08-12", "16:00"));
     const attendance = await client.execute({
       sql: "SELECT * FROM absensi_harian WHERE id_sesi = ?;",
       args: [first.idSesi ?? ""],
@@ -546,9 +548,31 @@ describe("guard dan konsistensi integrasi Web", () => {
     expect(attendance.rows[0]).toMatchObject({
       sumber: "Koreksi Admin",
       keterangan: "Koreksi manual",
-      jam_pulang: "",
+      jam_pulang: "2026-08-12 15:00:00",
     });
     expect(await tableCount("log_scan")).toBe(2);
+  });
+
+  test("Koreksi Admin hanya pada jam masuk masih mengizinkan scan pulang", async () => {
+    const first = await scanAt(jakarta("2026-08-12", "07:00"));
+    await client.execute({
+      sql: `UPDATE absensi_harian SET sumber = 'Koreksi Admin',
+            keterangan = 'Lupa Absen Masuk' WHERE id_sesi = ?;`,
+      args: [first.idSesi ?? ""],
+    });
+
+    const result = await scanAt(jakarta("2026-08-12", "15:00"));
+    const attendance = await client.execute({
+      sql: "SELECT * FROM absensi_harian WHERE id_sesi = ?;",
+      args: [first.idSesi ?? ""],
+    });
+
+    expect(result).toMatchObject({ sukses: true, status: "Berhasil" });
+    expect(attendance.rows[0]).toMatchObject({
+      sumber: "Koreksi Admin",
+      jam_masuk: "2026-08-12 07:00:00",
+      jam_pulang: "2026-08-12 15:00:00",
+    });
   });
 
   test("penugasan backup memakai shift efektif dan ID referensi", async () => {

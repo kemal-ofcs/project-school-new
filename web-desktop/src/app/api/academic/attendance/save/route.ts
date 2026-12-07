@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 import { requireWebPermission } from "@/lib/server/auth/authorize";
 import {
   ensureServerDatabaseInitialized,
@@ -17,12 +18,40 @@ import {
   periksaTanggalPresensi,
 } from "@/lib/services/cakupan-guru";
 import {
-  type SaveClassAttendanceDraft,
+  type StudentAttendanceDraftItem,
   saveClassAttendance,
 } from "@/lib/services/class-attendance";
 import { IZIN_PRESENSI_SEMUA_GURU } from "@/lib/validations/cakupan-guru";
 
 export const runtime = "nodejs";
+
+const itemSchema = z
+  .object({
+    id_siswa: z.string().max(200),
+    status: z.string().max(40),
+    catatan: z.string().max(1000).nullish(),
+  })
+  .strict();
+
+const draftSchema = z
+  .object({
+    id_presensi_mapel: z.string().max(200).nullish(),
+    id_tahun_ajaran: z.string().max(200),
+    id_rombel: z.string().max(200),
+    id_mapel: z.string().max(200),
+    id_guru: z.string().max(200),
+    tanggal: z.string().max(20),
+    jam_ke: z.string().max(20),
+    materi_pokok: z.string().max(2000).nullish(),
+    catatan: z.string().max(2000).nullish(),
+    items: z.array(itemSchema).max(2000),
+  })
+  .strict();
+
+const bodySchema = z.union([
+  z.object({ draft: draftSchema }).strict(),
+  draftSchema,
+]);
 
 export async function POST(request: NextRequest) {
   try {
@@ -32,12 +61,21 @@ export async function POST(request: NextRequest) {
       "class_attendance.manage",
     );
     await ensureServerDatabaseInitialized();
-    const body = await readJsonBody<
-      { draft?: SaveClassAttendanceDraft } & SaveClassAttendanceDraft
-    >(request);
-    const draft = body?.draft || body;
+    const parsed = bodySchema.safeParse(await readJsonBody(request));
+    if (!parsed.success) {
+      throw new ApiRequestError("Data presensi tidak valid.", 400);
+    }
+    const rawDraft = "draft" in parsed.data ? parsed.data.draft : parsed.data;
+    const draft = {
+      ...rawDraft,
+      id_presensi_mapel: rawDraft.id_presensi_mapel ?? undefined,
+      items: rawDraft.items.map((item) => ({
+        ...item,
+        status: item.status as StudentAttendanceDraftItem["status"],
+      })),
+    };
 
-    if (!draft || !draft.id_rombel || !draft.id_mapel || !draft.tanggal) {
+    if (!draft.id_rombel || !draft.id_mapel || !draft.tanggal) {
       throw new ApiRequestError("Data presensi tidak lengkap.", 400);
     }
 

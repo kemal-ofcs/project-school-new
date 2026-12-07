@@ -122,7 +122,7 @@ export async function listTeachingJournals(filter?: {
         AND (? IS NULL OR p.id_guru = ?)
         AND (? IS NULL OR p.tanggal >= ?)
         AND (? IS NULL OR p.tanggal <= ?)
-      ORDER BY p.tanggal DESC, CAST(p.jam_ke AS INTEGER) DESC
+      ORDER BY p.tanggal DESC, CAST(p.jam_ke AS INTEGER) DESC, p.jam_ke DESC, j.id_jurnal DESC
       LIMIT ?;
     `,
     args: [
@@ -192,39 +192,44 @@ export async function saveTeachingJournal(
     );
   }
 
-  const sessionCheck = await db.execute({
-    sql: "SELECT 1 FROM presensi_mapel WHERE id_presensi_mapel = ? LIMIT 1;",
-    args: [idPresensi],
-  });
-  if (sessionCheck.rows.length === 0) {
-    throw new ApiRequestError("Sesi presensi pelajaran tidak ditemukan.", 404);
-  }
-
-  const draftId = draft.id_jurnal?.trim() || "";
-  if (draftId) {
-    const cekPemilikJurnal = await db.execute({
-      sql: "SELECT id_presensi_mapel FROM jurnal_mengajar WHERE id_jurnal = ? LIMIT 1;",
-      args: [draftId],
+  const tx = await db.transaction("write");
+  try {
+    const sessionCheck = await tx.execute({
+      sql: "SELECT 1 FROM presensi_mapel WHERE id_presensi_mapel = ? LIMIT 1;",
+      args: [idPresensi],
     });
-    const baris = cekPemilikJurnal.rows[0];
-    if (baris && String(baris.id_presensi_mapel ?? "") !== idPresensi) {
-      throw new ApiRequestError(PESAN_JURNAL_SESI_TIDAK_COCOK, 409);
+    if (sessionCheck.rows.length === 0) {
+      throw new ApiRequestError(
+        "Sesi presensi pelajaran tidak ditemukan.",
+        404,
+      );
     }
-  }
 
-  const existingRes = await db.execute({
-    sql: "SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel = ? LIMIT 1;",
-    args: [idPresensi],
-  });
+    const draftId = draft.id_jurnal?.trim() || "";
+    if (draftId) {
+      const cekPemilikJurnal = await tx.execute({
+        sql: "SELECT id_presensi_mapel FROM jurnal_mengajar WHERE id_jurnal = ? LIMIT 1;",
+        args: [draftId],
+      });
+      const baris = cekPemilikJurnal.rows[0];
+      if (baris && String(baris.id_presensi_mapel ?? "") !== idPresensi) {
+        throw new ApiRequestError(PESAN_JURNAL_SESI_TIDAK_COCOK, 409);
+      }
+    }
 
-  const existingId = existingRes.rows[0]?.id_jurnal
-    ? String(existingRes.rows[0].id_jurnal)
-    : null;
+    const existingRes = await tx.execute({
+      sql: "SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel = ? LIMIT 1;",
+      args: [idPresensi],
+    });
 
-  const id =
-    draftId || existingId || `jrn_${crypto.randomUUID().replace(/-/g, "")}`;
+    const existingId = existingRes.rows[0]?.id_jurnal
+      ? String(existingRes.rows[0].id_jurnal)
+      : null;
 
-  const sqlSimpan = `
+    const id =
+      existingId || draftId || `jrn_${crypto.randomUUID().replace(/-/g, "")}`;
+
+    const sqlSimpan = `
       INSERT INTO jurnal_mengajar (
         id_jurnal, id_presensi_mapel, materi_disampaikan, kendala, tindak_lanjut,
         paraf_nama, paraf_operator, paraf_at, created_at, updated_at
@@ -239,52 +244,56 @@ export async function saveTeachingJournal(
         paraf_at = excluded.paraf_at,
         updated_at = excluded.updated_at;
     `;
-  const isi = [
-    draft.materi_disampaikan?.trim() || null,
-    draft.kendala?.trim() || null,
-    draft.tindak_lanjut?.trim() || null,
-    draft.paraf_nama?.trim() || null,
-    operator,
-  ];
+    const isi = [
+      draft.materi_disampaikan?.trim() || null,
+      draft.kendala?.trim() || null,
+      draft.tindak_lanjut?.trim() || null,
+      draft.paraf_nama?.trim() || null,
+      operator,
+    ];
 
-  // Kelas gabungan: jurnal berlaku 100% atomik untuk seluruh sesi serumpun
-  // (termasuk yang sudah berjurnal agar suntingan selalu serempak).
-  // Cerminan `save_teaching_journal` di `teaching_journal.rs`.
-  const gabunganRes = await db.execute({
-    sql: SESI_GABUNGAN_SEMUA_SQL,
-    args: [idPresensi],
-  });
-  const anggotaLain = pilihSemuaSesiGabungan(
-    gabunganRes.rows.map(
-      (row): BarisSesiGabunganJurnal => ({
-        id_presensi_mapel: String(row.id_presensi_mapel ?? ""),
-        jam_ke: String(row.jam_ke ?? ""),
-        jam_utama: String(row.jam_utama ?? ""),
-        id_jurnal: row.id_jurnal ? String(row.id_jurnal) : null,
-      }),
-    ),
-  ).filter((row) => row.id_presensi_mapel !== idPresensi);
+    // Kelas gabungan: jurnal berlaku 100% atomik untuk seluruh sesi serumpun
+    // (termasuk yang sudah berjurnal agar suntingan selalu serempak).
+    // Cerminan `save_teaching_journal` di `teaching_journal.rs`.
+    const gabunganRes = await tx.execute({
+      sql: SESI_GABUNGAN_SEMUA_SQL,
+      args: [idPresensi],
+    });
+    const anggotaLain = pilihSemuaSesiGabungan(
+      gabunganRes.rows.map(
+        (row): BarisSesiGabunganJurnal => ({
+          id_presensi_mapel: String(row.id_presensi_mapel ?? ""),
+          jam_ke: String(row.jam_ke ?? ""),
+          jam_utama: String(row.jam_utama ?? ""),
+          id_jurnal: row.id_jurnal ? String(row.id_jurnal) : null,
+        }),
+      ),
+    ).filter((row) => row.id_presensi_mapel !== idPresensi);
 
-  await db.batch(
-    [
-      { sql: sqlSimpan, args: [id, idPresensi, ...isi] },
-      ...anggotaLain.map((row) => ({
+    await tx.execute({ sql: sqlSimpan, args: [id, idPresensi, ...isi] });
+    for (const row of anggotaLain) {
+      await tx.execute({
         sql: sqlSimpan,
         args: [
           row.id_jurnal || `jrn_${crypto.randomUUID().replace(/-/g, "")}`,
           row.id_presensi_mapel,
           ...isi,
         ],
-      })),
-    ],
-    "write",
-  );
+      });
+    }
+    await tx.commit();
 
-  return {
-    sukses: true,
-    id_jurnal: id,
-    jumlah_gabungan: anggotaLain.length,
-  };
+    return {
+      sukses: true,
+      id_jurnal: id,
+      jumlah_gabungan: anggotaLain.length,
+    };
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  } finally {
+    tx.close();
+  }
 }
 
 export async function deleteTeachingJournal(idJurnal: string) {
@@ -294,52 +303,60 @@ export async function deleteTeachingJournal(idJurnal: string) {
     throw new ApiRequestError("ID Jurnal wajib diisi.", 400);
   }
 
-  const check = await db.execute({
-    sql: "SELECT id_presensi_mapel FROM jurnal_mengajar WHERE id_jurnal = ? LIMIT 1;",
-    args: [cleanId],
-  });
-  if (check.rows.length === 0) {
-    throw new ApiRequestError("Jurnal mengajar tidak ditemukan.", 404);
-  }
-
-  const idPresensiUtama = String(check.rows[0]?.id_presensi_mapel ?? "");
-  const gabunganRes = await db.execute({
-    sql: SESI_GABUNGAN_SEMUA_SQL,
-    args: [idPresensiUtama],
-  });
-  const anggota = pilihSemuaSesiGabungan(
-    gabunganRes.rows.map(
-      (row): BarisSesiGabunganJurnal => ({
-        id_presensi_mapel: String(row.id_presensi_mapel ?? ""),
-        jam_ke: String(row.jam_ke ?? ""),
-        jam_utama: String(row.jam_utama ?? ""),
-        id_jurnal: row.id_jurnal ? String(row.id_jurnal) : null,
-      }),
-    ),
-  );
-
-  const sesiIds = anggota.map((r) => r.id_presensi_mapel).filter(Boolean);
-  const idSet = new Set<string>([cleanId]);
-  if (sesiIds.length > 0) {
-    const placeholders = sesiIds.map(() => "?").join(", ");
-    const semuaJurnal = await db.execute({
-      sql: `SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel IN (${placeholders}) LIMIT 100;`,
-      args: sesiIds,
+  const tx = await db.transaction("write");
+  try {
+    const check = await tx.execute({
+      sql: "SELECT id_presensi_mapel FROM jurnal_mengajar WHERE id_jurnal = ? LIMIT 1;",
+      args: [cleanId],
     });
-    for (const row of semuaJurnal.rows) {
-      const jid = String(row.id_jurnal ?? "").trim();
-      if (jid) idSet.add(jid);
+    if (check.rows.length === 0) {
+      throw new ApiRequestError("Jurnal mengajar tidak ditemukan.", 404);
     }
+
+    const idPresensiUtama = String(check.rows[0]?.id_presensi_mapel ?? "");
+    const gabunganRes = await tx.execute({
+      sql: SESI_GABUNGAN_SEMUA_SQL,
+      args: [idPresensiUtama],
+    });
+    const anggota = pilihSemuaSesiGabungan(
+      gabunganRes.rows.map(
+        (row): BarisSesiGabunganJurnal => ({
+          id_presensi_mapel: String(row.id_presensi_mapel ?? ""),
+          jam_ke: String(row.jam_ke ?? ""),
+          jam_utama: String(row.jam_utama ?? ""),
+          id_jurnal: row.id_jurnal ? String(row.id_jurnal) : null,
+        }),
+      ),
+    );
+
+    const sesiIds = anggota.map((r) => r.id_presensi_mapel).filter(Boolean);
+    const idSet = new Set<string>([cleanId]);
+    if (sesiIds.length > 0) {
+      const placeholders = sesiIds.map(() => "?").join(", ");
+      const semuaJurnal = await tx.execute({
+        sql: `SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel IN (${placeholders}) LIMIT 100;`,
+        args: sesiIds,
+      });
+      for (const row of semuaJurnal.rows) {
+        const jid = String(row.id_jurnal ?? "").trim();
+        if (jid) idSet.add(jid);
+      }
+    }
+
+    const idsToDelete = [...idSet];
+    for (const jid of idsToDelete) {
+      await tx.execute({
+        sql: "DELETE FROM jurnal_mengajar WHERE id_jurnal = ?;",
+        args: [jid],
+      });
+    }
+    await tx.commit();
+
+    return { sukses: true, jumlah_dihapus: idsToDelete.length };
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  } finally {
+    tx.close();
   }
-
-  const idsToDelete = [...idSet];
-  await db.batch(
-    idsToDelete.map((jid) => ({
-      sql: "DELETE FROM jurnal_mengajar WHERE id_jurnal = ?;",
-      args: [jid],
-    })),
-    "write",
-  );
-
-  return { sukses: true, jumlah_dihapus: idsToDelete.length };
 }

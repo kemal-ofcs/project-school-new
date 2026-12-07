@@ -286,7 +286,8 @@ export function klasifikasiHari(
   status: string,
 ): KategoriHari {
   if (gerbang) return alfaMapel ? "Bolos" : "Hadir";
-  if (status === "Dispensasi" || status === "Izin" || status === "Sakit") {
+  if (status === "Dispen" || status === "Dispensasi") return "Dispensasi";
+  if (status === "Izin" || status === "Sakit") {
     return status;
   }
   return "Alfa";

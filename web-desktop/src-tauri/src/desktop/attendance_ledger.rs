@@ -1,7 +1,41 @@
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
-use super::{config::DesktopState, models::CommandError, nilai_akhir, storage, sync};
+use super::{config::DesktopState, grades, models::CommandError, nilai_akhir, storage, sync};
+
+fn validate_semester(semester: &str) -> Result<&str, CommandError> {
+    let clean = semester.trim();
+    if clean != "Ganjil" && clean != "Genap" {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Semester harus bernilai 'Ganjil' atau 'Genap'.",
+        ));
+    }
+    Ok(clean)
+}
+
+fn check_semester_lock(
+    conn: &rusqlite::Connection,
+    id_ta: &str,
+    semester: &str,
+    boleh_buka_kunci: bool,
+) -> Result<(), CommandError> {
+    if boleh_buka_kunci {
+        return Ok(());
+    }
+    let teks: Option<String> = conn
+        .query_row(
+            "SELECT value FROM setting_gex_system WHERE key = ?1 LIMIT 1;",
+            params![grades::KUNCI_NILAI_TERKUNCI],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    if grades::semester_terkunci(teks.as_deref(), id_ta, semester) {
+        return Err(CommandError::new("FORBIDDEN", grades::PESAN_NILAI_TERKUNCI));
+    }
+    Ok(())
+}
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or("").trim()
@@ -54,8 +88,16 @@ pub fn get_ledger_preview(
     semester: &str,
     id_rombel: Option<&str>,
 ) -> Result<Value, CommandError> {
+    let id_ta = id_tahun_ajaran.trim();
+    if id_ta.is_empty() {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "ID Tahun Ajaran wajib diisi.",
+        ));
+    }
+    let sem = validate_semester(semester)?;
     let conn = storage::database(&state.data_dir)?;
-    let (start_date, end_date) = nilai_akhir::rentang_untuk(&conn, id_tahun_ajaran, semester)?;
+    let (start_date, end_date) = nilai_akhir::rentang_untuk(&conn, id_ta, sem)?;
     let total_hari_efektif = nilai_akhir::hari_efektif_bawaan(&conn, &start_date, &end_date)?;
     let siswa = nilai_akhir::siswa_berunit(&conn, id_rombel)?;
     let kehadiran = nilai_akhir::kehadiran_siswa(&conn, &start_date, &end_date, id_rombel, &siswa)?;
@@ -76,8 +118,8 @@ pub fn get_ledger_preview(
                 "nama_lengkap": item["nama_lengkap"],
                 "id_rombel": item["id_rombel"],
                 "nama_rombel": item["nama_rombel"],
-                "id_tahun_ajaran": id_tahun_ajaran,
-                "semester": semester,
+                "id_tahun_ajaran": id_ta,
+                "semester": sem,
                 "total_hari_efektif": k.hari_efektif,
                 "hadir": k.hadir,
                 "izin": k.izin,
@@ -90,8 +132,8 @@ pub fn get_ledger_preview(
         .collect();
 
     Ok(json!({
-        "id_tahun_ajaran": id_tahun_ajaran,
-        "semester": semester,
+        "id_tahun_ajaran": id_ta,
+        "semester": sem,
         "id_rombel": id_rombel,
         "total_hari_efektif": total_hari_efektif,
         "students": rows,
@@ -106,12 +148,13 @@ pub fn freeze_attendance_ledger(
     state: &DesktopState,
     session_operator: &str,
     payload: &Value,
+    boleh_buka_kunci: bool,
 ) -> Result<Value, CommandError> {
     let id_ta = text(payload, "id_tahun_ajaran");
-    let semester = text(payload, "semester");
+    let semester = validate_semester(text(payload, "semester"))?;
     let id_rombel = text(payload, "id_rombel");
 
-    if id_ta.is_empty() || semester.is_empty() || id_rombel.is_empty() {
+    if id_ta.is_empty() || id_rombel.is_empty() {
         return Err(CommandError::new(
             "VALIDATION_ERROR",
             "Tahun ajaran, semester, dan rombel wajib ditentukan untuk pembekuan leger.",
@@ -126,64 +169,63 @@ pub fn freeze_attendance_ledger(
         ));
     }
 
-    let raw_items = if let Some(arr) = payload.get("items").and_then(Value::as_array) {
-        arr.clone()
-    } else {
-        let preview = get_ledger_preview(state, id_ta, semester, Some(id_rombel))?;
-        preview
-            .get("students")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
+    let client_id = sync::ensure_client_id(state)?;
+    let mut conn = storage::database(&state.data_dir)?;
+    let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
-    if raw_items.is_empty() {
+    check_semester_lock(&tx, id_ta, semester, boleh_buka_kunci)?;
+
+    let existing_count: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM leger_kehadiran WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3;",
+            params![id_ta, semester, id_rombel],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if existing_count > 0 {
+        return Err(CommandError::new(
+            "CONFLICT",
+            "Leger kehadiran untuk tahun ajaran, semester, dan rombel ini sudah dibekukan. Batalkan pembekuan terlebih dahulu sebelum membekukan ulang.",
+        ));
+    }
+
+    // Keputusan C: abaikan payload.items dari klien, hitung 100% di backend.
+    let (start_date, end_date) = nilai_akhir::rentang_untuk(&tx, id_ta, semester)?;
+    let siswa = nilai_akhir::siswa_berunit(&tx, Some(id_rombel))?;
+    if siswa.is_empty() {
         return Err(CommandError::new(
             "VALIDATION_ERROR",
             "Tidak ada siswa dalam rombel ini untuk dibekukan.",
         ));
     }
+    let kehadiran =
+        nilai_akhir::kehadiran_siswa(&tx, &start_date, &end_date, Some(id_rombel), &siswa)?;
 
-    let client_id = sync::ensure_client_id(state)?;
-    let mut conn = storage::database(&state.data_dir)?;
-    let tx = conn.transaction().map_err(|_| CommandError::internal())?;
     let now = sqlite_now(&tx);
+    let mut frozen_records = Vec::with_capacity(siswa.len());
 
-    let mut frozen_records = Vec::with_capacity(raw_items.len());
-
-    for item in &raw_items {
-        let id_siswa = text(item, "id_siswa");
+    for item in &siswa {
+        let id_siswa = item["id_siswa"].as_str().unwrap_or("");
         if id_siswa.is_empty() {
             continue;
         }
-
-        let existing_id: Option<String> = tx
-            .query_row(
-                r#"
-                SELECT id_leger FROM leger_kehadiran
-                WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 AND id_siswa = ?4
-                LIMIT 1;
-                "#,
-                params![id_ta, semester, id_rombel, id_siswa],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|_| CommandError::internal())?;
-
-        let explicit_id = text(item, "id_leger");
-        let id_leger = match (explicit_id.is_empty(), existing_id) {
-            (false, _) => explicit_id.to_owned(),
-            (true, Some(existing)) => existing,
-            (true, None) => new_ledger_id(),
+        let k = kehadiran.get(id_siswa).cloned().unwrap_or_default();
+        let id_leger = new_ledger_id();
+        let total_hari_efektif = k.hari_efektif.max(0);
+        let hadir = k.hadir.max(0);
+        let izin = k.izin.max(0);
+        let sakit = k.sakit.max(0);
+        let alfa = (k.alfa + k.bolos).max(0);
+        let dispensasi = k.dispensasi.max(0);
+        let raw_persen = k
+            .persen()
+            .map(|p| (p * 10.0 + 0.5).floor() / 10.0)
+            .unwrap_or(0.0);
+        let persen = if raw_persen.is_finite() {
+            raw_persen.clamp(0.0, 100.0)
+        } else {
+            0.0
         };
-
-        let total_hari_efektif = integer(item, "total_hari_efektif", 1).max(0);
-        let hadir = integer(item, "hadir", 0).max(0);
-        let izin = integer(item, "izin", 0).max(0);
-        let sakit = integer(item, "sakit", 0).max(0);
-        let alfa = integer(item, "alfa", 0).max(0);
-        let dispensasi = integer(item, "dispensasi", 0).max(0);
-        let persen = float(item, "persen_kehadiran", 0.0).clamp(0.0, 100.0);
 
         tx.execute(
             r#"
@@ -191,22 +233,7 @@ pub fn freeze_attendance_ledger(
                 id_leger, id_tahun_ajaran, semester, id_siswa, id_rombel,
                 total_hari_efektif, hadir, izin, sakit, alfa, dispensasi,
                 persen_kehadiran, dibekukan_at, dibekukan_oleh, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
-            ON CONFLICT(id_leger) DO UPDATE SET
-                id_tahun_ajaran = excluded.id_tahun_ajaran,
-                semester = excluded.semester,
-                id_siswa = excluded.id_siswa,
-                id_rombel = excluded.id_rombel,
-                total_hari_efektif = excluded.total_hari_efektif,
-                hadir = excluded.hadir,
-                izin = excluded.izin,
-                sakit = excluded.sakit,
-                alfa = excluded.alfa,
-                dispensasi = excluded.dispensasi,
-                persen_kehadiran = excluded.persen_kehadiran,
-                dibekukan_at = excluded.dibekukan_at,
-                dibekukan_oleh = excluded.dibekukan_oleh,
-                updated_at = excluded.updated_at;
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16);
             "#,
             params![
                 id_leger,
@@ -227,7 +254,7 @@ pub fn freeze_attendance_ledger(
                 now
             ],
         )
-        .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal membekukan data leger: {e}")))?;
+        .map_err(|_| CommandError::new("DB_ERROR", "Gagal membekukan data leger."))?;
 
         let outbox_payload = json!({
             "id_leger": id_leger,
@@ -329,15 +356,28 @@ pub fn delete_frozen_ledger(
     id_tahun_ajaran: &str,
     semester: &str,
     id_rombel: &str,
+    boleh_buka_kunci: bool,
 ) -> Result<Value, CommandError> {
+    let id_ta = id_tahun_ajaran.trim();
+    let sem = validate_semester(semester)?;
+    let rombel = id_rombel.trim();
+    if id_ta.is_empty() || rombel.is_empty() {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Tahun ajaran, semester, dan rombel wajib diisi.",
+        ));
+    }
+
     let client_id = sync::ensure_client_id(state)?;
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
+    check_semester_lock(&tx, id_ta, sem, boleh_buka_kunci)?;
+
     let count: i64 = tx
         .query_row(
             "SELECT COUNT(*) FROM leger_kehadiran WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3;",
-            params![id_tahun_ajaran, semester, id_rombel],
+            params![id_ta, sem, rombel],
             |row| row.get(0),
         )
         .unwrap_or(0);
@@ -351,11 +391,11 @@ pub fn delete_frozen_ledger(
 
     tx.execute(
         "DELETE FROM leger_kehadiran WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3;",
-        params![id_tahun_ajaran, semester, id_rombel],
+        params![id_ta, sem, rombel],
     )
-    .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menghapus leger beku: {e}")))?;
+    .map_err(|_| CommandError::new("DB_ERROR", "Gagal menghapus leger beku."))?;
 
-    let scope_key = format!("{id_tahun_ajaran}_{semester}_{id_rombel}");
+    let scope_key = format!("{id_ta}_{sem}_{rombel}");
     sync::enqueue(
         &tx,
         &client_id,
@@ -363,9 +403,9 @@ pub fn delete_frozen_ledger(
         "delete",
         &scope_key,
         &json!({
-            "id_tahun_ajaran": id_tahun_ajaran,
-            "semester": semester,
-            "id_rombel": id_rombel,
+            "id_tahun_ajaran": id_ta,
+            "semester": sem,
+            "id_rombel": rombel,
         }),
         None,
     )?;
@@ -448,7 +488,7 @@ mod tests {
             "id_rombel": "rombel_10a",
         });
 
-        let freeze_res = freeze_attendance_ledger(&state, "wali_kelas_10a", &freeze_payload)
+        let freeze_res = freeze_attendance_ledger(&state, "wali_kelas_10a", &freeze_payload, false)
             .expect("freeze ledger");
         assert_eq!(freeze_res["sukses"], true);
         assert_eq!(freeze_res["total_dibekukan"], 2);
@@ -459,7 +499,7 @@ mod tests {
         assert_eq!(frozen_arr.len(), 2);
         assert_eq!(frozen_arr[0]["dibekukan_oleh"], "wali_kelas_10a");
 
-        let del_res = delete_frozen_ledger(&state, "ta_2026_ganjil", "Ganjil", "rombel_10a")
+        let del_res = delete_frozen_ledger(&state, "ta_2026_ganjil", "Ganjil", "rombel_10a", false)
             .expect("delete frozen ledger");
         assert_eq!(del_res["sukses"], true);
 
@@ -467,5 +507,25 @@ mod tests {
             get_frozen_ledger(&state, "ta_2026_ganjil", "Ganjil", Some("rombel_10a"))
                 .expect("get frozen ledger after delete");
         assert_eq!(frozen_after.as_array().expect("empty array").len(), 0);
+    }
+
+    #[test]
+    fn decision_c_ledger_ignores_client_items_and_rejects_refreeze() {
+        let (_dir, state) = setup_test_state();
+
+        let spoofed_payload = json!({
+            "id_tahun_ajaran": "ta_2026_ganjil",
+            "semester": "Ganjil",
+            "id_rombel": "rombel_10a",
+            "items": [{ "id_siswa": "sis_fake", "hadir": 999 }],
+        });
+
+        let freeze_res = freeze_attendance_ledger(&state, "wali_kelas_10a", &spoofed_payload, false)
+            .expect("initial freeze succeeds ignoring spoofed items");
+        assert_eq!(freeze_res["total_dibekukan"], 2);
+
+        let refreeze_err = freeze_attendance_ledger(&state, "wali_kelas_10a", &spoofed_payload, false)
+            .expect_err("re-freeze must be rejected until deleted");
+        assert_eq!(refreeze_err.code, "CONFLICT");
     }
 }

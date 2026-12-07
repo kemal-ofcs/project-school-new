@@ -48,8 +48,8 @@ function parseDraft(value: unknown): HariLiburInput {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireWebPermission(request, "holidays.manage");
     assertSameOriginMutation(request);
+    await requireWebPermission(request, "holidays.manage");
     await ensureServerDatabaseInitialized();
 
     const body = await readJsonBody<HolidayMutationBody>(request);
@@ -64,8 +64,8 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    await requireWebPermission(request, "holidays.manage");
     assertSameOriginMutation(request);
+    await requireWebPermission(request, "holidays.manage");
     await ensureServerDatabaseInitialized();
 
     const body = await readJsonBody<HolidayMutationBody>(request);
@@ -105,8 +105,8 @@ export async function PATCH(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    await requireWebPermission(request, "holidays.manage");
     assertSameOriginMutation(request);
+    await requireWebPermission(request, "holidays.manage");
     await ensureServerDatabaseInitialized();
 
     const body = await readJsonBody<HolidayMutationBody>(request);

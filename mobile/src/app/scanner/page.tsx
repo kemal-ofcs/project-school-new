@@ -23,7 +23,18 @@ export default function ScannerPage() {
     }
   }, [isLoading, isAuthenticated, router]);
 
-  if (!isLoading && isAuthenticated && !canUseScanner) {
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
+  if (!isAuthenticated) {
+    return null;
+  }
+
+  if (!canUseScanner) {
     return (
       <MobileAppShell>
         <div className="flex min-h-[65vh] flex-col items-center justify-center p-6 text-center">

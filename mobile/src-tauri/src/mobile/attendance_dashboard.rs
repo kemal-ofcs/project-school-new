@@ -15,11 +15,22 @@ const GATE_SUMMARY_SUBQUERY: &str = r#"(
         MIN(NULLIF(TRIM(jam_masuk), '')) AS jam_masuk,
         MAX(NULLIF(TRIM(jam_pulang), '')) AS jam_pulang,
         MAX(CASE
-            WHEN COALESCE(TRIM(jam_masuk), '') <> ''
-             AND COALESCE(status_kehadiran, '') <> 'Alfa'
+            WHEN COALESCE(status_kehadiran, '') IN ('Hadir', 'Terlambat')
+              OR (COALESCE(TRIM(jam_masuk), '') <> '' AND COALESCE(status_kehadiran, '') <> 'Alfa')
             THEN 1 ELSE 0
         END) AS hadir_gerbang,
-        MAX(COALESCE(status_kehadiran, '')) AS status_kehadiran,
+        CASE
+            WHEN MAX(CASE
+                WHEN COALESCE(status_kehadiran, '') IN ('Hadir', 'Terlambat')
+                  OR (COALESCE(TRIM(jam_masuk), '') <> '' AND COALESCE(status_kehadiran, '') <> 'Alfa')
+                THEN 1 ELSE 0
+            END) = 1 THEN 'Hadir'
+            WHEN MAX(CASE WHEN COALESCE(status_kehadiran, '') = 'Sakit' THEN 1 ELSE 0 END) = 1 THEN 'Sakit'
+            WHEN MAX(CASE WHEN COALESCE(status_kehadiran, '') = 'Izin' THEN 1 ELSE 0 END) = 1 THEN 'Izin'
+            WHEN MAX(CASE WHEN COALESCE(status_kehadiran, '') IN ('Dispen', 'Dispensasi') THEN 1 ELSE 0 END) = 1 THEN 'Dispen'
+            WHEN MAX(CASE WHEN COALESCE(status_kehadiran, '') = 'Alfa' THEN 1 ELSE 0 END) = 1 THEN 'Alfa'
+            ELSE ''
+        END AS status_kehadiran,
         MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat
     FROM absensi_harian
     GROUP BY id_karyawan, tanggal
@@ -96,14 +107,16 @@ fn sql_rekap_rombel() -> String {
         SELECT
             r.id_rombel,
             r.nama_rombel,
-            COUNT(s.id_siswa) AS total_siswa,
-            COUNT(CASE WHEN ah.hadir_gerbang = 1 OR ah.status_kehadiran = 'Hadir' THEN 1 END) AS hadir,
+            COUNT(m.id_unik) AS total_siswa,
+            COUNT(CASE WHEN ah.status_kehadiran = 'Hadir' THEN 1 END) AS hadir,
             COUNT(CASE WHEN ah.status_kehadiran IN ('Sakit', 'Izin', 'Dispen') THEN 1 END) AS sakit_izin,
             COUNT(CASE WHEN ah.status_kehadiran = 'Alfa' THEN 1 END) AS alfa
         FROM akademik_rombel r
+        INNER JOIN akademik_tahun_ajaran ta ON ta.id_tahun_ajaran = r.id_tahun_ajaran AND ta.is_aktif = 1
         LEFT JOIN siswa_data s ON s.id_rombel = r.id_rombel
         LEFT JOIN master_data m ON m.id_unik = s.id_siswa AND m.status_aktif = 'Aktif'
-        LEFT JOIN {GATE_SUMMARY_SUBQUERY} ah ON ah.id_karyawan = s.id_siswa AND ah.tanggal = ?1
+        LEFT JOIN {GATE_SUMMARY_SUBQUERY} ah ON ah.id_karyawan = m.id_unik AND ah.tanggal = ?1
+        WHERE r.is_aktif = 1
         GROUP BY r.id_rombel, r.nama_rombel
         ORDER BY r.nama_rombel ASC;
         "#

@@ -19,6 +19,7 @@ import {
   purgeAttendancePhotoEntries,
 } from "@/lib/gateways/attendance-photo";
 import { ambilFotoPersonil } from "@/lib/gateways/personnel-photo";
+import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 import { nadaStat, type StatTone } from "@/lib/utils/stat-card";
 import { FACE_VERDICTS, type FaceVerdict } from "@/lib/validations/face-match";
@@ -88,7 +89,9 @@ export default function FotoAbsensiPage() {
   const [tanggalMulai, setTanggalMulai] = useState(() => daysAgoIso(7));
   const [tanggalSelesai, setTanggalSelesai] = useState(() => todayIso());
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, 300);
   const [wajahVonis, setWajahVonis] = useState<FaceVerdict | "">("");
+  const loadSeqRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -109,17 +112,19 @@ export default function FotoAbsensiPage() {
   const canDelete = hasPermission(user, "attendance_photo.delete");
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
-      setEntries(
-        await getAttendancePhotos({
-          tanggalMulai,
-          tanggalSelesai,
-          search,
-          wajahVonis,
-        }),
-      );
+      const data = await getAttendancePhotos({
+        tanggalMulai,
+        tanggalSelesai,
+        search: debouncedSearch,
+        wajahVonis,
+      });
+      if (seq !== loadSeqRef.current) return;
+      setEntries(data);
     } catch (error) {
+      if (seq !== loadSeqRef.current) return;
       setFeedback({
         tone: "error",
         message:
@@ -128,14 +133,14 @@ export default function FotoAbsensiPage() {
             : "Daftar foto absensi tidak dapat dimuat.",
       });
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [tanggalMulai, tanggalSelesai, search, wajahVonis]);
+  }, [tanggalMulai, tanggalSelesai, debouncedSearch, wajahVonis]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !canAccessArea(user, "attendance_photo")) return;
     void load();
-  }, [isAuthenticated, load]);
+  }, [isAuthenticated, user, load]);
 
   const openPhoto = async (entry: AttendancePhotoEntry) => {
     setBusy(true);

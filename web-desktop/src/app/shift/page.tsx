@@ -131,35 +131,42 @@ export default function ShiftPage() {
     kode: number;
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const loadSeqRef = useRef(0);
 
   const loadShifts = useCallback(async (silent = false) => {
+    const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     try {
       const data = await getDaftarShift();
+      if (seq !== loadSeqRef.current) return;
       setShiftList(data);
       setErrorMsg(null);
     } catch (err: unknown) {
+      if (seq !== loadSeqRef.current) return;
       if (!silent) {
         setErrorMsg(
           err instanceof Error ? err.message : "Data shift belum dapat dimuat.",
         );
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (isHydrated && isAuthenticated) {
+    if (isHydrated && isAuthenticated && canAccessArea(user, "shift")) {
       loadShifts();
     }
-  }, [isHydrated, isAuthenticated, loadShifts]);
+  }, [isHydrated, isAuthenticated, user, loadShifts]);
 
   useEffect(() => {
+    if (!isHydrated || !isAuthenticated || !canAccessArea(user, "shift")) {
+      return;
+    }
     return subscribeSyncCompleted(() => {
       loadShifts(true);
     });
-  }, [loadShifts]);
+  }, [isHydrated, isAuthenticated, user, loadShifts]);
 
   // Recalculate work hours automatically on form change
   const updateFormField = <K extends keyof ShiftDraft>(

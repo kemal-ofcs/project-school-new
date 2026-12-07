@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
@@ -16,6 +16,7 @@ import {
   updateHolidayWhitelist,
 } from "@/lib/gateways/holiday-whitelist";
 import { getDaftarShift } from "@/lib/gateways/shift";
+import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 
 const EMPTY_DRAFT: HolidayWhitelistInput = {
   scope_type: "DIVISI",
@@ -49,17 +50,21 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
   const [divisiOptions, setDivisiOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<HolidayWhitelistInput>(EMPTY_DRAFT);
   const [deleteTarget, setDeleteTarget] =
     useState<HolidayWhitelistEntry | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error";
     message: string;
   } | null>(null);
 
   const loadData = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const [list, shiftRows, employeeRows] = await Promise.all([
@@ -67,6 +72,7 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
         getDaftarShift().catch(() => [] as Record<string, unknown>[]),
         getDaftarKaryawan().catch(() => [] as Record<string, unknown>[]),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setEntries(list);
       setDivisiOptions(
         Array.from(
@@ -86,6 +92,7 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
           .filter((row) => Number.isFinite(row.kode) && row.kode > 0),
       );
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setFeedback({
         tone: "error",
         message:
@@ -94,12 +101,18 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
             : "Gagal memuat whitelist hari libur.",
       });
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    return subscribeSyncCompleted(() => {
+      void loadData();
+    });
   }, [loadData]);
 
   const shiftLabel = useMemo(() => {
@@ -111,6 +124,7 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
   const handleOpenAdd = () => {
     setEditingId(null);
     setDraft(EMPTY_DRAFT);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -123,23 +137,25 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
       keterangan: item.keterangan ?? "",
       status_aktif: item.status_aktif,
     });
+    setModalError(null);
     setModalOpen(true);
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (isSubmittingRef.current) return;
     if (!draft.scope_value.trim()) {
-      setFeedback({
-        tone: "error",
-        message:
-          draft.scope_type === "SHIFT"
-            ? "Pilih Shift yang boleh scan saat hari libur."
-            : "Isi nama Divisi yang boleh scan saat hari libur.",
-      });
+      setModalError(
+        draft.scope_type === "SHIFT"
+          ? "Pilih Shift yang boleh scan saat hari libur."
+          : "Isi nama Divisi yang boleh scan saat hari libur.",
+      );
       return;
     }
 
+    isSubmittingRef.current = true;
     setSaving(true);
+    setModalError(null);
     try {
       if (editingId) {
         await updateHolidayWhitelist(editingId, draft);
@@ -151,18 +167,19 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
       setModalOpen(false);
       await loadData();
     } catch (err) {
-      setFeedback({
-        tone: "error",
-        message:
-          err instanceof Error ? err.message : "Gagal menyimpan whitelist.",
-      });
+      setModalError(
+        err instanceof Error ? err.message : "Gagal menyimpan whitelist.",
+      );
     } finally {
+      isSubmittingRef.current = false;
       setSaving(false);
     }
   };
 
   const handleToggle = async (item: HolidayWhitelistEntry) => {
-    if (!canManage) return;
+    if (!canManage || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setSaving(true);
     const nextStatus = item.status_aktif === 1 ? 0 : 1;
     try {
       await updateHolidayWhitelist(item.id, {
@@ -182,11 +199,15 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
         tone: "error",
         message: err instanceof Error ? err.message : "Gagal mengubah status.",
       });
+    } finally {
+      isSubmittingRef.current = false;
+      setSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setSaving(true);
     try {
       await hapusHolidayWhitelist(deleteTarget.id);
@@ -200,6 +221,7 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
           err instanceof Error ? err.message : "Gagal menghapus whitelist.",
       });
     } finally {
+      isSubmittingRef.current = false;
       setSaving(false);
     }
   };
@@ -300,8 +322,9 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
                 <div className="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={() => void handleToggle(item)}
-                    className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white"
+                    className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white disabled:opacity-50"
                   >
                     {item.status_aktif === 1 ? "Nonaktifkan" : "Aktifkan"}
                   </button>
@@ -333,6 +356,14 @@ export function HolidayWhitelistPanel({ canManage }: Props) {
           onClose={() => setModalOpen(false)}
         >
           <form onSubmit={handleSubmit} className="space-y-4">
+            {modalError ? (
+              <FeedbackBanner
+                tone="error"
+                onDismiss={() => setModalError(null)}
+              >
+                {modalError}
+              </FeedbackBanner>
+            ) : null}
             <div>
               <label
                 htmlFor="whitelist-scope-type"

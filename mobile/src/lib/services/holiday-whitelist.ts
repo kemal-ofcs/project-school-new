@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "@libsql/client";
 import { db, ensureDbInitialized } from "@/lib/db";
 import {
+  foldWhitelistText,
   type HolidayWhitelistEntry,
   normalizeHolidayDate,
   normalizeScopeType,
@@ -122,12 +123,10 @@ async function assertNoDuplicate(
           WHERE scope_type = ?;`,
     args: [scopeType],
   });
-  const target = scopeValue.trim().toLowerCase();
+  const target = foldWhitelistText(scopeValue);
   for (const row of existing.rows) {
     if (exceptId !== null && String(row.id ?? "") === exceptId) continue;
-    const value = String(row.scope_value ?? "")
-      .trim()
-      .toLowerCase();
+    const value = foldWhitelistText(String(row.scope_value ?? ""));
     const rowDate = normalizeHolidayDate(
       row.tanggal_libur === null || row.tanggal_libur === undefined
         ? null

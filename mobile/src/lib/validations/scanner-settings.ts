@@ -10,22 +10,22 @@ export function validateScannerSafetySettings(
 
   if (
     typeof settings.antiDoubleScanSeconds !== "number" ||
-    !Number.isFinite(settings.antiDoubleScanSeconds) ||
+    !Number.isInteger(settings.antiDoubleScanSeconds) ||
     settings.antiDoubleScanSeconds < 0 ||
     settings.antiDoubleScanSeconds > 600
   ) {
     errors.antiDoubleScanSeconds =
-      "Cooldown anti double scan harus berupa angka antara 0 hingga 600 detik (10 menit).";
+      "Cooldown anti double scan harus berupa bilangan bulat antara 0 hingga 600 detik (10 menit).";
   }
 
   if (
     typeof settings.batasMultiScanMenit !== "number" ||
-    !Number.isFinite(settings.batasMultiScanMenit) ||
+    !Number.isInteger(settings.batasMultiScanMenit) ||
     settings.batasMultiScanMenit < 0 ||
     settings.batasMultiScanMenit > 120
   ) {
     errors.batasMultiScanMenit =
-      "Batas multi scan harus berupa angka antara 0 hingga 120 menit (2 jam).";
+      "Batas multi scan harus berupa bilangan bulat antara 0 hingga 120 menit (2 jam).";
   }
 
   return errors;

@@ -74,15 +74,8 @@ export default function JurnalMengajarPage() {
   const [tindakLanjut, setTindakLanjut] = useState("");
   const [parafNama, setParafNama] = useState("");
   const isSubmittingRef = useRef(false);
-
-  // Guard area level
-  if (
-    !authLoading &&
-    isAuthenticated &&
-    !canAccessArea(user, "jurnal_mengajar")
-  ) {
-    redirect("/forbidden");
-  }
+  const loadSeqRef = useRef(0);
+  const canAccessJournal = canAccessArea(user, "jurnal_mengajar");
 
   // Arahkan filter awal ke sesi milik guru sendiri bila tidak memegang izin
   // semua guru; pengguna tetap bebas memilih "Semua Guru" untuk melihat riwayat.
@@ -111,54 +104,59 @@ export default function JurnalMengajarPage() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (!authLoading && isAuthenticated && canAccessJournal) {
       void loadMasterData();
     }
-  }, [isAuthenticated, loadMasterData]);
+  }, [authLoading, isAuthenticated, canAccessJournal, loadMasterData]);
 
   // Load Sessions and Journals
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (): Promise<boolean> => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const [sessionData, journalData] = await Promise.all([
         getDaftarSesiPresensi({
-          id_rombel: selectedRombel || undefined,
           id_mapel: selectedMapel || undefined,
           id_guru: selectedGuru || undefined,
           start_date: startDate || undefined,
           end_date: endDate || undefined,
         }),
         listTeachingJournals({
-          id_rombel: selectedRombel || undefined,
           id_mapel: selectedMapel || undefined,
           id_guru: selectedGuru || undefined,
           tanggal_mulai: startDate || undefined,
           tanggal_selesai: endDate || undefined,
         }),
       ]);
+      if (seq !== loadSeqRef.current) return false;
       setSessions(sessionData || []);
       setJournals(journalData || []);
+      return true;
     } catch (err: unknown) {
+      if (seq !== loadSeqRef.current) return false;
       const msg =
         err instanceof Error ? err.message : "Gagal memuat data jurnal.";
       setFeedback({ tone: "error", message: msg });
+      return false;
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [selectedRombel, selectedMapel, selectedGuru, startDate, endDate]);
+  }, [selectedMapel, selectedGuru, startDate, endDate]);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (!authLoading && isAuthenticated && canAccessJournal) {
       void loadData();
     }
-  }, [isAuthenticated, loadData]);
+  }, [authLoading, isAuthenticated, canAccessJournal, loadData]);
 
   // Background sync listener
   useEffect(() => {
     return subscribeSyncCompleted(() => {
-      void loadData();
+      if (!authLoading && isAuthenticated && canAccessJournal) {
+        void loadData();
+      }
     });
-  }, [loadData]);
+  }, [authLoading, isAuthenticated, canAccessJournal, loadData]);
 
   const handleRefresh = async () => {
     try {
@@ -166,11 +164,13 @@ export default function JurnalMengajarPage() {
     } catch {
       // Abaikan galat sinkronisasi sementara
     }
-    await loadData();
-    setFeedback({
-      tone: "success",
-      message: "Data jurnal berhasil dimuat ulang.",
-    });
+    const ok = await loadData();
+    if (ok) {
+      setFeedback({
+        tone: "success",
+        message: "Data jurnal berhasil dimuat ulang.",
+      });
+    }
   };
 
   // Map journals by id_presensi_mapel
@@ -182,10 +182,15 @@ export default function JurnalMengajarPage() {
     return map;
   }, [journals]);
 
-  const groupedSessions = useMemo<GrupSesiMengajar<ClassAttendanceSession>[]>(
-    () => kelompokkanSesiMengajar(sessions),
-    [sessions],
-  );
+  const groupedSessions = useMemo<
+    GrupSesiMengajar<ClassAttendanceSession>[]
+  >(() => {
+    const all = kelompokkanSesiMengajar(sessions);
+    if (!selectedRombel) return all;
+    return all.filter((grup) =>
+      grup.sesi.some((s) => s.id_rombel === selectedRombel),
+    );
+  }, [sessions, selectedRombel]);
 
   // Daftar rombel kelas gabungan milik targetSession untuk banner informasi atomik.
   const rombelGabunganModal = useMemo(() => {
@@ -288,6 +293,16 @@ export default function JurnalMengajarPage() {
       isSubmittingRef.current = false;
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-slate-100 font-sans">
+        <div className="w-10 h-10 border-4 border-sky-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+  if (!isAuthenticated) redirect("/login");
+  if (!canAccessJournal) redirect("/forbidden");
 
   return (
     <AppShell>

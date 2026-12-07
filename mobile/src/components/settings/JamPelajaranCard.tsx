@@ -53,6 +53,7 @@ export function JamPelajaranCard() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const isSubmittingRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -68,18 +69,21 @@ export function JamPelajaranCard() {
   );
 
   const muat = useCallback(async (idUnit: string) => {
+    const seq = ++loadSeqRef.current;
     try {
       const [settings, daftarBel, units] = await Promise.all([
         getJpSettings(idUnit || null),
         getLessonPeriods(),
         getDaftarUnit().catch(() => [] as Record<string, unknown>[]),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setMaxPerHari(settings.maxPerHari);
       setDurasiMenit(settings.durasiMenit);
       setKunciJadwalAktif(Boolean(settings.kunciJadwalAktif));
       setSemuaBel(daftarBel);
       setUnitList(units);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setFeedback({
         type: "error",
         message:
@@ -88,7 +92,7 @@ export function JamPelajaranCard() {
             : "Gagal memuat pengaturan jam pelajaran.",
       });
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -125,121 +129,120 @@ export function JamPelajaranCard() {
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="rounded-3xl border border-sky-500/20 bg-slate-900/80 p-4 backdrop-blur-md"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-sky-500/20 text-sky-300">
-            <Icon name="tools" className="size-5" />
+    <div className="rounded-3xl border border-sky-500/20 bg-slate-900/80 p-4 backdrop-blur-md">
+      <form onSubmit={handleSubmit}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-sky-500/20 text-sky-300">
+              <Icon name="tools" className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-white">Jam Pelajaran</h3>
+              <p className="text-[11px] text-slate-400">
+                Jumlah per hari &amp; lama satu jam
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h3 className="text-sm font-bold text-white">Jam Pelajaran</h3>
-            <p className="text-[11px] text-slate-400">
-              Jumlah per hari &amp; lama satu jam
-            </p>
-          </div>
+          <span className="shrink-0 rounded-md border border-white/10 bg-slate-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-slate-300">
+            {loading ? "Memuat" : `${maxPerHari} JP · ${durasiMenit} mnt`}
+          </span>
         </div>
-        <span className="shrink-0 rounded-md border border-white/10 bg-slate-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-slate-300">
-          {loading ? "Memuat" : `${maxPerHari} JP · ${durasiMenit} mnt`}
-        </span>
-      </div>
 
-      {feedback ? (
-        <FeedbackBanner
-          type={feedback.type}
-          message={feedback.message}
-          onClose={() => setFeedback(null)}
-          className="mt-3 text-xs"
-        />
-      ) : null}
+        {feedback ? (
+          <FeedbackBanner
+            type={feedback.type}
+            message={feedback.message}
+            onClose={() => setFeedback(null)}
+            className="mt-3 text-xs"
+          />
+        ) : null}
 
-      {unitList.length > 0 ? (
+        {unitList.length > 0 ? (
+          <div className="mt-3 space-y-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3">
+            <label
+              htmlFor="jp-unit"
+              className="block text-xs font-bold text-slate-200"
+            >
+              Unit
+            </label>
+            <p className="text-[11px] leading-4 text-slate-500">
+              Semua unit = nilai sekolah, dipakai unit yang belum punya
+              pengaturan sendiri.
+            </p>
+            <PilihCari
+              id="jp-unit"
+              value={unit}
+              onChange={(event) => setUnit(event.target.value)}
+              className="min-h-11 w-full rounded-xl border border-white/15 bg-slate-950 px-3 text-xs text-white outline-none transition focus:border-sky-400"
+            >
+              <option value="">Semua unit</option>
+              {unitList.map((u) => (
+                <option key={String(u.id_unit)} value={String(u.id_unit)}>
+                  {String(u.nama_unit)}
+                </option>
+              ))}
+            </PilihCari>
+          </div>
+        ) : null}
+
         <div className="mt-3 space-y-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3">
           <label
-            htmlFor="jp-unit"
+            htmlFor="jp-max-per-hari"
             className="block text-xs font-bold text-slate-200"
           >
-            Unit
+            Jumlah jam pelajaran per hari
           </label>
           <p className="text-[11px] leading-4 text-slate-500">
-            Semua unit = nilai sekolah, dipakai unit yang belum punya pengaturan
-            sendiri.
+            Sesi presensi di atas angka ini ditolak, termasuk dari perangkat
+            lain. Maksimal {MAX_JAM_KE}.
           </p>
-          <PilihCari
-            id="jp-unit"
-            value={unit}
-            onChange={(event) => setUnit(event.target.value)}
-            className="min-h-11 w-full rounded-xl border border-white/15 bg-slate-950 px-3 text-xs text-white outline-none transition focus:border-sky-400"
-          >
-            <option value="">Semua unit</option>
-            {unitList.map((u) => (
-              <option key={String(u.id_unit)} value={String(u.id_unit)}>
-                {String(u.nama_unit)}
-              </option>
-            ))}
-          </PilihCari>
+          <input
+            id="jp-max-per-hari"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_JAM_KE}
+            step={1}
+            disabled={loading}
+            value={maxPerHari}
+            onChange={(event) => setMaxPerHari(Number(event.target.value))}
+            className={INPUT_CLASS}
+          />
         </div>
-      ) : null}
 
-      <div className="mt-3 space-y-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3">
-        <label
-          htmlFor="jp-max-per-hari"
-          className="block text-xs font-bold text-slate-200"
+        <div className="mt-2 space-y-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3">
+          <label
+            htmlFor="jp-durasi-menit"
+            className="block text-xs font-bold text-slate-200"
+          >
+            Lama satu jam pelajaran (menit)
+          </label>
+          <p className="text-[11px] leading-4 text-slate-500">
+            Umumnya 35 menit di SD, 40 di SMP, 45 di SMA/SMK. Honor guru dibayar
+            per jam pelajaran, jadi angka ini tidak mengubah nominal gaji.
+          </p>
+          <input
+            id="jp-durasi-menit"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={240}
+            step={1}
+            disabled={loading}
+            value={durasiMenit}
+            onChange={(event) => setDurasiMenit(Number(event.target.value))}
+            className={INPUT_CLASS}
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving || loading}
+          className="mt-3 flex min-h-11 w-full items-center justify-center rounded-2xl bg-sky-700 text-sm font-black text-on-accent transition active:scale-95 disabled:opacity-50"
         >
-          Jumlah jam pelajaran per hari
-        </label>
-        <p className="text-[11px] leading-4 text-slate-500">
-          Sesi presensi di atas angka ini ditolak, termasuk dari perangkat lain.
-          Maksimal {MAX_JAM_KE}.
-        </p>
-        <input
-          id="jp-max-per-hari"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={MAX_JAM_KE}
-          step={1}
-          disabled={loading}
-          value={maxPerHari}
-          onChange={(event) => setMaxPerHari(Number(event.target.value))}
-          className={INPUT_CLASS}
-        />
-      </div>
-
-      <div className="mt-2 space-y-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3">
-        <label
-          htmlFor="jp-durasi-menit"
-          className="block text-xs font-bold text-slate-200"
-        >
-          Lama satu jam pelajaran (menit)
-        </label>
-        <p className="text-[11px] leading-4 text-slate-500">
-          Umumnya 35 menit di SD, 40 di SMP, 45 di SMA/SMK. Honor guru dibayar
-          per jam pelajaran, jadi angka ini tidak mengubah nominal gaji.
-        </p>
-        <input
-          id="jp-durasi-menit"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={240}
-          step={1}
-          disabled={loading}
-          value={durasiMenit}
-          onChange={(event) => setDurasiMenit(Number(event.target.value))}
-          className={INPUT_CLASS}
-        />
-      </div>
-
-      <button
-        type="submit"
-        disabled={saving || loading}
-        className="mt-3 flex min-h-11 w-full items-center justify-center rounded-2xl bg-sky-700 text-sm font-black text-on-accent transition active:scale-95 disabled:opacity-50"
-      >
-        {saving ? "Menyimpan..." : "Simpan Pengaturan"}
-      </button>
+          {saving ? "Menyimpan..." : "Simpan Pengaturan"}
+        </button>
+      </form>
 
       <div className="mt-3 rounded-2xl border border-white/10 bg-slate-950/60 p-3 space-y-2">
         <div className="flex items-center justify-between gap-3">
@@ -331,6 +334,6 @@ export function JamPelajaranCard() {
       </div>
 
       <BelPerangkatPanel unitList={unitList} />
-    </form>
+    </div>
   );
 }

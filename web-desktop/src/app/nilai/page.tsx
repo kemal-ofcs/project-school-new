@@ -788,12 +788,9 @@ export default function NilaiPage() {
           </FeedbackBanner>
         ) : null}
         {tampilBannerCakupan ? (
-          <div
-            className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-amber-200 text-sm"
-            role="status"
-          >
+          <output className="block rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-amber-200 text-sm">
             {pesanDiagnostikKosong}
-          </div>
+          </output>
         ) : null}
 
         <section className="grid gap-3 rounded-xl border border-white/10 bg-slate-900/95 p-4 sm:grid-cols-3 lg:grid-cols-5">

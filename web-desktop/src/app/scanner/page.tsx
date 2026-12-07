@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
-import { canAccessArea, hasPermission } from "@/lib/auth/access";
+import { canAccessArea } from "@/lib/auth/access";
 import { loadFaceEngine, scanFaceVector } from "@/lib/client/face-engine";
 import { setScanFullscreen } from "@/lib/client/fullscreen";
 import {
@@ -154,6 +154,10 @@ export default function ScannerPage() {
     null,
   );
   const scannerControlsRef = useRef<IScannerControls | null>(null);
+  const qrStreamRef = useRef<MediaStream | null>(null);
+  const faceStreamRef = useRef<MediaStream | null>(null);
+  const pendingScanRef = useRef<string | null>(null);
+  const requiresScanPhotoRef = useRef<boolean>(false);
   const cameraScanLockedRef = useRef(false);
   const isSubmittingRef = useRef(false);
   const lastScannedQrRef = useRef<string>("");
@@ -161,6 +165,11 @@ export default function ScannerPage() {
   // Cached GPS — updated silently in the background so scan submissions
   // can read coordinates synchronously (0 ms latency, no blocking await).
   const cachedGpsRef = useRef<{ lat: number; lng: number } | null>(null);
+  const cachedGpsAtRef = useRef<number>(0);
+  const canAccessScanner = canAccessArea(user, "scanner");
+
+  pendingScanRef.current = pendingScan;
+  requiresScanPhotoRef.current = requiresScanPhoto;
 
   const connectScannerInput = useCallback((node: HTMLInputElement | null) => {
     inputRef.current = node;
@@ -201,11 +210,14 @@ export default function ScannerPage() {
   // Background GPS watcher — keeps cachedGpsRef and gpsLocation fresh
   // without blocking scan submission even if the device has no GPS chip.
   useEffect(() => {
-    if (!isHydrated) return;
+    if (!isHydrated || authLoading || !isAuthenticated || !canAccessScanner) {
+      return;
+    }
     // Seed with any already-cached value immediately (0 ms)
     const seed = getCachedCoordinates();
     if (seed) {
       cachedGpsRef.current = seed;
+      cachedGpsAtRef.current = Date.now();
       setGpsLocation(seed);
     }
     const stopWatch = watchCoordinates();
@@ -214,19 +226,33 @@ export default function ScannerPage() {
       const fresh = getCachedCoordinates();
       if (fresh) {
         cachedGpsRef.current = fresh;
-        setGpsLocation(fresh);
+        cachedGpsAtRef.current = Date.now();
+        setGpsLocation((prev) =>
+          prev && prev.lat === fresh.lat && prev.lng === fresh.lng
+            ? prev
+            : fresh,
+        );
+      } else if (
+        cachedGpsRef.current &&
+        Date.now() - cachedGpsAtRef.current > 60_000
+      ) {
+        cachedGpsRef.current = null;
+        setGpsLocation(null);
       }
     }, 5_000);
     return () => {
       stopWatch();
       clearInterval(interval);
     };
-  }, [isHydrated]);
+  }, [isHydrated, authLoading, isAuthenticated, canAccessScanner]);
 
   // Load available video input devices
   useEffect(() => {
     if (
       !isHydrated ||
+      authLoading ||
+      !isAuthenticated ||
+      !canAccessScanner ||
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.enumerateDevices
     )
@@ -246,14 +272,24 @@ export default function ScannerPage() {
         }
       })
       .catch(() => undefined);
-  }, [isHydrated, selectedDeviceId]);
-
-  useEffect(() => stopCamera, [stopCamera]);
+  }, [
+    isHydrated,
+    authLoading,
+    isAuthenticated,
+    canAccessScanner,
+    selectedDeviceId,
+  ]);
 
   const stopFaceCamera = useCallback(() => {
     if (faceTimerRef.current) {
       clearTimeout(faceTimerRef.current);
       faceTimerRef.current = null;
+    }
+    if (faceStreamRef.current) {
+      for (const track of faceStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      faceStreamRef.current = null;
     }
     stopVideoStream(faceVideoRef.current);
     setFaceCameraReady(false);
@@ -262,10 +298,31 @@ export default function ScannerPage() {
     setFaceCountdown(0);
   }, []);
 
-  // Pembersihan saat unmount SAJA — dependency kosong. Menautkannya ke effect
-  // yang bergantung pada state akan mematikan kamera WebView Android tepat
-  // setelah dibuka (aturan siklus kamera repo ini).
-  useEffect(() => () => stopFaceCamera(), [stopFaceCamera]);
+  useEffect(() => {
+    return () => {
+      if (qrStreamRef.current) {
+        for (const track of qrStreamRef.current.getTracks()) {
+          track.stop();
+        }
+        qrStreamRef.current = null;
+      }
+      stopCamera();
+      stopFaceCamera();
+    };
+  }, [stopCamera, stopFaceCamera]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopCamera();
+        stopFaceCamera();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [stopCamera, stopFaceCamera]);
 
   // Elemen <video> yang sama hanya naik ke top layer; memasang elemen baru
   // memutus stream kamera yang menempel di `videoRef`.
@@ -311,8 +368,10 @@ export default function ScannerPage() {
       setScanInput("");
 
       try {
-        // Read GPS from memory cache (0 ms — no blocking await)
-        const currentLocation = cachedGpsRef.current ?? gpsLocation;
+        // Read GPS from memory cache (0 ms, no blocking await), expire > 60s
+        const gpsStillFresh =
+          cachedGpsRef.current && Date.now() - cachedGpsAtRef.current <= 60_000;
+        const currentLocation = gpsStillFresh ? cachedGpsRef.current : null;
         const input: ScanTerminalInput = {
           qrContent: cleanPayload,
           lat: currentLocation?.lat,
@@ -469,7 +528,7 @@ export default function ScannerPage() {
         if (mode === "reader") inputRef.current?.focus();
       }
     },
-    [user, audioEnabled, mode, gpsLocation],
+    [user, audioEnabled, mode],
   );
 
   /**
@@ -482,32 +541,25 @@ export default function ScannerPage() {
   const handleScanSubmit = useCallback(
     async (payload: string) => {
       const cleanPayload = payload.trim();
-      if (!cleanPayload || isSubmittingRef.current || pendingScan) return;
-      if (!requiresScanPhoto) {
+      if (!cleanPayload || isSubmittingRef.current || pendingScanRef.current) {
+        return;
+      }
+      if (!requiresScanPhotoRef.current) {
         await submitScan(cleanPayload, null);
         return;
       }
 
       setScanInput("");
       setFaceMessage(null);
-      // Kamera QR dimatikan lebih dulu: pada ponsel, membuka kamera kedua
-      // sementara stream pemindai masih hidup membuat keduanya saling mematikan.
-      // Status kamera dibaca dari REF, bukan dari state: callback pemindai
-      // dibuat sekali saat kamera dinyalakan dan membekukan nilai state saat
-      // itu (`cameraActive === false`, karena kameranya baru mau hidup). Dengan
-      // state, kamera pemindai tidak pernah menyala lagi setelah foto diambil.
       const qrCameraLive = scannerControlsRef.current !== null;
       resumeCameraRef.current = qrCameraLive;
-      // Foto diambil dari kamera yang barusan membaca kartu (lihat
-      // `openFaceCamera`); tanpa kamera pemindai hidup, pakai pilihan terakhir.
       faceCameraIdRef.current =
         liveCameraId(videoRef.current) ?? (readScannerCamera() || undefined);
       if (qrCameraLive) stopCamera();
-      // Kameranya dibuka pada effect di bawah, bukan di sini: elemen <video>
-      // baru ada di DOM setelah React merender panel penahanan.
+      pendingScanRef.current = cleanPayload;
       setPendingScan(cleanPayload);
     },
-    [requiresScanPhoto, submitScan, pendingScan, stopCamera],
+    [submitScan, stopCamera],
   );
 
   // Buka kamera hadap-depan begitu panel penahanan terpasang.
@@ -525,6 +577,7 @@ export default function ScannerPage() {
           for (const track of stream.getTracks()) track.stop();
           return;
         }
+        faceStreamRef.current = stream;
         video.srcObject = stream;
         await video.play();
         if (!cancelled) setFaceCameraReady(true);
@@ -557,15 +610,16 @@ export default function ScannerPage() {
   }, []);
 
   const closePhotoHold = useCallback(() => {
-    const qr = pendingScan;
+    const qr = pendingScanRef.current;
     stopFaceCamera();
+    pendingScanRef.current = null;
     setPendingScan(null);
     if (qr) resumeQrCamera(qr);
     if (mode === "reader") inputRef.current?.focus();
-  }, [mode, pendingScan, stopFaceCamera, resumeQrCamera]);
+  }, [mode, stopFaceCamera, resumeQrCamera]);
 
   const capturePhotoAndSubmit = useCallback(async () => {
-    const qr = pendingScan;
+    const qr = pendingScanRef.current;
     if (!qr) return;
     // Menghitung vektor wajah bisa makan beberapa detik; selama itu pemotretan
     // otomatis maupun tombol tidak boleh mengirim scan yang sama dua kali.
@@ -594,7 +648,7 @@ export default function ScannerPage() {
     // Kamera pemindai baru dinyalakan SETELAH scan terkirim, supaya kartu yang
     // masih menempel di lensa tidak terbaca ulang selagi permintaan berjalan.
     resumeQrCamera(qr);
-  }, [pendingScan, stopFaceCamera, resumeQrCamera, submitScan, requiresFace]);
+  }, [stopFaceCamera, resumeQrCamera, submitScan, requiresFace]);
 
   // Fase membidik lalu menahan diam sejenak sebelum memotret sendiri.
   //
@@ -745,6 +799,7 @@ export default function ScannerPage() {
       }
 
       scannerControlsRef.current = controls;
+      qrStreamRef.current = video.srcObject as MediaStream | null;
       setCameraActive(true);
     } catch (error: unknown) {
       stopCamera();
@@ -907,20 +962,24 @@ export default function ScannerPage() {
         <div className="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-start sm:gap-4">
           {/* Quick Shortcuts: Live Pantau & Riwayat */}
           <div className="flex items-center gap-2">
-            <Link
-              href="/dasbor-kehadiran"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/15 hover:bg-sky-500/25 px-3 py-1.5 text-xs font-bold text-sky-200 transition active:scale-95"
-            >
-              <Icon name="dashboard" className="size-3.5" />
-              <span>Live Pantau</span>
-            </Link>
-            <Link
-              href="/history"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 px-3 py-1.5 text-xs font-bold text-slate-200 transition active:scale-95"
-            >
-              <Icon name="clock" className="size-3.5" />
-              <span>Riwayat</span>
-            </Link>
+            {canAccessArea(user, "dasbor_kehadiran") ? (
+              <Link
+                href="/dasbor-kehadiran"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/15 hover:bg-sky-500/25 px-3 py-1.5 text-xs font-bold text-sky-200 transition active:scale-95"
+              >
+                <Icon name="dashboard" className="size-3.5" />
+                <span>Live Pantau</span>
+              </Link>
+            ) : null}
+            {canAccessArea(user, "history") ? (
+              <Link
+                href="/history"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 px-3 py-1.5 text-xs font-bold text-slate-200 transition active:scale-95"
+              >
+                <Icon name="clock" className="size-3.5" />
+                <span>Riwayat</span>
+              </Link>
+            ) : null}
           </div>
 
           {/* Audio & Status Toggle */}
@@ -1249,13 +1308,15 @@ export default function ScannerPage() {
                                         <span className="ml-1.5 rounded-md border border-sky-400/40 bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-sky-200">
                                           Siswa
                                         </span>
-                                      ) : lastResult.jenisPersonil ===
-                                        "Guru" ? (
+                                      ) : normalizePersonnelRole(
+                                          lastResult.jenisPersonil,
+                                        ) === "Guru" ? (
                                         <span className="ml-1.5 rounded-md border border-emerald-400/40 bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-200">
                                           Guru
                                         </span>
-                                      ) : lastResult.jenisPersonil ===
-                                        "Pegawai" ? (
+                                      ) : normalizePersonnelRole(
+                                          lastResult.jenisPersonil,
+                                        ) === "Pegawai" ? (
                                         <span className="ml-1.5 rounded-md border border-amber-400/40 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
                                           Pegawai
                                         </span>
@@ -1526,7 +1587,7 @@ export default function ScannerPage() {
           <div className="mt-4 border-t border-slate-800 pt-4 text-xs text-slate-400">
             Tampilan ini hanya memuat 16 scan terakhir pada sesi terminal. Semua
             log tetap disimpan di database.{" "}
-            {hasPermission(user, "dashboard.view") ? (
+            {canAccessArea(user, "history") ? (
               <Link
                 href="/history"
                 className="font-bold text-sky-300 hover:text-sky-200"

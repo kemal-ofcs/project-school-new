@@ -137,7 +137,7 @@ export async function purgeAttendancePhotos(client: Client, days: number) {
     throw new Error("Rentang hari pembersihan tidak valid.");
   }
   const result = await client.execute({
-    sql: "DELETE FROM absensi_foto WHERE tanggal_kerja <= date('now', ?);",
+    sql: "DELETE FROM absensi_foto WHERE tanggal_kerja <= date('now', '+7 hours', ?);",
     args: [`-${days} days`],
   });
   return { sukses: true as const, deleted: Number(result.rowsAffected ?? 0) };

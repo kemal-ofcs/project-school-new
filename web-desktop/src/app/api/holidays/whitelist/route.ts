@@ -49,8 +49,8 @@ function parseId(value: unknown): string {
 /** Baris terkini, dipakai membangun payload sync yang utuh. */
 export async function POST(request: NextRequest) {
   try {
-    await requireWebPermission(request, "holidays.manage");
     assertSameOriginMutation(request);
+    await requireWebPermission(request, "holidays.manage");
     await ensureServerDatabaseInitialized();
 
     const body = await readJsonBody<WhitelistMutationBody>(request);
@@ -64,8 +64,8 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    await requireWebPermission(request, "holidays.manage");
     assertSameOriginMutation(request);
+    await requireWebPermission(request, "holidays.manage");
     await ensureServerDatabaseInitialized();
 
     const body = await readJsonBody<WhitelistMutationBody>(request);
@@ -80,8 +80,8 @@ export async function PATCH(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    await requireWebPermission(request, "holidays.manage");
     assertSameOriginMutation(request);
+    await requireWebPermission(request, "holidays.manage");
     await ensureServerDatabaseInitialized();
 
     const body = await readJsonBody<WhitelistMutationBody>(request);

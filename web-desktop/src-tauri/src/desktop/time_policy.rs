@@ -760,7 +760,7 @@ fn validate_shift(shift: &ShiftPolicy) -> Result<(), String> {
     Ok(())
 }
 
-fn clock_minutes(value: &str) -> Result<i64, String> {
+pub(crate) fn clock_minutes(value: &str) -> Result<i64, String> {
     let parts = value.split(':').collect::<Vec<_>>();
     if parts.len() < 2 || parts.len() > 3 {
         return Err("Jam shift harus berformat HH:mm.".into());
@@ -1005,9 +1005,6 @@ pub fn is_checkout_window_expired(
     moment: &LocalMoment,
     shift: &ShiftPolicy,
 ) -> bool {
-    if shift.kind == ShiftKind::Flexible {
-        return false;
-    }
     let Some(latest_checkout) = latest_checkout_minute(shift) else {
         return true;
     };

@@ -151,6 +151,8 @@ export function LiburMassalDialog({
     tab === "rentang"
       ? rentangBaru.length
       : dataNasional.filter((d) => dipilih.has(d.tanggal)).length;
+  const melebihiBatas =
+    tab === "rentang" && tanggalRentang.length > MAKS_LIBUR_MASSAL;
 
   return (
     <Modal
@@ -357,6 +359,16 @@ export function LiburMassalDialog({
           </div>
         )}
 
+        {melebihiBatas ? (
+          <p
+            role="alert"
+            className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+          >
+            Rentang tanggal melebihi batas {MAKS_LIBUR_MASSAL} hari sekali
+            simpan ({tanggalRentang.length} hari). Perkecil rentang tanggalnya.
+          </p>
+        ) : null}
+
         {galat ? (
           <p
             role="alert"
@@ -379,7 +391,7 @@ export function LiburMassalDialog({
             type="button"
             data-konfirmasi
             onClick={simpan}
-            disabled={saving || jumlahSimpan === 0}
+            disabled={saving || jumlahSimpan === 0 || melebihiBatas}
             className="min-h-11 rounded-xl bg-sky-700 px-5 text-sm font-bold text-on-accent transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:opacity-50"
           >
             {saving

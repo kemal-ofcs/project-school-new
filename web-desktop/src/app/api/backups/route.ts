@@ -1,5 +1,8 @@
 import type { NextRequest } from "next/server";
-import { requireWebPermission } from "@/lib/server/auth/authorize";
+import {
+  requireAnyWebPermission,
+  requireWebPermission,
+} from "@/lib/server/auth/authorize";
 import { ensureServerDatabaseInitialized } from "@/lib/server/db";
 import {
   ApiRequestError,
@@ -62,6 +65,10 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
+    await requireAnyWebPermission(request, [
+      "backups.manage",
+      "operational.delete",
+    ]);
     const body = await readJsonBody<Record<string, unknown>>(request);
     const action =
       typeof body.action === "string"

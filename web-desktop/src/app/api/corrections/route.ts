@@ -41,10 +41,17 @@ export async function POST(request: NextRequest) {
           ? body.id_shift
           : undefined,
       kode_operator: actor.kode_operator,
+      actorIsSuperadmin: actor.isSuperadmin,
+      actorIdKaryawan: actor.idKaryawan,
     };
     await ensureServerDatabaseInitialized();
     const result = await prosesKoreksiAdmin(draft);
-    if (!result.sukses) throw new ApiRequestError(result.pesan, 409);
+    if (!result.sukses) {
+      throw new ApiRequestError(
+        result.pesan,
+        "forbidden" in result && result.forbidden ? 403 : 409,
+      );
+    }
     return noStoreJson(result, 201);
   } catch (error) {
     return toApiErrorResponse(error);

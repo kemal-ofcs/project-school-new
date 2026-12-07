@@ -47,6 +47,17 @@ export default function OperasionalHubPage() {
     }
   }, [authLoading, isAuthenticated, bolehBukaHalaman, router]);
 
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
+  if (!isAuthenticated || !bolehBukaHalaman) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="flex flex-col gap-4">

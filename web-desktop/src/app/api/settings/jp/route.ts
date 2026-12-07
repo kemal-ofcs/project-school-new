@@ -50,8 +50,8 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    await requireWebPermission(request, "settings.manage");
     assertSameOriginMutation(request);
+    await requireWebPermission(request, "settings.manage");
     await ensureServerDatabaseInitialized();
     const client = getServerDatabase();
 

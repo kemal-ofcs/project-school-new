@@ -136,11 +136,20 @@ export function ScannerView() {
     null,
   );
   /** `startCamera` didefinisikan setelah blok ini; ref menjembataninya. */
-  const startCameraRef = useRef<(() => Promise<void>) | null>(null);
+  const startCameraRef = useRef<((deviceId?: string) => Promise<void>) | null>(
+    null,
+  );
   const scannerControlsRef = useRef<IScannerControls | null>(null);
+  const qrStreamRef = useRef<MediaStream | null>(null);
+  const faceStreamRef = useRef<MediaStream | null>(null);
+  const pendingScanRef = useRef<string | null>(null);
+  const requiresScanPhotoRef = useRef<boolean>(false);
   const isSubmittingRef = useRef(false);
   const lastScannedQrRef = useRef<string>("");
   const lastScannedTimeRef = useRef<number>(0);
+
+  pendingScanRef.current = pendingScan;
+  requiresScanPhotoRef.current = requiresScanPhoto;
 
   // Background GPS coordinates watcher
   useEffect(() => {
@@ -172,6 +181,12 @@ export function ScannerView() {
   const stopCamera = useCallback(() => {
     scannerControlsRef.current?.stop();
     scannerControlsRef.current = null;
+    if (qrStreamRef.current) {
+      for (const track of qrStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      qrStreamRef.current = null;
+    }
     const stream = videoRef.current?.srcObject;
     if (stream instanceof MediaStream) {
       for (const track of stream.getTracks()) {
@@ -190,24 +205,55 @@ export function ScannerView() {
     audioSynth.stopSpeaking();
   }, []);
 
+  const stopFaceCamera = useCallback(() => {
+    if (faceTimerRef.current) {
+      clearTimeout(faceTimerRef.current);
+      faceTimerRef.current = null;
+    }
+    if (faceStreamRef.current) {
+      for (const track of faceStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      faceStreamRef.current = null;
+    }
+    stopVideoStream(faceVideoRef.current);
+    setFaceCameraReady(false);
+    setFaceVisible(false);
+    setFaceHolding(false);
+    setFaceCountdown(0);
+  }, []);
+
   // Stop camera when user minimizes app or navigates away
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
         stopCamera();
+        stopFaceCamera();
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [stopCamera]);
+  }, [stopCamera, stopFaceCamera]);
 
   // Clean up scanner and media tracks on component unmount
   useEffect(() => {
     return () => {
       scannerControlsRef.current?.stop();
       audioSynth.stopSpeaking();
+      if (qrStreamRef.current) {
+        for (const track of qrStreamRef.current.getTracks()) {
+          track.stop();
+        }
+        qrStreamRef.current = null;
+      }
+      if (faceStreamRef.current) {
+        for (const track of faceStreamRef.current.getTracks()) {
+          track.stop();
+        }
+        faceStreamRef.current = null;
+      }
       const stream = videoRef.current?.srcObject;
       if (stream instanceof MediaStream) {
         for (const track of stream.getTracks()) {
@@ -396,18 +442,6 @@ export function ScannerView() {
     [audioFeedback, hapticFeedback],
   );
 
-  const stopFaceCamera = useCallback(() => {
-    if (faceTimerRef.current) {
-      clearTimeout(faceTimerRef.current);
-      faceTimerRef.current = null;
-    }
-    stopVideoStream(faceVideoRef.current);
-    setFaceCameraReady(false);
-    setFaceVisible(false);
-    setFaceHolding(false);
-    setFaceCountdown(0);
-  }, []);
-
   // Pembersihan saat unmount SAJA — dependency kosong. Menautkannya ke effect
   // yang bergantung pada state akan mematikan kamera WebView Android tepat
   // setelah dibuka (aturan siklus kamera repo ini).
@@ -420,7 +454,7 @@ export function ScannerView() {
   const handleProcessQr = useCallback(
     async (qrRaw: string) => {
       const trimmed = qrRaw.trim();
-      if (!trimmed || isSubmittingRef.current || pendingScan) return;
+      if (!trimmed || isSubmittingRef.current || pendingScanRef.current) return;
 
       // Debounce identical scans within 3 seconds
       const now = Date.now();
@@ -433,7 +467,7 @@ export function ScannerView() {
       lastScannedQrRef.current = trimmed;
       lastScannedTimeRef.current = now;
 
-      if (!requiresScanPhoto) {
+      if (!requiresScanPhotoRef.current) {
         await submitScan(trimmed, null);
         return;
       }
@@ -442,22 +476,15 @@ export function ScannerView() {
       setFaceMessage(null);
       // Kamera QR dimatikan lebih dulu: membuka kamera kedua sementara stream
       // pemindai masih hidup membuat keduanya saling mematikan di WebView.
-      // Status kamera dibaca dari REF, bukan dari state: callback pemindai
-      // dibuat sekali saat kamera dinyalakan dan membekukan nilai state saat
-      // itu (`cameraActive === false`, karena kameranya baru mau hidup). Dengan
-      // state, kamera pemindai tidak pernah menyala lagi setelah foto diambil.
       const qrCameraLive = scannerControlsRef.current !== null;
       resumeCameraRef.current = qrCameraLive;
-      // Foto diambil dari kamera yang barusan membaca kartu (lihat
-      // `openFaceCamera`); tanpa kamera pemindai hidup, pakai pilihan terakhir.
       faceCameraIdRef.current =
         liveCameraId(videoRef.current) ?? (readScannerCamera() || undefined);
       if (qrCameraLive) stopCamera();
-      // Kameranya dibuka pada effect di bawah, bukan di sini: elemen <video>
-      // baru ada di DOM setelah React merender panel penahanan.
+      pendingScanRef.current = trimmed;
       setPendingScan(trimmed);
     },
-    [requiresScanPhoto, submitScan, pendingScan, stopCamera, hapticFeedback],
+    [submitScan, stopCamera, hapticFeedback],
   );
 
   // Buka kamera begitu panel penahanan terpasang.
@@ -478,6 +505,7 @@ export function ScannerView() {
           for (const track of stream.getTracks()) track.stop();
           return;
         }
+        faceStreamRef.current = stream;
         video.srcObject = stream;
         await video.play();
         if (!cancelled) setFaceCameraReady(true);
@@ -509,14 +537,15 @@ export function ScannerView() {
   }, []);
 
   const closePhotoHold = useCallback(() => {
-    const qr = pendingScan;
+    const qr = pendingScanRef.current;
     stopFaceCamera();
+    pendingScanRef.current = null;
     setPendingScan(null);
     if (qr) resumeQrCamera(qr);
-  }, [pendingScan, stopFaceCamera, resumeQrCamera]);
+  }, [stopFaceCamera, resumeQrCamera]);
 
   const capturePhotoAndSubmit = useCallback(async () => {
-    const qr = pendingScan;
+    const qr = pendingScanRef.current;
     if (!qr) return;
     // Menghitung vektor wajah bisa makan beberapa detik; selama itu pemotretan
     // otomatis maupun tombol tidak boleh mengirim scan yang sama dua kali.
@@ -540,12 +569,13 @@ export function ScannerView() {
     // yang sudah dibatalkan tidak boleh tetap terkirim.
     if (!faceVideoRef.current?.srcObject) return;
     stopFaceCamera();
+    pendingScanRef.current = null;
     setPendingScan(null);
     await submitScan(qr, photo, wajah);
     // Kamera pemindai baru dinyalakan SETELAH absensi terkirim, supaya kartu
     // yang masih menempel di lensa tidak terbaca ulang selagi permintaan jalan.
     resumeQrCamera(qr);
-  }, [pendingScan, stopFaceCamera, resumeQrCamera, submitScan, requiresFace]);
+  }, [stopFaceCamera, resumeQrCamera, submitScan, requiresFace]);
 
   // Fase membidik lalu menahan diam sejenak sebelum memotret sendiri.
   //
@@ -598,93 +628,99 @@ export function ScannerView() {
   }, [pendingScan, faceCameraReady, capturePhotoAndSubmit]);
 
   // Start Camera Stream
-  const startCamera = useCallback(async () => {
-    stopCamera();
-    setCameraError(null);
+  const startCamera = useCallback(
+    async (deviceIdOverride?: string) => {
+      stopCamera();
+      setCameraError(null);
 
-    if (!videoRef.current) return;
+      if (!videoRef.current) return;
 
-    try {
-      const codeReader = new BrowserMultiFormatReader();
-      let constraints: MediaStreamConstraints = {
-        video: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-      };
-
-      if (selectedDeviceId) {
-        constraints = {
+      try {
+        const codeReader = new BrowserMultiFormatReader();
+        const activeDeviceId =
+          deviceIdOverride !== undefined ? deviceIdOverride : selectedDeviceId;
+        let constraints: MediaStreamConstraints = {
           video: {
-            deviceId: { ideal: selectedDeviceId },
+            facingMode: { ideal: "environment" },
             width: { ideal: 1280 },
             height: { ideal: 720 },
           },
         };
-      }
 
-      const onDecode = (result: { getText: () => string } | undefined) => {
-        const qr = result?.getText().trim();
-        if (!qr) return;
-        if (releaseGateRef.current.allows(qr, Date.now())) {
-          void handleProcessQr(qr);
-          return;
+        if (activeDeviceId) {
+          constraints = {
+            video: {
+              deviceId: { ideal: activeDeviceId },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+          };
         }
-        // Pesannya hilang sendiri begitu kartu dianggap sudah dijauhkan:
-        // setelah itu kamera tidak membaca apa pun yang bisa menghapusnya.
-        setKartuMasihTerbaca(true);
-        if (releaseHintTimerRef.current) {
-          clearTimeout(releaseHintTimerRef.current);
+
+        const onDecode = (result: { getText: () => string } | undefined) => {
+          const qr = result?.getText().trim();
+          if (!qr) return;
+          if (releaseGateRef.current.allows(qr, Date.now())) {
+            void handleProcessQr(qr);
+            return;
+          }
+          // Pesannya hilang sendiri begitu kartu dianggap sudah dijauhkan:
+          // setelah itu kamera tidak membaca apa pun yang bisa menghapusnya.
+          setKartuMasihTerbaca(true);
+          if (releaseHintTimerRef.current) {
+            clearTimeout(releaseHintTimerRef.current);
+          }
+          releaseHintTimerRef.current = setTimeout(
+            () => setKartuMasihTerbaca(false),
+            CARD_RELEASE_MS,
+          );
+        };
+
+        let controls: IScannerControls;
+        try {
+          controls = await codeReader.decodeFromConstraints(
+            constraints,
+            videoRef.current,
+            onDecode,
+          );
+        } catch {
+          controls = await codeReader.decodeFromConstraints(
+            { video: true },
+            videoRef.current,
+            onDecode,
+          );
         }
-        releaseHintTimerRef.current = setTimeout(
-          () => setKartuMasihTerbaca(false),
-          CARD_RELEASE_MS,
-        );
-      };
 
-      let controls: IScannerControls;
-      try {
-        controls = await codeReader.decodeFromConstraints(
-          constraints,
-          videoRef.current,
-          onDecode,
-        );
-      } catch {
-        controls = await codeReader.decodeFromConstraints(
-          { video: true },
-          videoRef.current,
-          onDecode,
-        );
-      }
+        scannerControlsRef.current = controls;
+        setCameraActive(true);
 
-      scannerControlsRef.current = controls;
-      setCameraActive(true);
-
-      // Check for torch capability
-      const stream = videoRef.current.srcObject as MediaStream | null;
-      const track = stream?.getVideoTracks()[0];
-      if (track) {
-        const capabilities = track.getCapabilities?.() as
-          | { torch?: boolean }
-          | undefined;
-        if (capabilities?.torch) {
-          setTorchSupported(true);
+        // Check for torch capability
+        const stream = videoRef.current.srcObject as MediaStream | null;
+        qrStreamRef.current = stream;
+        const track = stream?.getVideoTracks()[0];
+        if (track) {
+          const capabilities = track.getCapabilities?.() as
+            | { torch?: boolean }
+            | undefined;
+          if (capabilities?.torch) {
+            setTorchSupported(true);
+          }
         }
-      }
 
-      // Update camera devices list now that permission is granted
-      void loadCameraDevices();
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Kamera tidak dapat diakses. Pastikan izin kamera aktif.";
-      setCameraError(message);
-      setCameraActive(false);
-      setScanMode(false);
-    }
-  }, [handleProcessQr, loadCameraDevices, selectedDeviceId, stopCamera]);
+        // Update camera devices list now that permission is granted
+        void loadCameraDevices();
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Kamera tidak dapat diakses. Pastikan izin kamera aktif.";
+        setCameraError(message);
+        setCameraActive(false);
+        setScanMode(false);
+      }
+    },
+    [handleProcessQr, loadCameraDevices, selectedDeviceId, stopCamera],
+  );
 
   // Toggle Flashlight/Torch
   const toggleTorch = async () => {
@@ -862,7 +898,7 @@ export function ScannerView() {
               </p>
               <button
                 type="button"
-                onClick={startCamera}
+                onClick={() => void startCamera()}
                 className="flex min-h-11 items-center gap-2 rounded-2xl bg-gradient-to-r from-sky-400 to-blue-600 px-6 font-bold text-slate-950 shadow-lg shadow-sky-950/50 active:scale-95 transition"
               >
                 <Icon name="scanner" className="size-4" />
@@ -1005,8 +1041,12 @@ export function ScannerView() {
                   aria-label="Kamera pemindai"
                   value={selectedDeviceId}
                   onChange={(e) => {
-                    setSelectedDeviceId(e.target.value);
-                    saveScannerCamera(e.target.value);
+                    const nextId = e.target.value;
+                    setSelectedDeviceId(nextId);
+                    saveScannerCamera(nextId);
+                    if (cameraActive) {
+                      void startCamera(nextId);
+                    }
                   }}
                   className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-400"
                 >

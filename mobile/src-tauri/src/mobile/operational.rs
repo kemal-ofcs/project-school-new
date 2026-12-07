@@ -50,7 +50,8 @@ fn base_revision(
 pub(super) fn token_from_event(event_id: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(event_id.as_bytes());
-    hex::encode_upper(hasher.finalize())[..10].to_owned()
+    let encoded = hex::encode_upper(hasher.finalize());
+    encoded.get(..10).unwrap_or(&encoded).to_owned()
 }
 
 /// ID Unik dan Kode Karyawan masing-masing hanya boleh dimiliki satu orang.
@@ -1061,17 +1062,50 @@ pub fn create_shift(state: &MobileState, draft: &Value) -> Result<Value, Command
     let client_id = sync::ensure_client_id(state)?;
     let local_id = sync::new_local_id();
     let entity_key = format!("kode:{}", integer(draft, "kode_shift", 0));
-    let mut payload = draft.as_object().cloned().unwrap_or_else(Map::new);
-    payload.insert("local_id_shift".into(), Value::from(local_id));
-    // Draft membawa daftar angka; cloud dan perangkat lain hanya menerima
-    // teks kanonik.
-    payload.insert("hari_kerja".into(), Value::from(hari_kerja.clone()));
-    let payload = Value::Object(payload);
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
         .transaction()
         .map_err(|_| CommandError::internal())?;
     insert_shift(&transaction, local_id, draft, &hari_kerja)?;
+    let mut payload = transaction
+        .query_row(
+            r#"
+        SELECT id_shift, kode_shift, nama_shift, jam_masuk, jam_pulang,
+               awal_absen_menit, batas_masuk_menit, toleransi_masuk_menit,
+               jam_kerja_normal_menit, istirahat_menit, batas_pulang_menit,
+               offset_istirahat_mulai, offset_generate_alfa, buffer_shift_malam_menit,
+               izinkan_multi_sesi, shift_lanjutan_id, hari_kerja
+        FROM tbl_shift WHERE id_shift = ?;
+        "#,
+            [local_id],
+            |row| {
+                Ok(json!({
+                    "id_shift": row.get::<_, i64>(0)?,
+                    "local_id_shift": local_id,
+                    "kode_shift": row.get::<_, i64>(1)?,
+                    "nama_shift": row.get::<_, String>(2)?,
+                    "jam_masuk": row.get::<_, String>(3)?,
+                    "jam_pulang": row.get::<_, String>(4)?,
+                    "awal_absen_menit": row.get::<_, i64>(5)?,
+                    "batas_masuk_menit": row.get::<_, i64>(6)?,
+                    "toleransi_masuk_menit": row.get::<_, i64>(7)?,
+                    "jam_kerja_normal_menit": row.get::<_, i64>(8)?,
+                    "istirahat_menit": row.get::<_, i64>(9)?,
+                    "batas_pulang_menit": row.get::<_, i64>(10)?,
+                    "offset_istirahat_mulai": row.get::<_, i64>(11)?,
+                    "offset_generate_alfa": row.get::<_, i64>(12)?,
+                    "buffer_shift_malam_menit": row.get::<_, i64>(13)?,
+                    "izinkan_multi_sesi": row.get::<_, i64>(14)?,
+                    "shift_lanjutan_id": row.get::<_, Option<i64>>(15)?.unwrap_or(0),
+                    "hari_kerja": row.get::<_, Option<String>>(16)?
+                        .unwrap_or_else(|| super::hari_kerja::HARI_KERJA_SEMUA.to_owned()),
+                }))
+            },
+        )
+        .map_err(|_| CommandError::internal())?;
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("local_id_shift".into(), Value::from(local_id));
+    }
     sync::enqueue(
         &transaction,
         &client_id,
@@ -1097,10 +1131,14 @@ fn shift_hari_kerja(draft: &Value) -> Result<Option<String>, CommandError> {
 }
 
 fn validate_shift(draft: &Value) -> Result<(), CommandError> {
+    let start = text(draft, "jam_masuk");
+    let end = text(draft, "jam_pulang");
     if integer(draft, "kode_shift", 0) < 1
         || text(draft, "nama_shift").len() < 2
-        || text(draft, "jam_masuk").len() != 5
-        || text(draft, "jam_pulang").len() != 5
+        || start.len() != 5
+        || end.len() != 5
+        || super::time_policy::clock_minutes(start).is_err()
+        || super::time_policy::clock_minutes(end).is_err()
     {
         return Err(CommandError::new(
             "OPERATIONAL_VALIDATION_FAILED",
@@ -1188,10 +1226,10 @@ fn insert_shift(
                 hari_kerja,
             ],
         )
-        .map_err(|error| {
+        .map_err(|_| {
             CommandError::new(
                 "OPERATIONAL_CONFLICT",
-                format!("Shift tidak dapat disimpan: {error}"),
+                "Shift tidak dapat disimpan. Kode shift mungkin sudah digunakan.",
             )
         })?;
     Ok(())
@@ -1249,7 +1287,7 @@ pub fn update_shift(state: &MobileState, id: i64, draft: &Value) -> Result<Value
         0
     };
 
-    transaction
+    let changed = transaction
         .execute(
             r#"
       UPDATE tbl_shift SET 
@@ -1281,6 +1319,9 @@ pub fn update_shift(state: &MobileState, id: i64, draft: &Value) -> Result<Value
             ],
         )
         .map_err(|_| CommandError::internal())?;
+    if changed == 0 {
+        return Err(CommandError::new("NOT_FOUND", "Shift tidak ditemukan."));
+    }
 
     let full_shift: Value = transaction
         .query_row(
@@ -1622,11 +1663,24 @@ pub fn save_scan_security(state: &MobileState, payload: &Value) -> Result<Value,
     let client_id = sync::ensure_client_id(state)?;
     let mut entries: Vec<String> = Vec::new();
     if let Some(items) = payload.get("entries").and_then(Value::as_array) {
+        if items.len() > 200 {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Daftar alamat IP maksimal 200 entri.",
+            ));
+        }
         for item in items {
-            if let Some(entry) = item.as_str().and_then(scanner::normalize_ip_entry) {
-                if !entries.contains(&entry) {
-                    entries.push(entry);
-                }
+            let raw = item.as_str().ok_or_else(|| {
+                CommandError::new("VALIDATION_ERROR", "Setiap entri alamat IP harus berupa teks.")
+            })?;
+            let entry = scanner::normalize_ip_entry(raw).ok_or_else(|| {
+                CommandError::new(
+                    "VALIDATION_ERROR",
+                    format!("Alamat IP atau CIDR '{raw}' tidak valid."),
+                )
+            })?;
+            if !entries.contains(&entry) {
+                entries.push(entry);
             }
         }
     }
@@ -1745,16 +1799,42 @@ pub fn save_scanner_settings(state: &MobileState, settings: &Value) -> Result<()
     let transaction = connection
         .transaction()
         .map_err(|_| CommandError::internal())?;
-    let anti_double_scan = settings
-        .get("antiDoubleScanSeconds")
-        .and_then(Value::as_i64)
-        .unwrap_or(60)
-        .max(0);
-    let multi_scan = settings
-        .get("batasMultiScanMenit")
-        .and_then(Value::as_i64)
-        .unwrap_or(5)
-        .max(0);
+    let anti_double_scan = match settings.get("antiDoubleScanSeconds") {
+        None | Some(Value::Null) => 60,
+        Some(v) => {
+            let n = v.as_i64().ok_or_else(|| {
+                CommandError::new(
+                    "VALIDATION_ERROR",
+                    "Cooldown anti double scan harus berupa bilangan bulat antara 0 hingga 600 detik (10 menit).",
+                )
+            })?;
+            if !(0..=600).contains(&n) {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    "Cooldown anti double scan harus berupa bilangan bulat antara 0 hingga 600 detik (10 menit).",
+                ));
+            }
+            n
+        }
+    };
+    let multi_scan = match settings.get("batasMultiScanMenit") {
+        None | Some(Value::Null) => 5,
+        Some(v) => {
+            let n = v.as_i64().ok_or_else(|| {
+                CommandError::new(
+                    "VALIDATION_ERROR",
+                    "Batas multi scan harus berupa bilangan bulat antara 0 hingga 120 menit (2 jam).",
+                )
+            })?;
+            if !(0..=120).contains(&n) {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    "Batas multi scan harus berupa bilangan bulat antara 0 hingga 120 menit (2 jam).",
+                ));
+            }
+            n
+        }
+    };
     for (key, value) in [
         ("anti_double_scan_seconds", anti_double_scan.to_string()),
         ("batas_multi_scan_menit", multi_scan.to_string()),
@@ -1870,7 +1950,7 @@ pub fn update_id_card(state: &MobileState, draft: &Value) -> Result<Value, Comma
             |row| row.get(0),
         )
         .map_err(|_| CommandError::internal())?;
-    let today = &now[..10];
+    let today = now.get(..10).unwrap_or(&now);
     transaction
         .execute(
             "INSERT INTO id_card (id_unik, nama, divisi, idcard_status, tanggal_generate) SELECT id_unik, nama, divisi, 'Belum', ? FROM master_data WHERE id_unik = ? AND NOT EXISTS (SELECT 1 FROM id_card WHERE id_unik = master_data.id_unik);",
@@ -1902,10 +1982,10 @@ pub fn update_id_card(state: &MobileState, draft: &Value) -> Result<Value, Comma
 }
 
 fn decode_base64(input: &str) -> Option<Vec<u8>> {
-    let clean = if let Some(idx) = input.find(";base64,") {
-        &input[idx + 8..]
-    } else if let Some(idx) = input.find(',') {
-        &input[idx + 1..]
+    let clean = if let Some((_, rest)) = input.split_once(";base64,") {
+        rest
+    } else if let Some((_, rest)) = input.split_once(',') {
+        rest
     } else {
         input.trim()
     };
@@ -2103,7 +2183,7 @@ pub fn create_holidays_bulk(state: &MobileState, entries: &Value) -> Result<Valu
             &client_id,
             "holiday",
             "create",
-            &id_libur.to_string(),
+            &libur.tanggal,
             &json!({
                 "id_libur": id_libur,
                 "tanggal": libur.tanggal,
@@ -2122,12 +2202,18 @@ pub fn create_holidays_bulk(state: &MobileState, entries: &Value) -> Result<Valu
 
 pub fn create_holiday(state: &MobileState, draft: &Value) -> Result<Value, CommandError> {
     let client_id = sync::ensure_client_id(state)?;
-    let tanggal = text(draft, "tanggal");
+    let tanggal = text(draft, "tanggal").split('T').next().unwrap_or("").trim();
     let nama_libur = text(draft, "nama_libur");
     if tanggal.is_empty() || nama_libur.is_empty() {
         return Err(CommandError::new(
             "VALIDATION_ERROR",
             "Tanggal dan nama hari libur wajib diisi.",
+        ));
+    }
+    if !super::time_policy::is_calendar_date(tanggal) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Tanggal hari libur harus berformat YYYY-MM-DD yang valid.",
         ));
     }
     let jenis_libur =
@@ -2136,15 +2222,21 @@ pub fn create_holiday(state: &MobileState, draft: &Value) -> Result<Value, Comma
         } else {
             "Libur Nasional"
         };
-    let keterangan = draft.get("keterangan").and_then(Value::as_str);
-    let status_aktif = if draft
-        .get("status_aktif")
-        .map(|v| v.as_bool().unwrap_or(true) && v.as_i64().unwrap_or(1) == 1)
-        .unwrap_or(true)
-    {
-        1
-    } else {
-        0
+    if !super::hari_kerja::JENIS_LIBUR.contains(&jenis_libur) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Jenis hari libur tidak dikenal.",
+        ));
+    }
+    let keterangan = draft
+        .get("keterangan")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let status_aktif = match draft.get("status_aktif") {
+        Some(Value::Bool(false)) => 0,
+        Some(v) if v.as_i64() == Some(0) => 0,
+        _ => 1,
     };
 
     let mut connection = storage::database(&state.data_dir)?;
@@ -2175,7 +2267,7 @@ pub fn create_holiday(state: &MobileState, draft: &Value) -> Result<Value, Comma
             "INSERT INTO tbl_hari_libur (tanggal, nama_libur, jenis_libur, keterangan, status_aktif) VALUES (?, ?, ?, ?, ?);",
             params![tanggal, nama_libur, jenis_libur, keterangan, status_aktif],
         )
-        .map_err(|e| CommandError::new("OPERATIONAL_CONFLICT", format!("Gagal menyimpan hari libur: {e}")))?;
+        .map_err(|_| CommandError::new("OPERATIONAL_CONFLICT", "Gagal menyimpan hari libur."))?;
 
     let id_libur = transaction.last_insert_rowid();
 
@@ -2192,7 +2284,7 @@ pub fn create_holiday(state: &MobileState, draft: &Value) -> Result<Value, Comma
         &client_id,
         "holiday",
         "create",
-        &id_libur.to_string(),
+        tanggal,
         &sync_payload,
         None,
     )?;
@@ -2208,24 +2300,105 @@ pub fn update_holiday(state: &MobileState, id: i64, draft: &Value) -> Result<Val
         .transaction()
         .map_err(|_| CommandError::internal())?;
 
-    let tanggal = text(draft, "tanggal");
-    let nama_libur = text(draft, "nama_libur");
-    let jenis_libur =
-        if draft.get("jenis_libur").is_some() && !text(draft, "jenis_libur").is_empty() {
-            text(draft, "jenis_libur")
-        } else {
-            "Libur Nasional"
-        };
-    let keterangan = draft.get("keterangan").and_then(Value::as_str);
-    let status_aktif = if draft
-        .get("status_aktif")
-        .map(|v| v.as_bool().unwrap_or(true) && v.as_i64().unwrap_or(1) == 1)
-        .unwrap_or(true)
-    {
-        1
-    } else {
-        0
+    let existing_row: Option<(String, String, String, Option<String>, i64)> = transaction
+        .query_row(
+            "SELECT tanggal, nama_libur, COALESCE(jenis_libur, 'Libur Nasional'), keterangan, COALESCE(status_aktif, 1) FROM tbl_hari_libur WHERE id_libur = ? LIMIT 1;",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    let Some((old_tanggal, old_nama, old_jenis, old_ket, old_status)) = existing_row else {
+        return Err(CommandError::new("NOT_FOUND", "Hari libur tidak ditemukan."));
     };
+
+    let tanggal = if draft.get("tanggal").is_some() {
+        let t = text(draft, "tanggal").split('T').next().unwrap_or("").trim().to_owned();
+        if t.is_empty() || !super::time_policy::is_calendar_date(&t) {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Tanggal hari libur harus berformat YYYY-MM-DD yang valid.",
+            ));
+        }
+        t
+    } else {
+        old_tanggal.clone()
+    };
+
+    let nama_libur = if draft.get("nama_libur").is_some() {
+        let n = text(draft, "nama_libur").to_owned();
+        if n.is_empty() {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Nama hari libur wajib diisi.",
+            ));
+        }
+        n
+    } else {
+        old_nama.clone()
+    };
+
+    let jenis_libur = if draft.get("jenis_libur").is_some() {
+        let j = text(draft, "jenis_libur");
+        let j = if j.is_empty() { "Libur Nasional" } else { j };
+        if !super::hari_kerja::JENIS_LIBUR.contains(&j) {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Jenis hari libur tidak dikenal.",
+            ));
+        }
+        j.to_owned()
+    } else {
+        old_jenis.clone()
+    };
+
+    let keterangan = if draft.get("keterangan").is_some() {
+        draft
+            .get("keterangan")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    } else {
+        old_ket.clone()
+    };
+
+    let status_aktif = if let Some(val) = draft.get("status_aktif") {
+        match val {
+            Value::Bool(false) => 0,
+            Value::Number(n) if n.as_i64() == Some(0) => 0,
+            _ => 1,
+        }
+    } else {
+        old_status
+    };
+
+    if tanggal != old_tanggal {
+        let conflict: bool = transaction
+            .query_row(
+                "SELECT 1 FROM tbl_hari_libur WHERE tanggal = ? AND id_libur != ? LIMIT 1;",
+                params![tanggal, id],
+                |_| Ok(true),
+            )
+            .optional()
+            .map_err(|_| CommandError::internal())?
+            .unwrap_or(false);
+        if conflict {
+            return Err(CommandError::new(
+                "OPERATIONAL_CONFLICT",
+                format!("Tanggal libur {tanggal} sudah digunakan data lain."),
+            ));
+        }
+    }
+
+    if tanggal == old_tanggal
+        && nama_libur == old_nama
+        && jenis_libur == old_jenis
+        && keterangan == old_ket
+        && status_aktif == old_status
+    {
+        return Ok(json!({ "sukses": true }));
+    }
 
     transaction
         .execute(
@@ -2233,6 +2406,19 @@ pub fn update_holiday(state: &MobileState, id: i64, draft: &Value) -> Result<Val
             params![tanggal, nama_libur, jenis_libur, keterangan, status_aktif, id],
         )
         .map_err(|_| CommandError::internal())?;
+
+    if tanggal != old_tanggal {
+        let old_rev = base_revision(&transaction, "holiday", &old_tanggal);
+        sync::enqueue(
+            &transaction,
+            &client_id,
+            "holiday",
+            "delete",
+            &old_tanggal,
+            &json!({ "tanggal": old_tanggal }),
+            old_rev,
+        )?;
+    }
 
     let sync_payload = json!({
         "id_libur": id,
@@ -2242,13 +2428,13 @@ pub fn update_holiday(state: &MobileState, id: i64, draft: &Value) -> Result<Val
         "keterangan": keterangan,
         "status_aktif": status_aktif,
     });
-    let revision = base_revision(&transaction, "holiday", &id.to_string());
+    let revision = base_revision(&transaction, "holiday", &tanggal);
     sync::enqueue(
         &transaction,
         &client_id,
         "holiday",
         "update",
-        &id.to_string(),
+        &tanggal,
         &sync_payload,
         revision,
     )?;
@@ -2287,13 +2473,13 @@ pub fn delete_holiday(state: &MobileState, id: i64) -> Result<Value, CommandErro
         "tanggal": tanggal,
         "nama_libur": nama_libur,
     });
-    let revision = base_revision(&transaction, "holiday", &id.to_string());
+    let revision = base_revision(&transaction, "holiday", &tanggal);
     sync::enqueue(
         &transaction,
         &client_id,
         "holiday",
         "delete",
-        &id.to_string(),
+        &tanggal,
         &sync_payload,
         revision,
     )?;
@@ -2533,10 +2719,10 @@ pub fn create_holiday_whitelist(
                 now
             ],
         )
-        .map_err(|e| {
+        .map_err(|_| {
             CommandError::new(
                 "OPERATIONAL_CONFLICT",
-                format!("Gagal menyimpan whitelist hari libur: {e}"),
+                "Gagal menyimpan whitelist hari libur.",
             )
         })?;
 
@@ -2581,7 +2767,7 @@ pub fn update_holiday_whitelist(
         .query_row("SELECT datetime('now');", [], |row| row.get(0))
         .unwrap_or_default();
 
-    transaction
+    let changed = transaction
         .execute(
             "UPDATE hari_libur_whitelist SET
                 scope_type = ?, scope_value = ?, tanggal_libur = ?,
@@ -2598,6 +2784,9 @@ pub fn update_holiday_whitelist(
             ],
         )
         .map_err(|_| CommandError::internal())?;
+    if changed == 0 {
+        return Err(CommandError::new("NOT_FOUND", "Entri whitelist tidak ditemukan."));
+    }
 
     let payload = whitelist_row_json(&transaction, id)?.unwrap_or_else(|| json!({ "id": id }));
     let revision = base_revision(&transaction, "holiday-whitelist", id);
@@ -3094,17 +3283,19 @@ pub fn generate_alfa_harian(
             .and_then(|y| y.parse::<i64>().ok())
             .unwrap_or(2026);
 
-        transaction
+        let inserted = transaction
             .execute(
                 r#"
                 INSERT INTO absensi_harian (
-                    tanggal, id_karyawan, nama, kelas_divisi, jam_masuk, jam_pulang,
+                    id_absensi, tanggal, id_karyawan, nama, kelas_divisi, jam_masuk, jam_pulang,
                     status_kehadiran, status_absen, keterangan, sumber, update_terakhir,
                     menit_terlambat, menit_datang_awal, jam_kerja, lembur, jam_kerja_kurang,
                     id_shift, bulan, tahun, id_sesi, mode_tugas
-                ) VALUES (?, ?, ?, ?, '', '', 'Alfa', 'Tidak Hadir', 'Generate Alfa otomatis - belum ada absensi atau koreksi Sakit/Izin/Dispen', 'Generate Sistem', ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, 'NORMAL');
+                ) VALUES (?, ?, ?, ?, ?, '', '', 'Alfa', 'Tidak Hadir', 'Generate Alfa otomatis - belum ada absensi atau koreksi Sakit/Izin/Dispen', 'Generate Sistem', ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, 'NORMAL')
+                ON CONFLICT(id_sesi) DO NOTHING;
                 "#,
                 params![
+                    sync::new_local_id(),
                     work_date,
                     id_unik,
                     nama,
@@ -3117,6 +3308,10 @@ pub fn generate_alfa_harian(
                 ],
             )
             .map_err(|_| CommandError::internal())?;
+        if inserted == 0 {
+            sudah_ada += 1;
+            continue;
+        }
 
         transaction
             .execute(
@@ -3175,11 +3370,11 @@ pub fn generate_alfa_harian(
         .unwrap_or(None);
 
     let (status, pesan) = match today_holiday {
-        Some(nama) => (
+        Some(nama) if alfa_dibuat == 0 => (
             "LIBUR",
             format!("Hari ini Hari Libur ({nama}). Generate Alfa dilewati untuk hari ini."),
         ),
-        None => {
+        _ => {
             if alfa_dibuat > 0 {
                 (
                     "SELESAI",
@@ -3401,12 +3596,17 @@ pub fn get_attendance_audit(
         )
         .optional()
         .unwrap_or(None);
+    let whitelist = if hari_libur.is_some() {
+        super::scanner::load_holiday_whitelist(&connection, &tanggal_target)?
+    } else {
+        Vec::new()
+    };
 
     // ── Pre-load shift ──────────────────────────────────────────────────────
     let mut shift_statement = connection
         .prepare(
             r#"
-            SELECT id_shift, nama_shift, jam_masuk, jam_pulang,
+            SELECT id_shift, kode_shift, nama_shift, jam_masuk, jam_pulang,
                    COALESCE(batas_masuk_menit, 60),
                    COALESCE(toleransi_masuk_menit, 0),
                    COALESCE(batas_pulang_menit, 240),
@@ -3416,29 +3616,31 @@ pub fn get_attendance_audit(
             "#,
         )
         .map_err(|_| CommandError::internal())?;
-    let mut shifts: HashMap<i64, (String, String, String, i64, i64, i64, i64, i64)> =
+    let mut shifts: HashMap<i64, (Option<i64>, String, String, String, i64, i64, i64, i64, i64)> =
         HashMap::new();
     let shift_rows = shift_statement
         .query_map([], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
+                row.get::<_, Option<i64>>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
-                row.get::<_, i64>(4)?,
+                row.get::<_, String>(4)?,
                 row.get::<_, i64>(5)?,
                 row.get::<_, i64>(6)?,
                 row.get::<_, i64>(7)?,
                 row.get::<_, i64>(8)?,
+                row.get::<_, i64>(9)?,
             ))
         })
         .map_err(|_| CommandError::internal())?;
     for row in shift_rows {
-        let (id, nama, masuk, pulang, batas_masuk, toleransi, batas_pulang, buffer, normal) =
+        let (id, kode_shift, nama, masuk, pulang, batas_masuk, toleransi, batas_pulang, buffer, normal) =
             row.map_err(|_| CommandError::internal())?;
         shifts.insert(
             id,
             (
+                kode_shift,
                 nama,
                 masuk,
                 pulang,
@@ -3465,10 +3667,20 @@ pub fn get_attendance_audit(
                    COALESCE(jam_kerja_kurang, 0)
             FROM absensi_harian
             WHERE tanggal = ?
-              AND (mode_tugas = 'NORMAL' OR mode_tugas IS NULL OR mode_tugas = '');
+              AND (mode_tugas = 'NORMAL' OR mode_tugas IS NULL OR mode_tugas = '')
+            ORDER BY id_absensi ASC;
             "#,
         )
         .map_err(|_| CommandError::internal())?;
+    let prioritas_status = |status: &str| -> u8 {
+        match status {
+            "Hadir" | "Terlambat" => 4,
+            "Sakit" | "Izin" | "Dispen" | "Dispensasi" => 3,
+            "Alfa" => 2,
+            "" => 0,
+            _ => 1,
+        }
+    };
     let mut absensi: HashMap<String, (String, String, String, String, i64, i64)> = HashMap::new();
     let att_rows = att_statement
         .query_map([&tanggal_target], |row| {
@@ -3486,7 +3698,18 @@ pub fn get_attendance_audit(
     for row in att_rows {
         let (id, masuk, pulang, kehadiran, sumber, terlambat, kurang) =
             row.map_err(|_| CommandError::internal())?;
-        absensi.insert(id, (masuk, pulang, kehadiran, sumber, terlambat, kurang));
+        let masuk_baru = !masuk.is_empty();
+        let p_baru = prioritas_status(&kehadiran);
+        let replace = match absensi.get(&id) {
+            None => true,
+            Some(ada) => {
+                let p_ada = prioritas_status(&ada.2);
+                p_baru > p_ada || (p_baru == p_ada && ada.0.is_empty() && masuk_baru)
+            }
+        };
+        if replace {
+            absensi.insert(id, (masuk, pulang, kehadiran, sumber, terlambat, kurang));
+        }
     }
     drop(att_statement);
 
@@ -3606,6 +3829,7 @@ pub fn get_attendance_audit(
 
     for (id_unik, nama, divisi, id_shift, adalah_siswa, id_unit_siswa) in employees {
         let Some((
+            kode_shift,
             nama_shift,
             jam_masuk_shift,
             jam_pulang_shift,
@@ -3662,7 +3886,20 @@ pub fn get_attendance_audit(
                 .cloned()
                 .unwrap_or_else(|| (1..=7).collect())
         };
-        if !super::hari_kerja::wajib_masuk(&tanggal_target, &hari_masuk, hari_libur.is_some(), false) {
+        let masuk_saat_libur = hari_libur.is_some()
+            && super::scanner::evaluate_holiday_scan(
+                &whitelist,
+                &tanggal_target,
+                &divisi,
+                kode_shift,
+            )
+            .is_some();
+        if !super::hari_kerja::wajib_masuk(
+            &tanggal_target,
+            &hari_masuk,
+            hari_libur.is_some(),
+            masuk_saat_libur,
+        ) {
             continue;
         }
 
@@ -3786,7 +4023,7 @@ pub fn get_attendance_audit(
                             &mut temuan,
                         );
                     }
-                    "Hadir" => hadir += 1,
+                    "Hadir" | "Terlambat" => hadir += 1,
                     _ => izin_sakit += 1,
                 }
 

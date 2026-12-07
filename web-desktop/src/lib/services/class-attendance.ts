@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Client, Transaction } from "@libsql/client";
 import { AuthorizationError } from "@/lib/auth/permission-assertion";
 import { db, ensureDbInitialized } from "@/lib/db";
 import {
@@ -8,6 +9,10 @@ import {
 } from "@/lib/operators/contact";
 import { ApiRequestError } from "@/lib/server/http/api-response";
 import { generateWaNotificationId } from "@/lib/services/wa-notification";
+import {
+  isTanggalKalenderValid,
+  PESAN_TANGGAL_TIDAK_VALID,
+} from "@/lib/validations/cakupan-guru";
 import {
   cekBentrokJamGuru,
   composeReconciliationMessage,
@@ -73,7 +78,10 @@ const GATE_SUMMARY_SUBQUERY = `(
  * cadangan nilai sekolah. `khususUnit` = unit itu sudah punya nilainya sendiri.
  * Cerminan `get_jp_settings` di `class_attendance.rs`.
  */
-export async function readJpSettings(idUnit: string | null) {
+export async function readJpSettings(
+  idUnit: string | null,
+  executor: Client | Transaction = db,
+) {
   await ensureDbInitialized();
   const unit = idUnit?.trim() || null;
   const keys = [
@@ -87,7 +95,7 @@ export async function readJpSettings(idUnit: string | null) {
       jpUnitKey(JP_DURATION_SETTING_KEY, unit),
     );
   }
-  const result = await db.execute({
+  const result = await executor.execute({
     sql: `SELECT key, value FROM setting_gex_system WHERE key IN (${keys.map(() => "?").join(", ")});`,
     args: keys,
   });
@@ -157,7 +165,13 @@ export async function getClassAttendanceSessions(
   const tanggal = filter?.tanggal?.trim() || null;
   const startDate = filter?.start_date?.trim() || null;
   const endDate = filter?.end_date?.trim() || null;
-  const limit = filter?.limit && filter.limit > 0 ? filter.limit : 100;
+  const limit = Math.min(
+    500,
+    Math.max(
+      1,
+      Math.trunc(filter?.limit && filter.limit > 0 ? filter.limit : 100),
+    ),
+  );
 
   const sql = `
     SELECT
@@ -356,18 +370,21 @@ type PernyataanSql = {
  * Dipakai simpan biasa dan simpan gabungan, supaya keduanya lewat aturan yang
  * persis sama dan presensi gabungan bisa ditulis dalam satu `db.batch`.
  */
-async function periksaJadwalDanModeUjian(params: {
-  semuaGuru: boolean;
-  idTahunAjaran: string;
-  idRombel: string;
-  idMapel: string;
-  idGuru: string;
-  tanggal: string;
-  jamKe: string;
-}) {
+async function periksaJadwalDanModeUjian(
+  executor: Client | Transaction,
+  params: {
+    semuaGuru: boolean;
+    idTahunAjaran: string;
+    idRombel: string;
+    idMapel: string;
+    idGuru: string;
+    tanggal: string;
+    jamKe: string;
+  },
+) {
   if (params.semuaGuru) return;
 
-  const setRes = await db.execute({
+  const setRes = await executor.execute({
     sql: "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?, ?);",
     args: [KUNCI_HARI_KHUSUS, KUNCI_TANPA_KBM, KUNCI_KBM_KUNCI_JADWAL],
   });
@@ -405,7 +422,7 @@ async function periksaJadwalDanModeUjian(params: {
     throw new ApiRequestError("Format tanggal presensi tidak valid.", 400);
   }
 
-  const jadwalRes = await db.execute({
+  const jadwalRes = await executor.execute({
     sql: JADWAL_GURU_SESI_SQL,
     args: [
       params.idTahunAjaran,
@@ -426,6 +443,7 @@ async function periksaJadwalDanModeUjian(params: {
 }
 
 async function siapkanSimpanPresensi(
+  executor: Client | Transaction,
   draft: SaveClassAttendanceDraft,
   semuaGuru = false,
 ): Promise<{ statements: PernyataanSql[]; idPresensi: string }> {
@@ -451,6 +469,9 @@ async function siapkanSimpanPresensi(
       400,
     );
   }
+  if (!isTanggalKalenderValid(tanggal)) {
+    throw new ApiRequestError(PESAN_TANGGAL_TIDAK_VALID, 400);
+  }
 
   // Dinormalkan SEBELUM pemeriksaan duplikat: tanpa itu "1-2" dan "1 - 2"
   // terbaca sebagai dua sesi berbeda untuk jam pelajaran yang sama.
@@ -466,12 +487,12 @@ async function siapkanSimpanPresensi(
   // databasenya, yang kedua kebijakan sekolahnya. Pesan errornya menyebut angka
   // yang benar-benar dipakai sekolah itu, bukan pagar terluarnya. Batasnya
   // milik unit rombel (v60). Cerminan `configured_jp_max` di `class_attendance.rs`.
-  const rombelRow = await db.execute({
+  const rombelRow = await executor.execute({
     sql: "SELECT id_unit FROM akademik_rombel WHERE id_rombel = ?;",
     args: [idRombel],
   });
   const unitRombel = String(rombelRow.rows[0]?.id_unit ?? "").trim() || null;
-  const batasSekolah = (await readJpSettings(unitRombel)).maxPerHari;
+  const batasSekolah = (await readJpSettings(unitRombel, executor)).maxPerHari;
   const rentang = rentangJamKe(jamKeNormal);
   if (rentang && rentang.akhir > batasSekolah) {
     throw new ApiRequestError(
@@ -493,7 +514,7 @@ async function siapkanSimpanPresensi(
   //
   // Tanpa LIMIT: dipatok `tanggal = ?` pada satu rombel dan satu mapel, jadi
   // hasilnya paling banyak beberapa sesi dalam sehari.
-  const sesiLain = await db.execute({
+  const sesiLain = await executor.execute({
     sql: `
       SELECT jam_ke FROM presensi_mapel
       WHERE id_tahun_ajaran = ?
@@ -517,7 +538,7 @@ async function siapkanSimpanPresensi(
   }
 
   // Cegah guru mencatat 2 sesi beririsan pada tanggal sama (kecuali kelas gabungan sah).
-  const sesiGuruRes = await db.execute({
+  const sesiGuruRes = await executor.execute({
     sql: `
       SELECT pm.id_tahun_ajaran, pm.id_rombel, pm.id_mapel, pm.jam_ke,
              r.nama_rombel, mp.nama_mapel
@@ -550,7 +571,7 @@ async function siapkanSimpanPresensi(
     throw new ApiRequestError(pesanBentrokGuru, 409);
   }
 
-  await periksaJadwalDanModeUjian({
+  await periksaJadwalDanModeUjian(executor, {
     semuaGuru,
     idTahunAjaran,
     idRombel,
@@ -566,7 +587,22 @@ async function siapkanSimpanPresensi(
   let totalAlfa = 0;
   let totalDispensasi = 0;
 
+  const seenStudentIds = new Set<string>();
   const validItems = (draft.items ?? []).map((item) => {
+    const idSiswa = String(item.id_siswa ?? "").trim();
+    if (!idSiswa) {
+      throw new ApiRequestError(
+        "Setiap baris detail presensi wajib memiliki ID siswa.",
+        400,
+      );
+    }
+    if (seenStudentIds.has(idSiswa)) {
+      throw new ApiRequestError(
+        `Duplikat siswa '${idSiswa}' dalam satu sesi presensi tidak diizinkan.`,
+        400,
+      );
+    }
+    seenStudentIds.add(idSiswa);
     // Cerminan `class_status` di `class_attendance.rs`: kosong berarti "belum
     // ditandai" dan jatuh ke Hadir, tetapi nilai tak dikenal DITOLAK. Mengubah
     // status asing menjadi Hadir secara diam-diam akan menandai siswa yang
@@ -656,7 +692,7 @@ async function siapkanSimpanPresensi(
   // sehingga `ON CONFLICT(id_detail)` tidak pernah aktif dan setiap penyimpanan
   // ulang MENGGANDAKAN seluruh baris detail sesi itu — tiga kali simpan berarti
   // tiga baris per siswa, dan rekonsiliasi menghitungnya berkali-kali.
-  const existingRes = await db.execute({
+  const existingRes = await executor.execute({
     sql: "SELECT id_detail, id_siswa FROM presensi_mapel_detail WHERE id_presensi_mapel = ?;",
     args: [idPresensi],
   });
@@ -706,7 +742,7 @@ async function siapkanSimpanPresensi(
     (item) => item.status === "Alfa" && item.id_siswa,
   );
   if (alfaStudents.length > 0) {
-    const bolosSettingRes = await db.execute({
+    const bolosSettingRes = await executor.execute({
       sql: "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?);",
       args: [WA_NOTIFY_BOLOS_KEY, waTemplateKey("bolos")],
     });
@@ -718,7 +754,7 @@ async function siapkanSimpanPresensi(
     if (bolosEnabled) {
       const alfaIds = alfaStudents.map((s) => s.id_siswa);
       const placeholders = alfaIds.map(() => "?").join(",");
-      const gateRes = await db.execute({
+      const gateRes = await executor.execute({
         sql: `
           SELECT ah.id_karyawan,
                  COALESCE(s.nama_lengkap, m.nama, '') AS nama_siswa,
@@ -740,7 +776,7 @@ async function siapkanSimpanPresensi(
       for (const row of gateRes.rows) {
         const idSiswa = String(row.id_karyawan ?? "");
         const dedupeKey = `bolos:${idSiswa}:${tanggal}`;
-        const existingNotif = await db.execute({
+        const existingNotif = await executor.execute({
           sql: "SELECT 1 FROM notifikasi_wa WHERE dedupe_key = ? LIMIT 1;",
           args: [dedupeKey],
         });
@@ -788,17 +824,29 @@ export async function saveClassAttendance(
   opts?: { semuaGuru?: boolean },
 ) {
   await ensureDbInitialized();
-  const { statements, idPresensi } = await siapkanSimpanPresensi(
-    draft,
-    Boolean(opts?.semuaGuru),
-  );
-  await db.batch(statements, "write");
-  return { sukses: true, id_presensi_mapel: idPresensi };
+  const tx = await db.transaction("write");
+  try {
+    const { statements, idPresensi } = await siapkanSimpanPresensi(
+      tx,
+      draft,
+      Boolean(opts?.semuaGuru),
+    );
+    for (const stmt of statements) {
+      await tx.execute(stmt);
+    }
+    await tx.commit();
+    return { sukses: true, id_presensi_mapel: idPresensi };
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  } finally {
+    tx.close();
+  }
 }
 
 /**
  * Presensi kelas gabungan: satu sesi per rombel, ditulis SEKALIGUS dalam satu
- * `db.batch`: satu rombel yang ditolak membatalkan semuanya, sehingga tidak
+ * transaksi: satu rombel yang ditolak membatalkan semuanya, sehingga tidak
  * ada kelas gabungan yang tersimpan setengah. Pesan penolakan diberi nama
  * rombelnya. Cerminan `save_class_attendance_gabungan` di `class_attendance.rs`.
  */
@@ -810,29 +858,38 @@ export async function saveClassAttendanceGabungan(
   const pesan = periksaPresensiGabungan(drafts);
   if (pesan) throw new ApiRequestError(pesan, 400);
 
-  const statements: PernyataanSql[] = [];
-  const ids: string[] = [];
-  const semuaGuru = Boolean(opts?.semuaGuru);
-  for (const draft of drafts) {
-    try {
-      const hasil = await siapkanSimpanPresensi(draft, semuaGuru);
-      statements.push(...hasil.statements);
-      ids.push(hasil.idPresensi);
-    } catch (error) {
-      if (!(error instanceof ApiRequestError)) throw error;
-      const rombel = await db.execute({
-        sql: "SELECT nama_rombel FROM akademik_rombel WHERE id_rombel = ?;",
-        args: [draft.id_rombel],
-      });
-      const nama = String(rombel.rows[0]?.nama_rombel ?? draft.id_rombel);
-      throw new ApiRequestError(
-        `Rombel ${nama}: ${error.message}`,
-        error.status,
-      );
+  const tx = await db.transaction("write");
+  try {
+    const ids: string[] = [];
+    const semuaGuru = Boolean(opts?.semuaGuru);
+    for (const draft of drafts) {
+      try {
+        const hasil = await siapkanSimpanPresensi(tx, draft, semuaGuru);
+        for (const stmt of hasil.statements) {
+          await tx.execute(stmt);
+        }
+        ids.push(hasil.idPresensi);
+      } catch (error) {
+        if (!(error instanceof ApiRequestError)) throw error;
+        const rombel = await tx.execute({
+          sql: "SELECT nama_rombel FROM akademik_rombel WHERE id_rombel = ?;",
+          args: [draft.id_rombel],
+        });
+        const nama = String(rombel.rows[0]?.nama_rombel ?? draft.id_rombel);
+        throw new ApiRequestError(
+          `Rombel ${nama}: ${error.message}`,
+          error.status,
+        );
+      }
     }
+    await tx.commit();
+    return { sukses: true, id_presensi_mapel: ids };
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  } finally {
+    tx.close();
   }
-  await db.batch(statements, "write");
-  return { sukses: true, id_presensi_mapel: ids };
 }
 
 /** Pesan penolakan yang SAMA dengan `delete_class_attendance` di `class_attendance.rs`. */
@@ -841,33 +898,41 @@ const PESAN_SESI_BERJURNAL =
 
 export async function deleteClassAttendance(idPresensiMapel: string) {
   await ensureDbInitialized();
+  const tx = await db.transaction("write");
+  try {
+    // Daftar jurnal memakai JOIN ke `presensi_mapel`, jadi menghapus sesinya
+    // membuat jurnal itu lenyap dari tampilan tanpa pernah dihapus. Tidak ada
+    // FOREIGN KEY yang menolaknya, maka penolakannya di sini.
+    const jurnal = await tx.execute({
+      sql: "SELECT COUNT(*) AS n FROM jurnal_mengajar WHERE id_presensi_mapel = ?;",
+      args: [idPresensiMapel],
+    });
+    if (Number(jurnal.rows[0]?.n ?? 0) > 0) {
+      throw new ApiRequestError(PESAN_SESI_BERJURNAL, 409);
+    }
 
-  // Daftar jurnal memakai JOIN ke `presensi_mapel`, jadi menghapus sesinya
-  // membuat jurnal itu lenyap dari tampilan tanpa pernah dihapus. Tidak ada
-  // FOREIGN KEY yang menolaknya, maka penolakannya di sini.
-  const jurnal = await db.execute({
-    sql: "SELECT COUNT(*) AS n FROM jurnal_mengajar WHERE id_presensi_mapel = ?;",
-    args: [idPresensiMapel],
-  });
-  if (Number(jurnal.rows[0]?.n ?? 0) > 0) {
-    throw new ApiRequestError(PESAN_SESI_BERJURNAL, 409);
+    await tx.execute({
+      sql: "DELETE FROM presensi_mapel_detail WHERE id_presensi_mapel = ?;",
+      args: [idPresensiMapel],
+    });
+    const delRes = await tx.execute({
+      sql: "DELETE FROM presensi_mapel WHERE id_presensi_mapel = ?;",
+      args: [idPresensiMapel],
+    });
+    if (delRes.rowsAffected === 0) {
+      throw new ApiRequestError(
+        "Sesi presensi pelajaran tidak ditemukan.",
+        404,
+      );
+    }
+    await tx.commit();
+    return { sukses: true };
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  } finally {
+    tx.close();
   }
-
-  await db.batch(
-    [
-      {
-        sql: "DELETE FROM presensi_mapel_detail WHERE id_presensi_mapel = ?;",
-        args: [idPresensiMapel],
-      },
-      {
-        sql: "DELETE FROM presensi_mapel WHERE id_presensi_mapel = ?;",
-        args: [idPresensiMapel],
-      },
-    ],
-    "write",
-  );
-
-  return { sukses: true };
 }
 
 export async function getAttendanceReconciliation(filter?: {

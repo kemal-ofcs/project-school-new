@@ -1,7 +1,7 @@
 "use client";
 
 import { redirect } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { EksporLaporanKehadiran } from "@/components/dashboard/EksporLaporanKehadiran";
 import { PerluPerhatianCard } from "@/components/kepegawaian/PerluPerhatianCard";
@@ -76,6 +76,8 @@ export default function DashboardPage() {
   const [trenMingguan, setTrenMingguan] = useState<TrenMingguan | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const overviewSeqRef = useRef(0);
+  const harianSeqRef = useRef(0);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [eksporTerbuka, setEksporTerbuka] = useState(false);
 
@@ -112,25 +114,26 @@ export default function DashboardPage() {
     setLoadError(null);
 
     async function loadOverviewData() {
+      const seq = ++overviewSeqRef.current;
       try {
         const [metricsData, topData, trenData] = await Promise.all([
           getDashboardMetrics(),
           getTopKaryawanTerajin(10),
           getTrenMingguan(),
         ]);
-        if (isCancelled) return;
+        if (isCancelled || seq !== overviewSeqRef.current) return;
         setMetrics(metricsData);
         setTopKaryawanList(topData);
         setTrenMingguan(trenData);
       } catch (error: unknown) {
-        if (isCancelled) return;
+        if (isCancelled || seq !== overviewSeqRef.current) return;
         setLoadError(
           error instanceof Error
             ? error.message
             : "Data dashboard tidak dapat dimuat.",
         );
       } finally {
-        if (!isCancelled) setLoading(false);
+        if (!isCancelled && seq === overviewSeqRef.current) setLoading(false);
       }
     }
 
@@ -144,6 +147,7 @@ export default function DashboardPage() {
   const [harianLoading, setHarianLoading] = useState(false);
   const loadHarianData = useCallback(async () => {
     if (!isHydrated || !isAuthenticated) return;
+    const seq = ++harianSeqRef.current;
     setHarianLoading(true);
     try {
       const filter =
@@ -151,11 +155,18 @@ export default function DashboardPage() {
           ? { tanggal_mulai: startDate, tanggal_selesai: endDate }
           : { tanggal: startDate };
       const harianData = await getRekapHarian(filter);
+      if (seq !== harianSeqRef.current) return;
       setRekapHarianList(harianData);
-    } catch {
-      // Silently ignore harian load errors
+      setLoadError(null);
+    } catch (error: unknown) {
+      if (seq !== harianSeqRef.current) return;
+      setLoadError(
+        error instanceof Error
+          ? error.message
+          : "Data rekap harian tidak dapat dimuat.",
+      );
     } finally {
-      setHarianLoading(false);
+      if (seq === harianSeqRef.current) setHarianLoading(false);
     }
   }, [isHydrated, isAuthenticated, filterMode, startDate, endDate]);
 
@@ -168,6 +179,8 @@ export default function DashboardPage() {
     if (!isHydrated || !isAuthenticated) return;
 
     return subscribeSyncCompleted(() => {
+      const oSeq = ++overviewSeqRef.current;
+      const hSeq = ++harianSeqRef.current;
       Promise.all([
         getDashboardMetrics(),
         getTopKaryawanTerajin(10),
@@ -179,10 +192,14 @@ export default function DashboardPage() {
         ),
       ])
         .then(([metricsData, topData, trenData, harianData]) => {
-          setMetrics(metricsData);
-          setTopKaryawanList(topData);
-          setTrenMingguan(trenData);
-          setRekapHarianList(harianData);
+          if (oSeq === overviewSeqRef.current) {
+            setMetrics(metricsData);
+            setTopKaryawanList(topData);
+            setTrenMingguan(trenData);
+          }
+          if (hSeq === harianSeqRef.current) {
+            setRekapHarianList(harianData);
+          }
         })
         .catch(() => undefined);
     });

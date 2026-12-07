@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DashboardInsights } from "@/components/dashboard/DashboardInsights";
 import { EksporLaporanKehadiran } from "@/components/dashboard/EksporLaporanKehadiran";
 import { MobileAppShell } from "@/components/MobileAppShell";
@@ -17,6 +17,7 @@ import {
   getDashboardMetrics,
   getRiwayatScan,
 } from "@/lib/gateways/report";
+import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 
 export default function DashboardPage() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
@@ -56,6 +57,7 @@ export default function DashboardPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [eksporTerbuka, setEksporTerbuka] = useState(false);
   const [pesanEkspor, setPesanEkspor] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -64,6 +66,7 @@ export default function DashboardPage() {
   }, [authLoading, isAuthenticated, router]);
 
   const loadData = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     try {
       const [metricData, scansData] = await Promise.all([
         canViewMetrics ? getDashboardMetrics() : Promise.resolve(null),
@@ -71,17 +74,21 @@ export default function DashboardPage() {
           ? getRiwayatScan({ limit: 5 })
           : Promise.resolve([] as Record<string, unknown>[]),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setMetrics(metricData);
       setRecentScans(scansData || []);
       setLoadError(null);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setLoadError(
         err instanceof Error
           ? err.message
           : "Data dasbor gagal dimuat. Tarik ke bawah untuk mencoba lagi.",
       );
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [canViewMetrics, canViewHome]);
 
@@ -90,6 +97,24 @@ export default function DashboardPage() {
       void loadData();
     }
   }, [isAuthenticated, loadData]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    return subscribeSyncCompleted(() => {
+      void loadData();
+    });
+  }, [isAuthenticated, loadData]);
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
+  if (!isAuthenticated) {
+    return null;
+  }
 
   return (
     <MobileAppShell>
@@ -281,13 +306,15 @@ export default function DashboardPage() {
                   Scan Terakhir Hari Ini
                 </h3>
               </div>
-              <Link
-                href="/history"
-                className="text-xs font-bold text-sky-400 hover:underline inline-flex items-center gap-1"
-              >
-                <span>Semua</span>
-                <Icon name="arrow-right" className="size-3" />
-              </Link>
+              {canViewHistory && (
+                <Link
+                  href="/history"
+                  className="text-xs font-bold text-sky-400 hover:underline inline-flex items-center gap-1"
+                >
+                  <span>Semua</span>
+                  <Icon name="arrow-right" className="size-3" />
+                </Link>
+              )}
             </div>
 
             {recentScans.length === 0 ? (
@@ -296,38 +323,55 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="divide-y divide-slate-800/80">
-                {recentScans.map((scan, idx) => (
-                  <div
-                    key={String(scan.id_karyawan || idx)}
-                    className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="size-7 rounded-full bg-slate-800 flex items-center justify-center font-bold text-[10px] text-slate-300 shrink-0">
-                        {String(scan.nama_karyawan || "S")
-                          .slice(0, 2)
-                          .toUpperCase()}
+                {recentScans.map((scan, idx) => {
+                  const namaScan = String(
+                    scan.nama || scan.nama_karyawan || "Personil",
+                  );
+                  const jamScan = String(
+                    scan.jam_scan ||
+                      (typeof scan.timestamp_scan === "string"
+                        ? scan.timestamp_scan.slice(11, 16)
+                        : "") ||
+                      scan.waktu_scan ||
+                      scan.jam ||
+                      "--:--",
+                  );
+                  return (
+                    <div
+                      key={String(scan.id_log || scan.id_karyawan || idx)}
+                      className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="size-7 rounded-full bg-slate-800 flex items-center justify-center font-bold text-[10px] text-slate-300 shrink-0">
+                          {namaScan.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">
+                            {namaScan}
+                          </p>
+                          <p className="text-[10px] text-slate-400 truncate">
+                            {String(scan.kelas_divisi || scan.divisi || "Umum")}
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">
-                          {String(scan.nama_karyawan || "Personil")}
-                        </p>
-                        <p className="text-[10px] text-slate-400 truncate">
-                          {String(scan.divisi || "Umum")}
-                        </p>
-                      </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[11px] font-mono-data text-slate-400">
-                        {String(scan.waktu_scan || scan.jam || "--:--")}
-                      </span>
-                      <StatusBadgePill
-                        status={String(scan.status_kehadiran || "Hadir")}
-                        showIcon={false}
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] font-mono-data text-slate-400">
+                          {jamScan}
+                        </span>
+                        <StatusBadgePill
+                          status={String(
+                            scan.status_proses ||
+                              scan.status_kehadiran ||
+                              scan.jenis_scan ||
+                              "Hadir",
+                          )}
+                          showIcon={false}
+                        />
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

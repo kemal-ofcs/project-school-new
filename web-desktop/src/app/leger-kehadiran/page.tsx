@@ -1,7 +1,7 @@
 "use client";
 
 import { redirect } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
@@ -57,15 +57,16 @@ export default function LegerKehadiranPage() {
   const [showFreezeConfirm, setShowFreezeConfirm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const isSubmittingRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const canAccessLedger = canAccessArea(user, "leger_kehadiran");
 
-  // Guard area level
-  if (
-    !authLoading &&
-    isAuthenticated &&
-    !canAccessArea(user, "leger_kehadiran")
-  ) {
-    redirect("/forbidden");
-  }
+  const filteredRombelList = useMemo(
+    () =>
+      selectedTa
+        ? rombelList.filter((r) => String(r.id_tahun_ajaran) === selectedTa)
+        : rombelList,
+    [rombelList, selectedTa],
+  );
 
   // Load masters
   const loadMasterData = useCallback(async () => {
@@ -97,53 +98,65 @@ export default function LegerKehadiranPage() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (!authLoading && isAuthenticated && canAccessLedger) {
       void loadMasterData();
     }
-  }, [isAuthenticated, loadMasterData]);
+  }, [authLoading, isAuthenticated, canAccessLedger, loadMasterData]);
 
   // Load ledger data
-  const loadLedger = useCallback(async () => {
-    if (!selectedTa) return;
-    setLoading(true);
-    try {
-      if (activeTab === "preview") {
-        const res = await getLedgerPreview(
-          selectedTa,
-          selectedSemester,
-          selectedRombel || undefined,
-        );
-        setPreviewStudents(res.students || []);
-        setTotalHariEfektif(res.total_hari_efektif || 0);
-      } else {
-        const res = await getFrozenLedger(
-          selectedTa,
-          selectedSemester,
-          selectedRombel || undefined,
-        );
-        setFrozenStudents(res || []);
+  const loadLedger = useCallback(
+    async (tabOverride?: "preview" | "frozen"): Promise<boolean> => {
+      if (!selectedTa) return false;
+      const seq = ++loadSeqRef.current;
+      const targetTab = tabOverride ?? activeTab;
+      setLoading(true);
+      try {
+        if (targetTab === "preview") {
+          const res = await getLedgerPreview(
+            selectedTa,
+            selectedSemester,
+            selectedRombel || undefined,
+          );
+          if (seq !== loadSeqRef.current) return false;
+          setPreviewStudents(res.students || []);
+          setTotalHariEfektif(res.total_hari_efektif || 0);
+        } else {
+          const res = await getFrozenLedger(
+            selectedTa,
+            selectedSemester,
+            selectedRombel || undefined,
+          );
+          if (seq !== loadSeqRef.current) return false;
+          setFrozenStudents(res || []);
+        }
+        return true;
+      } catch (err: unknown) {
+        if (seq !== loadSeqRef.current) return false;
+        const msg =
+          err instanceof Error ? err.message : "Gagal memuat data leger.";
+        setFeedback({ tone: "error", message: msg });
+        return false;
+      } finally {
+        if (seq === loadSeqRef.current) setLoading(false);
       }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Gagal memuat data leger.";
-      setFeedback({ tone: "error", message: msg });
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedTa, selectedSemester, selectedRombel, activeTab]);
+    },
+    [selectedTa, selectedSemester, selectedRombel, activeTab],
+  );
 
   useEffect(() => {
-    if (isAuthenticated && selectedTa) {
+    if (!authLoading && isAuthenticated && canAccessLedger && selectedTa) {
       void loadLedger();
     }
-  }, [isAuthenticated, selectedTa, loadLedger]);
+  }, [authLoading, isAuthenticated, canAccessLedger, selectedTa, loadLedger]);
 
   // Background sync listener
   useEffect(() => {
     return subscribeSyncCompleted(() => {
-      void loadLedger();
+      if (!authLoading && isAuthenticated && canAccessLedger && selectedTa) {
+        void loadLedger();
+      }
     });
-  }, [loadLedger]);
+  }, [authLoading, isAuthenticated, canAccessLedger, selectedTa, loadLedger]);
 
   const handleRefresh = async () => {
     try {
@@ -151,11 +164,13 @@ export default function LegerKehadiranPage() {
     } catch {
       // Abaikan galat sinkronisasi sementara
     }
-    await loadLedger();
-    setFeedback({
-      tone: "success",
-      message: "Data leger berhasil disinkronkan.",
-    });
+    const ok = await loadLedger();
+    if (ok) {
+      setFeedback({
+        tone: "success",
+        message: "Data leger berhasil disinkronkan.",
+      });
+    }
   };
 
   const handleFreeze = async () => {
@@ -174,7 +189,7 @@ export default function LegerKehadiranPage() {
         message: `Berhasil membekukan data leger untuk ${res.total_dibekukan} siswa. Angka kehadiran rapor sekarang terkunci.`,
       });
       setActiveTab("frozen");
-      await loadLedger();
+      await loadLedger("frozen");
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : "Gagal membekukan data leger.";
@@ -195,7 +210,7 @@ export default function LegerKehadiranPage() {
         message:
           "Pembekuan leger berhasil dibatalkan. Anda dapat meninjau pratinjau langsung kembali.",
       });
-      await loadLedger();
+      await loadLedger("frozen");
     } catch (err: unknown) {
       const msg =
         err instanceof Error
@@ -210,6 +225,16 @@ export default function LegerKehadiranPage() {
   const handlePrint = () => {
     window.print();
   };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-slate-100 font-sans">
+        <div className="w-10 h-10 border-4 border-sky-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+  if (!isAuthenticated) redirect("/login");
+  if (!canAccessLedger) redirect("/forbidden");
 
   return (
     <AppShell>
@@ -277,6 +302,7 @@ export default function LegerKehadiranPage() {
 
             {activeTab === "preview" &&
               canManage &&
+              Boolean(selectedRombel) &&
               previewStudents.length > 0 && (
                 <button
                   type="button"
@@ -290,6 +316,7 @@ export default function LegerKehadiranPage() {
 
             {activeTab === "frozen" &&
               canDelete &&
+              Boolean(selectedRombel) &&
               frozenStudents.length > 0 && (
                 <button
                   type="button"
@@ -310,7 +337,20 @@ export default function LegerKehadiranPage() {
               <PilihCari
                 aria-label="Tahun ajaran"
                 value={selectedTa}
-                onChange={(e) => setSelectedTa(e.target.value)}
+                onChange={(e) => {
+                  const nextTa = e.target.value;
+                  setSelectedTa(nextTa);
+                  setSelectedRombel((prev) =>
+                    prev &&
+                    !rombelList.some(
+                      (r) =>
+                        String(r.id_rombel) === prev &&
+                        String(r.id_tahun_ajaran) === nextTa,
+                    )
+                      ? ""
+                      : prev,
+                  );
+                }}
                 className="w-full text-sm rounded-lg px-3 py-2 bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500"
               >
                 {tahunAjaranList.map((ta) => (
@@ -351,7 +391,7 @@ export default function LegerKehadiranPage() {
                 className="w-full text-sm rounded-lg px-3 py-2 bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500"
               >
                 <option value="">Semua Rombel</option>
-                {rombelList.map((r) => (
+                {filteredRombelList.map((r: Record<string, unknown>) => (
                   <option key={String(r.id_rombel)} value={String(r.id_rombel)}>
                     {String(r.nama_rombel)}
                   </option>
@@ -419,8 +459,8 @@ export default function LegerKehadiranPage() {
                   Total Siswa: {previewStudents.length} orang
                 </span>
               </div>
-              <table className="w-full text-left text-sm text-slate-200">
-                <thead className="text-xs uppercase bg-slate-950/70 text-slate-400 border-b border-slate-800">
+              <table className="w-full text-left text-sm text-slate-200 print:text-slate-900">
+                <thead className="text-xs uppercase bg-slate-950/70 text-slate-400 border-b border-slate-800 print:bg-slate-100 print:text-slate-900 print:border-slate-300">
                   <tr>
                     <th className="px-3 py-3 w-12 text-center">No</th>
                     <th className="px-3 py-3">NIPD</th>

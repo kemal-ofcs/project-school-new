@@ -143,6 +143,20 @@ export async function openFaceCamera(
       },
     });
   } catch {
+    if (deviceId) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: preferredFacing },
+            width: { ideal: 960 },
+            height: { ideal: 720 },
+          },
+        });
+      } catch {
+        // Jatuh ke kamera apa saja di bawah.
+      }
+    }
     return navigator.mediaDevices.getUserMedia({ audio: false, video: true });
   }
 }

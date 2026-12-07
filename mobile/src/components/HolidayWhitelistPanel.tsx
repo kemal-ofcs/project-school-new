@@ -57,6 +57,7 @@ export function HolidayWhitelistPanel({ canManage }: { canManage: boolean }) {
   const [draft, setDraft] = useState<HolidayWhitelistInput>(EMPTY_DRAFT);
   const [deleteTarget, setDeleteTarget] =
     useState<HolidayWhitelistEntry | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -137,6 +138,7 @@ export function HolidayWhitelistPanel({ canManage }: { canManage: boolean }) {
     triggerHaptic("light");
     setEditingId(null);
     setDraft(EMPTY_DRAFT);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -150,6 +152,7 @@ export function HolidayWhitelistPanel({ canManage }: { canManage: boolean }) {
       keterangan: item.keterangan ?? "",
       status_aktif: item.status_aktif,
     });
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -158,18 +161,17 @@ export function HolidayWhitelistPanel({ canManage }: { canManage: boolean }) {
     if (isSubmittingRef.current) return;
     if (!draft.scope_value.trim()) {
       triggerHaptic("error");
-      setFeedback({
-        type: "error",
-        message:
-          draft.scope_type === "SHIFT"
-            ? "Pilih Shift yang boleh scan saat hari libur."
-            : "Isi nama Divisi yang boleh scan saat hari libur.",
-      });
+      setModalError(
+        draft.scope_type === "SHIFT"
+          ? "Pilih Shift yang boleh scan saat hari libur."
+          : "Isi nama Divisi yang boleh scan saat hari libur.",
+      );
       return;
     }
 
     isSubmittingRef.current = true;
     setSaving(true);
+    setModalError(null);
     setFeedback(null);
     try {
       if (editingId) {
@@ -184,11 +186,9 @@ export function HolidayWhitelistPanel({ canManage }: { canManage: boolean }) {
       await loadData();
     } catch (err) {
       triggerHaptic("error");
-      setFeedback({
-        type: "error",
-        message:
-          err instanceof Error ? err.message : "Gagal menyimpan whitelist.",
-      });
+      setModalError(
+        err instanceof Error ? err.message : "Gagal menyimpan whitelist.",
+      );
     } finally {
       isSubmittingRef.current = false;
       setSaving(false);
@@ -396,6 +396,13 @@ export function HolidayWhitelistPanel({ canManage }: { canManage: boolean }) {
         hideFooter
       >
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+          {modalError ? (
+            <FeedbackBanner
+              type="error"
+              message={modalError}
+              onClose={() => setModalError(null)}
+            />
+          ) : null}
           <div>
             <label
               htmlFor="whitelist-scope-type"

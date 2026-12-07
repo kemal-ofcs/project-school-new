@@ -70,9 +70,17 @@ export function quantizeFaceVector(values: ArrayLike<number>): string | null {
 }
 
 export function decodeFaceVector(encoded: string): Int8Array | null {
+  const clean = encoded.trim();
+  if (
+    !clean ||
+    clean.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(clean)
+  ) {
+    return null;
+  }
   let binary: string;
   try {
-    binary = atob(encoded.trim());
+    binary = atob(clean);
   } catch {
     return null;
   }

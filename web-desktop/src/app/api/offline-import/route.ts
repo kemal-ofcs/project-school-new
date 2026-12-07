@@ -44,7 +44,17 @@ export async function POST(request: NextRequest) {
       } satisfies OfflineImportRow;
     });
     await ensureServerDatabaseInitialized();
-    const result = await prosesImportOffline(rows, actor.kode_operator);
+    const result = await prosesImportOffline(rows, actor.kode_operator, {
+      isSuperadmin: actor.isSuperadmin,
+      idKaryawan: actor.idKaryawan,
+    });
+    if ("forbidden" in result && result.forbidden) {
+      throw new ApiRequestError(
+        result.pesan ??
+          "Anda tidak diizinkan mengubah, mengoreksi, atau mengimpor data absensi milik akun Anda sendiri.",
+        403,
+      );
+    }
     return noStoreJson(result);
   } catch (error) {
     return toApiErrorResponse(error);

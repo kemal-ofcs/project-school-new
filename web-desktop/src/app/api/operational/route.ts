@@ -35,15 +35,31 @@ export async function DELETE(request: NextRequest) {
     await ensureServerDatabaseInitialized();
 
     if (idReferensi) {
-      const result = await hapusKoreksiAdmin(idReferensi, actor.kode_operator);
-      if (!result.sukses) throw new ApiRequestError(result.pesan, 400);
+      const result = await hapusKoreksiAdmin(idReferensi, actor.kode_operator, {
+        isSuperadmin: actor.isSuperadmin,
+        idKaryawan: actor.idKaryawan,
+      });
+      if (!result.sukses) {
+        throw new ApiRequestError(
+          result.pesan,
+          "forbidden" in result && result.forbidden ? 403 : 400,
+        );
+      }
 
       return noStoreJson(result);
     }
 
     if (eventKey) {
-      const result = await hapusImportOffline(eventKey, actor.kode_operator);
-      if (!result.sukses) throw new ApiRequestError(result.pesan, 400);
+      const result = await hapusImportOffline(eventKey, actor.kode_operator, {
+        isSuperadmin: actor.isSuperadmin,
+        idKaryawan: actor.idKaryawan,
+      });
+      if (!result.sukses) {
+        throw new ApiRequestError(
+          result.pesan,
+          "forbidden" in result && result.forbidden ? 403 : 400,
+        );
+      }
 
       return noStoreJson(result);
     }

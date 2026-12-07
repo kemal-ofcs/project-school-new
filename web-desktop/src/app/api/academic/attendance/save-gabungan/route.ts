@@ -71,6 +71,18 @@ export async function POST(request: NextRequest) {
         400,
       );
     }
+    if (
+      parsed.data.drafts.length === 0 ||
+      parsed.data.drafts.length > MAKS_ROMBEL_GABUNGAN
+    ) {
+      return noStoreJson(
+        {
+          sukses: false,
+          pesan: `Presensi gabungan harus berisi 1 sampai ${MAKS_ROMBEL_GABUNGAN} rombel.`,
+        },
+        400,
+      );
+    }
     const drafts = parsed.data.drafts.map((draft) => ({
       ...draft,
       // T-32: tanpa izin semua guru, presensi dicatat atas nama akun sendiri.

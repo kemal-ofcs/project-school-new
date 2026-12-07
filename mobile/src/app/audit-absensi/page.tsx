@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MobileAppShell } from "@/components/MobileAppShell";
 import { Icon } from "@/components/ui/Icon";
 import { StatTile } from "@/components/ui/StatTile";
@@ -13,6 +13,7 @@ import {
   type HasilAuditAbsensi,
   type KeparahanTemuan,
 } from "@/lib/gateways/attendance-audit";
+import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import type { StatTone } from "@/lib/utils/stat-card";
 
 type FilterKeparahan = "semua" | KeparahanTemuan;
@@ -70,6 +71,7 @@ export default function AuditAbsensiMobilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterKeparahan>("semua");
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -87,21 +89,24 @@ export default function AuditAbsensiMobilePage() {
   }, [authLoading, isAuthenticated, canView, router]);
 
   const loadData = useCallback(async (targetTanggal?: string) => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const hasil = await getAuditKualitasAbsensi(targetTanggal || undefined);
+      if (seq !== loadSeqRef.current) return;
       setAudit(hasil);
       // Server yang memutuskan tanggal default (zona operasional).
       setTanggal((current) => current || hasil.tanggal);
       setError(null);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(
         err instanceof Error
           ? err.message
           : "Gagal memuat audit kualitas absensi.",
       );
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -109,6 +114,13 @@ export default function AuditAbsensiMobilePage() {
     if (authLoading || !isAuthenticated || !canView) return;
     void loadData();
   }, [authLoading, isAuthenticated, canView, loadData]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !canView) return;
+    return subscribeSyncCompleted(() => {
+      void loadData(tanggal || undefined);
+    });
+  }, [isAuthenticated, canView, loadData, tanggal]);
 
   const temuanTampil = useMemo(() => {
     if (!audit) return [];
@@ -118,6 +130,17 @@ export default function AuditAbsensiMobilePage() {
 
   const ringkasan = audit?.ringkasan;
 
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
+  if (!isAuthenticated || !canView) {
+    return null;
+  }
+
   return (
     <MobileAppShell>
       <div className="flex flex-col gap-4 text-slate-100">
@@ -126,9 +149,9 @@ export default function AuditAbsensiMobilePage() {
             type="button"
             onClick={() => {
               triggerHaptic("light");
-              router.push("/settings");
+              router.push("/operasional-hub");
             }}
-            aria-label="Kembali ke Pengaturan"
+            aria-label="Kembali ke Pusat Operasional"
             className="grid size-9 place-items-center rounded-2xl bg-white/5 text-slate-300 transition hover:bg-white/10 active:scale-95"
           >
             <svg

@@ -85,6 +85,7 @@ export default function FotoAbsensiMobilePage() {
   const [entries, setEntries] = useState<AttendancePhotoEntry[]>([]);
   const [rangeDays, setRangeDays] = useState<number>(6);
   const [wajahVonis, setWajahVonis] = useState<FaceVerdict | "">("");
+  const loadSeqRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
@@ -117,16 +118,18 @@ export default function FotoAbsensiMobilePage() {
   }, [authLoading, isAuthenticated, canView, router]);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
-      setEntries(
-        await getAttendancePhotos({
-          tanggalMulai: isoDaysAgo(rangeDays),
-          tanggalSelesai: isoDaysAgo(0),
-          wajahVonis,
-        }),
-      );
+      const data = await getAttendancePhotos({
+        tanggalMulai: isoDaysAgo(rangeDays),
+        tanggalSelesai: isoDaysAgo(0),
+        wajahVonis,
+      });
+      if (seq !== loadSeqRef.current) return;
+      setEntries(data);
     } catch (error) {
+      if (seq !== loadSeqRef.current) return;
       setMessage({
         tone: "error",
         text:
@@ -135,7 +138,7 @@ export default function FotoAbsensiMobilePage() {
             : "Daftar foto tidak dapat dimuat.",
       });
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [rangeDays, wajahVonis]);
 
@@ -226,6 +229,17 @@ export default function FotoAbsensiMobilePage() {
       setBusy(false);
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
+  if (!isAuthenticated || !canView) {
+    return null;
+  }
 
   return (
     <MobileAppShell>

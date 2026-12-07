@@ -16,8 +16,8 @@ export const runtime = "nodejs";
 /** Rentang tanggal dan impor libur nasional. Cermin `desktop_create_holidays_bulk`. */
 export async function POST(request: NextRequest) {
   try {
-    await requireWebPermission(request, "holidays.manage");
     assertSameOriginMutation(request);
+    await requireWebPermission(request, "holidays.manage");
     await ensureServerDatabaseInitialized();
 
     const body = await readJsonBody<Record<string, unknown>>(request);

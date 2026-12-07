@@ -224,6 +224,8 @@ describe("dynamic RBAC migration", () => {
       81,
       // v82 — bank soal guru, butir soal, dan gambar soal (`ujian_gambar`, `ujian_paket`, `ujian_butir`).
       82,
+      // v83 — pelaksanaan ujian: jadwal ujian, peserta, dan jawaban per butir (`ujian_jadwal`, `ujian_peserta`, `ujian_jawaban`).
+      83,
     ]);
 
     const sessionColumns = await client.execute(

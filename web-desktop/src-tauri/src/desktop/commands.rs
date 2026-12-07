@@ -1755,11 +1755,17 @@ pub async fn desktop_purge_attendance_photos(
     //
     // `date('now','+7 hours')`: `tanggal_kerja` adalah tanggal operasional WIB.
     // Batas UTC menunjuk sehari lebih awal antara pukul 00:00-07:00 WIB.
+    if !(1..=3650).contains(&older_than_days) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Rentang hari pembersihan harus antara 1 sampai 3650 hari.",
+        ));
+    }
     let connection = storage::database(&state.data_dir)?;
     let dihapus_lokal = connection
         .execute(
-            "DELETE FROM absensi_foto WHERE tanggal_kerja < date('now','+7 hours', ?);",
-            rusqlite::params![format!("-{} day", older_than_days.max(0))],
+            "DELETE FROM absensi_foto WHERE tanggal_kerja <= date('now','+7 hours', ?);",
+            rusqlite::params![format!("-{older_than_days} days")],
         )
         .unwrap_or(0);
 
@@ -1862,7 +1868,11 @@ pub fn desktop_create_correction(
     draft: Value,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "corrections.manage")?;
-    administration::create_correction(&state, &draft, &operator.kode_operator)
+    administration::create_correction_as(
+        &state,
+        &draft,
+        administration::ActorContext::from_operator(&operator),
+    )
 }
 
 #[tauri::command]
@@ -1909,7 +1919,11 @@ pub fn desktop_delete_correction(
     id_referensi: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "operational.delete")?;
-    administration::delete_correction(&state, &id_referensi, &operator.kode_operator)
+    administration::delete_correction_as(
+        &state,
+        &id_referensi,
+        administration::ActorContext::from_operator(&operator),
+    )
 }
 
 #[tauri::command]
@@ -1919,7 +1933,12 @@ pub fn desktop_update_attendance(
     patch: Value,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "history.edit")?;
-    administration::update_attendance(&state, &id_sesi, &patch, &operator.kode_operator)
+    administration::update_attendance_as(
+        &state,
+        &id_sesi,
+        &patch,
+        administration::ActorContext::from_operator(&operator),
+    )
 }
 
 #[tauri::command]
@@ -1928,7 +1947,11 @@ pub fn desktop_delete_attendance(
     id_sesi: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "history.delete")?;
-    administration::delete_attendance(&state, &id_sesi, &operator.kode_operator)
+    administration::delete_attendance_as(
+        &state,
+        &id_sesi,
+        administration::ActorContext::from_operator(&operator),
+    )
 }
 
 #[tauri::command]
@@ -1937,7 +1960,11 @@ pub fn desktop_delete_log_scan(
     id_log: i64,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "history.delete")?;
-    administration::delete_log_scan(&state, id_log, &operator.kode_operator)
+    administration::delete_log_scan_as(
+        &state,
+        id_log,
+        administration::ActorContext::from_operator(&operator),
+    )
 }
 
 #[tauri::command]
@@ -1946,7 +1973,11 @@ pub fn desktop_delete_import_offline(
     event_key: String,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "operational.delete")?;
-    administration::delete_import_offline(&state, &event_key, &operator.kode_operator)
+    administration::delete_import_offline_as(
+        &state,
+        &event_key,
+        administration::ActorContext::from_operator(&operator),
+    )
 }
 
 #[tauri::command]
@@ -1964,7 +1995,11 @@ pub fn desktop_import_offline(
     rows: Vec<Value>,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "corrections.manage")?;
-    administration::import_offline(&state, &rows, &operator.kode_operator)
+    administration::import_offline_as(
+        &state,
+        &rows,
+        administration::ActorContext::from_operator(&operator),
+    )
 }
 
 #[tauri::command]
@@ -1973,11 +2008,7 @@ pub fn desktop_get_dashboard_data(
     kind: String,
     filter: Value,
 ) -> Result<Value, CommandError> {
-    if kind == "scan-history" {
-        require_permission(&state, "home.view")?;
-    } else {
-        require_permission(&state, "dashboard.view")?;
-    }
+    require_permission(&state, "dashboard.view")?;
     if kind == "attendance-report" {
         require_permission(&state, "dashboard.export")?;
     }
@@ -2572,6 +2603,7 @@ pub async fn desktop_save_turso_config(
         provider,
         allow_insecure_transport,
     ))?;
+    scanner::reset_jam_acuan();
     let _ = sync::pull_snapshot(&state).await;
     Ok(origin)
 }
@@ -5862,7 +5894,13 @@ pub fn desktop_freeze_attendance_ledger(
     payload: Value,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "attendance_ledger.manage")?;
-    attendance_ledger::freeze_attendance_ledger(&state, &operator.username, &payload)
+    let boleh_buka_kunci = super::grades::semua_guru(&operator);
+    attendance_ledger::freeze_attendance_ledger(
+        &state,
+        &operator.username,
+        &payload,
+        boleh_buka_kunci,
+    )
 }
 
 #[tauri::command]
@@ -5883,8 +5921,15 @@ pub fn desktop_delete_frozen_ledger(
     semester: String,
     id_rombel: String,
 ) -> Result<Value, CommandError> {
-    require_permission(&state, "attendance_ledger.delete")?;
-    attendance_ledger::delete_frozen_ledger(&state, &id_tahun_ajaran, &semester, &id_rombel)
+    let operator = require_permission(&state, "attendance_ledger.delete")?;
+    let boleh_buka_kunci = super::grades::semua_guru(&operator);
+    attendance_ledger::delete_frozen_ledger(
+        &state,
+        &id_tahun_ajaran,
+        &semester,
+        &id_rombel,
+        boleh_buka_kunci,
+    )
 }
 
 /// Menerbitkan baris `id_card` untuk SETIAP personil aktif yang belum punya —

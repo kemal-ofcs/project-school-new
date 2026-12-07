@@ -8516,6 +8516,39 @@ impl TursoClient {
                 continue;
             }
 
+            if (domain, operation) == ("class-attendance", "delete") {
+                let id_presensi = parsed_payload
+                    .get("id_presensi_mapel")
+                    .and_then(Value::as_str)
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or(entity_key);
+                if !id_presensi.is_empty() {
+                    let has_journal = self
+                        .query_one(
+                            "SELECT EXISTS(SELECT 1 FROM jurnal_mengajar WHERE id_presensi_mapel = ?) AS has_j;",
+                            vec![json!(id_presensi)],
+                        )
+                        .await?
+                        .to_objects()
+                        .into_iter()
+                        .next()
+                        .and_then(|r| r.get("has_j").and_then(Value::as_i64))
+                        .unwrap_or(0)
+                        > 0;
+                    if has_journal {
+                        let message = "Sesi presensi ini sudah punya jurnal mengajar di server. Hapus jurnalnya lebih dulu.".to_owned();
+                        push_results.push(json!({
+                            "eventId": event_id,
+                            "status": "conflict",
+                            "reason": message.clone(),
+                            "message": message,
+                            "serverRevision": 0
+                        }));
+                        continue;
+                    }
+                }
+            }
+
             let collector = StatementCollector::default();
             if let Err(error) =
                 apply_event_to_turso(&collector, domain, operation, entity_key, &parsed_payload)
@@ -8736,8 +8769,9 @@ impl TursoClient {
                 let row = parsed_payload.get("shift").unwrap_or(&parsed_payload);
                 if let Some(kode_shift) = row.get("kode_shift").and_then(Value::as_i64) {
                     let local_id = row
-                        .get("id_shift")
+                        .get("local_id_shift")
                         .and_then(Value::as_i64)
+                        .or_else(|| row.get("id_shift").and_then(Value::as_i64))
                         .or_else(|| entity_key.parse::<i64>().ok())
                         .unwrap_or(0);
                     if let Ok(found) = self
@@ -8791,6 +8825,118 @@ impl TursoClient {
                             }
                         }
                     }
+                }
+            } else if (domain, operation) == ("correction", "create") {
+                let mut sp = serde_json::Map::new();
+                if let Some(id_ref) = parsed_payload
+                    .get("correction")
+                    .and_then(|c| c.get("id_referensi"))
+                    .and_then(Value::as_str)
+                {
+                    if let Ok(found) = self
+                        .query_one(
+                            "SELECT id_koreksi FROM koreksi_admin WHERE id_referensi = ? LIMIT 1;",
+                            vec![json!(id_ref)],
+                        )
+                        .await
+                    {
+                        if let Some(id_kor) = found
+                            .to_objects()
+                            .into_iter()
+                            .next()
+                            .and_then(|r| r.get("id_koreksi").and_then(Value::as_i64))
+                            .filter(|id| *id > 0)
+                        {
+                            sp.insert("id_koreksi".to_owned(), json!(id_kor));
+                        }
+                    }
+                }
+                if let Some(log) = parsed_payload.get("log") {
+                    if let (Some(ts), Some(emp), Some(kind)) = (
+                        log.get("timestamp_scan").and_then(Value::as_str),
+                        log.get("id_karyawan").and_then(Value::as_str),
+                        log.get("jenis_scan").and_then(Value::as_str),
+                    ) {
+                        if let Ok(found) = self
+                            .query_one(
+                                "SELECT id_log FROM log_scan WHERE timestamp_scan = ? AND id_karyawan = ? AND jenis_scan = ? ORDER BY id_log DESC LIMIT 1;",
+                                vec![json!(ts), json!(emp), json!(kind)],
+                            )
+                            .await
+                        {
+                            if let Some(server_log_id) = found
+                                .to_objects()
+                                .into_iter()
+                                .next()
+                                .and_then(|r| r.get("id_log").and_then(Value::as_i64))
+                                .filter(|id| *id > 0)
+                            {
+                                sp.insert("id_log".to_owned(), json!(server_log_id));
+                            }
+                        }
+                    }
+                }
+                if !sp.is_empty() {
+                    result_obj["serverPayload"] = Value::Object(sp);
+                }
+            } else if (domain, operation) == ("offline-import", "row") {
+                let mut sp = serde_json::Map::new();
+                if let Some(ev_key) = parsed_payload
+                    .get("import")
+                    .and_then(|i| i.get("event_key"))
+                    .and_then(Value::as_str)
+                {
+                    if let Ok(found) = self
+                        .query_one(
+                            "SELECT id_import FROM import_offline WHERE event_key = ? LIMIT 1;",
+                            vec![json!(ev_key)],
+                        )
+                        .await
+                    {
+                        if let Some(id_imp) = found
+                            .to_objects()
+                            .into_iter()
+                            .next()
+                            .and_then(|r| r.get("id_import").and_then(Value::as_i64))
+                            .filter(|id| *id > 0)
+                        {
+                            sp.insert("id_import".to_owned(), json!(id_imp));
+                        }
+                    }
+                }
+                if let Some(logs) = parsed_payload.get("logs").and_then(Value::as_array) {
+                    let mut log_ids = Vec::with_capacity(logs.len());
+                    for log in logs {
+                        let mut matched_id = 0_i64;
+                        if let (Some(ts), Some(emp), Some(kind)) = (
+                            log.get("timestamp_scan").and_then(Value::as_str),
+                            log.get("id_karyawan").and_then(Value::as_str),
+                            log.get("jenis_scan").and_then(Value::as_str),
+                        ) {
+                            if let Ok(found) = self
+                                .query_one(
+                                    "SELECT id_log FROM log_scan WHERE timestamp_scan = ? AND id_karyawan = ? AND jenis_scan = ? ORDER BY id_log DESC LIMIT 1;",
+                                    vec![json!(ts), json!(emp), json!(kind)],
+                                )
+                                .await
+                            {
+                                matched_id = found
+                                    .to_objects()
+                                    .into_iter()
+                                    .next()
+                                    .and_then(|r| r.get("id_log").and_then(Value::as_i64))
+                                    .filter(|id| *id > 0)
+                                    .unwrap_or(0);
+                            }
+                        }
+                        log_ids.push(json!(matched_id));
+                    }
+                    if log_ids.iter().any(|v| v.as_i64().unwrap_or(0) > 0) {
+                        sp.insert("log_ids".to_owned(), Value::Array(log_ids));
+                    }
+                }
+                if !sp.is_empty() {
+                    result_obj["serverPayload"] = Value::Object(sp);
                 }
             }
             push_results.push(result_obj);
@@ -12666,15 +12812,17 @@ struct AttendanceGuardRow {
 /// yang sama bila shift offline-nya baru saja mendapat ID permanen dari cloud.
 fn remap_shift_ids_in_payload(payload: &mut Value, remap: &HashMap<i64, i64>) {
     fn rewrite_obj(obj: &mut serde_json::Map<String, Value>, remap: &HashMap<i64, i64>) {
-        if let Some(current) = obj.get("id_shift").and_then(Value::as_i64) {
-            if let Some(&mapped) = remap.get(&current) {
-                obj.insert("id_shift".to_owned(), json!(mapped));
+        for key in ["id_shift", "id_shift_backup"] {
+            if let Some(current) = obj.get(key).and_then(Value::as_i64) {
+                if let Some(&mapped) = remap.get(&current) {
+                    obj.insert(key.to_owned(), json!(mapped));
+                }
             }
         }
     }
     if let Some(root) = payload.as_object_mut() {
         rewrite_obj(root, remap);
-        for nested in ["employee", "attendance", "log", "shift"] {
+        for nested in ["employee", "attendance", "log", "shift", "backup"] {
             if let Some(child) = root.get_mut(nested).and_then(Value::as_object_mut) {
                 rewrite_obj(child, remap);
             }
@@ -13729,8 +13877,19 @@ async fn apply_event_to_turso(
                 let foto_base64 = photo
                     .get("foto_base64")
                     .and_then(Value::as_str)
-                    .unwrap_or("");
-                if !id_foto.is_empty() && !foto_base64.is_empty() {
+                    .unwrap_or("")
+                    .trim();
+                let foto_mime = photo
+                    .get("foto_mime")
+                    .and_then(Value::as_str)
+                    .unwrap_or("image/jpeg")
+                    .trim();
+                if !id_foto.is_empty()
+                    && !foto_base64.is_empty()
+                    && !foto_base64.starts_with("data:")
+                    && foto_base64.len() <= scanner::MAX_SCAN_PHOTO_BASE64
+                    && matches!(foto_mime, "image/jpeg" | "image/png" | "image/webp")
+                {
                     let text =
                         |key: &str| json!(photo.get(key).and_then(Value::as_str).unwrap_or(""));
                     turso
@@ -13790,25 +13949,28 @@ async fn apply_event_to_turso(
                                 id_karyawan = excluded.id_karyawan,
                                 nama = excluded.nama,
                                 kelas_divisi = excluded.kelas_divisi,
-                                jam_masuk = excluded.jam_masuk,
-                                jam_pulang = excluded.jam_pulang,
-                                status_kehadiran = excluded.status_kehadiran,
-                                status_absen = excluded.status_absen,
-                                keterangan = excluded.keterangan,
-                                sumber = excluded.sumber,
+                                jam_masuk = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_masuk, '') <> '' THEN absensi_harian.jam_masuk ELSE excluded.jam_masuk END,
+                                jam_pulang = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_pulang, '') <> '' THEN absensi_harian.jam_pulang ELSE excluded.jam_pulang END,
+                                status_kehadiran = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND absensi_harian.status_kehadiran <> 'Hadir' THEN absensi_harian.status_kehadiran ELSE excluded.status_kehadiran END,
+                                status_absen = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND absensi_harian.status_kehadiran <> 'Hadir' THEN absensi_harian.status_absen ELSE excluded.status_absen END,
+                                keterangan = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND absensi_harian.status_kehadiran <> 'Hadir' THEN absensi_harian.keterangan ELSE excluded.keterangan END,
+                                sumber = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' THEN absensi_harian.sumber ELSE excluded.sumber END,
                                 update_terakhir = excluded.update_terakhir,
-                                menit_terlambat = excluded.menit_terlambat,
-                                menit_datang_awal = excluded.menit_datang_awal,
-                                jam_kerja = excluded.jam_kerja,
-                                lembur = excluded.lembur,
-                                jam_kerja_kurang = excluded.jam_kerja_kurang,
+                                menit_terlambat = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_masuk, '') <> '' THEN absensi_harian.menit_terlambat ELSE excluded.menit_terlambat END,
+                                menit_datang_awal = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_masuk, '') <> '' THEN absensi_harian.menit_datang_awal ELSE excluded.menit_datang_awal END,
+                                jam_kerja = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_pulang, '') <> '' THEN absensi_harian.jam_kerja ELSE excluded.jam_kerja END,
+                                lembur = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_pulang, '') <> '' THEN absensi_harian.lembur ELSE excluded.lembur END,
+                                jam_kerja_kurang = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_pulang, '') <> '' THEN absensi_harian.jam_kerja_kurang ELSE excluded.jam_kerja_kurang END,
                                 id_shift = excluded.id_shift,
                                 bulan = excluded.bulan,
                                 tahun = excluded.tahun,
                                 mode_tugas = excluded.mode_tugas,
                                 id_backup = excluded.id_backup,
                                 id_karyawan_asal = excluded.id_karyawan_asal,
-                                tanggal_tugas = excluded.tanggal_tugas;
+                                tanggal_tugas = excluded.tanggal_tugas
+                            WHERE absensi_harian.sumber <> 'Koreksi Admin'
+                               OR (absensi_harian.status_kehadiran = 'Hadir'
+                                   AND (COALESCE(absensi_harian.jam_masuk, '') = '' OR COALESCE(absensi_harian.jam_pulang, '') = ''));
                         "#;
                         let params = extract_attendance_row_params(att, id_sesi);
                         turso.query_one(att_sql, params).await?;
@@ -14233,25 +14395,28 @@ async fn apply_event_to_turso(
                                 id_karyawan = excluded.id_karyawan,
                                 nama = excluded.nama,
                                 kelas_divisi = excluded.kelas_divisi,
-                                jam_masuk = excluded.jam_masuk,
-                                jam_pulang = excluded.jam_pulang,
-                                status_kehadiran = excluded.status_kehadiran,
-                                status_absen = excluded.status_absen,
-                                keterangan = excluded.keterangan,
-                                sumber = excluded.sumber,
+                                jam_masuk = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_masuk, '') <> '' THEN absensi_harian.jam_masuk ELSE excluded.jam_masuk END,
+                                jam_pulang = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_pulang, '') <> '' THEN absensi_harian.jam_pulang ELSE excluded.jam_pulang END,
+                                status_kehadiran = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND absensi_harian.status_kehadiran <> 'Hadir' THEN absensi_harian.status_kehadiran ELSE excluded.status_kehadiran END,
+                                status_absen = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND absensi_harian.status_kehadiran <> 'Hadir' THEN absensi_harian.status_absen ELSE excluded.status_absen END,
+                                keterangan = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND absensi_harian.status_kehadiran <> 'Hadir' THEN absensi_harian.keterangan ELSE excluded.keterangan END,
+                                sumber = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' THEN absensi_harian.sumber ELSE excluded.sumber END,
                                 update_terakhir = excluded.update_terakhir,
-                                menit_terlambat = excluded.menit_terlambat,
-                                menit_datang_awal = excluded.menit_datang_awal,
-                                jam_kerja = excluded.jam_kerja,
-                                lembur = excluded.lembur,
-                                jam_kerja_kurang = excluded.jam_kerja_kurang,
+                                menit_terlambat = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_masuk, '') <> '' THEN absensi_harian.menit_terlambat ELSE excluded.menit_terlambat END,
+                                menit_datang_awal = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_masuk, '') <> '' THEN absensi_harian.menit_datang_awal ELSE excluded.menit_datang_awal END,
+                                jam_kerja = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_pulang, '') <> '' THEN absensi_harian.jam_kerja ELSE excluded.jam_kerja END,
+                                lembur = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_pulang, '') <> '' THEN absensi_harian.lembur ELSE excluded.lembur END,
+                                jam_kerja_kurang = CASE WHEN absensi_harian.sumber = 'Koreksi Admin' AND COALESCE(absensi_harian.jam_pulang, '') <> '' THEN absensi_harian.jam_kerja_kurang ELSE excluded.jam_kerja_kurang END,
                                 id_shift = excluded.id_shift,
                                 bulan = excluded.bulan,
                                 tahun = excluded.tahun,
                                 mode_tugas = excluded.mode_tugas,
                                 id_backup = excluded.id_backup,
                                 id_karyawan_asal = excluded.id_karyawan_asal,
-                                tanggal_tugas = excluded.tanggal_tugas;
+                                tanggal_tugas = excluded.tanggal_tugas
+                            WHERE absensi_harian.sumber <> 'Koreksi Admin'
+                               OR (absensi_harian.status_kehadiran = 'Hadir'
+                                   AND (COALESCE(absensi_harian.jam_masuk, '') = '' OR COALESCE(absensi_harian.jam_pulang, '') = ''));
                         "#;
                         let params = extract_attendance_row_params(att, id_sesi);
                         turso.query_one(att_sql, params).await?;
@@ -16363,7 +16528,10 @@ async fn apply_event_to_turso(
                         persen_kehadiran = excluded.persen_kehadiran,
                         dibekukan_at = excluded.dibekukan_at,
                         dibekukan_oleh = excluded.dibekukan_oleh,
-                        updated_at = excluded.updated_at;"#,
+                        updated_at = excluded.updated_at
+                    WHERE leger_kehadiran.id_tahun_ajaran = excluded.id_tahun_ajaran
+                      AND leger_kehadiran.semester = excluded.semester
+                      AND leger_kehadiran.id_rombel = excluded.id_rombel;"#,
                         vec![
                             json!(id),
                             json!(id_ta),
@@ -16390,33 +16558,45 @@ async fn apply_event_to_turso(
             let id = payload
                 .get("id_leger")
                 .and_then(Value::as_str)
-                .filter(|v| !v.is_empty())
-                .unwrap_or(entity_key);
-            if !id.is_empty() {
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
+            if let Some(id_leger) = id {
                 turso
                     .query_one(
                         "DELETE FROM leger_kehadiran WHERE id_leger = ?;",
-                        vec![json!(id)],
+                        vec![json!(id_leger)],
                     )
                     .await?;
             } else {
                 let id_ta = payload
                     .get("id_tahun_ajaran")
                     .and_then(Value::as_str)
-                    .unwrap_or("");
+                    .unwrap_or("")
+                    .trim();
                 let sem = payload
                     .get("semester")
                     .and_then(Value::as_str)
-                    .unwrap_or("");
+                    .unwrap_or("")
+                    .trim();
                 let id_rombel = payload
                     .get("id_rombel")
                     .and_then(Value::as_str)
-                    .unwrap_or("");
+                    .unwrap_or("")
+                    .trim();
                 if !id_ta.is_empty() && !sem.is_empty() && !id_rombel.is_empty() {
-                    turso.query_one(
-                        "DELETE FROM leger_kehadiran WHERE id_tahun_ajaran = ? AND semester = ? AND id_rombel = ?;",
-                        vec![json!(id_ta), json!(sem), json!(id_rombel)],
-                    ).await?;
+                    turso
+                        .query_one(
+                            "DELETE FROM leger_kehadiran WHERE id_tahun_ajaran = ? AND semester = ? AND id_rombel = ?;",
+                            vec![json!(id_ta), json!(sem), json!(id_rombel)],
+                        )
+                        .await?;
+                } else if !entity_key.trim().is_empty() {
+                    turso
+                        .query_one(
+                            "DELETE FROM leger_kehadiran WHERE id_leger = ?;",
+                            vec![json!(entity_key)],
+                        )
+                        .await?;
                 }
             }
         }
@@ -21036,7 +21216,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE riwayat_identitas_karyawan;
-                     DELETE FROM schema_migration WHERE version IN (-2017, -2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version <= -2017;",
                 )
                 .expect("siapkan database lama");
 
@@ -21072,7 +21252,7 @@ mod tests {
             connection
                 .execute_batch(
                     "DROP TABLE inventory_unit;
-                     DELETE FROM schema_migration WHERE version IN (-2018, -2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version <= -2018;",
                 )
                 .expect("siapkan database lama");
 
@@ -21109,7 +21289,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE personil_wajah;
                      ALTER TABLE absensi_foto DROP COLUMN wajah_vonis;
-                     DELETE FROM schema_migration WHERE version IN (-2019, -2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version <= -2019;",
                 )
                 .expect("siapkan database lama");
 
@@ -21148,7 +21328,7 @@ mod tests {
                     "DROP TABLE keu_akun;
                      DROP TABLE keu_jurnal;
                      DROP TABLE keu_jurnal_baris;
-                     DELETE FROM schema_migration WHERE version IN (-2020, -2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version <= -2020;",
                 )
                 .expect("siapkan database lama");
 
@@ -21361,7 +21541,7 @@ mod tests {
                     "DROP TABLE keu_pinjaman;
                      DROP TABLE keu_pinjaman_mutasi;
                      DROP TABLE keu_pinjaman_tunda;
-                     DELETE FROM schema_migration WHERE version IN (-2021, -2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version <= -2021;",
                 )
                 .expect("siapkan database lama");
 
@@ -21398,7 +21578,7 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE keu_tagihan;
                      DROP TABLE keu_tagihan_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2022, -2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version <= -2022;",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21436,7 +21616,7 @@ mod tests {
                      DROP TABLE keu_pembayaran;
                      DROP TABLE keu_pembayaran_alokasi;
                      DROP TABLE keu_pembayaran_batal;
-                     DELETE FROM schema_migration WHERE version IN (-2023, -2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version <= -2023;",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21474,7 +21654,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_nilai_penilaian_del;
                      ALTER TABLE nilai_penilaian DROP COLUMN id_jenis;
-                     DELETE FROM schema_migration WHERE version IN (-2024, -2025, -2026, -2027, -2028, -2029, -2030, -2031, -2032, -2033, -2034, -2035, -2036, -2037, -2038, -2039, -2040, -2041, -2042, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version <= -2024;",
                 )
                 .expect("siapkan database lama");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21523,7 +21703,7 @@ mod tests {
                      INSERT INTO payroll_components (id, name, category, calc_type, default_value, applies_to) VALUES ('c1', 'Tunjangan TU', 'ALLOWANCE', 'FIXED', 100000, 'DIVISI:Tata Usaha');
                      INSERT INTO hari_libur_whitelist (id, scope_type, scope_value) VALUES ('w1', 'DIVISI', 'Tata Usaha');
                      DELETE FROM hr_bagian; DELETE FROM hr_bagian_nama; DELETE FROM hr_jabatan;
-                     DELETE FROM schema_migration WHERE version IN (68, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version = 68 OR version <= -2044;",
                 )
                 .expect("siapkan database v67");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -21753,7 +21933,7 @@ mod tests {
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_upd;
                      DROP TRIGGER IF EXISTS trg_jejak_payroll_components_del;
                      ALTER TABLE payroll_components DROP COLUMN dasar_bpjs;
-                     DELETE FROM schema_migration WHERE version IN (67, -2043, -2044, -2045, -2046, -2047, -2048, -2049, -2050, -2051, -2052, -2053, -2054, -2055, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version = 67 OR version <= -2043;",
                 )
                 .expect("siapkan database lama");
 
@@ -22415,7 +22595,7 @@ mod tests {
                     "DROP TABLE payroll_slip_email;
                      DROP TABLE app_payroll_slip_setting;
                      DELETE FROM app_permission WHERE permission_key = 'payroll.slip.send';
-                     DELETE FROM schema_migration WHERE version IN (80, -2056, -2057, -2058, -2059, -2060);",
+                     DELETE FROM schema_migration WHERE version = 80 OR version <= -2056;",
                 )
                 .expect("siapkan database v79");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -22463,7 +22643,7 @@ mod tests {
                     "DROP TABLE guru_portal_session;
                      DROP TABLE siswa_kredensial;
                      DROP TABLE siswa_portal_session;
-                     DELETE FROM schema_migration WHERE version IN (81, -2061);",
+                     DELETE FROM schema_migration WHERE version = 81 OR version <= -2061;",
                 )
                 .expect("siapkan database v80");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -22507,7 +22687,7 @@ mod tests {
                     "DROP TABLE ujian_gambar;
                      DROP TABLE ujian_paket;
                      DROP TABLE ujian_butir;
-                     DELETE FROM schema_migration WHERE version IN (82, -2062);",
+                     DELETE FROM schema_migration WHERE version = 82 OR version <= -2062;",
                 )
                 .expect("siapkan database v81");
             client.ensure_schema_current().await.expect("skema mutakhir");
@@ -22547,7 +22727,7 @@ mod tests {
                     "DROP TABLE ujian_jadwal;
                      DROP TABLE ujian_peserta;
                      DROP TABLE ujian_jawaban;
-                     DELETE FROM schema_migration WHERE version IN (83, -2063);",
+                     DELETE FROM schema_migration WHERE version = 83 OR version <= -2063;",
                 )
                 .expect("siapkan database v82");
             client.ensure_schema_current().await.expect("skema mutakhir");

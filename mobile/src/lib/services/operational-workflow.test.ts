@@ -1127,7 +1127,7 @@ describe("workflow operasional: perbaikan audit /operational", () => {
       args: [],
     });
     const dasar = {
-      tanggal_tugas: "2026-08-25",
+      tanggal_tugas: "2099-08-25",
       id_shift_backup: 2,
       kode_operator: "SPD001",
     };
@@ -1176,6 +1176,51 @@ describe("workflow operasional: perbaikan audit /operational", () => {
       "SPD001",
     );
     expect(batalLagi.sukses).toBe(false);
+  });
+
+  test("Decision B & F: editAbsensiHarian sets sumber Koreksi Admin and past backup leaves status NORMAL", async () => {
+    await db.execute({
+      sql: `INSERT INTO absensi_harian (
+              tanggal, id_karyawan, nama, kelas_divisi, jam_masuk,
+              status_kehadiran, status_absen, keterangan, sumber, update_terakhir,
+              id_shift, bulan, tahun, id_sesi, mode_tugas
+            ) VALUES (?, ?, ?, 'Produksi', '07:05:00', 'Hadir', 'Tepat Waktu', 'lama', 'Scanner', '2026-08-27 07:05:00',
+                      1, 'Agustus', 2026, 'NORMAL-20260827-DECISION-B', 'NORMAL');`,
+      args: ["2026-08-27", EMP_A.id, EMP_A.name],
+    });
+
+    await editAbsensiHarian(
+      "NORMAL-20260827-DECISION-B",
+      {
+        status_kehadiran: "Izin",
+        status_absen: "Tidak Hadir",
+        keterangan: "",
+      },
+      "SPD001",
+    );
+
+    const row = await db.execute({
+      sql: "SELECT sumber, COALESCE(keterangan, '') AS keterangan FROM absensi_harian WHERE id_sesi = ?;",
+      args: ["NORMAL-20260827-DECISION-B"],
+    });
+    expect(String(row.rows[0]?.sumber)).toBe("Koreksi Admin");
+    expect(String(row.rows[0]?.keterangan)).toBe("");
+
+    const pastBackup = await buatPenugasanBackup({
+      tanggal_tugas: "2020-01-15",
+      id_karyawan_asal: EMP_A.id,
+      id_karyawan_pengganti: EMP_B.id,
+      id_shift_backup: 2,
+      catatan: "Backup lampau",
+      kode_operator: "SPD001",
+    });
+    expect(pastBackup.sukses).toBe(true);
+
+    const status = await db.execute({
+      sql: "SELECT status_backup FROM master_data WHERE id_unik = ?;",
+      args: [EMP_B.id],
+    });
+    expect(String(status.rows[0]?.status_backup)).toBe("NORMAL");
   });
 });
 

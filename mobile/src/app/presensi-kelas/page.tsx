@@ -40,12 +40,8 @@ import {
 } from "@/lib/gateways/class-attendance";
 import { type JpTersusun, muatGantiSaya } from "@/lib/gateways/hr-pengajuan";
 import { getDaftarHariKhusus } from "@/lib/gateways/special-days";
-import { syncNow } from "@/lib/gateways/sync-status";
+import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
 import { getDaftarGuru } from "@/lib/gateways/teacher";
-import {
-  cariModeUjianTanggal,
-  type HariKhususItem,
-} from "@/lib/validations/hari-khusus";
 import {
   PERTANYAAN_SIMPAN,
   useConfirmDialog,
@@ -69,6 +65,10 @@ import {
   susunJamKe,
   usulkanSesiSekarang,
 } from "@/lib/validations/class-attendance";
+import {
+  cariModeUjianTanggal,
+  type HariKhususItem,
+} from "@/lib/validations/hari-khusus";
 
 type TabKey = "input" | "reconciliation" | "history";
 
@@ -266,6 +266,9 @@ export default function MobilePresensiKelasPage() {
   const [historyList, setHistoryList] = useState<ClassAttendanceSession[]>([]);
   const [historyOnlyMine, setHistoryOnlyMine] = useState(false);
   const historyDefaultRef = useRef(false);
+  const masterSeqRef = useRef(0);
+  const reconSeqRef = useRef(0);
+  const historySeqRef = useRef(0);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
   useEffect(() => {
@@ -289,6 +292,7 @@ export default function MobilePresensiKelasPage() {
 
   // Load master dropdown options
   const loadMasterData = useCallback(async () => {
+    const seq = ++masterSeqRef.current;
     try {
       const [taData, rombelData, mapelData, guruData, jp, belData, hkData] =
         await Promise.all([
@@ -300,6 +304,7 @@ export default function MobilePresensiKelasPage() {
           getLessonPeriods(),
           getDaftarHariKhusus().catch(() => [] as HariKhususItem[]),
         ]);
+      if (seq !== masterSeqRef.current) return;
       setJpSettings(jp);
       setLessonPeriods(belData);
       setDaftarHariKhusus(hkData);
@@ -417,9 +422,9 @@ export default function MobilePresensiKelasPage() {
   }, [unitTerpilih]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !canAccessArea(user, "presensi_kelas")) return;
     void loadMasterData();
-  }, [isAuthenticated, loadMasterData]);
+  }, [isAuthenticated, user, loadMasterData]);
 
   const modeUjianAktif = useMemo(
     () => cariModeUjianTanggal(selectedDate, daftarHariKhusus, []),
@@ -616,6 +621,7 @@ export default function MobilePresensiKelasPage() {
 
   // Load reconciliation anomalies
   const handleLoadReconciliation = useCallback(async () => {
+    const seq = ++reconSeqRef.current;
     setLoadingRecon(true);
     setFeedback(null);
     try {
@@ -623,9 +629,11 @@ export default function MobilePresensiKelasPage() {
         tanggal: reconDate || undefined,
         id_rombel: reconRombel || undefined,
       });
+      if (seq !== reconSeqRef.current) return false;
       setAnomalies(res.anomalies);
       return true;
     } catch (err: unknown) {
+      if (seq !== reconSeqRef.current) return false;
       setFeedback({
         tone: "error",
         message:
@@ -633,12 +641,13 @@ export default function MobilePresensiKelasPage() {
       });
       return false;
     } finally {
-      setLoadingRecon(false);
+      if (seq === reconSeqRef.current) setLoadingRecon(false);
     }
   }, [reconDate, reconRombel]);
 
   // Load session history
   const handleLoadHistory = useCallback(async () => {
+    const seq = ++historySeqRef.current;
     setLoadingHistory(true);
     setFeedback(null);
     try {
@@ -646,22 +655,47 @@ export default function MobilePresensiKelasPage() {
         id_guru: historyOnlyMine && idGuruAkun ? idGuruAkun : undefined,
         limit: 50,
       });
+      if (seq !== historySeqRef.current) return;
       setHistoryList(sessions);
     } catch (err: unknown) {
+      if (seq !== historySeqRef.current) return;
       setFeedback({
         tone: "error",
         message:
           err instanceof Error ? err.message : "Gagal memuat riwayat presensi.",
       });
     } finally {
-      setLoadingHistory(false);
+      if (seq === historySeqRef.current) setLoadingHistory(false);
     }
   }, [historyOnlyMine, idGuruAkun]);
 
   useEffect(() => {
+    if (!isAuthenticated || !canAccessArea(user, "presensi_kelas")) return;
     if (activeTab === "reconciliation") void handleLoadReconciliation();
     else if (activeTab === "history") void handleLoadHistory();
-  }, [activeTab, handleLoadReconciliation, handleLoadHistory]);
+  }, [
+    isAuthenticated,
+    user,
+    activeTab,
+    handleLoadReconciliation,
+    handleLoadHistory,
+  ]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !canAccessArea(user, "presensi_kelas")) return;
+    return subscribeSyncCompleted(() => {
+      void loadMasterData();
+      if (activeTab === "reconciliation") void handleLoadReconciliation();
+      else if (activeTab === "history") void handleLoadHistory();
+    });
+  }, [
+    isAuthenticated,
+    user,
+    activeTab,
+    loadMasterData,
+    handleLoadReconciliation,
+    handleLoadHistory,
+  ]);
 
   const metrics = useMemo(() => {
     let hadir = 0;
@@ -700,6 +734,14 @@ export default function MobilePresensiKelasPage() {
     );
   };
 
+  const updateStudentCatatan = (idSiswa: string, catatan: string) => {
+    setRosterItems((prev) =>
+      prev.map((item) =>
+        item.id_siswa === idSiswa ? { ...item, catatan } : item,
+      ),
+    );
+  };
+
   const handleSaveAttendance = async () => {
     if (
       !selectedTa ||
@@ -735,7 +777,7 @@ export default function MobilePresensiKelasPage() {
     // menyimpan siswa ke rombel yang tidak dipilih atau melewatkan rombel baru.
     const rombelRoster = new Set(rombelSiswa.values());
     if (
-      modeGabungan &&
+      !editingSession &&
       (rombelRoster.size !== rombelDipilih.length ||
         rombelDipilih.some((id) => !rombelRoster.has(id)))
     ) {
@@ -992,6 +1034,13 @@ export default function MobilePresensiKelasPage() {
     }
   }, [authLoading, isAuthenticated, isHydrated, user, router]);
 
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
   if (!isAuthenticated || !canAccessArea(user, "presensi_kelas")) {
     return null;
   }
@@ -1090,7 +1139,9 @@ export default function MobilePresensiKelasPage() {
                 message="Akun ini belum tertaut ke data guru. Mintalah admin menautkannya di halaman Operator, atau memberi izin Catat Presensi Mapel untuk Semua Guru."
               />
             ) : null}
-            {usulan && !editingSession ? (
+            {usulan &&
+            !editingSession &&
+            selectedDate === formatTanggalOperasional(new Date()) ? (
               <div className="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-3.5">
                 <p className="text-xs leading-5 text-sky-100">
                   <span className="font-bold">Sesi sekarang:</span> Jam{" "}
@@ -1515,6 +1566,9 @@ export default function MobilePresensiKelasPage() {
                     <span className="text-rose-400 font-bold">
                       A:{metrics.alfa}
                     </span>
+                    <span className="text-purple-400 font-bold">
+                      D:{metrics.dispensasi}
+                    </span>
                   </div>
                   {editingCanManage ? (
                     <button
@@ -1605,6 +1659,17 @@ export default function MobilePresensiKelasPage() {
                           );
                         })}
                       </div>
+                      <input
+                        type="text"
+                        aria-label={`Catatan untuk ${item.nama_lengkap}`}
+                        value={item.catatan ?? ""}
+                        disabled={!editingCanManage}
+                        onChange={(e) =>
+                          updateStudentCatatan(item.id_siswa, e.target.value)
+                        }
+                        placeholder="Catatan siswa (opsional)..."
+                        className="w-full rounded-xl border border-white/10 bg-slate-950 px-2.5 py-1.5 text-[11px] text-white placeholder-slate-500 outline-none disabled:opacity-60"
+                      />
                     </div>
                   ))}
                 </div>

@@ -58,7 +58,8 @@ export async function saveLessonPeriod(draft: {
 }) {
   await ensureDbInitialized();
 
-  const jenis: JenisJamPelajaran = draft.jenis ?? "KBM";
+  const rawJenis = String(draft.jenis ?? "").trim();
+  const jenis: JenisJamPelajaran = (rawJenis || "KBM") as JenisJamPelajaran;
   if (!JENIS_JAM_PELAJARAN.includes(jenis)) {
     throw new ApiRequestError("Jenis jam pelajaran tidak dikenal.", 400);
   }
@@ -101,88 +102,91 @@ export async function saveLessonPeriod(draft: {
   if (suara === null) {
     throw new ApiRequestError("Suara bel tidak dikenal.", 400);
   }
-  if (idUnit) {
-    const unit = await db.execute({
-      sql: "SELECT 1 FROM akademik_unit WHERE id_unit = ? LIMIT 1;",
-      args: [idUnit],
-    });
-    if (unit.rows.length === 0) {
-      throw new ApiRequestError(
-        "Unit tidak ditemukan. Muat ulang daftar unit.",
-        400,
-      );
+  const tx = await db.transaction("write");
+  try {
+    if (idUnit) {
+      const unit = await tx.execute({
+        sql: "SELECT 1 FROM akademik_unit WHERE id_unit = ? LIMIT 1;",
+        args: [idUnit],
+      });
+      if (unit.rows.length === 0) {
+        throw new ApiRequestError(
+          "Unit tidak ditemukan. Muat ulang daftar unit.",
+          400,
+        );
+      }
     }
-  }
 
-  const batas = (await readJpSettings(idUnit)).maxPerHari;
-  const nomor = aturNomorJamBel(jenis, draft.jam_ke, batas);
-  if (!nomor.ok) throw new ApiRequestError(nomor.pesan, 400);
-  const jamKe = nomor.jamKe;
+    const batas = (await readJpSettings(idUnit, tx)).maxPerHari;
+    const nomor = aturNomorJamBel(jenis, draft.jam_ke, batas);
+    if (!nomor.ok) throw new ApiRequestError(nomor.pesan, 400);
+    const jamKe = nomor.jamKe;
 
-  const id =
-    draft.id_jam_pelajaran?.trim() ||
-    `jp_${crypto.randomUUID().replace(/-/g, "")}`;
+    const id =
+      draft.id_jam_pelajaran?.trim() ||
+      `jp_${crypto.randomUUID().replace(/-/g, "")}`;
 
-  // Keunikan jam pelajaran ditegakkan di APLIKASI, bukan skema: tabelnya
-  // sengaja tanpa UNIQUE supaya push dari perangkat offline tidak macet. Hanya
-  // antar baris KBM, karena baris lain tidak bernomor (`aturNomorJamBel`), dan
-  // hanya dalam cakupan unit + hari yang sama.
-  if (isAktif === 1 && jenis === "KBM") {
-    const bentrok = await db.execute({
-      sql: `SELECT 1 FROM akademik_jam_pelajaran
-            WHERE jam_ke = ? AND id_jam_pelajaran <> ? AND is_aktif = 1
-              AND jenis = 'KBM'
-              AND COALESCE(id_unit, '') = COALESCE(?, '')
-              AND COALESCE(hari, 0) = COALESCE(?, 0)
-            LIMIT 1;`,
-      args: [jamKe, id, idUnit, hari],
-    });
-    if (bentrok.rows.length > 0) {
-      throw new ApiRequestError(
-        `Jam pelajaran ke-${jamKe} sudah terdaftar pada jadwal bel.`,
-        409,
-      );
+    if (isAktif === 1 && jenis === "KBM") {
+      const bentrok = await tx.execute({
+        sql: `SELECT 1 FROM akademik_jam_pelajaran
+              WHERE jam_ke = ? AND id_jam_pelajaran <> ? AND is_aktif = 1
+                AND jenis = 'KBM'
+                AND COALESCE(id_unit, '') = COALESCE(?, '')
+                AND COALESCE(hari, 0) = COALESCE(?, 0)
+              LIMIT 1;`,
+        args: [jamKe, id, idUnit, hari],
+      });
+      if (bentrok.rows.length > 0) {
+        throw new ApiRequestError(
+          `Jam pelajaran ke-${jamKe} sudah terdaftar pada jadwal bel.`,
+          409,
+        );
+      }
     }
+
+    await tx.execute({
+      sql: `
+        INSERT INTO akademik_jam_pelajaran (
+          id_jam_pelajaran, jam_ke, jam_mulai, jam_selesai, jenis,
+          keterangan, is_aktif, created_at, updated_at,
+          id_unit, hari, bunyi, suara
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?, ?, ?, ?)
+        ON CONFLICT(id_jam_pelajaran) DO UPDATE SET
+          jam_ke = excluded.jam_ke,
+          jam_mulai = excluded.jam_mulai,
+          jam_selesai = excluded.jam_selesai,
+          jenis = excluded.jenis,
+          keterangan = excluded.keterangan,
+          is_aktif = excluded.is_aktif,
+          updated_at = datetime('now'),
+          id_unit = excluded.id_unit,
+          hari = excluded.hari,
+          bunyi = excluded.bunyi,
+          suara = excluded.suara;
+      `,
+      args: [
+        id,
+        jamKe,
+        jamMulai,
+        jamSelesai,
+        jenis,
+        draft.keterangan?.trim() || null,
+        isAktif,
+        idUnit,
+        hari,
+        bunyi,
+        suara,
+      ],
+    });
+
+    await tx.commit();
+    return { sukses: true, id_jam_pelajaran: id };
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  } finally {
+    tx.close();
   }
-
-  // Stempel waktu dihitung SQLite, bukan `new Date()`: satu baris bisa dibuat
-  // Rust dan dibaca TypeScript.
-  await db.execute({
-    sql: `
-      INSERT INTO akademik_jam_pelajaran (
-        id_jam_pelajaran, jam_ke, jam_mulai, jam_selesai, jenis,
-        keterangan, is_aktif, created_at, updated_at,
-        id_unit, hari, bunyi, suara
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?, ?, ?, ?)
-      ON CONFLICT(id_jam_pelajaran) DO UPDATE SET
-        jam_ke = excluded.jam_ke,
-        jam_mulai = excluded.jam_mulai,
-        jam_selesai = excluded.jam_selesai,
-        jenis = excluded.jenis,
-        keterangan = excluded.keterangan,
-        is_aktif = excluded.is_aktif,
-        updated_at = datetime('now'),
-        id_unit = excluded.id_unit,
-        hari = excluded.hari,
-        bunyi = excluded.bunyi,
-        suara = excluded.suara;
-    `,
-    args: [
-      id,
-      jamKe,
-      jamMulai,
-      jamSelesai,
-      jenis,
-      draft.keterangan?.trim() || null,
-      isAktif,
-      idUnit,
-      hari,
-      bunyi,
-      suara,
-    ],
-  });
-
-  return { sukses: true, id_jam_pelajaran: id };
 }
 
 export async function deleteLessonPeriod(id: string) {

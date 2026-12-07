@@ -3977,8 +3977,8 @@ mod tests {
              INSERT INTO akademik_mapel (id_mapel, kode_mapel, nama_mapel, kelompok, beban_jam, kkm, is_aktif)
              VALUES ('m1', 'MTK', 'Matematika', 'Wajib', 4, 75, 1),
                     ('m2', 'IPA', 'IPA', 'Wajib', 4, 75, 1);
-             INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp, status_aktif, tanggal_daftar)
-             VALUES ('g1', 'G1', 'Andi', 'Pendidik', 'Guru', '', 'L', 'Aktif', '2026-01-01');
+             INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp, id_shift, status_aktif, tanggal_daftar)
+             VALUES ('g1', 'G1', 'Andi', 'Pendidik', 'Guru', '', 'L', 1, 'Aktif', '2026-01-01');
              INSERT INTO guru_data (id_guru, nip, nuptk, gelar, spesialisasi_mapel, status_kepegawaian, created_at, updated_at)
              VALUES ('g1', '123', NULL, 'S.Pd.', 'Manual Awal', 'GTY', 'x', 'x');",
         )
@@ -4027,8 +4027,8 @@ mod tests {
 
         // Personil tanpa baris guru_data tetap terbaca oleh list_academic_assignments (LEFT JOIN).
         conn.execute(
-            "INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp, status_aktif, tanggal_daftar)
-             VALUES ('g2', 'G2', 'Tanpa GuruData', 'Pendidik', 'Guru', '', 'P', 'Aktif', '2026-01-01');",
+            "INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, jabatan_status, no_hp, lp, id_shift, status_aktif, tanggal_daftar)
+             VALUES ('g2', 'G2', 'Tanpa GuruData', 'Pendidik', 'Guru', '', 'P', 1, 'Aktif', '2026-01-01');",
             [],
         )
         .expect("seed g2");

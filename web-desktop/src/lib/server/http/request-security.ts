@@ -57,8 +57,5 @@ export function getClientAddress(request: Request) {
     .split(",")
     .map((alamat) => alamat.trim())
     .filter(Boolean);
-  return (
-    rantai[rantai.length - hops] ??
-    (request.headers.get("x-real-ip")?.trim() || "unknown")
-  );
+  return rantai[rantai.length - hops] || "unknown";
 }

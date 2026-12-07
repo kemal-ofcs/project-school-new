@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireWebPermission } from "@/lib/server/auth/authorize";
 import { ensureServerDatabaseInitialized } from "@/lib/server/db";
 import {
+  ApiRequestError,
   noStoreJson,
   readJsonBody,
   toApiErrorResponse,
@@ -13,8 +14,8 @@ export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
-    await requireWebPermission(request, "alfa.trigger");
     assertSameOriginMutation(request);
+    await requireWebPermission(request, "alfa.trigger");
     await ensureServerDatabaseInitialized();
 
     const body = await readJsonBody<{ simulatedTime?: unknown }>(request);
@@ -34,13 +35,16 @@ export async function POST(request: NextRequest) {
     const raw = body.simulatedTime;
     const diminta = typeof raw === "string" && raw.trim() ? raw.trim() : null;
     if (diminta && process.env.NODE_ENV === "production") {
-      throw new Error("Waktu simulasi hanya tersedia pada build pengembangan.");
+      throw new ApiRequestError(
+        "Waktu simulasi hanya tersedia pada build pengembangan.",
+        403,
+      );
     }
     let simulatedDate: Date | undefined;
     if (diminta) {
       const parsed = new Date(diminta);
       if (Number.isNaN(parsed.getTime())) {
-        throw new Error("Format waktu simulasi tidak valid.");
+        throw new ApiRequestError("Format waktu simulasi tidak valid.", 400);
       }
       simulatedDate = parsed;
     }

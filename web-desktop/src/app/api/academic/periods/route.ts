@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 import {
   requireAnyWebPermission,
   requireWebPermission,
@@ -20,6 +21,30 @@ import type { JenisJamPelajaran } from "@/lib/validations/class-attendance";
 
 export const runtime = "nodejs";
 
+const draftSchema = z
+  .object({
+    id_jam_pelajaran: z.string().max(200).nullish(),
+    jam_ke: z.number().int(),
+    jam_mulai: z.string().max(20),
+    jam_selesai: z.string().max(20).optional().default(""),
+    jenis: z.string().max(40).optional(),
+    keterangan: z.string().max(1000).nullish(),
+    is_aktif: z.number().int().min(0).max(1).optional(),
+    id_unit: z.string().max(200).nullish(),
+    hari: z.number().int().min(1).max(7).nullish(),
+    bunyi: z.number().int().min(0).max(1).optional(),
+    suara: z.string().max(200).nullish(),
+  })
+  .strict();
+
+const bodySchema = z
+  .object({
+    action: z.enum(["query", "save", "delete"]).optional(),
+    draft: draftSchema.optional(),
+    id: z.string().max(200).optional(),
+  })
+  .strict();
+
 /**
  * Jadwal bel sekolah.
  *
@@ -30,25 +55,19 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     assertSameOriginMutation(request);
+    await requireAnyWebPermission(request, [
+      "home.view",
+      "class_attendance.view",
+      "teaching_journal.view",
+      "settings.manage",
+    ]);
     await ensureServerDatabaseInitialized();
 
-    const body = await readJsonBody<{
-      action?: string;
-      draft?: {
-        id_jam_pelajaran?: string;
-        jam_ke: number;
-        jam_mulai: string;
-        jam_selesai: string;
-        jenis?: JenisJamPelajaran;
-        keterangan?: string | null;
-        is_aktif?: number;
-        id_unit?: string | null;
-        hari?: number | null;
-        bunyi?: number;
-        suara?: string | null;
-      };
-      id?: string;
-    }>(request);
+    const parsed = bodySchema.safeParse(await readJsonBody(request));
+    if (!parsed.success) {
+      throw new ApiRequestError("Permintaan jadwal bel tidak valid.", 400);
+    }
+    const body = parsed.data;
 
     if (body.action === "delete") {
       await requireWebPermission(request, "settings.manage");
@@ -63,14 +82,15 @@ export async function POST(request: NextRequest) {
       if (!body.draft) {
         throw new ApiRequestError("Draft jam pelajaran tidak valid.", 400);
       }
-      return noStoreJson(await saveLessonPeriod(body.draft));
+      return noStoreJson(
+        await saveLessonPeriod({
+          ...body.draft,
+          id_jam_pelajaran: body.draft.id_jam_pelajaran ?? undefined,
+          jenis: body.draft.jenis as JenisJamPelajaran | undefined,
+        }),
+      );
     }
 
-    await requireAnyWebPermission(request, [
-      "home.view",
-      "class_attendance.view",
-      "teaching_journal.view",
-    ]);
     return noStoreJson({ data: await getLessonPeriods() });
   } catch (error) {
     return toApiErrorResponse(error);

@@ -44,10 +44,6 @@ import { getDaftarHariKhusus } from "@/lib/gateways/special-days";
 import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
 import { getDaftarGuru } from "@/lib/gateways/teacher";
 import {
-  cariModeUjianTanggal,
-  type HariKhususItem,
-} from "@/lib/validations/hari-khusus";
-import {
   PERTANYAAN_SIMPAN,
   useConfirmDialog,
 } from "@/lib/hooks/useConfirmDialog";
@@ -68,6 +64,10 @@ import {
   susunJamKe,
   usulkanSesiSekarang,
 } from "@/lib/validations/class-attendance";
+import {
+  cariModeUjianTanggal,
+  type HariKhususItem,
+} from "@/lib/validations/hari-khusus";
 
 type TabKey = "input" | "reconciliation" | "history";
 
@@ -264,6 +264,8 @@ export default function PresensiKelasPage() {
   const [historyFilterRombel, setHistoryFilterRombel] = useState<string>("");
   const [historyFilterGuru, setHistoryFilterGuru] = useState<string>("");
   const historyGuruDefaultRef = useRef(false);
+  const masterSeqRef = useRef(0);
+  const rosterSeqRef = useRef(0);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
   useEffect(() => {
@@ -292,6 +294,7 @@ export default function PresensiKelasPage() {
 
   // Load master dropdown options
   const loadMasterData = useCallback(async () => {
+    const seq = ++masterSeqRef.current;
     try {
       const [taData, rombelData, mapelData, guruData, jp, belData, hkData] =
         await Promise.all([
@@ -303,6 +306,7 @@ export default function PresensiKelasPage() {
           getLessonPeriods(),
           getDaftarHariKhusus().catch(() => [] as HariKhususItem[]),
         ]);
+      if (seq !== masterSeqRef.current) return;
       setJpSettings(jp);
       setLessonPeriods(belData);
       setDaftarHariKhusus(hkData);
@@ -430,9 +434,9 @@ export default function PresensiKelasPage() {
   }, [unitTerpilih]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !canAccessArea(user, "presensi_kelas")) return;
     void loadMasterData();
-  }, [isAuthenticated, loadMasterData]);
+  }, [isAuthenticated, user, loadMasterData]);
 
   const modeUjianAktif = useMemo(
     () => cariModeUjianTanggal(selectedDate, daftarHariKhusus, []),
@@ -567,6 +571,7 @@ export default function PresensiKelasPage() {
 
     setLoading(true);
     setFeedback(null);
+    const seq = ++rosterSeqRef.current;
     try {
       const daftarRombel = editingSessionId ? [selectedRombel] : rombelDipilih;
       const [rosterPerRombel, jadwal] = await Promise.all([
@@ -583,6 +588,7 @@ export default function PresensiKelasPage() {
           tanggal: selectedDate,
         }).catch(() => [] as TeachingScheduleRow[]),
       ]);
+      if (seq !== rosterSeqRef.current) return;
       const roster = rosterPerRombel.flat();
       const peta = new Map<string, string>();
       rosterPerRombel.forEach((daftar, i) => {
@@ -781,7 +787,7 @@ export default function PresensiKelasPage() {
     // menyimpan siswa ke rombel yang tidak dipilih atau melewatkan rombel baru.
     const rombelRoster = new Set(rombelSiswa.values());
     if (
-      modeGabungan &&
+      !editingSessionId &&
       (rombelRoster.size !== rombelDipilih.length ||
         rombelDipilih.some((id) => !rombelRoster.has(id)))
     ) {
@@ -962,6 +968,13 @@ export default function PresensiKelasPage() {
 
   if (!isAuthenticated && !authLoading) redirect("/login");
   if (user && !canAccessArea(user, "presensi_kelas")) redirect("/forbidden");
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
 
   return (
     <AppShell>
@@ -1055,7 +1068,9 @@ export default function PresensiKelasPage() {
                 untuk Semua Guru agar Anda dapat menyimpan presensi.
               </FeedbackBanner>
             ) : null}
-            {usulan && !editingSessionId ? (
+            {usulan &&
+            !editingSessionId &&
+            selectedDate === formatTanggalOperasional(new Date()) ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4">
                 {/* `text-sky-200` dibalik tema terang di globals.css; sky-100 tidak. */}
                 <p className="text-xs leading-5 text-sky-200">
@@ -1144,8 +1159,9 @@ export default function PresensiKelasPage() {
                   <PilihCari
                     id="input-ta"
                     value={selectedTa}
+                    disabled={Boolean(editingSessionId)}
                     onChange={(e) => setSelectedTa(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500"
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500 disabled:opacity-60"
                   >
                     {tahunAjaranList.map((ta) => (
                       <option
@@ -1170,8 +1186,9 @@ export default function PresensiKelasPage() {
                   <PilihCari
                     id="input-rombel"
                     value={selectedRombel}
+                    disabled={Boolean(editingSessionId)}
                     onChange={(e) => setSelectedRombel(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500"
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500 disabled:opacity-60"
                   >
                     {rombelOpsi.map((r) => (
                       <option
@@ -1367,8 +1384,9 @@ export default function PresensiKelasPage() {
                     id="input-kbm-date"
                     type="date"
                     value={selectedDate}
+                    disabled={Boolean(editingSessionId)}
                     onChange={(e) => setSelectedDate(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500"
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-sky-500 disabled:opacity-60"
                   />
                 </div>
 

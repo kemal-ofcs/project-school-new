@@ -342,7 +342,7 @@ pub fn klasifikasi_hari(gerbang: bool, alfa_mapel: bool, status: &str) -> &'stat
         return if alfa_mapel { "Bolos" } else { "Hadir" };
     }
     match status {
-        "Dispensasi" => "Dispensasi",
+        "Dispen" | "Dispensasi" => "Dispensasi",
         "Izin" => "Izin",
         "Sakit" => "Sakit",
         _ => "Alfa",

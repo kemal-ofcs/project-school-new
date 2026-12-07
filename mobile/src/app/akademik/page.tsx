@@ -35,10 +35,6 @@ import {
   resolveTingkatOptions,
   unitDariTingkat,
 } from "@/lib/constants/academic-levels";
-import {
-  buildRombelSatuanName,
-  parseRombelToSatuanState,
-} from "@/lib/validations/rombel";
 import { useAuth } from "@/lib/context/AuthContext";
 import {
   aktifkanTahunAjaran,
@@ -67,6 +63,10 @@ import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { getDaftarGuru } from "@/lib/gateways/teacher";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { useHydrated } from "@/lib/hooks/useHydrated";
+import {
+  buildRombelSatuanName,
+  parseRombelToSatuanState,
+} from "@/lib/validations/rombel";
 
 type Rows = Record<string, unknown>[];
 

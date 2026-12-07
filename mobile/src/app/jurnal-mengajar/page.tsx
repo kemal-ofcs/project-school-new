@@ -78,20 +78,19 @@ export default function MobileJurnalMengajarPage() {
   const [tindakLanjut, setTindakLanjut] = useState("");
   const [parafNama, setParafNama] = useState("");
   const isSubmittingRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const canAccessJournal = canAccessArea(user, "jurnal_mengajar");
 
   // Client guard untuk Mobile static export
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
       router.replace("/login");
+      return;
     }
-    if (
-      isHydrated &&
-      isAuthenticated &&
-      !canAccessArea(user, "jurnal_mengajar")
-    ) {
+    if (!authLoading && isHydrated && isAuthenticated && !canAccessJournal) {
       router.replace("/dashboard");
     }
-  }, [authLoading, isAuthenticated, isHydrated, user, router]);
+  }, [authLoading, isAuthenticated, isHydrated, canAccessJournal, router]);
 
   useEffect(() => {
     if (guruDefaultDiaturRef.current || !user) return;
@@ -118,54 +117,59 @@ export default function MobileJurnalMengajarPage() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (!authLoading && isAuthenticated && canAccessJournal) {
       void loadMasterData();
     }
-  }, [isAuthenticated, loadMasterData]);
+  }, [authLoading, isAuthenticated, canAccessJournal, loadMasterData]);
 
   // Load Sessions & Journals
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (): Promise<boolean> => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const [sessionData, journalData] = await Promise.all([
         getDaftarSesiPresensi({
-          id_rombel: selectedRombel || undefined,
           id_mapel: selectedMapel || undefined,
           id_guru: selectedGuru || undefined,
           start_date: startDate || undefined,
           end_date: endDate || undefined,
         }),
         listTeachingJournals({
-          id_rombel: selectedRombel || undefined,
           id_mapel: selectedMapel || undefined,
           id_guru: selectedGuru || undefined,
           tanggal_mulai: startDate || undefined,
           tanggal_selesai: endDate || undefined,
         }),
       ]);
+      if (seq !== loadSeqRef.current) return false;
       setSessions(sessionData || []);
       setJournals(journalData || []);
+      return true;
     } catch (err: unknown) {
+      if (seq !== loadSeqRef.current) return false;
       const msg =
         err instanceof Error ? err.message : "Gagal memuat data jurnal.";
       setFeedback({ type: "error", message: msg });
+      return false;
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [selectedRombel, selectedMapel, selectedGuru, startDate, endDate]);
+  }, [selectedMapel, selectedGuru, startDate, endDate]);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (!authLoading && isAuthenticated && canAccessJournal) {
       void loadData();
     }
-  }, [isAuthenticated, loadData]);
+  }, [authLoading, isAuthenticated, canAccessJournal, loadData]);
 
   // Background sync listener
   useEffect(() => {
     return subscribeSyncCompleted(() => {
-      void loadData();
+      if (!authLoading && isAuthenticated && canAccessJournal) {
+        void loadData();
+      }
     });
-  }, [loadData]);
+  }, [authLoading, isAuthenticated, canAccessJournal, loadData]);
 
   const handleRefresh = async () => {
     triggerHaptic("light");
@@ -174,11 +178,13 @@ export default function MobileJurnalMengajarPage() {
     } catch {
       // Abaikan galat sinkronisasi sementara
     }
-    await loadData();
-    setFeedback({
-      type: "success",
-      message: "Data jurnal berhasil dimuat ulang.",
-    });
+    const ok = await loadData();
+    if (ok) {
+      setFeedback({
+        type: "success",
+        message: "Data jurnal berhasil dimuat ulang.",
+      });
+    }
   };
 
   const journalMap = useMemo(() => {
@@ -191,10 +197,15 @@ export default function MobileJurnalMengajarPage() {
 
   const [saving, setSaving] = useState(false);
 
-  const groupedSessions = useMemo<GrupSesiMengajar<ClassAttendanceSession>[]>(
-    () => kelompokkanSesiMengajar(sessions),
-    [sessions],
-  );
+  const groupedSessions = useMemo<
+    GrupSesiMengajar<ClassAttendanceSession>[]
+  >(() => {
+    const all = kelompokkanSesiMengajar(sessions);
+    if (!selectedRombel) return all;
+    return all.filter((grup) =>
+      grup.sesi.some((s) => s.id_rombel === selectedRombel),
+    );
+  }, [sessions, selectedRombel]);
 
   const rombelGabunganModal = useMemo(() => {
     if (!targetSession) return [];
@@ -306,8 +317,12 @@ export default function MobileJurnalMengajarPage() {
     }
   };
 
-  if (!isAuthenticated || !canAccessArea(user, "jurnal_mengajar")) {
-    return null;
+  if (authLoading || !isAuthenticated || !canAccessJournal) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="size-8 rounded-full border-4 border-sky-500 border-t-transparent animate-spin" />
+      </div>
+    );
   }
 
   return (
@@ -800,6 +815,7 @@ export default function MobileJurnalMengajarPage() {
             isOpen={true}
             onClose={() => setActiveModal(null)}
             title="Konfirmasi Hapus Jurnal"
+            hideFooter
           >
             <div className="space-y-4">
               <p className="text-xs text-slate-300">

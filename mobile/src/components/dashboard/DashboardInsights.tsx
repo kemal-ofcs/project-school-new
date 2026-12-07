@@ -94,6 +94,7 @@ export function DashboardInsights() {
       new Date().toLocaleDateString("id-ID", {
         month: "long",
         year: "numeric",
+        timeZone: "Asia/Jakarta",
       }),
     [],
   );

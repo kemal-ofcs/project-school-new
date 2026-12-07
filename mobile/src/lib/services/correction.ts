@@ -36,6 +36,22 @@ export interface KoreksiInput {
   kode_operator: string;
   id_shift?: number;
   mode_tugas?: string;
+  actorIsSuperadmin?: boolean;
+  actorIdKaryawan?: string | null;
+}
+
+export interface AktorOperasional {
+  isSuperadmin?: boolean;
+  idKaryawan?: string | null;
+}
+
+const PESAN_TOLAK_SOD =
+  "Anda tidak diizinkan mengubah, mengoreksi, atau mengimpor data absensi milik akun Anda sendiri.";
+
+function addCalendarDays(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 1970, (m || 1) - 1, (d || 1) + deltaDays));
+  return dt.toISOString().slice(0, 10);
 }
 
 // Log koreksi mode pengganti merujuk ID backup, bukan ID koreksi, sehingga
@@ -106,6 +122,14 @@ export async function prosesKoreksiAdmin(input: KoreksiInput) {
   const idUnik = String(emp.id_unik);
   const nama = String(emp.nama);
   const divisi = String(emp.divisi);
+  const ownId = input.actorIdKaryawan?.trim() ?? "";
+  if (input.actorIsSuperadmin === false && ownId && ownId === idUnik) {
+    return {
+      sukses: false,
+      forbidden: true,
+      pesan: PESAN_TOLAK_SOD,
+    };
+  }
   const idShift = Number(emp.id_shift || 1);
   const daftarHk = await bacaDaftarHariKhususDb(db);
   const adalahSiswa = await cekPersonilSiswaDb(db, idUnik);
@@ -257,11 +281,7 @@ export async function prosesKoreksiAdmin(input: KoreksiInput) {
       }
       targetDate = String(existRecord.tanggal || date);
     } else if (isCheckout) {
-      const prevDate = (() => {
-        const d = new Date(date);
-        d.setDate(d.getDate() - 1);
-        return d.toISOString().slice(0, 10);
-      })();
+      const prevDate = addCalendarDays(date, -1);
       const unclosedPrevRes = await db.execute({
         sql: `SELECT * FROM absensi_harian 
               WHERE id_karyawan = ? AND tanggal = ? 
@@ -356,7 +376,16 @@ export async function prosesKoreksiAdmin(input: KoreksiInput) {
           shiftData = matchingShift as Record<string, unknown>;
           effectiveShiftId = Number(matchingShift.id_shift);
           if (modeTugas === "NORMAL") {
-            idSesi = `NORMAL-${targetDate.replace(/-/g, "")}-${idUnik}-${effectiveShiftId}`;
+            const newIdSesi = `NORMAL-${targetDate.replace(/-/g, "")}-${idUnik}-${effectiveShiftId}`;
+            if (newIdSesi !== idSesi) {
+              idSesi = newIdSesi;
+              const reExistRes = await db.execute({
+                sql: "SELECT * FROM absensi_harian WHERE id_sesi = ? LIMIT 1;",
+                args: [idSesi],
+              });
+              existRecord =
+                (reExistRes.rows[0] as Record<string, unknown>) || null;
+            }
           }
         }
       }
@@ -521,11 +550,7 @@ async function _prosesKoreksiMutasi(
   const shiftOutMin = parseTimeToMinutes(aturanShift.jamPulang) ?? 900;
   const isOvernightShift = shiftOutMin < shiftInMin;
 
-  const nextDate = (() => {
-    const d = new Date(targetDate);
-    d.setDate(d.getDate() + 1);
-    return d.toISOString().slice(0, 10);
-  })();
+  const nextDate = addCalendarDays(targetDate, 1);
 
   const monthNames = [
     "Januari",
@@ -541,9 +566,10 @@ async function _prosesKoreksiMutasi(
     "November",
     "Desember",
   ];
-  const dateObj = new Date(date);
-  const bulanStr = monthNames[dateObj.getMonth()] || "Januari";
-  const tahunNum = dateObj.getFullYear();
+  const [tahunStr, bulanPartStr] = date.split("-");
+  const bulanIdx = Math.max(0, Number.parseInt(bulanPartStr || "1", 10) - 1);
+  const bulanStr = monthNames[bulanIdx] || "Januari";
+  const tahunNum = Number.parseInt(tahunStr || "1970", 10) || 1970;
 
   // 3. Simpan ke tabel koreksi_admin
   await transaction.execute({
@@ -816,7 +842,7 @@ export async function getDaftarKoreksi(filter?: {
     params.push(filter.id_karyawan);
   }
 
-  query += " ORDER BY id_koreksi DESC;";
+  query += " ORDER BY id_koreksi DESC LIMIT 500;";
 
   const res = await db.execute({ sql: query, args: params });
   return res.rows as unknown as Record<string, unknown>[];
@@ -825,6 +851,7 @@ export async function getDaftarKoreksi(filter?: {
 export async function hapusKoreksiAdmin(
   idReferensi: string,
   kodeOperator = "SYSTEM",
+  aktor?: AktorOperasional,
 ) {
   await ensureDbInitialized();
 
@@ -842,6 +869,14 @@ export async function hapusKoreksiAdmin(
 
   const kor = korRes.rows[0] as Record<string, unknown>;
   const idKaryawan = String(kor.id_karyawan);
+  const ownId = aktor?.idKaryawan?.trim() ?? "";
+  if (aktor && !aktor.isSuperadmin && ownId && ownId === idKaryawan) {
+    return {
+      sukses: false,
+      forbidden: true,
+      pesan: PESAN_TOLAK_SOD,
+    };
+  }
   const tanggal = String(kor.tanggal);
 
   const tx = await db.transaction("write");

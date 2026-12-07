@@ -84,6 +84,7 @@ export function JamPelajaranCard() {
 
   const [semuaBel, setSemuaBel] = useState<LessonPeriodRow[]>([]);
   const [modalBel, setModalBel] = useState(false);
+  const [modalBelError, setModalBelError] = useState<string | null>(null);
   const [draftBel, setDraftBel] = useState<Partial<LessonPeriodRow>>({});
 
   // Tabel menampilkan baris milik unit terpilih saja, persis cakupannya.
@@ -128,17 +129,16 @@ export function JamPelajaranCard() {
     event.preventDefault();
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
+    setModalBelError(null);
     try {
       await saveLessonPeriod(draftBel);
       setModalBel(false);
       setFeedback({ tone: "success", text: "Jam bel tersimpan." });
       await muat(unit);
     } catch (error: unknown) {
-      setFeedback({
-        tone: "error",
-        text:
-          error instanceof Error ? error.message : "Gagal menyimpan jam bel.",
-      });
+      setModalBelError(
+        error instanceof Error ? error.message : "Gagal menyimpan jam bel.",
+      );
     } finally {
       isSubmittingRef.current = false;
     }
@@ -491,9 +491,20 @@ export function JamPelajaranCard() {
         <Modal
           title="Jam Bel Sekolah"
           titleId="modal-jam-bel"
-          onClose={() => setModalBel(false)}
+          onClose={() => {
+            setModalBelError(null);
+            setModalBel(false);
+          }}
         >
           <form onSubmit={simpanBel} className="space-y-4 text-sm">
+            {modalBelError ? (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200"
+              >
+                {modalBelError}
+              </p>
+            ) : null}
             <div className="grid grid-cols-2 gap-4">
               {jenisDraft === "KBM" ? (
                 <label className="grid gap-1.5 text-xs font-bold text-slate-300">

@@ -64,13 +64,22 @@ export const getTopKaryawanTerajin = (limit = 5) =>
 
 export async function jalankanAuditKualitasAbsensi() {
   if (isDesktopRuntime()) {
-    const res = await invokeDesktop<{
-      sukses: boolean;
-      pesan: string;
-      ringkasan?: Record<string, unknown>;
+    const ringkasan = await invokeDesktop<{
+      pesan?: string;
+      jumlahAlfaDibuat?: number;
+      [key: string]: unknown;
     }>("desktop_trigger_generate_alfa");
-    kickDesktopSync();
-    return res;
+    if (Number(ringkasan.jumlahAlfaDibuat ?? 0) > 0) {
+      kickDesktopSync();
+    }
+    return {
+      sukses: true,
+      ringkasan,
+      pesan:
+        typeof ringkasan.pesan === "string" && ringkasan.pesan
+          ? ringkasan.pesan
+          : "Audit Kualitas Absensi berhasil dijalankan.",
+    };
   }
   return requestWebApi("/api/attendance-audit", "POST");
 }

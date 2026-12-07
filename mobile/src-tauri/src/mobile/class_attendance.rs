@@ -855,7 +855,7 @@ pub fn list_class_attendance_sessions(
     let tanggal = optional_text(params, "tanggal");
     let start_date = optional_text(params, "start_date");
     let end_date = optional_text(params, "end_date");
-    let limit = integer(params, "limit", 100);
+    let limit = integer(params, "limit", 100).clamp(1, 500);
 
     let sql = r#"
         SELECT
@@ -1183,6 +1183,11 @@ pub const PESAN_TANGGAL_MASA_DEPAN: &str = "Presensi tidak bisa dicatat untuk ta
 pub const PESAN_TANGGAL_TERLALU_LAMA: &str = "Presensi lebih dari 7 hari lalu hanya bisa dicatat pemegang izin untuk semua guru.";
 pub const PESAN_TANGGAL_JURNAL_MASA_DEPAN: &str = "Jurnal mengajar tidak bisa diisi untuk tanggal sesi yang belum tiba.";
 pub const PESAN_TANGGAL_JURNAL_TERLALU_LAMA: &str = "Jurnal mengajar untuk sesi lebih dari 7 hari lalu hanya bisa diisi pemegang izin untuk semua guru.";
+pub const PESAN_HAPUS_PRESENSI_MASA_DEPAN: &str = "Presensi tidak bisa dihapus untuk tanggal yang belum tiba.";
+pub const PESAN_HAPUS_PRESENSI_TERLALU_LAMA: &str = "Presensi lebih dari 7 hari lalu hanya bisa dihapus pemegang izin untuk semua guru.";
+pub const PESAN_HAPUS_JURNAL_MASA_DEPAN: &str = "Jurnal mengajar tidak bisa dihapus untuk sesi tanggal yang belum tiba.";
+pub const PESAN_HAPUS_JURNAL_TERLALU_LAMA: &str = "Jurnal mengajar untuk sesi lebih dari 7 hari lalu hanya bisa dihapus pemegang izin untuk semua guru.";
+pub const PESAN_TANGGAL_TIDAK_VALID: &str = "Format tanggal harus YYYY-MM-DD yang valid.";
 
 /// Tanpa izin semua guru, tanggal presensi tidak boleh di masa depan dan tidak
 /// lebih lama dari 7 hari (T-36): sesi fiktif tanggal lampau tetap memberi
@@ -1193,10 +1198,13 @@ pub fn tanggal_presensi_ditolak(
     hari_ini: &str,
     batas_awal: &str,
 ) -> Option<&'static str> {
+    let tanggal = tanggal.trim();
+    if !super::time_policy::is_calendar_date(tanggal) {
+        return Some(PESAN_TANGGAL_TIDAK_VALID);
+    }
     if semua_guru {
         return None;
     }
-    let tanggal = tanggal.trim();
     if tanggal > hari_ini {
         return Some(PESAN_TANGGAL_MASA_DEPAN);
     }
@@ -1214,15 +1222,62 @@ pub fn tanggal_jurnal_ditolak(
     hari_ini: &str,
     batas_awal: &str,
 ) -> Option<&'static str> {
+    let tanggal = tanggal.trim();
+    if !super::time_policy::is_calendar_date(tanggal) {
+        return Some(PESAN_TANGGAL_TIDAK_VALID);
+    }
     if semua_guru {
         return None;
     }
-    let tanggal = tanggal.trim();
     if tanggal > hari_ini {
         return Some(PESAN_TANGGAL_JURNAL_MASA_DEPAN);
     }
     if tanggal < batas_awal {
         return Some(PESAN_TANGGAL_JURNAL_TERLALU_LAMA);
+    }
+    None
+}
+
+pub fn tanggal_hapus_presensi_ditolak(
+    tanggal: &str,
+    semua_guru: bool,
+    hari_ini: &str,
+    batas_awal: &str,
+) -> Option<&'static str> {
+    if semua_guru {
+        return None;
+    }
+    let tanggal = tanggal.trim();
+    if !super::time_policy::is_calendar_date(tanggal) {
+        return Some(PESAN_TANGGAL_TIDAK_VALID);
+    }
+    if tanggal > hari_ini {
+        return Some(PESAN_HAPUS_PRESENSI_MASA_DEPAN);
+    }
+    if tanggal < batas_awal {
+        return Some(PESAN_HAPUS_PRESENSI_TERLALU_LAMA);
+    }
+    None
+}
+
+pub fn tanggal_hapus_jurnal_ditolak(
+    tanggal: &str,
+    semua_guru: bool,
+    hari_ini: &str,
+    batas_awal: &str,
+) -> Option<&'static str> {
+    if semua_guru {
+        return None;
+    }
+    let tanggal = tanggal.trim();
+    if !super::time_policy::is_calendar_date(tanggal) {
+        return Some(PESAN_TANGGAL_TIDAK_VALID);
+    }
+    if tanggal > hari_ini {
+        return Some(PESAN_HAPUS_JURNAL_MASA_DEPAN);
+    }
+    if tanggal < batas_awal {
+        return Some(PESAN_HAPUS_JURNAL_TERLALU_LAMA);
     }
     None
 }
@@ -1280,14 +1335,11 @@ pub fn periksa_tanggal_presensi(
 ) -> Result<(), CommandError> {
     let semua = operator.is_superadmin
         || operator.permissions.iter().any(|p| p == IZIN_PRESENSI_SEMUA_GURU);
-    if semua {
-        return Ok(());
-    }
     let (hari_ini, batas_awal): (String, String) = storage::database(&state.data_dir)?
         .query_row(BATAS_TANGGAL_PRESENSI_SQL, [], |row| Ok((row.get(0)?, row.get(1)?)))
         .map_err(|_| CommandError::internal())?;
     let tanggal = draft.get("tanggal").and_then(Value::as_str).unwrap_or("");
-    match tanggal_presensi_ditolak(tanggal, false, &hari_ini, &batas_awal) {
+    match tanggal_presensi_ditolak(tanggal, semua, &hari_ini, &batas_awal) {
         Some(pesan) => Err(CommandError::new("VALIDATION_ERROR", pesan)),
         None => Ok(()),
     }
@@ -1381,15 +1433,15 @@ pub fn periksa_hapus_presensi(
         ));
     }
     let conn = storage::database(&state.data_dir)?;
-    let lama: Option<String> = conn
+    let lama: Option<(String, String)> = conn
         .query_row(
-            "SELECT id_guru FROM presensi_mapel WHERE id_presensi_mapel = ?1 LIMIT 1;",
+            "SELECT id_guru, tanggal FROM presensi_mapel WHERE id_presensi_mapel = ?1 LIMIT 1;",
             params![id_presensi_mapel.trim()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .map_err(|_| CommandError::internal())?;
-    let Some(id_guru_lama) = lama else {
+    let Some((id_guru_lama, tanggal_lama)) = lama else {
         return Ok(());
     };
     if let Some(pesan) = pemilik_sesi_ditolak(
@@ -1399,6 +1451,13 @@ pub fn periksa_hapus_presensi(
         PESAN_HAPUS_PRESENSI_SENDIRI,
     ) {
         return Err(CommandError::new("DESKTOP_ACCESS_DENIED", pesan));
+    }
+    let (hari_ini, batas_awal): (String, String) = conn
+        .query_row(BATAS_TANGGAL_PRESENSI_SQL, [], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|_| CommandError::internal())?;
+    if let Some(pesan) = tanggal_hapus_presensi_ditolak(&tanggal_lama, false, &hari_ini, &batas_awal)
+    {
+        return Err(CommandError::new("VALIDATION_ERROR", pesan));
     }
     Ok(())
 }
@@ -1706,6 +1765,13 @@ fn simpan_presensi_tx(
         ));
     }
 
+    if !super::time_policy::is_calendar_date(tanggal) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            PESAN_TANGGAL_TIDAK_VALID,
+        ));
+    }
+
     // Dinormalkan SEBELUM pemeriksaan duplikat: tanpa itu "1-2" dan "1 - 2"
     // terbaca sebagai dua sesi berbeda untuk jam pelajaran yang sama.
     let jam_ke = normalize_jam_ke(jam_ke)?;
@@ -1804,7 +1870,21 @@ fn simpan_presensi_tx(
     let mut total_alfa: i64 = 0;
     let mut total_dispensasi: i64 = 0;
 
+    let mut seen_students = std::collections::HashSet::with_capacity(items.len());
     for item in &items {
+        let id_siswa = text(item, "id_siswa");
+        if id_siswa.is_empty() {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Setiap baris detail presensi wajib memiliki ID siswa.",
+            ));
+        }
+        if !seen_students.insert(id_siswa.to_owned()) {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                format!("Duplikat siswa '{id_siswa}' dalam satu sesi presensi tidak diizinkan."),
+            ));
+        }
         match class_status(text(item, "status"))? {
             "Izin" => total_izin += 1,
             "Sakit" => total_sakit += 1,
@@ -2158,11 +2238,18 @@ pub fn delete_class_attendance(
     )
     .map_err(|_| CommandError::internal())?;
 
-    tx.execute(
-        "DELETE FROM presensi_mapel WHERE id_presensi_mapel = ?1;",
-        params![id_presensi_mapel],
-    )
-    .map_err(|_| CommandError::internal())?;
+    let deleted = tx
+        .execute(
+            "DELETE FROM presensi_mapel WHERE id_presensi_mapel = ?1;",
+            params![id_presensi_mapel],
+        )
+        .map_err(|_| CommandError::internal())?;
+    if deleted == 0 {
+        return Err(CommandError::new(
+            "NOT_FOUND",
+            "Sesi presensi pelajaran tidak ditemukan.",
+        ));
+    }
 
     let client_id = sync::ensure_client_id(state)?;
     let payload = json!({

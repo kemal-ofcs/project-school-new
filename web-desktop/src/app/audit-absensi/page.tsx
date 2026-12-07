@@ -1,7 +1,7 @@
 "use client";
 
 import { redirect } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -107,38 +107,45 @@ export default function AuditAbsensiPage() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterKeparahan>("semua");
   const [pencarian, setPencarian] = useState("");
+  const loadSeqRef = useRef(0);
 
   const loadData = useCallback(
     async (targetTanggal?: string, silent = false) => {
+      const seq = ++loadSeqRef.current;
       if (!silent) setLoading(true);
       try {
         const hasil = await getAuditKualitasAbsensi(targetTanggal || undefined);
+        if (seq !== loadSeqRef.current) return;
         setAudit(hasil);
         // Server yang memutuskan tanggal default (zona operasional), bukan
         // jam browser — sinkronkan input dengan jawabannya.
         setTanggal((current) => current || hasil.tanggal);
         setError(null);
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         setError(
           err instanceof Error
             ? err.message
             : "Gagal memuat audit kualitas absensi.",
         );
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current) setLoading(false);
       }
     },
     [],
   );
 
   useEffect(() => {
-    if (!isHydrated || !isAuthenticated) return;
+    if (!isHydrated || !isAuthenticated || !canAccessArea(user, "audit"))
+      return;
     void loadData();
-  }, [isHydrated, isAuthenticated, loadData]);
+  }, [isHydrated, isAuthenticated, user, loadData]);
 
   useEffect(() => {
+    if (!isHydrated || !isAuthenticated || !canAccessArea(user, "audit"))
+      return;
     return subscribeSyncCompleted(() => void loadData(tanggal, true));
-  }, [loadData, tanggal]);
+  }, [isHydrated, isAuthenticated, user, loadData, tanggal]);
 
   const temuanTampil = useMemo(() => {
     if (!audit) return [];

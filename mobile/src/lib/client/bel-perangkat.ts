@@ -88,8 +88,12 @@ async function transaksi<T>(
   }
 }
 
+const EKSTENSI_AUDIO = /\.(mp3|wav|ogg|m4a|aac|webm)$/i;
+
 export async function simpanMp3(slot: SlotMp3, file: File) {
-  if (!file.type.startsWith("audio/")) {
+  const tipeAudio = file.type.startsWith("audio/");
+  const ekstensiValid = file.type === "" && EKSTENSI_AUDIO.test(file.name);
+  if (!tipeAudio && !ekstensiValid) {
     throw new Error("Berkas harus berupa audio, misalnya MP3.");
   }
   if (file.size > MAKS_MP3_BYTE) {

@@ -10,6 +10,7 @@ import { MobileAppShell } from "@/components/MobileAppShell";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
+import { formatTanggalOperasional } from "@/lib/attendance/time-policy";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { triggerHaptic } from "@/lib/client/haptics";
 import { useAuth } from "@/lib/context/AuthContext";
@@ -37,9 +38,8 @@ const INPUT_CLASS =
   "min-h-11 w-full rounded-xl border border-white/15 bg-slate-950 px-3 text-xs text-white placeholder-slate-500 outline-none transition focus:border-sky-400";
 
 function todayLocal() {
-  // Tanggal lokal perangkat, bukan UTC: `toISOString()` menggeser tanggal
-  // pada dini hari WIB.
-  return new Date().toLocaleDateString("en-CA");
+  // Tanggal operasional WIB, bukan zona/jam lokal perangkat.
+  return formatTanggalOperasional(Date.now());
 }
 
 function formatDisplayDate(dateStr: string) {
@@ -72,6 +72,7 @@ export default function MobileHolidaysPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const isSubmittingRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 300);
   const [filterJenis, setFilterJenis] = useState("all");
@@ -107,10 +108,14 @@ export default function MobileHolidaysPage() {
   }, [authLoading, isAuthenticated, canView, router]);
 
   const loadData = useCallback(async (silent = false) => {
+    const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     try {
-      setHolidays(await getDaftarHariLibur());
+      const data = await getDaftarHariLibur();
+      if (seq !== loadSeqRef.current) return;
+      setHolidays(data);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       if (!silent) {
         setFeedback({
           type: "error",
@@ -121,7 +126,7 @@ export default function MobileHolidaysPage() {
         });
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -130,10 +135,11 @@ export default function MobileHolidaysPage() {
   }, [isAuthenticated, canView, loadData]);
 
   useEffect(() => {
+    if (!isAuthenticated || !canView) return;
     return subscribeSyncCompleted(() => {
       void loadData(true);
     });
-  }, [loadData]);
+  }, [isAuthenticated, canView, loadData]);
 
   const availableYears = useMemo(
     () =>

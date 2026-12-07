@@ -162,7 +162,7 @@ export async function generateAlfaHarian(
 
   // ── Pre-load semua tanggal libur aktif ke Set (eliminasi N+1 per karyawan) ──
   const allLiburRes = await targetDb.execute(
-    "SELECT tanggal FROM tbl_hari_libur WHERE status_aktif = 1;",
+    "SELECT tanggal, nama_libur FROM tbl_hari_libur WHERE status_aktif = 1;",
   );
   const liburSet = new Set<string>(
     allLiburRes.rows.map((r) => String(r.tanggal).trim()),
@@ -368,35 +368,47 @@ export async function generateAlfaHarian(
     const bulanStr = monthNames[tM - 1] || "Januari";
     const tahunNum = tY;
 
-    // Buat Rekaman ALFA Otomatis
-    await targetDb.execute({
-      sql: `INSERT INTO absensi_harian (
-              tanggal, id_karyawan, nama, kelas_divisi, jam_masuk, jam_pulang,
-              status_kehadiran, status_absen, keterangan, sumber, update_terakhir,
-              menit_terlambat, menit_datang_awal, jam_kerja, lembur, jam_kerja_kurang,
-              id_shift, bulan, tahun, id_sesi, mode_tugas
-            ) VALUES (?, ?, ?, ?, '', '', 'Alfa', 'Tidak Hadir', 'Generate Alfa otomatis - belum ada absensi atau koreksi Sakit/Izin/Dispen', 'Generate Sistem', ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, 'NORMAL');`,
-      args: [
-        tanggalStr,
-        idUnik,
-        nama,
-        divisi,
-        nowStr,
-        idShift,
-        bulanStr,
-        tahunNum,
-        idSesiNormal,
-      ],
-    });
-
-    // Catat Audit Absensi
-    await targetDb.execute({
-      sql: `INSERT INTO audit_absensi (waktu, jenis, tanggal, id_karyawan, nama, baris_referensi, detail, status)
-            VALUES (?, 'Generate Alfa', ?, ?, ?, ?, 'Alfa sesi NORMAL dibuat karena belum ada absensi atau koreksi Sakit/Izin/Dispen.', 'Selesai');`,
-      args: [nowStr, tanggalStr, idUnik, nama, idSesiNormal],
-    });
-
-    jumlahAlfaDibuat++;
+    // Buat Rekaman ALFA Otomatis dalam transaksi atomik
+    const alfaTx = await targetDb.transaction("write");
+    try {
+      const insertAlfaRes = await alfaTx.execute({
+        sql: `INSERT INTO absensi_harian (
+                id_absensi, tanggal, id_karyawan, nama, kelas_divisi, jam_masuk, jam_pulang,
+                status_kehadiran, status_absen, keterangan, sumber, update_terakhir,
+                menit_terlambat, menit_datang_awal, jam_kerja, lembur, jam_kerja_kurang,
+                id_shift, bulan, tahun, id_sesi, mode_tugas
+              ) VALUES ((SELECT id_absensi FROM absensi_harian WHERE id_sesi = ?), ?, ?, ?, ?, '', '', 'Alfa', 'Tidak Hadir', 'Generate Alfa otomatis - belum ada absensi atau koreksi Sakit/Izin/Dispen', 'Generate Sistem', ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, 'NORMAL')
+              ON CONFLICT(id_absensi) DO NOTHING;`,
+        args: [
+          idSesiNormal,
+          tanggalStr,
+          idUnik,
+          nama,
+          divisi,
+          nowStr,
+          idShift,
+          bulanStr,
+          tahunNum,
+          idSesiNormal,
+        ],
+      });
+      if ((insertAlfaRes.rowsAffected ?? 0) > 0) {
+        await alfaTx.execute({
+          sql: `INSERT INTO audit_absensi (waktu, jenis, tanggal, id_karyawan, nama, baris_referensi, detail, status)
+                VALUES (?, 'Generate Alfa', ?, ?, ?, ?, 'Alfa sesi NORMAL dibuat karena belum ada absensi atau koreksi Sakit/Izin/Dispen.', 'Selesai');`,
+          args: [nowStr, tanggalStr, idUnik, nama, idSesiNormal],
+        });
+        jumlahAlfaDibuat++;
+      } else {
+        jumlahSudahAda++;
+      }
+      await alfaTx.commit();
+    } catch (err) {
+      await alfaTx.rollback();
+      throw err;
+    } finally {
+      alfaTx.close();
+    }
   }
 
   // 3. Produsen Notifikasi Ambang Alfa Kritis (Tahap C):
@@ -452,47 +464,46 @@ export async function generateAlfaHarian(
         args: [tanggalOperasionalStr, days, tanggalOperasionalStr, limit],
       });
 
-      for (const row of thresholdRes.rows) {
-        const idSiswa = String(row.id_karyawan ?? "");
-        const dedupeKey = `ambang_alfa:${idSiswa}:${periodeBulan}`;
-
-        const existingNotif = await targetDb.execute({
-          sql: "SELECT 1 FROM notifikasi_wa WHERE dedupe_key = ? LIMIT 1;",
-          args: [dedupeKey],
-        });
-
-        if (existingNotif.rows.length === 0) {
+      const notifTx = await targetDb.transaction("write");
+      try {
+        for (const row of thresholdRes.rows) {
+          const idSiswa = String(row.id_karyawan ?? "");
+          const dedupeKey = `ambang_alfa:${idSiswa}:${periodeBulan}`;
           const canonPhone = normalizeOperatorPhone(String(row.no_wa ?? ""));
-          if (isValidOperatorPhone(canonPhone)) {
-            const idNotif = generateWaNotificationId();
-            const namaSiswa = String(row.nama_siswa || "Siswa");
-            const namaRombel = String(row.nama_rombel || "-");
-            const totalAlfa = Number(row.total_alfa ?? limit);
-            const pesan = composeWaMessage(
-              "ambang_alfa",
-              waSettingsMap.get(waTemplateKey("ambang_alfa")),
-              {
-                nama: namaSiswa,
-                rombel: namaRombel,
-                total_alfa: String(totalAlfa),
-                hari: String(days),
-              },
-            );
+          if (!isValidOperatorPhone(canonPhone)) continue;
+          const idNotif = generateWaNotificationId();
+          const namaSiswa = String(row.nama_siswa || "Siswa");
+          const namaRombel = String(row.nama_rombel || "-");
+          const totalAlfa = Number(row.total_alfa ?? limit);
+          const pesan = composeWaMessage(
+            "ambang_alfa",
+            waSettingsMap.get(waTemplateKey("ambang_alfa")),
+            {
+              nama: namaSiswa,
+              rombel: namaRombel,
+              total_alfa: String(totalAlfa),
+              hari: String(days),
+            },
+          );
 
-            await targetDb.execute({
-              sql: `
-                INSERT INTO notifikasi_wa (
-                  id_notifikasi, dedupe_key, jenis, id_siswa, tujuan_nomor,
-                  isi_pesan, status, attempt_count, created_at, updated_at
-                ) VALUES (?, ?, 'ambang_alfa', ?, ?, ?, 'Menunggu', 0, datetime('now'), datetime('now'))
-                ON CONFLICT(id_notifikasi) DO UPDATE SET
-                  isi_pesan = excluded.isi_pesan,
-                  updated_at = datetime('now');
-              `,
-              args: [idNotif, dedupeKey, idSiswa, canonPhone, pesan],
-            });
-          }
+          await notifTx.execute({
+            sql: `
+              INSERT INTO notifikasi_wa (
+                id_notifikasi, dedupe_key, jenis, id_siswa, tujuan_nomor,
+                isi_pesan, status, attempt_count, created_at, updated_at
+              )
+              SELECT ?, ?, 'ambang_alfa', ?, ?, ?, 'Menunggu', 0, datetime('now'), datetime('now')
+              WHERE NOT EXISTS (SELECT 1 FROM notifikasi_wa WHERE dedupe_key = ?);
+            `,
+            args: [idNotif, dedupeKey, idSiswa, canonPhone, pesan, dedupeKey],
+          });
         }
+        await notifTx.commit();
+      } catch (err) {
+        await notifTx.rollback();
+        throw err;
+      } finally {
+        notifTx.close();
       }
     }
   } catch (err) {
@@ -504,14 +515,16 @@ export async function generateAlfaHarian(
         (r) => String(r.tanggal).trim() === tanggalOperasionalStr,
       ) as Record<string, unknown> | undefined)
     : null;
-  const statusSummary = todayHoliday
-    ? "LIBUR"
-    : jumlahAlfaDibuat > 0
-      ? "SELESAI"
-      : "IDLE";
-  const pesan = todayHoliday
-    ? `Hari ini Hari Libur (${String(todayHoliday.nama_libur || "")}). Generate Alfa dilewati untuk hari ini.`
-    : `Generate Alfa Selesai. Dibuat: ${jumlahAlfaDibuat}, Sudah Ada: ${jumlahSudahAda}, Belum Waktunya: ${jumlahBelumWaktunya}, Fleksibel: ${jumlahFleksibel}, Libur: ${jumlahLibur}, Shift Tidak Valid: ${jumlahShiftTidakValid}, Pengajuan: ${jumlahPengajuan}`;
+  const statusSummary =
+    todayHoliday && jumlahAlfaDibuat === 0
+      ? "LIBUR"
+      : jumlahAlfaDibuat > 0
+        ? "SELESAI"
+        : "IDLE";
+  const pesan =
+    todayHoliday && jumlahAlfaDibuat === 0
+      ? `Hari ini Hari Libur (${String(todayHoliday.nama_libur || "")}). Generate Alfa dilewati untuk hari ini.`
+      : `Generate Alfa Selesai. Dibuat: ${jumlahAlfaDibuat}, Sudah Ada: ${jumlahSudahAda}, Belum Waktunya: ${jumlahBelumWaktunya}, Fleksibel: ${jumlahFleksibel}, Libur: ${jumlahLibur}, Shift Tidak Valid: ${jumlahShiftTidakValid}, Pengajuan: ${jumlahPengajuan}`;
 
   return {
     jumlahAlfaDibuat,

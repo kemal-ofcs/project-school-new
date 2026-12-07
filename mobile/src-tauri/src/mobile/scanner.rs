@@ -65,6 +65,8 @@ struct Session {
     backup_id: String,
     original_employee_id: String,
     task_date: String,
+    existing_session_id: Option<String>,
+    existing_work_date: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -268,8 +270,8 @@ pub fn normalize_holiday_date(raw: Option<&str>) -> Option<String> {
     if !digits_ok {
         return None;
     }
-    let month: u32 = value[5..7].parse().ok()?;
-    let day: u32 = value[8..10].parse().ok()?;
+    let month: u32 = value.get(5..7)?.parse().ok()?;
+    let day: u32 = value.get(8..10)?.parse().ok()?;
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
@@ -346,10 +348,10 @@ pub fn evaluate_holiday_scan(
 /// tanggalnya belum kanonik (mis. berisi bagian waktu) tidak diam-diam hilang
 /// di level SQL.
 pub fn load_holiday_whitelist(
-    transaction: &Transaction<'_>,
+    connection: &rusqlite::Connection,
     tanggal: &str,
 ) -> Result<Vec<HolidayWhitelistEntry>, CommandError> {
-    let mut statement = transaction
+    let mut statement = connection
         .prepare(
             "SELECT id, scope_type, scope_value, tanggal_libur, status_aktif
              FROM hari_libur_whitelist
@@ -400,7 +402,11 @@ pub fn normalize_ip_entry(raw: &str) -> Option<String> {
     }
     if let Some((address, prefix)) = value.split_once('/') {
         let ip = address.trim().parse::<IpAddr>().ok()?;
-        let bits = prefix.trim().parse::<u8>().ok()?;
+        let prefix = prefix.trim();
+        if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let bits = prefix.parse::<u8>().ok()?;
         let max_bits = if ip.is_ipv4() { 32 } else { 128 };
         if bits > max_bits {
             return None;
@@ -408,6 +414,16 @@ pub fn normalize_ip_entry(raw: &str) -> Option<String> {
         return Some(format!("{ip}/{bits}"));
     }
     value.parse::<IpAddr>().ok().map(|ip| ip.to_string())
+}
+
+fn normalize_ip_addr(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6(v6),
+        },
+        other => other,
+    }
 }
 
 /// Baca daftar IP dari nilai setting: JSON array, atau teks dipisah koma/baris.
@@ -437,13 +453,34 @@ fn ip_matches_entry(ip: &IpAddr, entry: &str) -> bool {
     let Some((address, prefix)) = entry.split_once('/') else {
         return entry
             .parse::<IpAddr>()
-            .map(|other| other == *ip)
+            .map(|other| normalize_ip_addr(other) == normalize_ip_addr(*ip))
             .unwrap_or(false);
     };
-    let (Ok(network), Ok(bits)) = (address.parse::<IpAddr>(), prefix.parse::<u32>()) else {
+    let prefix = prefix.trim();
+    if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let (Ok(raw_network), Ok(raw_bits)) = (address.parse::<IpAddr>(), prefix.parse::<u32>()) else {
         return false;
     };
-    match (network, ip) {
+    let (network, candidate, bits) = match (raw_network, *ip) {
+        (IpAddr::V4(n), IpAddr::V4(c)) => (IpAddr::V4(n), IpAddr::V4(c), raw_bits),
+        (IpAddr::V6(n), IpAddr::V6(c)) => (IpAddr::V6(n), IpAddr::V6(c), raw_bits),
+        (n, c) => {
+            let norm_n = normalize_ip_addr(n);
+            let norm_c = normalize_ip_addr(c);
+            let adjusted_bits = if n.is_ipv6() {
+                let Some(v4_bits) = raw_bits.checked_sub(96) else {
+                    return false;
+                };
+                v4_bits
+            } else {
+                raw_bits
+            };
+            (norm_n, norm_c, adjusted_bits)
+        }
+    };
+    match (network, candidate) {
         (IpAddr::V4(network), IpAddr::V4(candidate)) => {
             if bits > 32 {
                 return false;
@@ -455,7 +492,7 @@ fn ip_matches_entry(ip: &IpAddr, entry: &str) -> bool {
             } else {
                 u32::MAX << (32 - bits)
             };
-            u32::from(network) & mask == u32::from(*candidate) & mask
+            u32::from(network) & mask == u32::from(candidate) & mask
         }
         (IpAddr::V6(network), IpAddr::V6(candidate)) => {
             if bits > 128 {
@@ -466,7 +503,7 @@ fn ip_matches_entry(ip: &IpAddr, entry: &str) -> bool {
             } else {
                 u128::MAX << (128 - bits)
             };
-            u128::from(network) & mask == u128::from(*candidate) & mask
+            u128::from(network) & mask == u128::from(candidate) & mask
         }
         _ => false,
     }
@@ -591,11 +628,23 @@ fn failure_with_context(
 }
 
 fn distance_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> i64 {
+    if !lat1.is_finite()
+        || !lon1.is_finite()
+        || !lat2.is_finite()
+        || !lon2.is_finite()
+        || !(-90.0..=90.0).contains(&lat1)
+        || !(-90.0..=90.0).contains(&lat2)
+        || !(-180.0..=180.0).contains(&lon1)
+        || !(-180.0..=180.0).contains(&lon2)
+    {
+        return i64::MAX;
+    }
     let radius = 6_371_000_f64;
     let d_lat = (lat2 - lat1).to_radians();
     let d_lon = (lon2 - lon1).to_radians();
-    let a = (d_lat / 2.0).sin().powi(2)
-        + lat1.to_radians().cos() * lat2.to_radians().cos() * (d_lon / 2.0).sin().powi(2);
+    let a = ((d_lat / 2.0).sin().powi(2)
+        + lat1.to_radians().cos() * lat2.to_radians().cos() * (d_lon / 2.0).sin().powi(2))
+    .clamp(0.0, 1.0);
     (radius * 2.0 * a.sqrt().atan2((1.0 - a).sqrt())).round() as i64
 }
 
@@ -804,7 +853,7 @@ fn persist_rejection(
 /// `Instant` monoton: tidak ikut berubah bila jam Windows/Android diubah, jadi
 /// perkiraan "sekarang" = jam database + waktu yang benar-benar berlalu.
 /// Hilang saat aplikasi ditutup; setelah itu scan ditandai sampai sync lagi.
-static JAM_ACUAN: std::sync::Mutex<Option<(i64, std::time::Instant)>> =
+static JAM_ACUAN: std::sync::Mutex<Option<(i64, std::time::Instant, Option<i64>)>> =
     std::sync::Mutex::new(None);
 
 /// Selisih jam perangkat yang masih diterima (Q-2: 5 menit).
@@ -812,16 +861,47 @@ pub const BATAS_SELISIH_JAM_DETIK: i64 = 300;
 pub const CATATAN_JAM_BELUM_TERVERIFIKASI: &str =
     "Jam perangkat belum terverifikasi (belum sinkron sejak aplikasi dibuka).";
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn boottime_secs() -> Option<i64> {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    let rc = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };
+    if rc == 0 {
+        Some(ts.tv_sec as i64)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn boottime_secs() -> Option<i64> {
+    None
+}
+
 /// Dipanggil setelah sync berhasil membaca jam database.
 pub fn catat_jam_acuan(jam_database: i64) {
     if let Ok(mut acuan) = JAM_ACUAN.lock() {
-        *acuan = Some((jam_database, std::time::Instant::now()));
+        *acuan = Some((jam_database, std::time::Instant::now(), boottime_secs()));
+    }
+}
+
+pub fn reset_jam_acuan() {
+    if let Ok(mut acuan) = JAM_ACUAN.lock() {
+        *acuan = None;
     }
 }
 
 pub fn perkiraan_jam_acuan() -> Option<i64> {
     let acuan = JAM_ACUAN.lock().ok()?;
-    acuan.map(|(jam, sejak)| jam + sejak.elapsed().as_secs() as i64)
+    acuan.map(|(jam, sejak, boot_awal)| {
+        let elapsed = match (boot_awal, boottime_secs()) {
+            (Some(awal), Some(kini)) if kini >= awal => kini - awal,
+            _ => sejak.elapsed().as_secs() as i64,
+        };
+        jam + elapsed
+    })
 }
 
 /// `Ok(true)` = jam perangkat cocok dengan acuan, `Ok(false)` = belum ada
@@ -1829,10 +1909,46 @@ fn submit_internal(
                     |result| result.get(0),
                 )
                 .unwrap_or_default();
-            let _ = transaction.execute(
-                "UPDATE absensi_harian SET status_absen = 'Belum Pulang', keterangan = CASE WHEN keterangan IS NULL OR keterangan = '' OR keterangan = '-' THEN 'Belum Pulang' ELSE keterangan END, update_terakhir = ? WHERE id_sesi = ?;",
-                params![now, &open.0],
-            );
+            let changed = transaction
+                .execute(
+                    "UPDATE absensi_harian SET status_absen = 'Belum Pulang', keterangan = CASE WHEN keterangan IS NULL OR keterangan = '' OR keterangan = '-' THEN 'Belum Pulang' ELSE keterangan END, update_terakhir = ? WHERE id_sesi = ? AND COALESCE(sumber, '') <> 'Koreksi Admin' AND COALESCE(status_kehadiran, 'Hadir') IN ('Hadir', 'Terlambat') AND COALESCE(status_absen, '') <> 'Belum Pulang';",
+                    params![now, &open.0],
+                )
+                .unwrap_or(0);
+            if changed > 0 {
+                if let Ok(att_json) = transaction.query_row(
+                    r#"
+                    SELECT json_object(
+                        'tanggal', tanggal, 'id_karyawan', id_karyawan, 'nama', nama,
+                        'kelas_divisi', kelas_divisi, 'jam_masuk', COALESCE(jam_masuk, ''),
+                        'jam_pulang', COALESCE(jam_pulang, ''), 'status_kehadiran', status_kehadiran,
+                        'status_absen', status_absen, 'keterangan', COALESCE(keterangan, ''),
+                        'sumber', sumber, 'update_terakhir', update_terakhir,
+                        'menit_terlambat', menit_terlambat, 'menit_datang_awal', menit_datang_awal,
+                        'jam_kerja', jam_kerja, 'lembur', lembur,
+                        'jam_kerja_kurang', jam_kerja_kurang, 'id_shift', id_shift,
+                        'bulan', bulan, 'tahun', tahun, 'id_sesi', id_sesi,
+                        'mode_tugas', mode_tugas, 'id_backup', COALESCE(id_backup, ''),
+                        'id_karyawan_asal', COALESCE(id_karyawan_asal, ''),
+                        'tanggal_tugas', COALESCE(tanggal_tugas, '')
+                    ) FROM absensi_harian WHERE id_sesi = ?;
+                    "#,
+                    [&open.0],
+                    |row| row.get::<_, String>(0),
+                ) {
+                    if let Ok(att_val) = serde_json::from_str::<Value>(&att_json) {
+                        sync::enqueue(
+                            &transaction,
+                            &client_id,
+                            "attendance",
+                            "update",
+                            &open.0,
+                            &att_val,
+                            None,
+                        )?;
+                    }
+                }
+            }
             continue;
         }
         open_valid = Some((
@@ -1846,6 +1962,8 @@ fn submit_internal(
                 backup_id: open.5,
                 original_employee_id: open.6,
                 task_date: open.7,
+                existing_session_id: Some(open.0),
+                existing_work_date: Some(open.2),
             },
             open_shift,
         ));
@@ -1995,6 +2113,8 @@ fn submit_internal(
                     backup_id: backup.id.clone(),
                     original_employee_id: backup.original_id.clone(),
                     task_date: backup.task_date.clone(),
+                    existing_session_id: None,
+                    existing_work_date: None,
                 },
                 backup.shift.clone().or(base_shift),
             )
@@ -2002,7 +2122,7 @@ fn submit_internal(
             let holiday: Option<(String, String)> = transaction
                 .query_row(
                     "SELECT nama_libur, COALESCE(jenis_libur, 'Libur Nasional') FROM tbl_hari_libur WHERE tanggal = ? AND status_aktif = 1 LIMIT 1;",
-                    [&moment.date],
+                    [&initial_work_date],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()
@@ -2018,15 +2138,19 @@ fn submit_internal(
                 // `master_data`/`tbl_shift`, tidak pernah dari payload scan:
                 // terminal yang dikuasai penyerang tidak boleh bisa
                 // memasukkan dirinya sendiri ke whitelist lewat body request.
-                let whitelist = load_holiday_whitelist(&transaction, &moment.date)?;
+                let whitelist = load_holiday_whitelist(&transaction, &initial_work_date)?;
                 let kode_shift = load_kode_shift(&transaction, employee.shift_id);
-                let izin =
-                    evaluate_holiday_scan(&whitelist, &moment.date, &employee.division, kode_shift);
+                let izin = evaluate_holiday_scan(
+                    &whitelist,
+                    &initial_work_date,
+                    &employee.division,
+                    kode_shift,
+                );
 
                 let Some(alasan_izin) = izin else {
                     let log = rejected_log(
                         &moment.timestamp,
-                        &moment.date,
+                        &initial_work_date,
                         &moment.time,
                         &employee,
                         operator_code,
@@ -2151,6 +2275,8 @@ fn submit_internal(
                     backup_id: String::new(),
                     original_employee_id: String::new(),
                     task_date: String::new(),
+                    existing_session_id: None,
+                    existing_work_date: None,
                 },
                 shift_dipilih,
             )
@@ -2182,35 +2308,41 @@ fn submit_internal(
         ));
     };
 
-    let work_date = match determine_work_date(&moment, &shift.policy) {
-        Ok(value) => value,
-        Err(error) => {
-            let note = format!("Konfigurasi shift tidak valid: {error}");
-            let mut log = rejected_log(
-                &moment.timestamp,
-                &moment.date,
-                &moment.time,
-                &employee,
-                operator_code,
-                &note,
-                "",
-            );
-            log.id_referensi = session.backup_id.clone();
-            persist_rejection(&transaction, &client_id, &log)?;
-            transaction.commit().map_err(|_| CommandError::internal())?;
-            return Ok(failure_with_context(
-                "Absensi ditolak. Konfigurasi shift tidak valid.",
-                &employee,
-                note,
-                "",
-                None,
-                Some(session.shift_id),
-                Some(session.mode),
-            ));
+    let work_date = if let Some(existing_date) = session.existing_work_date.clone() {
+        existing_date
+    } else {
+        match determine_work_date(&moment, &shift.policy) {
+            Ok(value) => value,
+            Err(error) => {
+                let note = format!("Konfigurasi shift tidak valid: {error}");
+                let mut log = rejected_log(
+                    &moment.timestamp,
+                    &moment.date,
+                    &moment.time,
+                    &employee,
+                    operator_code,
+                    &note,
+                    "",
+                );
+                log.id_referensi = session.backup_id.clone();
+                persist_rejection(&transaction, &client_id, &log)?;
+                transaction.commit().map_err(|_| CommandError::internal())?;
+                return Ok(failure_with_context(
+                    "Absensi ditolak. Konfigurasi shift tidak valid.",
+                    &employee,
+                    note,
+                    "",
+                    None,
+                    Some(session.shift_id),
+                    Some(session.mode),
+                ));
+            }
         }
     };
 
-    let session_id = if session.mode == "PENGGANTI" {
+    let session_id = if let Some(existing_id) = session.existing_session_id.clone() {
+        existing_id
+    } else if session.mode == "PENGGANTI" {
         format!("{}-PENGGANTI-{}", session.backup_id, employee.id)
     } else {
         format!(
@@ -2231,7 +2363,7 @@ fn submit_internal(
       SELECT CAST((julianday(?) - julianday(timestamp_scan)) * 86400 AS INTEGER)
       FROM log_scan WHERE id_karyawan = ? AND sumber_data = 'Scanner'
         AND status_proses IN ('Berhasil', 'Perlu Verifikasi')
-      ORDER BY id_log DESC LIMIT 1;
+      ORDER BY timestamp_scan DESC, id_log DESC LIMIT 1;
       "#,
             params![moment.timestamp, employee.id],
             |row| row.get(0),
@@ -2335,7 +2467,7 @@ fn submit_internal(
         AND COALESCE(id_referensi, '') = ?
         AND status_proses IN ('Berhasil', 'Perlu Verifikasi')
         AND jenis_scan IN ('Masuk', 'Pulang')
-      ORDER BY id_log DESC LIMIT 1;
+      ORDER BY timestamp_scan DESC, id_log DESC LIMIT 1;
       "#,
             params![work_date, employee.id, session.backup_id],
             |row| Ok((row.get(0)?, row.get(1)?)),

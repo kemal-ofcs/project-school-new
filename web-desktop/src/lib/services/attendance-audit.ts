@@ -14,6 +14,10 @@ import { db, ensureDbInitialized } from "@/lib/db";
 import { pengajuanPada } from "@/lib/services/hr-pengajuan";
 import { parseHariKerja, wajibMasuk } from "@/lib/validations/hari-kerja";
 import {
+  evaluateHolidayScan,
+  type HolidayWhitelistEntry,
+} from "@/lib/validations/holiday-whitelist";
+import {
   hariSekolahUntuk,
   KUNCI_HARI_SEKOLAH,
   parseHariSekolah,
@@ -156,17 +160,33 @@ export async function auditKualitasAbsensi(
   });
   const hariLibur =
     liburRes.rows.length > 0 ? String(liburRes.rows[0].nama_libur ?? "") : null;
+  let whitelist: HolidayWhitelistEntry[] = [];
+  if (hariLibur !== null) {
+    const whitelistRes = await targetDb.execute(
+      `SELECT id, scope_type, scope_value, tanggal_libur, keterangan, status_aktif
+       FROM hari_libur_whitelist WHERE status_aktif = 1;`,
+    );
+    whitelist = whitelistRes.rows.map((r) => ({
+      id: String(r.id ?? ""),
+      scope_type: String(r.scope_type ?? ""),
+      scope_value: String(r.scope_value ?? ""),
+      tanggal_libur: r.tanggal_libur == null ? null : String(r.tanggal_libur),
+      keterangan: r.keterangan == null ? null : String(r.keterangan),
+      status_aktif: Number(r.status_aktif ?? 0),
+    }));
+  }
 
   // ── Pre-load shift ────────────────────────────────────────────────────────
   const shiftRes = await targetDb.execute(
-    `SELECT id_shift, nama_shift, jam_masuk, jam_pulang, batas_masuk_menit,
+    `SELECT id_shift, kode_shift, nama_shift, jam_masuk, jam_pulang, batas_masuk_menit,
             toleransi_masuk_menit, batas_pulang_menit, buffer_shift_malam_menit,
             jam_kerja_normal_menit, hari_kerja
      FROM tbl_shift;`,
   );
-  const shifts = new Map<number, BarisShift>();
+  const shifts = new Map<number, BarisShift & { kodeShift: number | null }>();
   for (const row of shiftRes.rows) {
     shifts.set(Number(row.id_shift), {
+      kodeShift: row.kode_shift == null ? null : Number(row.kode_shift),
       namaShift: String(row.nama_shift ?? ""),
       jamMasuk: String(row.jam_masuk ?? ""),
       jamPulang: String(row.jam_pulang ?? ""),
@@ -194,19 +214,47 @@ export async function auditKualitasAbsensi(
                  menit_terlambat, jam_kerja_kurang
           FROM absensi_harian
           WHERE tanggal = ?
-            AND (mode_tugas = 'NORMAL' OR mode_tugas IS NULL OR mode_tugas = '');`,
+            AND (mode_tugas = 'NORMAL' OR mode_tugas IS NULL OR mode_tugas = '')
+          ORDER BY id_absensi ASC;`,
     args: [tanggalTarget],
   });
+  const prioritasStatusAudit = (status: string): number => {
+    if (status === "Hadir" || status === "Terlambat") return 4;
+    if (
+      status === "Sakit" ||
+      status === "Izin" ||
+      status === "Dispen" ||
+      status === "Dispensasi"
+    ) {
+      return 3;
+    }
+    if (status === "Alfa") return 2;
+    return status ? 1 : 0;
+  };
   const absensi = new Map<string, BarisAbsensi>();
   for (const row of absensiRes.rows) {
-    absensi.set(String(row.id_karyawan), {
+    const idKaryawan = String(row.id_karyawan);
+    const kandidat: BarisAbsensi = {
       jamMasuk: String(row.jam_masuk ?? ""),
       jamPulang: String(row.jam_pulang ?? ""),
       statusKehadiran: String(row.status_kehadiran ?? ""),
       sumber: String(row.sumber ?? ""),
       menitTerlambat: Number(row.menit_terlambat ?? 0),
       jamKerjaKurang: Number(row.jam_kerja_kurang ?? 0),
-    });
+    };
+    const ada = absensi.get(idKaryawan);
+    if (!ada) {
+      absensi.set(idKaryawan, kandidat);
+      continue;
+    }
+    const pAda = prioritasStatusAudit(ada.statusKehadiran);
+    const pBaru = prioritasStatusAudit(kandidat.statusKehadiran);
+    if (
+      pBaru > pAda ||
+      (pBaru === pAda && !ada.jamMasuk && kandidat.jamMasuk)
+    ) {
+      absensi.set(idKaryawan, kandidat);
+    }
   }
 
   // ── Pre-load scan bermasalah pada tanggal target ──────────────────────────
@@ -322,12 +370,22 @@ export async function auditKualitasAbsensi(
             row.id_unit_siswa == null ? null : String(row.id_unit_siswa),
           )
         : shift.hariKerja;
+    const masukSaatLibur =
+      hariLibur !== null &&
+      evaluateHolidayScan(whitelist, {
+        tanggal: tanggalTarget,
+        divisi,
+        kodeShift:
+          shift.kodeShift !== null && Number.isFinite(shift.kodeShift)
+            ? shift.kodeShift
+            : null,
+      }).allowed;
     if (
       !wajibMasuk({
         tanggal: tanggalTarget,
         hariMasuk,
         libur: hariLibur !== null,
-        masukSaatLibur: false,
+        masukSaatLibur,
       })
     ) {
       continue;
@@ -448,7 +506,10 @@ export async function auditKualitasAbsensi(
           "tinggi",
           `Tercatat Alfa melalui sumber "${record.sumber}".`,
         );
-      } else if (record.statusKehadiran === "Hadir") {
+      } else if (
+        record.statusKehadiran === "Hadir" ||
+        record.statusKehadiran === "Terlambat"
+      ) {
         ringkasan.hadir++;
       } else {
         ringkasan.izinSakit++;

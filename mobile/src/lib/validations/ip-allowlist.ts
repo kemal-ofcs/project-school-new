@@ -113,6 +113,18 @@ export function parseIpAddress(raw: string): ParsedIpAddress | null {
   return bytes ? { family: 4, bytes } : null;
 }
 
+function unwrapIpv4Mapped(address: ParsedIpAddress): ParsedIpAddress {
+  if (
+    address.family === 6 &&
+    address.bytes.slice(0, 10).every((b) => b === 0) &&
+    address.bytes[10] === 0xff &&
+    address.bytes[11] === 0xff
+  ) {
+    return { family: 4, bytes: address.bytes.slice(12) };
+  }
+  return address;
+}
+
 function formatIpv4(bytes: readonly number[]) {
   return bytes.join(".");
 }
@@ -249,18 +261,27 @@ function matchesEntry(address: ParsedIpAddress, entry: string): boolean {
   const slash = entry.indexOf("/");
   if (slash < 0) {
     const other = parseIpAddress(entry);
+    if (!other) return false;
+    const normAddress = unwrapIpv4Mapped(address);
+    const normOther = unwrapIpv4Mapped(other);
     return (
-      other !== null &&
-      other.family === address.family &&
-      samePrefix(other.bytes, address.bytes, other.bytes.length * 8)
+      normOther.family === normAddress.family &&
+      samePrefix(normOther.bytes, normAddress.bytes, normOther.bytes.length * 8)
     );
   }
-  const network = parseIpAddress(entry.slice(0, slash));
-  const bits = Number(entry.slice(slash + 1));
-  if (!network || !Number.isInteger(bits) || bits < 0) return false;
-  if (network.family !== address.family) return false;
-  if (bits > network.bytes.length * 8) return false;
-  return samePrefix(network.bytes, address.bytes, bits);
+  const rawNetwork = parseIpAddress(entry.slice(0, slash));
+  const rawBits = Number(entry.slice(slash + 1));
+  if (!rawNetwork || !Number.isInteger(rawBits) || rawBits < 0) return false;
+  if (rawBits > rawNetwork.bytes.length * 8) return false;
+  if (rawNetwork.family === address.family) {
+    return samePrefix(rawNetwork.bytes, address.bytes, rawBits);
+  }
+  const normNetwork = unwrapIpv4Mapped(rawNetwork);
+  const normAddress = unwrapIpv4Mapped(address);
+  if (normNetwork.family !== normAddress.family) return false;
+  const effectiveBits = rawNetwork.family === 6 ? rawBits - 96 : rawBits;
+  if (effectiveBits < 0 || effectiveBits > 32) return false;
+  return samePrefix(normNetwork.bytes, normAddress.bytes, effectiveBits);
 }
 
 /** Apakah salah satu alamat yang terdeteksi cocok dengan daftar yang diizinkan. */

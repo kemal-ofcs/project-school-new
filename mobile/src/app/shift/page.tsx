@@ -141,6 +141,7 @@ export default function MobileShiftPage() {
     kode: number;
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -158,19 +159,22 @@ export default function MobileShiftPage() {
   }, [authLoading, isAuthenticated, canView, router]);
 
   const loadShifts = useCallback(async (silent = false) => {
+    const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     try {
       const data = await getDaftarShift();
+      if (seq !== loadSeqRef.current) return;
       setShiftList(data || []);
       setErrorMsg(null);
     } catch (err: unknown) {
+      if (seq !== loadSeqRef.current) return;
       if (!silent) {
         setErrorMsg(
           err instanceof Error ? err.message : "Data shift belum dapat dimuat.",
         );
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -181,10 +185,11 @@ export default function MobileShiftPage() {
   }, [isAuthenticated, canView, loadShifts]);
 
   useEffect(() => {
+    if (!isAuthenticated || !canView) return;
     return subscribeSyncCompleted(() => {
       void loadShifts(true);
     });
-  }, [loadShifts]);
+  }, [isAuthenticated, canView, loadShifts]);
 
   const updateFormField = <K extends keyof ShiftDraft>(
     field: K,
@@ -443,6 +448,17 @@ export default function MobileShiftPage() {
     const code = String(shift.kode_shift || "").toLowerCase();
     return name.includes(q) || code.includes(q);
   });
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xs text-slate-400">
+        Memeriksa sesi...
+      </div>
+    );
+  }
+  if (!isAuthenticated || !canView) {
+    return null;
+  }
 
   return (
     <MobileAppShell>
@@ -792,6 +808,7 @@ export default function MobileShiftPage() {
           title={isEditing ? "Edit Shift Kerja" : "Tambah Shift Kerja"}
           titleId="shift-form-modal-title"
           maxWidth="max-w-lg"
+          hideFooter
         >
           <form
             onSubmit={handleFormSubmit}
@@ -816,10 +833,11 @@ export default function MobileShiftPage() {
                     type="number"
                     min="1"
                     value={formData.kode_shift}
+                    disabled={isEditing}
                     onChange={(e) =>
                       updateFormField("kode_shift", Number(e.target.value))
                     }
-                    className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white font-mono outline-none focus:border-sky-500"
+                    className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white font-mono outline-none focus:border-sky-500 disabled:opacity-60"
                     required
                   />
                   {formErrors.kode_shift && (
@@ -1253,6 +1271,7 @@ export default function MobileShiftPage() {
           title="Hapus Shift Kerja"
           titleId="delete-shift-modal-title"
           maxWidth="max-w-sm"
+          hideFooter
         >
           <div className="flex flex-col gap-4 text-xs">
             <div className="rounded-2xl border border-rose-500/20 bg-rose-950/30 p-3.5 text-rose-200">

@@ -33,13 +33,88 @@ fn normalize_date(raw: &str) -> String {
 
 fn clean_time(raw: &str) -> String {
     let s = raw.trim();
-    if s.len() >= 19 && s.chars().nth(10) == Some(' ') {
-        s[11..].to_string()
-    } else if s.len() >= 16 && s.chars().nth(10) == Some(' ') {
-        s[11..].to_string()
-    } else {
-        s.to_string()
+    if let Some((date_part, time_part)) = s.split_once(' ') {
+        if date_part.chars().count() == 10 && time_part.chars().count() >= 5 {
+            return time_part.to_string();
+        }
     }
+    s.to_string()
+}
+
+fn extract_calendar_date_from_timestamp(ts: &str) -> Option<&str> {
+    let trimmed = ts.trim();
+    let (date_part, rest) = trimmed.split_once(' ').or_else(|| trimmed.split_once('T'))?;
+    if rest.chars().count() >= 5 && super::time_policy::is_calendar_date(date_part) {
+        Some(date_part)
+    } else {
+        None
+    }
+}
+
+fn validate_strict_clock_time(raw: &str) -> bool {
+    let parts: Vec<&str> = raw.trim().split(':').collect();
+    if parts.len() != 2 && parts.len() != 3 {
+        return false;
+    }
+    if parts[0].len() != 2 || parts[1].len() != 2 || (parts.len() == 3 && parts[2].len() != 2) {
+        return false;
+    }
+    if !parts
+        .iter()
+        .all(|p| p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    let Ok(hour) = parts[0].parse::<u8>() else {
+        return false;
+    };
+    let Ok(min) = parts[1].parse::<u8>() else {
+        return false;
+    };
+    let sec = if parts.len() == 3 {
+        let Ok(s) = parts[2].parse::<u8>() else {
+            return false;
+        };
+        s
+    } else {
+        0
+    };
+    hour <= 23 && min <= 59 && sec <= 59
+}
+
+#[derive(Clone, Copy)]
+pub struct ActorContext<'a> {
+    pub kode_operator: &'a str,
+    pub is_superadmin: bool,
+    pub id_karyawan: Option<&'a str>,
+}
+
+impl<'a> ActorContext<'a> {
+    pub fn from_operator(operator: &'a super::models::OperatorUser) -> Self {
+        Self {
+            kode_operator: &operator.kode_operator,
+            is_superadmin: operator.is_superadmin,
+            id_karyawan: operator.id_karyawan.as_deref(),
+        }
+    }
+}
+
+fn reject_self_attendance_mutation(
+    actor: ActorContext<'_>,
+    target_employee_id: &str,
+) -> Result<(), CommandError> {
+    if actor.is_superadmin {
+        return Ok(());
+    }
+    let own_id = actor.id_karyawan.map(str::trim).unwrap_or("");
+    let target = target_employee_id.trim();
+    if !own_id.is_empty() && !target.is_empty() && own_id == target {
+        return Err(CommandError::new(
+            "DESKTOP_ACCESS_DENIED",
+            "Anda tidak diizinkan mengubah, mengoreksi, atau mengimpor data absensi milik akun Anda sendiri.",
+        ));
+    }
+    Ok(())
 }
 
 fn parse_time_min(raw: &str) -> Option<i64> {
@@ -478,19 +553,19 @@ fn rebuild_attendance_from_logs(
         return Ok(());
     }
 
-    let in_log: Option<String> = transaction
+    let in_log: Option<(String, String, String)> = transaction
         .query_row(
-            "SELECT jam_scan FROM log_scan WHERE id_karyawan = ? AND tanggal_kerja = ? AND jenis_scan = 'Masuk' AND status_proses <> 'Ditolak' ORDER BY timestamp_scan ASC, jam_scan ASC LIMIT 1;",
+            "SELECT COALESCE(timestamp_scan, ''), jam_scan, COALESCE(sumber_data, '') FROM log_scan WHERE id_karyawan = ? AND tanggal_kerja = ? AND jenis_scan = 'Masuk' AND status_proses <> 'Ditolak' ORDER BY timestamp_scan ASC, jam_scan ASC LIMIT 1;",
             params![id_karyawan, tanggal],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .map_err(|_| CommandError::internal())?;
-    let out_log: Option<String> = transaction
+    let out_log: Option<(String, String, String)> = transaction
         .query_row(
-            "SELECT jam_scan FROM log_scan WHERE id_karyawan = ? AND tanggal_kerja = ? AND jenis_scan = 'Pulang' AND status_proses <> 'Ditolak' ORDER BY timestamp_scan DESC, jam_scan DESC LIMIT 1;",
+            "SELECT COALESCE(timestamp_scan, ''), jam_scan, COALESCE(sumber_data, '') FROM log_scan WHERE id_karyawan = ? AND tanggal_kerja = ? AND jenis_scan = 'Pulang' AND status_proses <> 'Ditolak' ORDER BY timestamp_scan DESC, jam_scan DESC LIMIT 1;",
             params![id_karyawan, tanggal],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .map_err(|_| CommandError::internal())?;
@@ -539,27 +614,55 @@ fn rebuild_attendance_from_logs(
     let keeps = |kind: &str| scan_log_kind.is_some_and(|deleted| deleted != kind);
 
     let in_val = match in_log {
-        Some(time) => format_date_time_str(tanggal, &time),
+        Some((ts, time, source)) => {
+            let log_date = if !matches!(
+                source.as_str(),
+                "Import Offline" | "Import Manual" | "Koreksi Admin"
+            ) {
+                extract_calendar_date_from_timestamp(&ts).unwrap_or(tanggal)
+            } else {
+                tanggal
+            };
+            format_date_time_str(log_date, &time)
+        }
         None if keeps("Masuk") => existing_in.clone().unwrap_or_default(),
         None => String::new(),
     };
     let rules = load_shift_clock_rules(transaction, *id_shift);
     let out_val = match out_log {
-        Some(time) => {
-            let in_minute = parse_time_min(&in_val);
-            let out_minute = parse_time_min(&time);
-            let overnight_shift = matches!(
-                (parse_time_min(&rules.0), parse_time_min(&rules.1)),
-                (Some(start), Some(end)) if end < start
-            );
-            let crosses_midnight =
-                matches!((in_minute, out_minute), (Some(check_in), Some(check_out)) if check_out < check_in);
-            let out_date: String = if overnight_shift || crosses_midnight {
-                transaction
-                    .query_row("SELECT date(?, '+1 day');", [tanggal], |r| r.get(0))
-                    .map_err(|_| CommandError::internal())?
+        Some((ts, time, source)) => {
+            let explicit_date = if !matches!(
+                source.as_str(),
+                "Import Offline" | "Import Manual" | "Koreksi Admin"
+            ) {
+                extract_calendar_date_from_timestamp(&ts)
             } else {
-                tanggal.to_owned()
+                None
+            };
+            let out_date: String = if let Some(d) = explicit_date {
+                d.to_owned()
+            } else {
+                let in_minute = parse_time_min(&in_val);
+                let out_minute = parse_time_min(&time);
+                let shift_in_min = parse_time_min(&rules.0);
+                let overnight_shift = matches!(
+                    (shift_in_min, parse_time_min(&rules.1)),
+                    (Some(start), Some(end)) if end < start
+                );
+                let crosses_midnight = match (in_minute, out_minute) {
+                    (Some(check_in), Some(check_out)) => check_out < check_in,
+                    (None, Some(check_out)) => {
+                        overnight_shift && shift_in_min.is_some_and(|start| check_out < start)
+                    }
+                    _ => false,
+                };
+                if crosses_midnight {
+                    transaction
+                        .query_row("SELECT date(?, '+1 day');", [tanggal], |r| r.get(0))
+                        .map_err(|_| CommandError::internal())?
+                } else {
+                    tanggal.to_owned()
+                }
             };
             format_date_time_str(&out_date, &time)
         }
@@ -683,12 +786,11 @@ mod rows_as_json_dengan_tests {
 
 pub fn list_corrections(state: &MobileState, filter: &Value) -> Result<Value, CommandError> {
     let connection = storage::database(&state.data_dir)?;
-    let date = text(filter, "tanggal").replace("'", "''");
-    let employee = text(filter, "id_karyawan").replace("'", "''");
-    rows_as_json(
+    let date = text(filter, "tanggal").trim();
+    let employee = text(filter, "id_karyawan").trim();
+    rows_as_json_dengan(
         &connection,
-        &format!(
-            r#"
+        r#"
       SELECT json_object(
         'id_koreksi', id_koreksi, 'id_referensi', id_referensi,
         'tanggal', tanggal, 'id_karyawan', id_karyawan, 'nama', nama,
@@ -698,11 +800,12 @@ pub fn list_corrections(state: &MobileState, filter: &Value) -> Result<Value, Co
         'status_proses', status_proses, 'timestamp', timestamp,
         'kode_operator', kode_operator
       ) FROM koreksi_admin
-      WHERE ('{date}' = '' OR tanggal = '{date}')
-        AND ('{employee}' = '' OR id_karyawan = '{employee}')
-      ORDER BY id_koreksi DESC;
-      "#
-        ),
+      WHERE (?1 = '' OR tanggal = ?1)
+        AND (?2 = '' OR id_karyawan = ?2)
+      ORDER BY id_koreksi DESC
+      LIMIT 500;
+      "#,
+        params![date, employee],
     )
 }
 
@@ -716,13 +819,13 @@ pub(crate) const SQL_IMPORT_KEMBAR: &str = "SELECT event_key FROM import_offline
 
 pub fn list_imports(state: &MobileState, filter: &Value) -> Result<Value, CommandError> {
     let connection = storage::database(&state.data_dir)?;
-    let date = text(filter, "tanggal").replace("'", "''");
-    let employee = text(filter, "id_karyawan").replace("'", "''");
-    let search = text(filter, "search").replace("'", "''");
-    rows_as_json(
+    let date = text(filter, "tanggal").trim();
+    let employee = text(filter, "id_karyawan").trim();
+    let search = text(filter, "search").trim();
+    let search_like = format!("%{search}%");
+    rows_as_json_dengan(
         &connection,
-        &format!(
-            r#"
+        r#"
       SELECT json_object(
         'id_import', id_import, 'event_key', event_key,
         'timestamp_input', timestamp_input, 'tanggal', tanggal,
@@ -738,12 +841,13 @@ pub fn list_imports(state: &MobileState, filter: &Value) -> Result<Value, Comman
         'pesan_error', COALESCE(pesan_error, ''),
         'kode_operator', COALESCE(kode_operator, '')
       ) FROM import_offline
-      WHERE ('{date}' = '' OR tanggal = '{date}')
-        AND ('{employee}' = '' OR id_unik = '{employee}')
-        AND ('{search}' = '' OR id_unik LIKE '%{search}%' OR nama LIKE '%{search}%')
-      ORDER BY id_import DESC;
-      "#
-        ),
+      WHERE (?1 = '' OR tanggal = ?1)
+        AND (?2 = '' OR id_unik = ?2)
+        AND (?3 = '' OR id_unik LIKE ?4 OR nama LIKE ?4)
+      ORDER BY id_import DESC
+      LIMIT 500;
+      "#,
+        params![date, employee, search, search_like],
     )
 }
 
@@ -777,6 +881,23 @@ pub fn create_correction(
     draft: &Value,
     operator: &str,
 ) -> Result<Value, CommandError> {
+    create_correction_as(
+        state,
+        draft,
+        ActorContext {
+            kode_operator: operator,
+            is_superadmin: true,
+            id_karyawan: None,
+        },
+    )
+}
+
+pub fn create_correction_as(
+    state: &MobileState,
+    draft: &Value,
+    actor: ActorContext<'_>,
+) -> Result<Value, CommandError> {
+    let operator = actor.kode_operator;
     let date_raw = text(draft, "tanggal");
     let date = normalize_date(&date_raw);
     let employee_key = text(draft, "id_karyawan");
@@ -799,7 +920,7 @@ pub fn create_correction(
     let reference = format!(
         "KOR-{}-{}",
         date.replace('-', ""),
-        event_id[4..16].to_uppercase()
+        event_id.get(4..16).unwrap_or(&event_id).to_uppercase()
     );
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
@@ -815,6 +936,7 @@ pub fn create_correction(
         .map_err(|_| CommandError::internal())?
         .ok_or_else(|| CommandError::new("OPERATIONAL_NOT_FOUND", "Personil tidak ditemukan."))?;
     let (employee_id, name, division, normal_shift) = employee;
+    reject_self_attendance_mutation(actor, &employee_id)?;
 
     if let Some(id) = explicit_shift {
         let ada: bool = transaction
@@ -967,7 +1089,7 @@ pub fn create_correction(
         "Lupa Absen Pulang" | "Kendala Sistem - Jam Pulang"
     );
 
-    let (mode, backup_id, original_id, mut shift_id, session_id, date) = if !session_exists {
+    let (mode, backup_id, original_id, mut shift_id, mut session_id, date) = if !session_exists {
         let unclosed: Option<(String, String, i64, String, String, String)> = transaction
             .query_row(
                 "SELECT id_sesi, mode_tugas, id_shift, COALESCE(id_backup, ''), COALESCE(id_karyawan_asal, ''), tanggal FROM absensi_harian WHERE id_karyawan = ? AND tanggal = ? AND ((jam_masuk != '' AND (jam_pulang IS NULL OR jam_pulang = '')) OR ((jam_masuk IS NULL OR jam_masuk = '') AND jam_pulang != '')) LIMIT 1;",
@@ -1002,82 +1124,6 @@ pub fn create_correction(
         (mode, backup_id, original_id, shift_id, session_id, date)
     };
 
-    let previous_update: Option<String> = transaction
-        .query_row(
-            "SELECT update_terakhir FROM absensi_harian WHERE id_sesi = ? LIMIT 1;",
-            [&session_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|_| CommandError::internal())?;
-    let (now, year, month): (String, i64, i64) = transaction.query_row(
-        "SELECT strftime('%Y-%m-%d %H:%M:%S','now','+7 hours'), CAST(substr(?,1,4) AS INTEGER), CAST(substr(?,6,2) AS INTEGER);",
-        params![&date, &date], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    ).map_err(|_| CommandError::internal())?;
-    let months = [
-        "Januari",
-        "Februari",
-        "Maret",
-        "April",
-        "Mei",
-        "Juni",
-        "Juli",
-        "Agustus",
-        "September",
-        "Oktober",
-        "November",
-        "Desember",
-    ];
-    let month_name = months
-        .get(month.saturating_sub(1) as usize)
-        .unwrap_or(&"Januari");
-    transaction
-        .execute(
-            r#"
-      INSERT INTO absensi_harian (
-        id_absensi, tanggal, id_karyawan, nama, kelas_divisi, jam_masuk,
-        jam_pulang, status_kehadiran, status_absen, keterangan, sumber,
-        update_terakhir, id_shift, bulan, tahun, id_sesi, mode_tugas,
-        id_backup, id_karyawan_asal, tanggal_tugas
-      ) VALUES (?, ?, ?, ?, ?, '', '', '', '', '-', 'Koreksi Admin', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id_sesi) DO NOTHING;
-      "#,
-            params![
-                sync::new_local_id(),
-                &date,
-                employee_id,
-                name,
-                division,
-                now,
-                shift_id,
-                month_name,
-                year,
-                session_id,
-                mode,
-                backup_id,
-                original_id,
-                if mode == "PENGGANTI" { &date } else { "" }
-            ],
-        )
-        .map_err(|_| CommandError::internal())?;
-    let note = if text(draft, "keterangan_admin").is_empty() {
-        correction_type
-    } else {
-        text(draft, "keterangan_admin")
-    };
-    let mut late = 0_i64;
-    let mut early = 0_i64;
-    let scan_kind;
-    // (jam_masuk, jam_pulang, normal, istirahat, toleransi, batas_masuk,
-    //  awal_absen, batas_pulang, offset_istirahat)
-    let mut shift_config: (String, String, i64, i64, i64, i64, i64, i64, i64) = transaction
-        .query_row(
-            "SELECT jam_masuk, jam_pulang, jam_kerja_normal_menit, istirahat_menit, toleransi_masuk_menit, batas_masuk_menit, awal_absen_menit, batas_pulang_menit, offset_istirahat_mulai FROM tbl_shift WHERE id_shift = ?;",
-            [shift_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get::<_, Option<i64>>(6)?.unwrap_or(120), row.get::<_, Option<i64>>(7)?.unwrap_or(240), row.get::<_, Option<i64>>(8)?.unwrap_or(240))),
-        )
-        .unwrap_or_else(|_| ("07:00".to_owned(), "15:00".to_owned(), 480, 60, 0, 60, 120, 240, 240));
-
     let to_minutes = |value: &str| {
         let clean = if value.contains(' ') {
             value.split(' ').nth(1).unwrap_or(value)
@@ -1095,16 +1141,6 @@ pub fn create_correction(
             .sum::<i64>()
     };
 
-    let clean_time = |value: &str| -> String {
-        if value.contains(' ') {
-            value.split(' ').nth(1).unwrap_or(value).to_owned()
-        } else if value.contains('T') {
-            value.split('T').nth(1).unwrap_or(value).to_owned()
-        } else {
-            value.to_owned()
-        }
-    };
-
     let is_in_check = matches!(
         correction_type,
         "Lupa Absen Masuk" | "Kendala Sistem - Jam Masuk" | "Terlambat"
@@ -1114,13 +1150,22 @@ pub fn create_correction(
         "Lupa Absen Pulang" | "Kendala Sistem - Jam Pulang"
     );
 
-    // Smart Shift Detection jika jam koreksi berada di luar shift saat ini dan id_shift tidak dipilih eksplisit
-    // Shift fleksibel (00:00-23:59) tidak punya rentang jadwal, jadi jam koreksi
-    // apa pun sah. Tanpa pengecualian ini shift karyawan dianggap "tidak cocok"
-    // lalu diam-diam dipindahkan ke shift reguler oleh deteksi di bawah.
+    // (jam_masuk, jam_pulang, normal, istirahat, toleransi, batas_masuk,
+    //  awal_absen, batas_pulang, offset_istirahat)
+    let mut shift_config: (String, String, i64, i64, i64, i64, i64, i64, i64) = transaction
+        .query_row(
+            "SELECT jam_masuk, jam_pulang, jam_kerja_normal_menit, istirahat_menit, toleransi_masuk_menit, batas_masuk_menit, awal_absen_menit, batas_pulang_menit, offset_istirahat_mulai FROM tbl_shift WHERE id_shift = ?;",
+            [shift_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get::<_, Option<i64>>(6)?.unwrap_or(120), row.get::<_, Option<i64>>(7)?.unwrap_or(240), row.get::<_, Option<i64>>(8)?.unwrap_or(240))),
+        )
+        .map_err(|_| CommandError::new("OPERATIONAL_NOT_FOUND", format!("Konfigurasi shift #{shift_id} tidak ditemukan.")))?;
+
+    // Smart Shift Detection dijalankan SEBELUM INSERT absensi_harian supaya
+    // id_shift dan id_sesi memakai shift hasil deteksi.
     let shift_awal_fleksibel =
         super::time_policy::is_flexible_shift(&shift_config.0, &shift_config.1, shift_config.2);
     if explicit_shift.is_none()
+        && mode != "PENGGANTI"
         && (is_in_check || is_out_check)
         && !correction_time.is_empty()
         && !shift_awal_fleksibel
@@ -1228,12 +1273,90 @@ pub fn create_correction(
                     if fits {
                         shift_id = s.0;
                         shift_config = (s.1, s.2, s.3, s.4, s.5, s.6, s.7, s.8, s.9);
+                        session_id = format!("NORMAL-{}-{employee_id}-{shift_id}", date.replace('-', ""));
                         break;
                     }
                 }
             }
         }
     }
+
+    let previous_update: Option<String> = transaction
+        .query_row(
+            "SELECT update_terakhir FROM absensi_harian WHERE id_sesi = ? LIMIT 1;",
+            [&session_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    let (now, year, month): (String, i64, i64) = transaction.query_row(
+        "SELECT strftime('%Y-%m-%d %H:%M:%S','now','+7 hours'), CAST(substr(?,1,4) AS INTEGER), CAST(substr(?,6,2) AS INTEGER);",
+        params![&date, &date], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    ).map_err(|_| CommandError::internal())?;
+    let months = [
+        "Januari",
+        "Februari",
+        "Maret",
+        "April",
+        "Mei",
+        "Juni",
+        "Juli",
+        "Agustus",
+        "September",
+        "Oktober",
+        "November",
+        "Desember",
+    ];
+    let month_name = months
+        .get(month.saturating_sub(1) as usize)
+        .unwrap_or(&"Januari");
+    transaction
+        .execute(
+            r#"
+      INSERT INTO absensi_harian (
+        id_absensi, tanggal, id_karyawan, nama, kelas_divisi, jam_masuk,
+        jam_pulang, status_kehadiran, status_absen, keterangan, sumber,
+        update_terakhir, id_shift, bulan, tahun, id_sesi, mode_tugas,
+        id_backup, id_karyawan_asal, tanggal_tugas
+      ) VALUES (?, ?, ?, ?, ?, '', '', '', '', '-', 'Koreksi Admin', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id_sesi) DO NOTHING;
+      "#,
+            params![
+                sync::new_local_id(),
+                &date,
+                employee_id,
+                name,
+                division,
+                now,
+                shift_id,
+                month_name,
+                year,
+                session_id,
+                mode,
+                backup_id,
+                original_id,
+                if mode == "PENGGANTI" { &date } else { "" }
+            ],
+        )
+        .map_err(|_| CommandError::internal())?;
+    let note = if text(draft, "keterangan_admin").is_empty() {
+        correction_type
+    } else {
+        text(draft, "keterangan_admin")
+    };
+    let mut late = 0_i64;
+    let mut early = 0_i64;
+    let scan_kind;
+
+    let clean_time = |value: &str| -> String {
+        if value.contains(' ') {
+            value.split(' ').nth(1).unwrap_or(value).to_owned()
+        } else if value.contains('T') {
+            value.split('T').nth(1).unwrap_or(value).to_owned()
+        } else {
+            value.to_owned()
+        }
+    };
 
     // shift_config bisa berganti akibat Smart Shift Detection di atas, jadi
     // status fleksibel dihitung ulang dari shift yang benar-benar dipakai.
@@ -1446,9 +1569,16 @@ pub fn create_correction(
     ).map_err(|_| CommandError::internal())?;
     let log_late = if scan_kind == "Masuk" { late } else { 0 };
     let log_early = if scan_kind == "Masuk" { early } else { 0 };
+    let log_jam_scan = if correction_time.is_empty() {
+        "00:00:00".to_owned()
+    } else if correction_time.len() == 5 {
+        format!("{correction_time}:00")
+    } else {
+        correction_time.to_owned()
+    };
     let log = json!({
         "timestamp_scan": now, "tanggal_kerja": &date,
-        "jam_scan": if correction_time.is_empty() { "00:00:00" } else { correction_time },
+        "jam_scan": &log_jam_scan,
         "id_karyawan": employee_id, "nama": name, "divisi": division,
         "jenis_scan": scan_kind, "status_proses": "Berhasil",
         "sumber_data": "Koreksi Admin", "catatan_sistem": format!("Koreksi Admin - {correction_type}"),
@@ -1462,7 +1592,7 @@ pub fn create_correction(
     let local_log_id = sync::new_local_id();
     transaction.execute(
         "INSERT INTO log_scan (id_log, timestamp_scan, tanggal_kerja, jam_scan, id_karyawan, nama, divisi, jenis_scan, status_proses, sumber_data, catatan_sistem, keterangan, menit_terlambat, menit_datang_awal, id_referensi, kode_operator) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Berhasil', 'Koreksi Admin', ?, ?, ?, ?, ?, ?);",
-        params![local_log_id, text(&log, "timestamp_scan"), &date, text(&log, "jam_scan"), employee_id, name, division, scan_kind, text(&log, "catatan_sistem"), note, late, early, if mode == "PENGGANTI" { &backup_id } else { &reference }, operator],
+        params![local_log_id, text(&log, "timestamp_scan"), &date, text(&log, "jam_scan"), employee_id, name, division, scan_kind, text(&log, "catatan_sistem"), note, log_late, log_early, if mode == "PENGGANTI" { &backup_id } else { &reference }, operator],
     ).map_err(|_| CommandError::internal())?;
 
     let attendance = attendance_json(&transaction, &session_id)?;
@@ -1524,12 +1654,11 @@ pub fn create_correction(
 
 pub fn list_backups(state: &MobileState, filter: &Value) -> Result<Value, CommandError> {
     let connection = storage::database(&state.data_dir)?;
-    let date = text(filter, "tanggal").replace("'", "''");
-    let status = text(filter, "status_tugas").replace("'", "''");
-    rows_as_json(
+    let date = text(filter, "tanggal").trim();
+    let status = text(filter, "status_tugas").trim();
+    rows_as_json_dengan(
         &connection,
-        &format!(
-            r#"
+        r#"
       SELECT json_object(
         'id_backup', id_backup, 'tanggal_tugas', tanggal_tugas,
         'id_karyawan_asal', id_karyawan_asal, 'nama_karyawan_asal', nama_karyawan_asal,
@@ -1543,10 +1672,11 @@ pub fn list_backups(state: &MobileState, filter: &Value) -> Result<Value, Comman
         'waktu_input', waktu_input, 'catatan', COALESCE(catatan, ''),
         'waktu_dibatalkan', COALESCE(waktu_dibatalkan, ''),
         'operator_pembatalan', COALESCE(operator_pembatalan, '')
-      ) FROM backup_karyawan WHERE ('{date}' = '' OR tanggal_tugas = '{date}')
-        AND ('{status}' = '' OR status_tugas = '{status}') ORDER BY waktu_input DESC;
-    "#
-        ),
+      ) FROM backup_karyawan WHERE (?1 = '' OR tanggal_tugas = ?1)
+        AND (?2 = '' OR status_tugas = ?2) ORDER BY waktu_input DESC
+      LIMIT 500;
+    "#,
+        params![date, status],
     )
 }
 
@@ -1567,13 +1697,17 @@ fn selaraskan_status_backup(
         SET status_backup = CASE
             WHEN EXISTS(
                 SELECT 1 FROM backup_karyawan
-                WHERE id_karyawan_pengganti = ?1 AND status_tugas = 'Aktif'
+                WHERE id_karyawan_pengganti = ?1
+                  AND status_tugas = 'Aktif'
+                  AND tanggal_tugas >= date('now', '+7 hours')
             ) THEN 'BACKUP' ELSE 'NORMAL' END
         WHERE id_unik = ?1
           AND COALESCE(status_backup, 'NORMAL') <> CASE
             WHEN EXISTS(
                 SELECT 1 FROM backup_karyawan
-                WHERE id_karyawan_pengganti = ?1 AND status_tugas = 'Aktif'
+                WHERE id_karyawan_pengganti = ?1
+                  AND status_tugas = 'Aktif'
+                  AND tanggal_tugas >= date('now', '+7 hours')
             ) THEN 'BACKUP' ELSE 'NORMAL' END;
         "#,
             params![employee_id],
@@ -1614,7 +1748,7 @@ pub fn create_backup(
     let id = format!(
         "BCK-{}-{}",
         date.replace('-', ""),
-        event_id[4..14].to_uppercase()
+        event_id.get(4..14).unwrap_or(&event_id).to_uppercase()
     );
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
@@ -1839,11 +1973,53 @@ pub fn import_offline(
     rows: &[Value],
     operator: &str,
 ) -> Result<Value, CommandError> {
+    import_offline_as(
+        state,
+        rows,
+        ActorContext {
+            kode_operator: operator,
+            is_superadmin: true,
+            id_karyawan: None,
+        },
+    )
+}
+
+pub fn import_offline_as(
+    state: &MobileState,
+    rows: &[Value],
+    actor: ActorContext<'_>,
+) -> Result<Value, CommandError> {
+    let operator = actor.kode_operator;
     if rows.is_empty() || rows.len() > 500 {
         return Err(CommandError::new(
             "OPERATIONAL_VALIDATION_FAILED",
             "Import harus berisi 1 sampai 500 baris.",
         ));
+    }
+    if !actor.is_superadmin {
+        if let Some(own_id) = actor.id_karyawan.map(str::trim).filter(|s| !s.is_empty()) {
+            let conn = storage::database(&state.data_dir)?;
+            for row in rows {
+                let emp_key = text(row, "id_unik");
+                if emp_key.is_empty() {
+                    continue;
+                }
+                if emp_key == own_id {
+                    reject_self_attendance_mutation(actor, own_id)?;
+                }
+                let matched: Option<String> = conn
+                    .query_row(
+                        "SELECT id_unik FROM master_data WHERE (id_unik = ? OR kode_karyawan = ?) LIMIT 1;",
+                        params![emp_key, emp_key],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(|_| CommandError::internal())?;
+                if let Some(resolved_id) = matched {
+                    reject_self_attendance_mutation(actor, &resolved_id)?;
+                }
+            }
+        }
     }
     let client_id = sync::ensure_client_id(state)?;
     let mut results = Vec::new();
@@ -1863,7 +2039,7 @@ pub fn import_offline(
         let check_in_time = if hadir { text(row, "jam_masuk") } else { "" };
         let check_out_time = if hadir { text(row, "jam_pulang") } else { "" };
         let event_id = sync::new_event_id(&client_id, "offline-import", "row");
-        let event_key = format!("IMP-{}", event_id[4..20].to_uppercase());
+        let event_key = format!("IMP-{}", event_id.get(4..20).unwrap_or(&event_id).to_uppercase());
         let mut connection = storage::database(&state.data_dir)?;
         let transaction = connection
             .transaction()
@@ -2183,7 +2359,12 @@ pub fn import_offline(
                     [shift_id],
                     |result| Ok((result.get(0)?, result.get(1)?, result.get(2)?, result.get(3)?, result.get(4)?, result.get(5)?, result.get(6)?, result.get(7)?, result.get::<_, Option<i64>>(8)?.unwrap_or(240))),
                 )
-                .unwrap_or_else(|_| ("07:00".to_owned(), "15:00".to_owned(), 480, 60, 0, 60, 360, 360, 240));
+                .map_err(|_| {
+                    CommandError::new(
+                        "OPERATIONAL_NOT_FOUND",
+                        format!("Konfigurasi shift #{shift_id} tidak ditemukan."),
+                    )
+                })?;
 
             let to_min = |val: &str| -> i64 {
                 val.split(':')
@@ -2194,18 +2375,24 @@ pub fn import_offline(
                     .sum()
             };
 
-            let is_overnight_shift = to_min(&shift.1) < to_min(&shift.0);
-            // `get` dan bukan `[11..16]`: potongan per byte panik pada teks
-            // non-ASCII, dan Mobile memakai `panic = "abort"`.
-            let existing_in_clock = existing_in.get(11..16).unwrap_or("");
-            let out_date: String = if is_overnight_shift
-                || (!check_in_time.is_empty()
-                    && !check_out_time.is_empty()
-                    && check_out_time < check_in_time)
-                || (!existing_in_clock.is_empty()
-                    && !check_out_time.is_empty()
-                    && check_out_time < existing_in_clock)
-            {
+            let shift_in_min = to_min(&shift.0);
+            let is_overnight_shift = to_min(&shift.1) < shift_in_min;
+            let effective_in_clock = if !check_in_time.is_empty() {
+                check_in_time.to_owned()
+            } else {
+                clean_time(&existing_in)
+            };
+            let is_cross_day = if !check_out_time.is_empty() {
+                let out_min = to_min(check_out_time);
+                if !effective_in_clock.is_empty() {
+                    out_min < to_min(&effective_in_clock)
+                } else {
+                    is_overnight_shift && out_min < shift_in_min
+                }
+            } else {
+                false
+            };
+            let out_date: String = if is_cross_day {
                 transaction
                     .query_row("SELECT date(?, '+1 day');", [&date], |result| result.get(0))
                     .map_err(|_| CommandError::internal())?
@@ -2411,7 +2598,7 @@ pub fn import_offline(
                 let log_timestamp = now.clone();
                 let log_time = clean_time(value);
                 let log = json!({ "timestamp_scan": log_timestamp, "tanggal_kerja": &date, "jam_scan": log_time, "id_karyawan": id, "nama": name, "divisi": division, "jenis_scan": kind, "status_proses": "Berhasil", "sumber_data": "Import Offline", "catatan_sistem": if backup_id.is_empty() { "Import Offline".to_owned() } else { format!("Import Offline sebagai karyawan pengganti. ID Backup: {backup_id}") }, "keterangan": text(row, "keterangan"), "menit_terlambat": log_late, "menit_datang_awal": log_early, "id_referensi": if backup_id.is_empty() { &event_key } else { &backup_id }, "kode_operator": operator });
-                transaction.execute("DELETE FROM log_scan WHERE tanggal_kerja = ? AND id_karyawan = ? AND jenis_scan = ? AND sumber_data = 'Import Offline' AND (COALESCE(id_referensi, '') = ? OR COALESCE(id_referensi, '') = ?);", params![&date, id, kind, &backup_id, &event_key]).map_err(|_| CommandError::internal())?;
+                transaction.execute("DELETE FROM log_scan WHERE tanggal_kerja = ? AND id_karyawan = ? AND jenis_scan = ? AND sumber_data IN ('Import Offline', 'Import Manual') AND (COALESCE(id_referensi, '') = ? OR COALESCE(id_referensi, '') = ?);", params![&date, id, kind, &backup_id, &event_key]).map_err(|_| CommandError::internal())?;
                 transaction.execute("INSERT INTO log_scan (id_log, timestamp_scan, tanggal_kerja, jam_scan, id_karyawan, nama, divisi, jenis_scan, status_proses, sumber_data, catatan_sistem, keterangan, menit_terlambat, menit_datang_awal, id_referensi, kode_operator) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Berhasil', 'Import Offline', ?, ?, ?, ?, ?, ?);", params![sync::new_local_id(), log_timestamp, &date, log_time, id, name, division, kind, text(&log, "catatan_sistem"), text(row, "keterangan"), log_late, log_early, if backup_id.is_empty() { &event_key } else { &backup_id }, operator]).map_err(|_| CommandError::internal())?;
                 logs.push(log);
             }
@@ -2780,7 +2967,6 @@ pub fn dashboard_data(
             text(filter, "tanggal_selesai"),
         );
     }
-    let division = text(filter, "divisi").replace("'", "''");
     // Rentang tanggal filter; satu tanggal = rentang satu hari, sehingga kedua
     // kueri di bawah selalu memakai `BETWEEN ?1 AND ?2`.
     let rentang_tanggal = || -> Result<(String, String), CommandError> {
@@ -2905,7 +3091,8 @@ pub fn dashboard_data(
     }
 
     if kind == "monthly" {
-        let month = text(filter, "bulan").replace("'", "''");
+        let month = text(filter, "bulan").trim();
+        let division = text(filter, "divisi").trim();
         let year = filter
             .get("tahun")
             .and_then(Value::as_i64)
@@ -2918,27 +3105,57 @@ pub fn dashboard_data(
                     )
                     .unwrap_or_default()
             });
-        let month_clause = if month.is_empty() {
-            "bulan = CASE strftime('%m','now','+7 hours') WHEN '01' THEN 'Januari' WHEN '02' THEN 'Februari' WHEN '03' THEN 'Maret' WHEN '04' THEN 'April' WHEN '05' THEN 'Mei' WHEN '06' THEN 'Juni' WHEN '07' THEN 'Juli' WHEN '08' THEN 'Agustus' WHEN '09' THEN 'September' WHEN '10' THEN 'Oktober' WHEN '11' THEN 'November' ELSE 'Desember' END".to_owned()
-        } else {
-            format!("bulan = '{month}'")
-        };
-        return rows_as_json(
+        return rows_as_json_dengan(
             &connection,
-            &format!(
-                r#"
-          SELECT json_object('idKaryawan', id_karyawan, 'nama', nama,
-            'divisi', kelas_divisi, 'totalHadir', SUM(CASE WHEN status_kehadiran='Hadir' THEN 1 ELSE 0 END),
-            'totalTerlambat', SUM(menit_terlambat), 'frekuensiTelat', SUM(CASE WHEN menit_terlambat>0 THEN 1 ELSE 0 END),
-            'totalSakit', SUM(CASE WHEN status_kehadiran='Sakit' THEN 1 ELSE 0 END),
-            'totalIzin', SUM(CASE WHEN status_kehadiran='Izin' THEN 1 ELSE 0 END),
-            'totalDispen', SUM(CASE WHEN status_kehadiran='Dispen' THEN 1 ELSE 0 END),
-            'totalAlfa', SUM(CASE WHEN status_kehadiran='Alfa' THEN 1 ELSE 0 END),
-            'totalJamKerja', ROUND(SUM(jam_kerja)/60.0,1), 'totalLembur', ROUND(SUM(lembur)/60.0,1))
-          FROM absensi_harian WHERE {month_clause} AND tahun = {year}
-            AND ('{division}' = '' OR kelas_divisi = '{division}') GROUP BY id_karyawan ORDER BY nama;
-        "#
-            ),
+            r#"
+          SELECT json_object(
+            'idKaryawan', id_karyawan,
+            'nama', MAX(nama),
+            'divisi', MAX(divisi),
+            'totalHadir', SUM(CASE WHEN status_harian = 'Hadir' THEN 1 ELSE 0 END),
+            'totalTerlambat', SUM(menit_terlambat),
+            'frekuensiTelat', SUM(CASE WHEN menit_terlambat > 0 THEN 1 ELSE 0 END),
+            'totalSakit', SUM(CASE WHEN status_harian = 'Sakit' THEN 1 ELSE 0 END),
+            'totalIzin', SUM(CASE WHEN status_harian = 'Izin' THEN 1 ELSE 0 END),
+            'totalDispen', SUM(CASE WHEN status_harian = 'Dispen' THEN 1 ELSE 0 END),
+            'totalAlfa', SUM(CASE WHEN status_harian = 'Alfa' THEN 1 ELSE 0 END),
+            'totalJamKerja', ROUND(SUM(jam_kerja) / 60.0, 1),
+            'totalLembur', ROUND(SUM(lembur) / 60.0, 1)
+          )
+          FROM (
+            SELECT
+              id_karyawan,
+              tanggal,
+              MAX(nama) AS nama,
+              MAX(kelas_divisi) AS divisi,
+              CASE
+                WHEN MAX(CASE WHEN status_kehadiran IN ('Hadir', 'Terlambat') THEN 1 ELSE 0 END) = 1 THEN 'Hadir'
+                WHEN MAX(CASE WHEN status_kehadiran = 'Sakit' THEN 1 ELSE 0 END) = 1 THEN 'Sakit'
+                WHEN MAX(CASE WHEN status_kehadiran = 'Izin' THEN 1 ELSE 0 END) = 1 THEN 'Izin'
+                WHEN MAX(CASE WHEN status_kehadiran IN ('Dispen', 'Dispensasi') THEN 1 ELSE 0 END) = 1 THEN 'Dispen'
+                WHEN MAX(CASE WHEN status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) = 1 THEN 'Alfa'
+                ELSE ''
+              END AS status_harian,
+              MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat,
+              SUM(COALESCE(jam_kerja, 0)) AS jam_kerja,
+              SUM(COALESCE(lembur, 0)) AS lembur
+            FROM absensi_harian
+            WHERE bulan = CASE
+                WHEN ?1 <> '' THEN ?1
+                ELSE CASE strftime('%m','now','+7 hours')
+                  WHEN '01' THEN 'Januari' WHEN '02' THEN 'Februari' WHEN '03' THEN 'Maret'
+                  WHEN '04' THEN 'April' WHEN '05' THEN 'Mei' WHEN '06' THEN 'Juni'
+                  WHEN '07' THEN 'Juli' WHEN '08' THEN 'Agustus' WHEN '09' THEN 'September'
+                  WHEN '10' THEN 'Oktober' WHEN '11' THEN 'November' ELSE 'Desember' END
+              END
+              AND tahun = ?2
+              AND (?3 = '' OR kelas_divisi = ?3)
+            GROUP BY id_karyawan, tanggal
+          ) daily
+          GROUP BY id_karyawan
+          ORDER BY nama;
+        "#,
+            params![month, year, division],
         );
     }
     if kind == "top" {
@@ -2947,17 +3164,32 @@ pub fn dashboard_data(
             .and_then(Value::as_i64)
             .unwrap_or(5)
             .clamp(1, 50);
-        return rows_as_json(
+        return rows_as_json_dengan(
             &connection,
-            &format!(
-                r#"
-          SELECT json_object('id_karyawan', id_karyawan, 'nama', nama,
-            'divisi', kelas_divisi, 'total_kehadiran', COUNT(*),
-            'total_telat', SUM(menit_terlambat)) FROM absensi_harian
-          WHERE status_kehadiran = 'Hadir' GROUP BY id_karyawan
-          ORDER BY COUNT(*) DESC, SUM(menit_terlambat) ASC LIMIT {limit};
-        "#
-            ),
+            r#"
+          SELECT json_object(
+            'id_karyawan', id_karyawan,
+            'nama', MAX(nama),
+            'divisi', MAX(divisi),
+            'total_kehadiran', COUNT(*),
+            'total_telat', SUM(menit_terlambat)
+          )
+          FROM (
+            SELECT
+              id_karyawan,
+              tanggal,
+              MAX(nama) AS nama,
+              MAX(kelas_divisi) AS divisi,
+              MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat
+            FROM absensi_harian
+            WHERE status_kehadiran IN ('Hadir', 'Terlambat')
+            GROUP BY id_karyawan, tanggal
+          ) daily
+          GROUP BY id_karyawan
+          ORDER BY COUNT(*) DESC, SUM(menit_terlambat) ASC
+          LIMIT ?1;
+        "#,
+            params![limit],
         );
     }
     Err(CommandError::new(
@@ -2971,6 +3203,23 @@ pub fn delete_correction(
     id_referensi: &str,
     operator: &str,
 ) -> Result<Value, CommandError> {
+    delete_correction_as(
+        state,
+        id_referensi,
+        ActorContext {
+            kode_operator: operator,
+            is_superadmin: true,
+            id_karyawan: None,
+        },
+    )
+}
+
+pub fn delete_correction_as(
+    state: &MobileState,
+    id_referensi: &str,
+    actor: ActorContext<'_>,
+) -> Result<Value, CommandError> {
+    let operator = actor.kode_operator;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
@@ -2992,6 +3241,7 @@ pub fn delete_correction(
             "Data koreksi admin tidak ditemukan.",
         ));
     };
+    reject_self_attendance_mutation(actor, &id_karyawan)?;
 
     let now: String = transaction
         .query_row(
@@ -3065,6 +3315,25 @@ pub fn update_attendance(
     patch: &Value,
     operator: &str,
 ) -> Result<Value, CommandError> {
+    update_attendance_as(
+        state,
+        id_sesi,
+        patch,
+        ActorContext {
+            kode_operator: operator,
+            is_superadmin: true,
+            id_karyawan: None,
+        },
+    )
+}
+
+pub fn update_attendance_as(
+    state: &MobileState,
+    id_sesi: &str,
+    patch: &Value,
+    actor: ActorContext<'_>,
+) -> Result<Value, CommandError> {
+    let operator = actor.kode_operator;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
@@ -3107,6 +3376,7 @@ pub fn update_attendance(
             "Data absensi harian tidak ditemukan.",
         ));
     };
+    reject_self_attendance_mutation(actor, &id_karyawan)?;
 
     let now: String = transaction
         .query_row(
@@ -3125,18 +3395,53 @@ pub fn update_attendance(
     let shift_out_min = parse_time_min(&shift_rules.1).unwrap_or(900);
     let is_overnight = shift_out_min < shift_in_min;
 
-    let patch_masuk = text(patch, "jam_masuk");
-    let patch_pulang = text(patch, "jam_pulang");
-    let patch_status = text(patch, "status_kehadiran");
-    let patch_absen = text(patch, "status_absen");
+    let patch_masuk = text(patch, "jam_masuk").trim();
+    let patch_pulang = text(patch, "jam_pulang").trim();
+    let patch_status = text(patch, "status_kehadiran").trim();
+    let patch_absen = text(patch, "status_absen").trim();
     let patch_ket = text(patch, "keterangan");
+
+    if !patch_masuk.is_empty() && !validate_strict_clock_time(patch_masuk) {
+        return Err(CommandError::new(
+            "OPERATIONAL_VALIDATION_FAILED",
+            "Format jam masuk harus HH:mm atau HH:mm:ss yang valid (00:00–23:59).",
+        ));
+    }
+    if !patch_pulang.is_empty() && !validate_strict_clock_time(patch_pulang) {
+        return Err(CommandError::new(
+            "OPERATIONAL_VALIDATION_FAILED",
+            "Format jam pulang harus HH:mm atau HH:mm:ss yang valid (00:00–23:59).",
+        ));
+    }
+    if !patch_status.is_empty()
+        && !matches!(
+            patch_status,
+            "Hadir" | "Terlambat" | "Sakit" | "Izin" | "Dispen" | "Alfa"
+        )
+    {
+        return Err(CommandError::new(
+            "OPERATIONAL_VALIDATION_FAILED",
+            "Status kehadiran tidak valid.",
+        ));
+    }
+    if !patch_absen.is_empty()
+        && !matches!(
+            patch_absen,
+            "Lengkap" | "Belum Pulang" | "Perlu Verifikasi" | "Tidak Hadir"
+        )
+    {
+        return Err(CommandError::new(
+            "OPERATIONAL_VALIDATION_FAILED",
+            "Status absen tidak valid.",
+        ));
+    }
 
     let status_kehadiran = if !patch_status.is_empty() {
         patch_status.to_owned()
     } else {
         cur_status
     };
-    let keterangan = if !patch_ket.is_empty() {
+    let keterangan = if patch.get("keterangan").is_some() {
         patch_ket.to_owned()
     } else {
         cur_ket
@@ -3245,6 +3550,7 @@ pub fn update_attendance(
               status_kehadiran = ?,
               status_absen = ?,
               keterangan = ?,
+              sumber = 'Koreksi Admin',
               update_terakhir = ?,
               menit_terlambat = ?,
               menit_datang_awal = ?,
@@ -3307,6 +3613,23 @@ pub fn delete_attendance(
     id_sesi: &str,
     operator: &str,
 ) -> Result<Value, CommandError> {
+    delete_attendance_as(
+        state,
+        id_sesi,
+        ActorContext {
+            kode_operator: operator,
+            is_superadmin: true,
+            id_karyawan: None,
+        },
+    )
+}
+
+pub fn delete_attendance_as(
+    state: &MobileState,
+    id_sesi: &str,
+    actor: ActorContext<'_>,
+) -> Result<Value, CommandError> {
+    let operator = actor.kode_operator;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
@@ -3328,6 +3651,7 @@ pub fn delete_attendance(
             "Data absensi harian tidak ditemukan.",
         ));
     };
+    reject_self_attendance_mutation(actor, &id_karyawan)?;
 
     let now: String = transaction
         .query_row(
@@ -3371,6 +3695,23 @@ pub fn delete_log_scan(
     id_log: i64,
     operator: &str,
 ) -> Result<Value, CommandError> {
+    delete_log_scan_as(
+        state,
+        id_log,
+        ActorContext {
+            kode_operator: operator,
+            is_superadmin: true,
+            id_karyawan: None,
+        },
+    )
+}
+
+pub fn delete_log_scan_as(
+    state: &MobileState,
+    id_log: i64,
+    actor: ActorContext<'_>,
+) -> Result<Value, CommandError> {
+    let operator = actor.kode_operator;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
@@ -3392,6 +3733,7 @@ pub fn delete_log_scan(
             "Log scan tidak ditemukan.",
         ));
     };
+    reject_self_attendance_mutation(actor, &id_karyawan)?;
 
     let now: String = transaction
         .query_row(
@@ -3520,6 +3862,23 @@ pub fn delete_import_offline(
     event_key: &str,
     operator: &str,
 ) -> Result<Value, CommandError> {
+    delete_import_offline_as(
+        state,
+        event_key,
+        ActorContext {
+            kode_operator: operator,
+            is_superadmin: true,
+            id_karyawan: None,
+        },
+    )
+}
+
+pub fn delete_import_offline_as(
+    state: &MobileState,
+    event_key: &str,
+    actor: ActorContext<'_>,
+) -> Result<Value, CommandError> {
+    let operator = actor.kode_operator;
     let client_id = sync::ensure_client_id(state)?;
     let mut connection = storage::database(&state.data_dir)?;
     let transaction = connection
@@ -3542,6 +3901,7 @@ pub fn delete_import_offline(
             "Data import offline tidak ditemukan.",
         ));
     };
+    reject_self_attendance_mutation(actor, &id_unik)?;
 
     let now: String = transaction
         .query_row(
@@ -4006,7 +4366,7 @@ INSERT INTO hari_libur_whitelist (id, scope_type, scope_value, tanggal_libur, ke
         let res = create_backup(
             &state,
             &json!({
-                "tanggal_tugas": "2026-08-15",
+                "tanggal_tugas": "2099-08-15",
                 "id_karyawan_asal": "K001",
                 "id_karyawan_pengganti": "K002",
                 "id_shift_backup": 2,
@@ -4772,5 +5132,75 @@ INSERT INTO hari_libur_whitelist (id, scope_type, scope_value, tanggal_libur, ke
             .expect_err("pengganti sedang digantikan")
             .message
             .contains("sendiri sedang digantikan"));
+    }
+
+    #[test]
+    fn decision_b_update_attendance_sets_koreksi_admin_and_clears_keterangan() {
+        let (_directory, state) = fixture();
+        {
+            let connection = storage::database(&state.data_dir).expect("db");
+            connection
+                .execute(
+                    "INSERT INTO absensi_harian (
+                        tanggal, id_karyawan, nama, kelas_divisi, jam_masuk,
+                        status_kehadiran, status_absen, keterangan, sumber, update_terakhir,
+                        id_shift, bulan, tahun, id_sesi, mode_tugas
+                    ) VALUES (
+                        '2026-08-27', 'K001', 'Karyawan Test', 'Dapur', '07:05:00',
+                        'Hadir', 'Tepat Waktu', 'lama', 'Scanner', '2026-08-27 07:05:00',
+                        1, 'Agustus', 2026, 'NORMAL-20260827-DECISION-B', 'NORMAL'
+                    );",
+                    [],
+                )
+                .expect("seed attendance row");
+        }
+        super::update_attendance(
+            &state,
+            "NORMAL-20260827-DECISION-B",
+            &json!({
+                "status_kehadiran": "Izin",
+                "status_absen": "Tidak Hadir",
+                "keterangan": ""
+            }),
+            "SPD001",
+        )
+        .expect("update attendance");
+
+        let connection = storage::database(&state.data_dir).expect("db");
+        let (sumber, keterangan): (String, String) = connection
+            .query_row(
+                "SELECT sumber, COALESCE(keterangan, '') FROM absensi_harian WHERE id_sesi = 'NORMAL-20260827-DECISION-B';",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("query row");
+        assert_eq!(sumber, "Koreksi Admin");
+        assert_eq!(keterangan, "");
+    }
+
+    #[test]
+    fn decision_f_status_backup_only_for_today_or_future_assignment() {
+        let (_directory, state) = fixture();
+        create_backup(
+            &state,
+            &json!({
+                "tanggal_tugas": "2020-01-15",
+                "id_karyawan_asal": "K001",
+                "id_karyawan_pengganti": "K002",
+                "id_shift_backup": 2
+            }),
+            "SPD001",
+        )
+        .expect("create past backup");
+
+        let connection = storage::database(&state.data_dir).expect("db");
+        let status: String = connection
+            .query_row(
+                "SELECT status_backup FROM master_data WHERE id_unik = 'K002';",
+                [],
+                |row| row.get(0),
+            )
+            .expect("status backup");
+        assert_eq!(status, "NORMAL");
     }
 }

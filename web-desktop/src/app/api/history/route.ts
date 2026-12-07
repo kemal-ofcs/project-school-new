@@ -4,6 +4,7 @@ import { ensureServerDatabaseInitialized } from "@/lib/server/db";
 import {
   ApiRequestError,
   noStoreJson,
+  parsePositiveId,
   readJsonBody,
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
@@ -49,8 +50,16 @@ export async function PATCH(request: NextRequest) {
     };
 
     await ensureServerDatabaseInitialized();
-    const result = await editAbsensiHarian(idSesi, patch, actor.kode_operator);
-    if (!result.sukses) throw new ApiRequestError(result.pesan, 400);
+    const result = await editAbsensiHarian(idSesi, patch, actor.kode_operator, {
+      isSuperadmin: actor.isSuperadmin,
+      idKaryawan: actor.idKaryawan,
+    });
+    if (!result.sukses) {
+      throw new ApiRequestError(
+        result.pesan,
+        "forbidden" in result && result.forbidden ? 403 : 400,
+      );
+    }
 
     return noStoreJson(result);
   } catch (error) {
@@ -63,7 +72,10 @@ export async function DELETE(request: NextRequest) {
     assertSameOriginMutation(request);
     const actor = await requireWebPermission(request, "history.delete");
     const body = await readJsonBody<Record<string, unknown>>(request);
-    const idLog = body.id_log !== undefined ? Number(body.id_log) : undefined;
+    const idLog =
+      body.id_log !== undefined
+        ? parsePositiveId(body.id_log, "ID Log")
+        : undefined;
     const idSesi =
       typeof body.id_sesi === "string" ? body.id_sesi.trim() : undefined;
 
@@ -77,15 +89,31 @@ export async function DELETE(request: NextRequest) {
     await ensureServerDatabaseInitialized();
 
     if (idLog) {
-      const result = await hapusLogScan(idLog, actor.kode_operator);
-      if (!result.sukses) throw new ApiRequestError(result.pesan, 400);
+      const result = await hapusLogScan(idLog, actor.kode_operator, {
+        isSuperadmin: actor.isSuperadmin,
+        idKaryawan: actor.idKaryawan,
+      });
+      if (!result.sukses) {
+        throw new ApiRequestError(
+          result.pesan,
+          "forbidden" in result && result.forbidden ? 403 : 400,
+        );
+      }
 
       return noStoreJson(result);
     }
 
     if (idSesi) {
-      const result = await hapusAbsensiHarian(idSesi, actor.kode_operator);
-      if (!result.sukses) throw new ApiRequestError(result.pesan, 400);
+      const result = await hapusAbsensiHarian(idSesi, actor.kode_operator, {
+        isSuperadmin: actor.isSuperadmin,
+        idKaryawan: actor.idKaryawan,
+      });
+      if (!result.sukses) {
+        throw new ApiRequestError(
+          result.pesan,
+          "forbidden" in result && result.forbidden ? 403 : 400,
+        );
+      }
 
       return noStoreJson(result);
     }
