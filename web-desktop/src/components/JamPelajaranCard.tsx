@@ -6,6 +6,7 @@ import { BelPerangkatPanel } from "@/components/BelPerangkatPanel";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
+import { Sakelar } from "@/components/ui/Sakelar";
 import { getDaftarUnit } from "@/lib/gateways/academic";
 import {
   deleteLessonPeriod,
@@ -15,6 +16,7 @@ import {
   saveJpSettings,
   saveLessonPeriod,
 } from "@/lib/gateways/class-attendance";
+import { simpanKunciJadwalKbm } from "@/lib/gateways/special-days";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import {
   DEFAULT_JP_DURATION_MINUTES,
@@ -72,6 +74,8 @@ export function JamPelajaranCard() {
     DEFAULT_JP_DURATION_MINUTES,
   );
   const [khususUnit, setKhususUnit] = useState(false);
+  const [kunciJadwalAktif, setKunciJadwalAktif] = useState(false);
+  const [savingKunci, setSavingKunci] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error";
@@ -102,6 +106,7 @@ export function JamPelajaranCard() {
       setMaxPerHari(settings.maxPerHari);
       setDurasiMenit(settings.durasiMenit);
       setKhususUnit(settings.khususUnit);
+      setKunciJadwalAktif(Boolean(settings.kunciJadwalAktif));
       setSemuaBel(daftarBel);
       setUnitList(units);
     } catch (error: unknown) {
@@ -294,6 +299,53 @@ export function JamPelajaranCard() {
           </button>
         </div>
       </form>
+
+      <div className="mt-5 rounded-xl border border-white/10 bg-slate-950/50 p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1 max-w-2xl">
+          <p className="text-xs font-bold text-white">
+            Kunci Presensi KBM ke Jadwal Mengajar
+          </p>
+          <p className="text-xs leading-5 text-slate-400">
+            Jika aktif, guru biasa hanya dapat mencatat presensi sesuai jadwal
+            mengajar atau penugasan pengganti pada hari tersebut. Hari ujian di
+            menu Hari Libur otomatis melonggarkannya, dan pemegang izin{" "}
+            <code className="text-slate-300">class_attendance.manage_all</code>{" "}
+            tetap dapat mencatat untuk semua guru.
+          </p>
+        </div>
+        <Sakelar
+          checked={kunciJadwalAktif}
+          disabled={savingKunci}
+          tampilkanStatus={true}
+          label="Kunci Presensi KBM ke Jadwal Mengajar"
+          onChange={async (next) => {
+            if (isSubmittingRef.current) return;
+            isSubmittingRef.current = true;
+            setSavingKunci(true);
+            try {
+              const res = await simpanKunciJadwalKbm(next);
+              setKunciJadwalAktif(res.kunciJadwalAktif);
+              setFeedback({
+                tone: "success",
+                text: res.kunciJadwalAktif
+                  ? "Kunci jadwal KBM diaktifkan."
+                  : "Kunci jadwal KBM dimatikan.",
+              });
+            } catch (error: unknown) {
+              setFeedback({
+                tone: "error",
+                text:
+                  error instanceof Error
+                    ? error.message
+                    : "Gagal mengubah kunci jadwal KBM.",
+              });
+            } finally {
+              setSavingKunci(false);
+              isSubmittingRef.current = false;
+            }
+          }}
+        />
+      </div>
 
       <div className="mt-6 border-t border-white/10 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

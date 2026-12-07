@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-save-special-days"
+description = "Enables the desktop_save_special_days command without any pre-configured scope."
+commands.allow = ["desktop_save_special_days"]
+
+[[permission]]
+identifier = "deny-desktop-save-special-days"
+description = "Denies the desktop_save_special_days command without any pre-configured scope."
+commands.deny = ["desktop_save_special_days"]

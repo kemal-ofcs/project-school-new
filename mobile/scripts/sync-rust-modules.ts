@@ -40,6 +40,8 @@ const filesToSync = [
   "face_match.rs",
   // Hari kerja mingguan + hari libur massal: kembar `hari-kerja.ts`.
   "hari_kerja.rs",
+  // Hari khusus (mode ujian & pulang cepat) + kunci jadwal KBM: kembar `hari-khusus.ts`.
+  "hari_khusus.rs",
   "attendance_ledger.rs",
   "attendance_dashboard.rs",
   "wa_notification.rs",

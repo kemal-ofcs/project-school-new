@@ -16,7 +16,9 @@ mock.module("@/lib/db", () => ({
 const { saveClassAttendance, saveClassAttendanceGabungan } = await import(
   "@/lib/services/class-attendance"
 );
-const { saveTeachingJournal } = await import("@/lib/services/teaching-journal");
+const { deleteTeachingJournal, saveTeachingJournal } = await import(
+  "@/lib/services/teaching-journal"
+);
 
 const TANGGAL = "2026-11-18";
 
@@ -108,13 +110,9 @@ describe("presensi kelas gabungan (Web)", () => {
 });
 
 describe("jurnal kelas gabungan (Web)", () => {
-  test("jurnal diterapkan ke sesi gabungan tanpa jurnal, yang berjurnal tidak ditimpa", async () => {
-    // Sesi ketiga (AKL) jam yang sama tetapi sudah berjurnal sendiri.
-    const akl = await saveClassAttendance(draft("r_akl", "sis_akl"));
-    await saveTeachingJournal("operator_lain", {
-      id_presensi_mapel: akl.id_presensi_mapel,
-      materi_disampaikan: "Jurnal AKL sendiri",
-    });
+  test("jurnal 100% atomik: buat, sunting, dan hapus berlaku serempak ke semua rombel grup", async () => {
+    // Sesi ketiga (AKL) jam yang sama — ikut tersinkronisasi saat buat & sunting.
+    await saveClassAttendance(draft("r_akl", "sis_akl"));
     // Sesi lain jam berbeda: bukan bagian kelas gabungan.
     await saveClassAttendance({ ...draft("r_tsm", "sis_tsm", "3") });
 
@@ -128,12 +126,11 @@ describe("jurnal kelas gabungan (Web)", () => {
     const hasil = await saveTeachingJournal("guru_psi", {
       id_presensi_mapel: tsm,
       materi_disampaikan: "Tes bakat minat",
-      terapkan_gabungan: true,
     });
 
-    expect(hasil.jumlah_gabungan).toBe(1);
+    expect(hasil.jumlah_gabungan).toBe(2);
     const jurnal = await client.execute(
-      `SELECT p.id_rombel, p.jam_ke, j.materi_disampaikan FROM jurnal_mengajar j
+      `SELECT p.id_rombel, p.jam_ke, j.id_jurnal, j.materi_disampaikan FROM jurnal_mengajar j
        JOIN presensi_mapel p ON p.id_presensi_mapel = j.id_presensi_mapel
        ORDER BY p.id_rombel, p.jam_ke;`,
     );
@@ -142,13 +139,36 @@ describe("jurnal kelas gabungan (Web)", () => {
         (r) => `${r.id_rombel} ${r.jam_ke} ${r.materi_disampaikan}`,
       ),
     ).toEqual([
-      "r_akl 1-2 Jurnal AKL sendiri",
+      "r_akl 1-2 Tes bakat minat",
       "r_otkp 1-2 Tes bakat minat",
       "r_tsm 1-2 Tes bakat minat",
     ]);
+
+    const idAklAwal = String(jurnal.rows[0]?.id_jurnal ?? "");
+    // Sunting dari sesi TSM -> seluruh rombel grup ikut terupdate tanpa duplikasi id_jurnal
+    await saveTeachingJournal("guru_psi", {
+      id_jurnal: hasil.id_jurnal,
+      id_presensi_mapel: tsm,
+      materi_disampaikan: "Tes bakat minat (Revisi)",
+    });
+    const jurnalRevisi = await client.execute(
+      `SELECT p.id_rombel, j.id_jurnal, j.materi_disampaikan FROM jurnal_mengajar j
+       JOIN presensi_mapel p ON p.id_presensi_mapel = j.id_presensi_mapel
+       ORDER BY p.id_rombel;`,
+    );
+    expect(jurnalRevisi.rows).toHaveLength(3);
+    expect(String(jurnalRevisi.rows[0]?.id_jurnal)).toBe(idAklAwal);
+    expect(String(jurnalRevisi.rows[0]?.materi_disampaikan)).toBe(
+      "Tes bakat minat (Revisi)",
+    );
+
+    // Hapus dari salah satu jurnal -> seluruh grup terhapus serempak
+    const hapus = await deleteTeachingJournal(hasil.id_jurnal);
+    expect(hapus.jumlah_dihapus).toBe(3);
+    expect(await jumlah("SELECT COUNT(*) AS n FROM jurnal_mengajar;")).toBe(0);
   });
 
-  test("tanpa centang, hanya sesinya sendiri", async () => {
+  test("sesi tunggal jam berbeda tidak ikut tersentuh", async () => {
     const hasil = await saveTeachingJournal("guru_psi", {
       id_presensi_mapel: String(
         (
@@ -160,5 +180,109 @@ describe("jurnal kelas gabungan (Web)", () => {
       materi_disampaikan: "Jam 3",
     });
     expect(hasil.jumlah_gabungan).toBe(0);
+  });
+});
+
+describe("anti-bentrok guru, kunci jadwal, dan mode ujian (Web)", () => {
+  test("tolak bentrok jam guru antar-mapel atau irisan parsial", async () => {
+    await client.execute(
+      `INSERT OR IGNORE INTO akademik_mapel (
+         id_mapel, kode_mapel, nama_mapel, beban_jam, kkm, is_aktif
+       ) VALUES ('mp_mtk', 'MTK', 'Matematika', 2, 75, 1);`,
+    );
+    // gur_01 sudah punya sesi mp_psi jam 1-2 dan jam 3 di TANGGAL.
+    await expect(
+      saveClassAttendance({
+        ...draft("r_akl", "sis_akl", "1-2"),
+        id_mapel: "mp_mtk",
+      }),
+    ).rejects.toThrow("Guru sudah memiliki sesi pada jam ke-1-2");
+
+    await client.execute(
+      `INSERT OR IGNORE INTO akademik_rombel (
+         id_rombel, id_tahun_ajaran, tingkat, nama_rombel, kapasitas, is_aktif
+       ) VALUES ('r_tkr', 'ta_2026', 10, 'X TKR', 36, 1);`,
+    );
+    await expect(
+      saveClassAttendance({
+        ...draft("r_tkr", "sis_tkr", "2-3"),
+      }),
+    ).rejects.toThrow("Guru sudah memiliki sesi pada jam ke-");
+  });
+
+  test("kunci jadwal aktif menolak luar jadwal di hari biasa, melonggarkan di hari ujian dengan batas maks_jam_ke", async () => {
+    // 2026-11-19 = Kamis (hari = 4). Aktifkan kunci jadwal.
+    await client.execute({
+      sql: "INSERT INTO setting_gex_system (key, value) VALUES ('kbm_kunci_jadwal', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+      args: [],
+    });
+
+    // Tanpa jadwal -> ditolak untuk guru biasa
+    await expect(
+      saveClassAttendance({
+        ...draft("r_tsm", "sis_tsm", "1-2"),
+        tanggal: "2026-11-19",
+      }),
+    ).rejects.toThrow("Presensi KBM dikunci ke jadwal mengajar");
+
+    // Pemegang izin semuaGuru tetap lolos
+    const adminBypass = await saveClassAttendance(
+      {
+        ...draft("r_tsm", "sis_tsm", "1-2"),
+        tanggal: "2026-11-19",
+      },
+      { semuaGuru: true },
+    );
+    expect(adminBypass.sukses).toBe(true);
+
+    // Tambah jadwal resmi untuk r_otkp pada Kamis jam 1-2 -> lolos
+    await client.execute({
+      sql: `INSERT INTO jadwal_mengajar (
+              id_jadwal, id_tahun_ajaran, id_rombel, id_mapel, id_guru, hari, jam_ke, is_aktif, created_at, updated_at
+            ) VALUES ('jd_1', 'ta_2026', 'r_otkp', 'mp_psi', 'gur_01', 4, '1-2', 1, '2026-11-01', '2026-11-01');`,
+      args: [],
+    });
+    const sesuaiJadwal = await saveClassAttendance({
+      ...draft("r_otkp", "sis_otkp", "1-2"),
+      tanggal: "2026-11-19",
+    });
+    expect(sesuaiJadwal.sukses).toBe(true);
+
+    // Tambah hari khusus mode ujian pada 2026-12-01..2026-12-05 dengan maks_jam_ke = 4
+    await client.execute({
+      sql: `INSERT INTO setting_gex_system (key, value) VALUES ('kalender_hari_khusus', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
+      args: [
+        JSON.stringify([
+          {
+            id: "hk_pas",
+            nama: "PAS Ganjil",
+            tanggal_mulai: "2026-12-01",
+            tanggal_selesai: "2026-12-05",
+            mode_kbm: "ujian",
+            maks_jam_ke: 4,
+            jam_pulang_khusus: "12:00",
+            target_pulang: "semua",
+          },
+        ]),
+      ],
+    });
+
+    // Di masa ujian, guru bisa menginput mapel/rombel di luar jadwal pada jam 1-2
+    const ujianSah = await saveClassAttendance({
+      ...draft("r_akl", "sis_akl", "1-2"),
+      id_mapel: "mp_mtk",
+      tanggal: "2026-12-01",
+    });
+    expect(ujianSah.sukses).toBe(true);
+
+    // Tetapi melebihi maks_jam_ke (jam 5) tetap ditolak
+    await expect(
+      saveClassAttendance({
+        ...draft("r_akl", "sis_akl", "5"),
+        id_mapel: "mp_mtk",
+        tanggal: "2026-12-01",
+      }),
+    ).rejects.toThrow("dibatasi maksimal sampai jam ke-4");
   });
 });

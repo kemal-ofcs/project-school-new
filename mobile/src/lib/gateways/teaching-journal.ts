@@ -100,14 +100,14 @@ export async function saveTeachingJournal(draft: SaveTeachingJournalDraft) {
 
 export async function deleteTeachingJournal(idJurnal: string) {
   if (isDesktopRuntime()) {
-    const result = await invokeDesktop<{ sukses: boolean }>(
-      "desktop_delete_teaching_journal",
-      { idJurnal },
-    );
+    const result = await invokeDesktop<{
+      sukses: boolean;
+      jumlah_dihapus?: number;
+    }>("desktop_delete_teaching_journal", { idJurnal });
     kickDesktopSync();
     return result;
   }
-  return requestWebApi<{ sukses: boolean }>(
+  return requestWebApi<{ sukses: boolean; jumlah_dihapus?: number }>(
     "/api/academic/journal/delete",
     "POST",
     { id_jurnal: idJurnal },

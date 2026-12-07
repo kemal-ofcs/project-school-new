@@ -5,8 +5,14 @@ import {
   aturanShiftDariBaris,
   hitungUlangAbsensiDariJam,
   parseTimeToMinutes,
+  terapkanJamPulangKhusus,
 } from "@/lib/attendance/time-policy";
 import { db, ensureDbInitialized } from "@/lib/db";
+import {
+  bacaDaftarHariKhususDb,
+  cekPersonilSiswaDb,
+} from "@/lib/services/hari-khusus";
+import { cariJamPulangKhususTanggal } from "@/lib/validations/hari-khusus";
 
 export interface EditAbsensiHarianPatch {
   jam_masuk?: string; // e.g. "07:00" or "YYYY-MM-DD HH:mm:ss"
@@ -58,9 +64,18 @@ export async function editAbsensiHarian(
     sql: "SELECT jam_masuk, jam_pulang, jam_kerja_normal_menit, istirahat_menit, offset_istirahat_mulai FROM tbl_shift WHERE id_shift = ? LIMIT 1;",
     args: [idShift],
   });
-  const aturanShift = aturanShiftDariBaris(
+  const aturanShiftBase = aturanShiftDariBaris(
     shiftRes.rows[0] as Record<string, unknown> | undefined,
   );
+  const idKaryawan = String(current.id_karyawan ?? "");
+  const daftarHk = await bacaDaftarHariKhususDb(db);
+  const adalahSiswa = await cekPersonilSiswaDb(db, idKaryawan);
+  const jamPulangKhusus = cariJamPulangKhususTanggal(
+    tanggal,
+    adalahSiswa,
+    daftarHk,
+  );
+  const aturanShift = terapkanJamPulangKhusus(aturanShiftBase, jamPulangKhusus);
   const shiftInMin = parseTimeToMinutes(aturanShift.jamMasuk) ?? 420;
   const shiftOutMin = parseTimeToMinutes(aturanShift.jamPulang) ?? 900;
   const isOvernightShift = shiftOutMin < shiftInMin;

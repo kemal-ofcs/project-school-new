@@ -5,7 +5,9 @@ import { hasPermission } from "@/lib/auth/access";
 import type { OperatorUser } from "@/lib/auth/operator-user";
 import type { PermissionKey } from "@/lib/rbac/catalog";
 import { ApiRequestError } from "@/lib/server/http/api-response";
+import { bacaDaftarHariKhususDb } from "@/lib/services/hari-khusus";
 import { barisJadwalJp, barisPengajuanJp } from "@/lib/services/hr-pengajuan";
+import { gabungTanpaKbmDenganHariKhusus } from "@/lib/validations/hari-khusus";
 import type { HolidayWhitelistEntry } from "@/lib/validations/holiday-whitelist";
 import { KEPALA_UNIT_SQL } from "@/lib/validations/hr-beban";
 import {
@@ -424,6 +426,7 @@ async function hitungOtomatis(
     ),
     ambang: atur.ambang,
   });
+  const daftarHk = await bacaDaftarHariKhususDb(client);
   const mengajar = hitungMengajar({
     mulai: rentang.mulai,
     akhir: rentang.akhir,
@@ -439,7 +442,7 @@ async function hitungOtomatis(
         .map((h) => teks(h, "id_penanganan")),
     ),
     libur: setLibur,
-    tanpa_kbm: atur.tanpa_kbm,
+    tanpa_kbm: gabungTanpaKbmDenganHariKhusus(atur.tanpa_kbm, daftarHk),
     ambang: atur.ambang,
   });
   return { kehadiran, mengajar };

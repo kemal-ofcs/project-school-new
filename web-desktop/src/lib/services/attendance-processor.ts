@@ -23,7 +23,13 @@ import {
   type ShiftTimePolicy,
   type TimeScanDecision,
   tentukanTanggalKerja,
+  terapkanJamPulangKhusus,
 } from "@/lib/attendance/time-policy";
+import {
+  cariJamPulangKhususTanggal,
+  KUNCI_HARI_KHUSUS,
+  parseDaftarHariKhusus,
+} from "@/lib/validations/hari-khusus";
 import type { AttendanceSource, ScanResult } from "@/lib/contracts/scanner";
 import { queueWaliNotification } from "@/lib/services/wa-notification";
 import {
@@ -102,6 +108,7 @@ interface EmployeeContext {
   idShift: number;
   /** Kosong untuk guru/pegawai dan siswa yang NISN-nya belum diisi. */
   nisn: string;
+  isSiswa: boolean;
   row: Row;
 }
 
@@ -212,7 +219,11 @@ async function processInTransaction(
   }
 
   const masterResult = await transaction.execute({
-    sql: "SELECT m.*, (SELECT s.nisn FROM siswa_data s WHERE s.id_siswa = m.id_unik LIMIT 1) AS nisn_siswa FROM master_data m WHERE m.id_unik = ? OR m.kode_karyawan = ? LIMIT 1;",
+    sql: `SELECT m.*,
+                 (SELECT s.nisn FROM siswa_data s WHERE s.id_siswa = m.id_unik LIMIT 1) AS nisn_siswa,
+                 (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa'
+                  OR EXISTS (SELECT 1 FROM siswa_data s WHERE s.id_siswa = m.id_unik)) AS is_siswa
+          FROM master_data m WHERE m.id_unik = ? OR m.kode_karyawan = ? LIMIT 1;`,
     args: [parsed.idUnik, parsed.idUnik],
   });
   const master = masterResult.rows[0] as Row | undefined;
@@ -232,6 +243,7 @@ async function processInTransaction(
     divisi: String(master.divisi),
     idShift: Number(master.id_shift),
     nisn: String(master.nisn_siswa ?? "").trim(),
+    isSiswa: Number(master.is_siswa ?? 0) === 1,
     row: master,
   };
   const baseShiftRow = await getShiftRow(transaction, employee.idShift);
@@ -511,10 +523,20 @@ async function processInTransaction(
     let backupShiftSamaSelesai = false;
 
     if (replacementBackups.length > 0) {
+      const daftarHk = parseDaftarHariKhusus(settings[KUNCI_HARI_KHUSUS]);
       const baseDate = safeWorkDate(waktuScan, baseShiftRow);
+      const baseJpk = cariJamPulangKhususTanggal(
+        baseDate,
+        employee.isSiswa,
+        daftarHk,
+      );
       const baseIdSesi = `NORMAL-${baseDate.replaceAll("-", "")}-${employee.id}-${employee.idShift}`;
       const baseAttendance = await loadSessionStatus(transaction, baseIdSesi);
-      const normalWindow = evaluateShiftWindow(waktuScan, baseShiftRow);
+      const normalWindow = evaluateShiftWindow(
+        waktuScan,
+        baseShiftRow,
+        baseJpk,
+      );
 
       const kandidatBackup: KandidatBackupSesi[] = [];
       for (const item of replacementBackups) {
@@ -523,7 +545,17 @@ async function processInTransaction(
           transaction,
           backupSessionId,
         );
-        const backupWindow = evaluateShiftWindow(waktuScan, item.shiftRow);
+        const backupDate = safeWorkDate(waktuScan, item.shiftRow);
+        const backupJpk = cariJamPulangKhususTanggal(
+          backupDate,
+          employee.isSiswa,
+          daftarHk,
+        );
+        const backupWindow = evaluateShiftWindow(
+          waktuScan,
+          item.shiftRow,
+          backupJpk,
+        );
         const samaShiftNormal =
           Number(item.row.id_shift_backup) === employee.idShift;
         if (backupAttendance.selesai && samaShiftNormal) {
@@ -858,9 +890,19 @@ async function processInTransaction(
     settings.batas_multi_scan_menit ?? settings.BATAS_MULTI_SCAN_MENIT,
     DEFAULT_MULTI_SCAN_MINUTES,
   );
+  const daftarHkScan = parseDaftarHariKhusus(settings[KUNCI_HARI_KHUSUS]);
+  const jamPulangKhusus = cariJamPulangKhususTanggal(
+    tanggalKerja,
+    employee.isSiswa,
+    daftarHkScan,
+  );
+  const shiftPolicyEfektif = terapkanJamPulangKhusus(
+    shiftPolicy,
+    jamPulangKhusus,
+  );
   const keputusan = putuskanScanWaktu({
     waktuScan,
-    shift: shiftPolicy,
+    shift: shiftPolicyEfektif,
     riwayat: scanHistory,
     batasMultiScanMenit: Math.max(0, Math.trunc(multiScanMinutes)),
   });
@@ -1069,6 +1111,7 @@ async function loadSessionStatus(
 function evaluateShiftWindow(
   waktuScan: Date,
   shiftRow: Row | null,
+  jamPulangKhusus: string | null = null,
 ): {
   cocokMasuk: boolean;
   cocokPulangTanpaMasuk: boolean;
@@ -1082,7 +1125,10 @@ function evaluateShiftWindow(
     };
   }
   try {
-    const policy = mapShiftPolicy(shiftRow);
+    const policy = terapkanJamPulangKhusus(
+      mapShiftPolicy(shiftRow),
+      jamPulangKhusus,
+    );
     const keputusan = putuskanScanWaktu({
       waktuScan,
       shift: policy,

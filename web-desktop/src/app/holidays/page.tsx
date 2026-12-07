@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { HolidayWhitelistPanel } from "@/components/HolidayWhitelistPanel";
+import { HariKhususPanel } from "@/components/holiday/HariKhususPanel";
 import { LiburMassalDialog } from "@/components/holiday/LiburMassalDialog";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
@@ -708,6 +709,8 @@ export default function HolidaysPage() {
             }}
           />
         ) : null}
+
+        <HariKhususPanel canManage={canManage} />
 
         <HolidayWhitelistPanel canManage={canManage} />
       </div>

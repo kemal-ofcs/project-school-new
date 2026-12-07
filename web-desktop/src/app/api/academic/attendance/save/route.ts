@@ -20,6 +20,7 @@ import {
   type SaveClassAttendanceDraft,
   saveClassAttendance,
 } from "@/lib/services/class-attendance";
+import { IZIN_PRESENSI_SEMUA_GURU } from "@/lib/validations/cakupan-guru";
 
 export const runtime = "nodejs";
 
@@ -47,10 +48,16 @@ export async function POST(request: NextRequest) {
     const idGuru = idGuruPresensi(actor, draft.id_guru);
     await periksaSuntingPresensi(client, actor, draft.id_presensi_mapel);
     await periksaTanggalPresensi(client, actor, draft.tanggal);
-    const result = await saveClassAttendance({
-      ...draft,
-      id_guru: idGuru,
-    });
+    const semuaGuru =
+      actor.isSuperadmin ||
+      actor.permissions.includes(IZIN_PRESENSI_SEMUA_GURU);
+    const result = await saveClassAttendance(
+      {
+        ...draft,
+        id_guru: idGuru,
+      },
+      { semuaGuru },
+    );
     return noStoreJson(result);
   } catch (error) {
     return toApiErrorResponse(error);

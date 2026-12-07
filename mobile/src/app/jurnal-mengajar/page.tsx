@@ -24,7 +24,11 @@ import {
   type TeachingJournal,
 } from "@/lib/gateways/teaching-journal";
 import { useHydrated } from "@/lib/hooks/useHydrated";
-import { normalizeJamKe } from "@/lib/validations/class-attendance";
+import {
+  type GrupSesiMengajar,
+  kelompokkanSesiMengajar,
+  normalizeJamKe,
+} from "@/lib/validations/class-attendance";
 
 export default function MobileJurnalMengajarPage() {
   const isHydrated = useHydrated();
@@ -73,7 +77,6 @@ export default function MobileJurnalMengajarPage() {
   const [kendala, setKendala] = useState("");
   const [tindakLanjut, setTindakLanjut] = useState("");
   const [parafNama, setParafNama] = useState("");
-  const [terapkanGabungan, setTerapkanGabungan] = useState(true);
   const isSubmittingRef = useRef(false);
 
   // Client guard untuk Mobile static export
@@ -186,23 +189,30 @@ export default function MobileJurnalMengajarPage() {
     return map;
   }, [journals]);
 
-  // Kelas gabungan yang terlihat di daftar: sesi lain guru yang sama pada
-  // tanggal, mapel, dan jam yang sama yang belum berjurnal. Ini hanya
-  // pratinjau; backend mencari ulang sendiri (`SESI_GABUNGAN_TANPA_JURNAL_SQL`).
-  const sesiGabungan = useMemo(() => {
-    if (!targetSession || targetJournal) return [];
+  const [saving, setSaving] = useState(false);
+
+  const groupedSessions = useMemo<GrupSesiMengajar<ClassAttendanceSession>[]>(
+    () => kelompokkanSesiMengajar(sessions),
+    [sessions],
+  );
+
+  const rombelGabunganModal = useMemo(() => {
+    if (!targetSession) return [];
     const jam = normalizeJamKe(targetSession.jam_ke);
-    if (jam === null) return [];
-    return sessions.filter(
+    if (jam === null) return [targetSession.nama_rombel];
+    const serumpun = sessions.filter(
       (s) =>
-        s.id_presensi_mapel !== targetSession.id_presensi_mapel &&
+        s.id_tahun_ajaran === targetSession.id_tahun_ajaran &&
         s.id_guru === targetSession.id_guru &&
         s.tanggal === targetSession.tanggal &&
         s.id_mapel === targetSession.id_mapel &&
-        normalizeJamKe(s.jam_ke) === jam &&
-        !journalMap.has(s.id_presensi_mapel),
+        normalizeJamKe(s.jam_ke) === jam,
     );
-  }, [sessions, journalMap, targetSession, targetJournal]);
+    const unik = Array.from(
+      new Set(serumpun.map((s) => s.nama_rombel).filter(Boolean)),
+    ).sort((a, b) => a.localeCompare(b, "id"));
+    return unik.length > 0 ? unik : [targetSession.nama_rombel];
+  }, [sessions, targetSession]);
 
   const handleOpenForm = (
     session: ClassAttendanceSession,
@@ -211,7 +221,6 @@ export default function MobileJurnalMengajarPage() {
     triggerHaptic("light");
     setTargetSession(session);
     setTargetJournal(existing || null);
-    setTerapkanGabungan(true);
     setMateriDisampaikan(existing?.materi_disampaikan || "");
     setKendala(existing?.kendala || "");
     setTindakLanjut(existing?.tindak_lanjut || "");
@@ -239,6 +248,7 @@ export default function MobileJurnalMengajarPage() {
     }
 
     isSubmittingRef.current = true;
+    setSaving(true);
     try {
       const hasil = await saveTeachingJournal({
         id_jurnal: targetJournal?.id_jurnal,
@@ -247,14 +257,14 @@ export default function MobileJurnalMengajarPage() {
         kendala: kendala.trim() || null,
         tindak_lanjut: tindakLanjut.trim() || null,
         paraf_nama: parafNama.trim() || null,
-        terapkan_gabungan: sesiGabungan.length > 0 && terapkanGabungan,
+        terapkan_gabungan: true,
       });
       triggerHaptic("success");
       setActiveModal(null);
       setFeedback({
         type: "success",
         message: hasil.jumlah_gabungan
-          ? `Jurnal mengajar tersimpan untuk ${hasil.jumlah_gabungan + 1} rombel kelas gabungan.`
+          ? `Jurnal mengajar tersimpan serempak untuk ${hasil.jumlah_gabungan + 1} rombel kelas gabungan.`
           : "Jurnal mengajar dan paraf digital berhasil disimpan.",
       });
       await loadData();
@@ -264,6 +274,7 @@ export default function MobileJurnalMengajarPage() {
         err instanceof Error ? err.message : "Gagal menyimpan jurnal mengajar.";
       setFeedback({ type: "error", message: msg });
     } finally {
+      setSaving(false);
       isSubmittingRef.current = false;
     }
   };
@@ -271,13 +282,17 @@ export default function MobileJurnalMengajarPage() {
   const handleDelete = async () => {
     if (isSubmittingRef.current || !targetJournal) return;
     isSubmittingRef.current = true;
+    setSaving(true);
     try {
-      await deleteTeachingJournal(targetJournal.id_jurnal);
+      const res = await deleteTeachingJournal(targetJournal.id_jurnal);
       triggerHaptic("success");
       setActiveModal(null);
       setFeedback({
         type: "success",
-        message: "Catatan jurnal mengajar berhasil dihapus.",
+        message:
+          res.jumlah_dihapus && res.jumlah_dihapus > 1
+            ? `Catatan jurnal mengajar untuk ${res.jumlah_dihapus} rombel gabungan berhasil dihapus serempak.`
+            : "Catatan jurnal mengajar berhasil dihapus.",
       });
       await loadData();
     } catch (err: unknown) {
@@ -286,6 +301,7 @@ export default function MobileJurnalMengajarPage() {
         err instanceof Error ? err.message : "Gagal menghapus jurnal.";
       setFeedback({ type: "error", message: msg });
     } finally {
+      setSaving(false);
       isSubmittingRef.current = false;
     }
   };
@@ -439,8 +455,25 @@ export default function MobileJurnalMengajarPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {sessions.map((session) => {
-              const journal = journalMap.get(session.id_presensi_mapel);
+            {groupedSessions.map((grup) => {
+              const session = grup.utama;
+              const jurnalAnggota = grup.sesi
+                .map((s) => ({
+                  sesi: s,
+                  jurnal: journalMap.get(s.id_presensi_mapel),
+                }))
+                .filter(
+                  (
+                    item,
+                  ): item is {
+                    sesi: ClassAttendanceSession;
+                    jurnal: TeachingJournal;
+                  } => Boolean(item.jurnal),
+                );
+              const journal = jurnalAnggota[0]?.jurnal;
+              const sesiUntukSunting = jurnalAnggota[0]?.sesi ?? session;
+              const semuaTerisi = jurnalAnggota.length === grup.sesi.length;
+              const sebagianTerisi = jurnalAnggota.length > 0 && !semuaTerisi;
               const isFilled = Boolean(journal);
               const sesiMilikSendiri =
                 Boolean(idGuruAkun) && session.id_guru === idGuruAkun;
@@ -451,15 +484,20 @@ export default function MobileJurnalMengajarPage() {
 
               return (
                 <div
-                  key={session.id_presensi_mapel}
+                  key={grup.kunci}
                   className="rounded-2xl border border-white/10 bg-slate-900/70 p-3.5 backdrop-blur-md space-y-2.5"
                 >
                   <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/5">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-sky-500/20 text-sky-400 border border-sky-500/30">
-                          {session.nama_rombel}
-                        </span>
+                        {grup.daftarRombel.map((rombel) => (
+                          <span
+                            key={rombel}
+                            className="px-2 py-0.5 text-[10px] font-bold rounded bg-sky-500/20 text-sky-400 border border-sky-500/30"
+                          >
+                            {rombel}
+                          </span>
+                        ))}
                         <h3 className="font-bold text-sm text-slate-100 truncate">
                           {session.nama_mapel}
                         </h3>
@@ -477,10 +515,15 @@ export default function MobileJurnalMengajarPage() {
                     </div>
 
                     <div className="shrink-0">
-                      {isFilled ? (
+                      {semuaTerisi ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                           <Icon name="check" className="size-3" />
                           Diparaf
+                        </span>
+                      ) : sebagianTerisi ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                          <Icon name="clock" className="size-3" />
+                          Sebagian terisi
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-400 border border-amber-500/30">
@@ -490,6 +533,13 @@ export default function MobileJurnalMengajarPage() {
                       )}
                     </div>
                   </div>
+
+                  {sebagianTerisi ? (
+                    <p className="text-[11px] text-amber-300">
+                      Sebagian terisi — klik Sunting untuk menyelaraskan seluruh
+                      rombel.
+                    </p>
+                  ) : null}
 
                   {session.materi_pokok ? (
                     <div className="text-[11px] text-slate-400">
@@ -559,7 +609,9 @@ export default function MobileJurnalMengajarPage() {
                     {bisaKelolaSesi ? (
                       <button
                         type="button"
-                        onClick={() => handleOpenForm(session, journal)}
+                        onClick={() =>
+                          handleOpenForm(sesiUntukSunting, journal)
+                        }
                         className="rounded-xl bg-sky-700 px-3 py-1.5 text-xs font-bold text-on-accent active:scale-95 transition shadow"
                       >
                         {isFilled ? "Sunting Jurnal" : "Tulis Jurnal"}
@@ -571,6 +623,7 @@ export default function MobileJurnalMengajarPage() {
                         type="button"
                         onClick={() => {
                           triggerHaptic("warning");
+                          setTargetSession(sesiUntukSunting);
                           setTargetJournal(journal || null);
                           setActiveModal("delete");
                         }}
@@ -713,24 +766,12 @@ export default function MobileJurnalMengajarPage() {
                 </div>
               </div>
 
-              {sesiGabungan.length > 0 ? (
-                <label className="flex min-h-11 items-start gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={terapkanGabungan}
-                    onChange={(e) => setTerapkanGabungan(e.target.checked)}
-                    className="mt-0.5 size-5 accent-sky-500"
-                  />
-                  <span>
-                    Terapkan juga ke {sesiGabungan.length} rombel kelas
-                    gabungan:{" "}
-                    {sesiGabungan.map((s) => s.nama_rombel).join(", ")}.
-                    <span className="block text-[11px] text-slate-400">
-                      Hanya rombel yang belum punya jurnal; jurnal yang sudah
-                      ada tidak ditimpa.
-                    </span>
-                  </span>
-                </label>
+              {rombelGabunganModal.length > 1 ? (
+                <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-200">
+                  Jurnal ini berlaku otomatis dan serempak untuk semua{" "}
+                  <strong>{rombelGabunganModal.length}</strong> rombel kelas
+                  gabungan ({rombelGabunganModal.join(", ")}).
+                </div>
               ) : null}
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
@@ -743,10 +784,10 @@ export default function MobileJurnalMengajarPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingRef.current}
+                  disabled={saving}
                   className="px-4 py-2 text-xs font-bold rounded-xl bg-sky-700 text-on-accent shadow active:scale-95 transition disabled:opacity-50"
                 >
-                  Simpan Jurnal &amp; Paraf
+                  {saving ? "Menyimpan..." : "Simpan Jurnal & Paraf"}
                 </button>
               </div>
             </form>
@@ -762,8 +803,9 @@ export default function MobileJurnalMengajarPage() {
           >
             <div className="space-y-4">
               <p className="text-xs text-slate-300">
-                Apakah Anda yakin ingin menghapus catatan jurnal mengajar ini?
-                Catatan materi dan paraf digital sesi ini akan dibatalkan.
+                {rombelGabunganModal.length > 1
+                  ? `Apakah Anda yakin ingin menghapus catatan jurnal mengajar ini? Penghapusan akan menghapus jurnal untuk seluruh ${rombelGabunganModal.length} rombel dalam sesi gabungan (${rombelGabunganModal.join(", ")}) secara serempak.`
+                  : "Apakah Anda yakin ingin menghapus catatan jurnal mengajar ini? Catatan materi dan paraf digital sesi ini akan dibatalkan."}
               </p>
               <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300">
                 Tindakan ini memerlukan izin sensitif dan akan disinkronkan ke
@@ -781,10 +823,10 @@ export default function MobileJurnalMengajarPage() {
                 <button
                   type="button"
                   onClick={() => void handleDelete()}
-                  disabled={isSubmittingRef.current}
+                  disabled={saving}
                   className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 text-on-accent shadow active:scale-95 transition disabled:opacity-50"
                 >
-                  Hapus Jurnal
+                  {saving ? "Menghapus..." : "Hapus Jurnal"}
                 </button>
               </div>
             </div>

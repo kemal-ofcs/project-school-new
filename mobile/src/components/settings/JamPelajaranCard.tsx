@@ -6,6 +6,7 @@ import { BelPerangkatPanel } from "@/components/BelPerangkatPanel";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { PilihCari } from "@/components/ui/PilihCari";
+import { Sakelar } from "@/components/ui/Sakelar";
 import { triggerHaptic } from "@/lib/client/haptics";
 import { getDaftarUnit } from "@/lib/gateways/academic";
 import {
@@ -14,6 +15,7 @@ import {
   type LessonPeriodRow,
   saveJpSettings,
 } from "@/lib/gateways/class-attendance";
+import { simpanKunciJadwalKbm } from "@/lib/gateways/special-days";
 import {
   DEFAULT_JP_DURATION_MINUTES,
   DEFAULT_JP_MAX_PER_DAY,
@@ -46,6 +48,8 @@ const INPUT_CLASS =
 export function JamPelajaranCard() {
   const [maxPerHari, setMaxPerHari] = useState(DEFAULT_JP_MAX_PER_DAY);
   const [durasiMenit, setDurasiMenit] = useState(DEFAULT_JP_DURATION_MINUTES);
+  const [kunciJadwalAktif, setKunciJadwalAktif] = useState(false);
+  const [savingKunci, setSavingKunci] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const isSubmittingRef = useRef(false);
@@ -72,6 +76,7 @@ export function JamPelajaranCard() {
       ]);
       setMaxPerHari(settings.maxPerHari);
       setDurasiMenit(settings.durasiMenit);
+      setKunciJadwalAktif(Boolean(settings.kunciJadwalAktif));
       setSemuaBel(daftarBel);
       setUnitList(units);
     } catch (err) {
@@ -235,6 +240,55 @@ export function JamPelajaranCard() {
       >
         {saving ? "Menyimpan..." : "Simpan Pengaturan"}
       </button>
+
+      <div className="mt-3 rounded-2xl border border-white/10 bg-slate-950/60 p-3 space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs font-bold text-slate-200">
+            Kunci Presensi KBM ke Jadwal
+          </p>
+          <Sakelar
+            checked={kunciJadwalAktif}
+            disabled={savingKunci || loading}
+            tampilkanStatus={true}
+            label="Kunci Presensi KBM ke Jadwal"
+            onChange={async (next) => {
+              if (isSubmittingRef.current) return;
+              isSubmittingRef.current = true;
+              setSavingKunci(true);
+              try {
+                const res = await simpanKunciJadwalKbm(next);
+                setKunciJadwalAktif(res.kunciJadwalAktif);
+                triggerHaptic("success");
+                setFeedback({
+                  type: "success",
+                  message: res.kunciJadwalAktif
+                    ? "Kunci jadwal KBM diaktifkan."
+                    : "Kunci jadwal KBM dimatikan.",
+                });
+              } catch (err) {
+                triggerHaptic("error");
+                setFeedback({
+                  type: "error",
+                  message:
+                    err instanceof Error
+                      ? err.message
+                      : "Gagal mengubah kunci jadwal KBM.",
+                });
+              } finally {
+                setSavingKunci(false);
+                isSubmittingRef.current = false;
+              }
+            }}
+          />
+        </div>
+        <p className="text-[11px] leading-4 text-slate-400">
+          Jika aktif, guru biasa hanya dapat mencatat presensi sesuai jadwal
+          mengajar. Hari ujian di menu Hari Libur otomatis melonggarkannya, dan
+          izin{" "}
+          <code className="text-slate-300">class_attendance.manage_all</code>{" "}
+          tetap bebas.
+        </p>
+      </div>
 
       {/* Jadwal bel: DAFTAR SAJA di Mobile. Menyusunnya menuntut mengetik
           belasan pasang jam berurutan, dan itu pekerjaan layar besar; di sini

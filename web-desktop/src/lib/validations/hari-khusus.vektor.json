@@ -1,0 +1,254 @@
+{
+  "validasi_sukses": [
+    {
+      "id": "hk_pas_1",
+      "nama": "PAS Ganjil",
+      "tanggal_mulai": "2026-12-01",
+      "tanggal_selesai": "2026-12-07",
+      "mode_kbm": "ujian",
+      "maks_jam_ke": 4,
+      "jam_pulang_khusus": "12:00",
+      "target_pulang": "semua"
+    },
+    {
+      "id": "hk_ramadan",
+      "nama": "Pulang Cepat Ramadan",
+      "tanggal_mulai": "2026-03-02",
+      "tanggal_selesai": "2026-03-20",
+      "mode_kbm": "reguler",
+      "maks_jam_ke": null,
+      "jam_pulang_khusus": "13:30",
+      "target_pulang": "siswa"
+    }
+  ],
+  "validasi_gagal": [
+    {
+      "nama": "enum mode_kbm asing ditolak",
+      "items": [
+        {
+          "id": "x1",
+          "nama": "Uji",
+          "tanggal_mulai": "2026-12-01",
+          "tanggal_selesai": "2026-12-01",
+          "mode_kbm": "libur",
+          "maks_jam_ke": null,
+          "jam_pulang_khusus": "12:00",
+          "target_pulang": "semua"
+        }
+      ]
+    },
+    {
+      "nama": "enum target_pulang asing ditolak",
+      "items": [
+        {
+          "id": "x2",
+          "nama": "Uji",
+          "tanggal_mulai": "2026-12-01",
+          "tanggal_selesai": "2026-12-01",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": null,
+          "jam_pulang_khusus": "12:00",
+          "target_pulang": "guru"
+        }
+      ]
+    },
+    {
+      "nama": "jam invalid ditolak",
+      "items": [
+        {
+          "id": "x3",
+          "nama": "Uji",
+          "tanggal_mulai": "2026-12-01",
+          "tanggal_selesai": "2026-12-01",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": null,
+          "jam_pulang_khusus": "25:00",
+          "target_pulang": "semua"
+        }
+      ]
+    },
+    {
+      "nama": "tanggal kalender tidak ada ditolak",
+      "items": [
+        {
+          "id": "x4",
+          "nama": "Uji",
+          "tanggal_mulai": "2026-02-30",
+          "tanggal_selesai": "2026-03-01",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": null,
+          "jam_pulang_khusus": null,
+          "target_pulang": "semua"
+        }
+      ]
+    },
+    {
+      "nama": "tanggal selesai sebelum mulai ditolak",
+      "items": [
+        {
+          "id": "x5",
+          "nama": "Uji",
+          "tanggal_mulai": "2026-12-05",
+          "tanggal_selesai": "2026-12-01",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": null,
+          "jam_pulang_khusus": null,
+          "target_pulang": "semua"
+        }
+      ]
+    },
+    {
+      "nama": "rentang melebihi 60 hari ditolak",
+      "items": [
+        {
+          "id": "x6",
+          "nama": "Uji Panjang",
+          "tanggal_mulai": "2026-01-01",
+          "tanggal_selesai": "2026-03-05",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": null,
+          "jam_pulang_khusus": null,
+          "target_pulang": "semua"
+        }
+      ]
+    },
+    {
+      "nama": "reguler tanpa jam pulang khusus ditolak",
+      "items": [
+        {
+          "id": "x7",
+          "nama": "Tanpa Efek",
+          "tanggal_mulai": "2026-12-01",
+          "tanggal_selesai": "2026-12-02",
+          "mode_kbm": "reguler",
+          "maks_jam_ke": null,
+          "jam_pulang_khusus": null,
+          "target_pulang": "semua"
+        }
+      ]
+    },
+    {
+      "nama": "overlap mode bertentangan ditolak",
+      "items": [
+        {
+          "id": "x8a",
+          "nama": "Ujian",
+          "tanggal_mulai": "2026-12-01",
+          "tanggal_selesai": "2026-12-05",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": 4,
+          "jam_pulang_khusus": null,
+          "target_pulang": "semua"
+        },
+        {
+          "id": "x8b",
+          "nama": "Reguler",
+          "tanggal_mulai": "2026-12-04",
+          "tanggal_selesai": "2026-12-06",
+          "mode_kbm": "reguler",
+          "maks_jam_ke": null,
+          "jam_pulang_khusus": "13:00",
+          "target_pulang": "semua"
+        }
+      ]
+    }
+  ],
+  "mode_ujian_kasus": [
+    {
+      "nama": "cocok dua rentang ujian ambil maks_jam_ke terkecil",
+      "tanggal": "2026-12-03",
+      "daftar": [
+        {
+          "id": "u1",
+          "nama": "PAS",
+          "tanggal_mulai": "2026-12-01",
+          "tanggal_selesai": "2026-12-07",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": 6,
+          "jam_pulang_khusus": "12:30",
+          "target_pulang": "semua"
+        },
+        {
+          "id": "u2",
+          "nama": "Ujian Praktik",
+          "tanggal_mulai": "2026-12-03",
+          "tanggal_selesai": "2026-12-04",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": 4,
+          "jam_pulang_khusus": "11:30",
+          "target_pulang": "siswa"
+        }
+      ],
+      "tanpa_kbm_lama": [],
+      "hasil": { "aktif": true, "nama": "PAS", "maksJamKe": 4 }
+    },
+    {
+      "nama": "integrasi hr_kinerja_tanpa_kbm lama tetap melonggarkan",
+      "tanggal": "2026-11-10",
+      "daftar": [],
+      "tanpa_kbm_lama": [
+        {
+          "mulai": "2026-11-09",
+          "selesai": "2026-11-12",
+          "nama": "Classmeeting"
+        }
+      ],
+      "hasil": { "aktif": true, "nama": "Classmeeting", "maksJamKe": null }
+    },
+    {
+      "nama": "hari biasa bukan ujian",
+      "tanggal": "2026-10-10",
+      "daftar": [],
+      "tanpa_kbm_lama": [],
+      "hasil": { "aktif": false, "nama": null, "maksJamKe": null }
+    }
+  ],
+  "jam_pulang_kasus": [
+    {
+      "nama": "siswa dan pegawai dapat jam sesuai target dan ambil paling awal saat overlap",
+      "tanggal": "2026-12-03",
+      "daftar": [
+        {
+          "id": "u1",
+          "nama": "PAS",
+          "tanggal_mulai": "2026-12-01",
+          "tanggal_selesai": "2026-12-07",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": 6,
+          "jam_pulang_khusus": "12:30",
+          "target_pulang": "semua"
+        },
+        {
+          "id": "u2",
+          "nama": "Ujian Praktik",
+          "tanggal_mulai": "2026-12-03",
+          "tanggal_selesai": "2026-12-04",
+          "mode_kbm": "ujian",
+          "maks_jam_ke": 4,
+          "jam_pulang_khusus": "11:30",
+          "target_pulang": "siswa"
+        }
+      ],
+      "hasil_siswa": "11:30",
+      "hasil_pegawai": "12:30"
+    },
+    {
+      "nama": "target pegawai tidak berlaku untuk siswa",
+      "tanggal": "2026-08-17",
+      "daftar": [
+        {
+          "id": "p1",
+          "nama": "Rapat Dinas",
+          "tanggal_mulai": "2026-08-17",
+          "tanggal_selesai": "2026-08-17",
+          "mode_kbm": "reguler",
+          "maks_jam_ke": null,
+          "jam_pulang_khusus": "13:00",
+          "target_pulang": "pegawai"
+        }
+      ],
+      "hasil_siswa": null,
+      "hasil_pegawai": "13:00"
+    }
+  ]
+}

@@ -68,6 +68,7 @@ const filesToCopy = [
   // Hari kerja shift dan hari libur massal (v50).
   "components/shift/PilihHariKerja.tsx",
   "components/holiday/LiburMassalDialog.tsx",
+  "components/holiday/HariKhususPanel.tsx",
   "components/inventory/InventarisWorkspace.tsx",
   "components/inventory/PanelPemantauan.tsx",
   "components/inventory/gaya.ts",

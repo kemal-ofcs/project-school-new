@@ -2923,6 +2923,7 @@ pub fn generate_alfa_harian(
             kind: shift_kind,
             start: jam_masuk.clone(),
             end: jam_pulang.clone(),
+            effective_end: None,
             early_window_minutes: 0,
             normal_entry_minutes: 0,
             late_tolerance_minutes: 0,
@@ -2930,6 +2931,7 @@ pub fn generate_alfa_harian(
             night_buffer_minutes: buffer_malam,
             break_offset_minutes: 0,
             normal_work_minutes: jam_kerja_normal,
+            min_work_minutes: None,
             break_minutes: 0,
         };
         let cutoff_timeline_minute =
@@ -3574,6 +3576,7 @@ pub fn get_attendance_audit(
             kind: shift_kind,
             start: jam_masuk_shift.clone(),
             end: jam_pulang_shift.clone(),
+            effective_end: None,
             early_window_minutes: 0,
             normal_entry_minutes: batas_masuk,
             late_tolerance_minutes: toleransi_masuk,
@@ -3581,6 +3584,7 @@ pub fn get_attendance_audit(
             night_buffer_minutes: buffer_malam,
             break_offset_minutes: 0,
             normal_work_minutes: jam_kerja_normal,
+            min_work_minutes: None,
             break_minutes: 0,
         };
         let tutup_masuk = super::time_policy::entry_window_close_minute(&shift_policy);

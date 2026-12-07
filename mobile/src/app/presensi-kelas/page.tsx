@@ -39,8 +39,13 @@ import {
   simpanPresensiGabungan,
 } from "@/lib/gateways/class-attendance";
 import { type JpTersusun, muatGantiSaya } from "@/lib/gateways/hr-pengajuan";
+import { getDaftarHariKhusus } from "@/lib/gateways/special-days";
 import { syncNow } from "@/lib/gateways/sync-status";
 import { getDaftarGuru } from "@/lib/gateways/teacher";
+import {
+  cariModeUjianTanggal,
+  type HariKhususItem,
+} from "@/lib/validations/hari-khusus";
 import {
   PERTANYAAN_SIMPAN,
   useConfirmDialog,
@@ -55,6 +60,7 @@ import {
   hasUnsavedAttendanceMarks,
   hitungJp,
   jadwalBelBerlaku,
+  kelompokkanSesiMengajar,
   MAKS_ROMBEL_GABUNGAN,
   MAX_JAM_KE,
   pukulJamKe,
@@ -270,10 +276,21 @@ export default function MobilePresensiKelasPage() {
     }
   }, [user, canManageAll, idGuruAkun]);
 
+  const [daftarHariKhusus, setDaftarHariKhusus] = useState<HariKhususItem[]>(
+    [],
+  );
+  const [jadwalGuruTanggal, setJadwalGuruTanggal] = useState<
+    TeachingScheduleRow[]
+  >([]);
+  const [gantiSayaTanggal, setGantiSayaTanggal] = useState<JpTersusun[]>([]);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
+    {},
+  );
+
   // Load master dropdown options
   const loadMasterData = useCallback(async () => {
     try {
-      const [taData, rombelData, mapelData, guruData, jp, belData] =
+      const [taData, rombelData, mapelData, guruData, jp, belData, hkData] =
         await Promise.all([
           getDaftarTahunAjaran(),
           getDaftarRombel(),
@@ -281,9 +298,11 @@ export default function MobilePresensiKelasPage() {
           getDaftarGuru({ ringkas: true }),
           getJpSettings(),
           getLessonPeriods(),
+          getDaftarHariKhusus().catch(() => [] as HariKhususItem[]),
         ]);
       setJpSettings(jp);
       setLessonPeriods(belData);
+      setDaftarHariKhusus(hkData);
 
       setRombelList(rombelData);
       setMapelList(mapelData);
@@ -401,6 +420,111 @@ export default function MobilePresensiKelasPage() {
     if (!isAuthenticated) return;
     void loadMasterData();
   }, [isAuthenticated, loadMasterData]);
+
+  const modeUjianAktif = useMemo(
+    () => cariModeUjianTanggal(selectedDate, daftarHariKhusus, []),
+    [selectedDate, daftarHariKhusus],
+  );
+
+  const kunciJadwalBerlaku =
+    Boolean(jpSettings.kunciJadwalAktif) &&
+    !canManageAll &&
+    !modeUjianAktif.aktif &&
+    !editingSession;
+
+  useEffect(() => {
+    if (
+      !selectedGuru ||
+      !selectedDate ||
+      !jpSettings.kunciJadwalAktif ||
+      canManageAll
+    ) {
+      return;
+    }
+    let batal = false;
+    Promise.all([
+      getJadwalMengajar({ id_guru: selectedGuru, tanggal: selectedDate }),
+      muatGantiSaya().catch(() => ({ jp: [] as JpTersusun[] })),
+    ])
+      .then(([jd, gt]) => {
+        if (batal) return;
+        setJadwalGuruTanggal(jd);
+        setGantiSayaTanggal(gt.jp.filter((g) => g.tanggal === selectedDate));
+      })
+      .catch(() => {
+        if (!batal) {
+          setJadwalGuruTanggal([]);
+          setGantiSayaTanggal([]);
+        }
+      });
+    return () => {
+      batal = true;
+    };
+  }, [selectedGuru, selectedDate, jpSettings.kunciJadwalAktif, canManageAll]);
+
+  const pasanganJadwalAktif = useMemo(() => {
+    const daftar: Array<{ idRombel: string | null; idMapel: string | null }> =
+      [];
+    for (const j of jadwalGuruTanggal) {
+      daftar.push({ idRombel: j.id_rombel, idMapel: j.id_mapel });
+    }
+    for (const g of gantiSayaTanggal) {
+      if (
+        g.penanganan?.status === "Diganti" ||
+        g.penanganan?.status === "Digabung"
+      ) {
+        daftar.push({
+          idRombel: g.id_rombel ?? null,
+          idMapel: g.id_mapel ?? null,
+        });
+      }
+    }
+    return daftar;
+  }, [jadwalGuruTanggal, gantiSayaTanggal]);
+
+  const rombelOpsi = useMemo(() => {
+    if (!kunciJadwalBerlaku) return rombelTa;
+    if (pasanganJadwalAktif.some((p) => p.idRombel === null)) return rombelTa;
+    const allowed = new Set(
+      pasanganJadwalAktif.map((p) => p.idRombel).filter(Boolean),
+    );
+    return rombelTa.filter((r) => allowed.has(String(r.id_rombel)));
+  }, [kunciJadwalBerlaku, rombelTa, pasanganJadwalAktif]);
+
+  const mapelOpsi = useMemo(() => {
+    if (!kunciJadwalBerlaku) return mapelList;
+    const untukRombel = pasanganJadwalAktif.filter(
+      (p) => p.idRombel === null || p.idRombel === selectedRombel,
+    );
+    if (untukRombel.some((p) => p.idMapel === null)) return mapelList;
+    const allowed = new Set(untukRombel.map((p) => p.idMapel).filter(Boolean));
+    return mapelList.filter((m) => allowed.has(String(m.id_mapel)));
+  }, [kunciJadwalBerlaku, mapelList, pasanganJadwalAktif, selectedRombel]);
+
+  useEffect(() => {
+    if (!kunciJadwalBerlaku) return;
+    if (
+      rombelOpsi.length > 0 &&
+      !rombelOpsi.some((r) => String(r.id_rombel) === selectedRombel)
+    ) {
+      setSelectedRombel(String(rombelOpsi[0].id_rombel));
+    }
+  }, [kunciJadwalBerlaku, rombelOpsi, selectedRombel]);
+
+  useEffect(() => {
+    if (!kunciJadwalBerlaku) return;
+    if (
+      mapelOpsi.length > 0 &&
+      !mapelOpsi.some((m) => String(m.id_mapel) === selectedMapel)
+    ) {
+      setSelectedMapel(String(mapelOpsi[0].id_mapel));
+    }
+  }, [kunciJadwalBerlaku, mapelOpsi, selectedMapel]);
+
+  const groupedHistory = useMemo(
+    () => kelompokkanSesiMengajar(historyList),
+    [historyList],
+  );
 
   // Load roster students for input session
   const handleLoadRoster = useCallback(async () => {
@@ -1038,6 +1162,23 @@ export default function MobilePresensiKelasPage() {
 
             {/* Header Form Card */}
             <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-4 space-y-3">
+              {modeUjianAktif.aktif ? (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                  <strong>Masa Ujian Aktif ({modeUjianAktif.nama}):</strong>{" "}
+                  Kunci jadwal dilonggarkan untuk pengawas lintas mapel
+                  {modeUjianAktif.maksJamKe
+                    ? ` (maks jam ke-${modeUjianAktif.maksJamKe}).`
+                    : "."}
+                </div>
+              ) : jpSettings.kunciJadwalAktif && !canManageAll ? (
+                <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-200">
+                  <strong>Kunci Jadwal KBM Aktif:</strong> Pilihan rombel &amp;
+                  mapel dipandu sesuai jadwal Anda pada {selectedDate}.
+                  {rombelOpsi.length === 0
+                    ? " Tidak ada jadwal pada tanggal ini."
+                    : ""}
+                </div>
+              ) : null}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label
@@ -1053,7 +1194,7 @@ export default function MobilePresensiKelasPage() {
                     disabled={Boolean(editingSession)}
                     className="w-full rounded-xl border border-white/10 bg-slate-950 px-2.5 py-2 text-xs font-semibold text-white outline-none disabled:opacity-60"
                   >
-                    {rombelTa.map((r) => (
+                    {rombelOpsi.map((r) => (
                       <option
                         key={String(r.id_rombel)}
                         value={String(r.id_rombel)}
@@ -1078,7 +1219,7 @@ export default function MobilePresensiKelasPage() {
                     onChange={(e) => setSelectedMapel(e.target.value)}
                     className="w-full rounded-xl border border-white/10 bg-slate-950 px-2.5 py-2 text-xs font-semibold text-white outline-none"
                   >
-                    {mapelList.map((m) => (
+                    {mapelOpsi.map((m) => (
                       <option
                         key={String(m.id_mapel)}
                         value={String(m.id_mapel)}
@@ -1640,75 +1781,165 @@ export default function MobilePresensiKelasPage() {
                 Belum ada sesi presensi KBM yang tersimpan.
               </div>
             ) : (
-              historyList.map((session) => (
-                <div
-                  key={session.id_presensi_mapel}
-                  className="rounded-2xl border border-white/10 bg-slate-900/60 p-4 space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-bold text-sm text-white block">
-                        {session.nama_rombel} - {session.nama_mapel}
-                      </span>
-                      <p className="text-[11px] text-slate-400">
-                        {session.tanggal} · Jam ke-{session.jam_ke} ·{" "}
-                        {session.nama_guru}
-                      </p>
-                      {session.materi_pokok ? (
-                        <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                          Materi: {session.materi_pokok}
+              groupedHistory.map((grup) => {
+                const session = grup.utama;
+                const isGabungan = grup.sesi.length > 1;
+                const isExpanded = Boolean(expandedGroups[grup.kunci]);
+                return (
+                  <div
+                    key={grup.kunci}
+                    className="rounded-2xl border border-white/10 bg-slate-900/60 p-4 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        {isGabungan ? (
+                          <div className="flex flex-wrap gap-1 mb-1">
+                            {grup.daftarRombel.map((nama) => (
+                              <span
+                                key={nama}
+                                className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 border border-sky-500/30"
+                              >
+                                {nama}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        <span className="font-bold text-sm text-white block">
+                          {isGabungan
+                            ? session.nama_mapel
+                            : `${session.nama_rombel} - ${session.nama_mapel}`}
+                        </span>
+                        <p className="text-[11px] text-slate-400">
+                          {session.tanggal} · Jam ke-{session.jam_ke} ·{" "}
+                          {session.nama_guru}
                         </p>
+                        {session.materi_pokok ? (
+                          <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                            Materi: {session.materi_pokok}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 font-mono text-[10px]">
+                      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-300">
+                        H:{grup.totalHadir}
+                      </span>
+                      <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-bold text-sky-300">
+                        I:{grup.totalIzin}
+                      </span>
+                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-300">
+                        S:{grup.totalSakit}
+                      </span>
+                      <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-bold text-rose-300">
+                        A:{grup.totalAlpa}
+                      </span>
+                      {grup.totalDispen > 0 ? (
+                        <span className="rounded bg-purple-500/20 px-1.5 py-0.5 font-bold text-purple-300">
+                          D:{grup.totalDispen}
+                        </span>
                       ) : null}
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 font-mono text-[10px]">
-                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-300">
-                      H:{session.total_hadir}
-                    </span>
-                    <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-bold text-sky-300">
-                      I:{session.total_izin}
-                    </span>
-                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-300">
-                      S:{session.total_sakit}
-                    </span>
-                    <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-bold text-rose-300">
-                      A:{session.total_alfa}
-                    </span>
-                    {session.total_dispensasi > 0 ? (
-                      <span className="rounded bg-purple-500/20 px-1.5 py-0.5 font-bold text-purple-300">
-                        D:{session.total_dispensasi}
-                      </span>
-                    ) : null}
+                    {isGabungan ? (
+                      <>
+                        <div className="flex items-center justify-end pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedGroups((prev) => ({
+                                ...prev,
+                                [grup.kunci]: !prev[grup.kunci],
+                              }))
+                            }
+                            className="min-h-9 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 text-[11px] font-bold text-sky-300 active:scale-95"
+                          >
+                            {isExpanded
+                              ? "Tutup Rincian"
+                              : `Rincian (${grup.sesi.length} rombel)`}
+                          </button>
+                        </div>
+                        {isExpanded ? (
+                          <div className="space-y-2 border-t border-white/10 pt-2">
+                            {grup.sesi.map((sub) => (
+                              <div
+                                key={sub.id_presensi_mapel}
+                                className="flex items-center justify-between gap-2 rounded-xl bg-slate-950/60 px-3 py-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-200">
+                                    {sub.nama_rombel}
+                                  </p>
+                                  <p className="font-mono text-[10px] text-slate-400">
+                                    H:{sub.total_hadir} I:{sub.total_izin} S:
+                                    {sub.total_sakit} A:{sub.total_alfa}
+                                    {sub.total_dispensasi > 0
+                                      ? ` D:${sub.total_dispensasi}`
+                                      : ""}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleOpenSession(sub)}
+                                    disabled={openingSessionId !== null}
+                                    className="min-h-8 rounded-lg border border-white/10 bg-white/5 px-2.5 text-[11px] font-bold text-sky-300 active:scale-95 disabled:opacity-50"
+                                  >
+                                    {openingSessionId === sub.id_presensi_mapel
+                                      ? "Memuat..."
+                                      : bisaKelolaSesi(sub)
+                                        ? "Sunting"
+                                        : "Rincian"}
+                                  </button>
+                                  {bisaHapusSesi(sub) ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleDeleteSession(sub)
+                                      }
+                                      disabled={deletingSessionId !== null}
+                                      aria-label={`Hapus sesi ${sub.nama_rombel} ${sub.nama_mapel} ${sub.tanggal}`}
+                                      className="grid size-8 place-items-center rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-300 active:scale-95 disabled:opacity-50"
+                                    >
+                                      <Icon name="trash" className="size-3.5" />
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
+                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenSession(session)}
+                          disabled={openingSessionId !== null}
+                          className="min-h-9 rounded-lg border border-white/10 bg-white/5 px-3 text-[11px] font-bold text-sky-300 active:scale-95 disabled:opacity-50"
+                        >
+                          {openingSessionId === session.id_presensi_mapel
+                            ? "Memuat..."
+                            : bisaKelolaSesi(session)
+                              ? "Sunting"
+                              : "Lihat Rincian"}
+                        </button>
+                        {bisaHapusSesi(session) ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSession(session)}
+                            disabled={deletingSessionId !== null}
+                            aria-label={`Hapus sesi ${session.nama_rombel} ${session.nama_mapel} ${session.tanggal}`}
+                            className="grid size-9 place-items-center rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-300 active:scale-95 disabled:opacity-50"
+                          >
+                            <Icon name="trash" className="size-4" />
+                          </button>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
-
-                  <div className="flex items-center justify-end gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => void handleOpenSession(session)}
-                      disabled={openingSessionId !== null}
-                      className="min-h-9 rounded-lg border border-white/10 bg-white/5 px-3 text-[11px] font-bold text-sky-300 active:scale-95 disabled:opacity-50"
-                    >
-                      {openingSessionId === session.id_presensi_mapel
-                        ? "Memuat..."
-                        : bisaKelolaSesi(session)
-                          ? "Sunting"
-                          : "Lihat Rincian"}
-                    </button>
-                    {bisaHapusSesi(session) ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteSession(session)}
-                        disabled={deletingSessionId !== null}
-                        aria-label={`Hapus sesi ${session.nama_rombel} ${session.nama_mapel} ${session.tanggal}`}
-                        className="grid size-9 place-items-center rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-300 active:scale-95 disabled:opacity-50"
-                      >
-                        <Icon name="trash" className="size-4" />
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         ) : null}

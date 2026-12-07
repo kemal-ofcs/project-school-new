@@ -3,7 +3,13 @@ import {
   aturanShiftDariBaris,
   hitungUlangAbsensiDariJam,
   parseTimeToMinutes,
+  terapkanJamPulangKhusus,
 } from "@/lib/attendance/time-policy";
+import {
+  cariJamPulangKhususTanggal,
+  KUNCI_HARI_KHUSUS,
+  parseDaftarHariKhusus,
+} from "@/lib/validations/hari-khusus";
 
 /** `Client` maupun `Transaction` libSQL. */
 export interface SqlExecutor {
@@ -173,10 +179,39 @@ export async function rebuildAttendanceFromLogs(
     duration = outMin - inMin;
     if (duration < 0) duration += 1440;
   }
+  const hkRes = await executor.execute({
+    sql: "SELECT value FROM setting_gex_system WHERE key = ? LIMIT 1;",
+    args: [KUNCI_HARI_KHUSUS],
+  });
+  const daftarHk = parseDaftarHariKhusus(
+    hkRes.rows[0]?.value === null || hkRes.rows[0]?.value === undefined
+      ? null
+      : String(hkRes.rows[0].value),
+  );
+  const siswaRes = await executor.execute({
+    sql: `SELECT EXISTS(
+            SELECT 1 FROM master_data m
+            WHERE m.id_unik = ?
+              AND (
+                LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa'
+                OR EXISTS (SELECT 1 FROM siswa_data s WHERE s.id_siswa = m.id_unik)
+              )
+          ) AS is_siswa;`,
+    args: [idKaryawan],
+  });
+  const adalahSiswa = Number(siswaRes.rows[0]?.is_siswa ?? 0) === 1;
+  const jamPulangKhusus = cariJamPulangKhususTanggal(
+    tanggal,
+    adalahSiswa,
+    daftarHk,
+  );
   const hasil = hitungUlangAbsensiDariJam({
     masukMenit: inMin,
     durasiMenit: duration,
-    shift: aturanShiftDariBaris(shiftRow),
+    shift: terapkanJamPulangKhusus(
+      aturanShiftDariBaris(shiftRow),
+      jamPulangKhusus,
+    ),
   });
   // Log Pulang yang dihapus tidak mengubah kapan karyawannya masuk, jadi
   // terlambat/datang awal yang sudah tercatat dipertahankan.

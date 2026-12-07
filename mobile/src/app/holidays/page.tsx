@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HolidayWhitelistPanel } from "@/components/HolidayWhitelistPanel";
+import { HariKhususPanel } from "@/components/holiday/HariKhususPanel";
 import { LiburMassalDialog } from "@/components/holiday/LiburMassalDialog";
 import { MobileAppShell } from "@/components/MobileAppShell";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
@@ -532,6 +533,8 @@ export default function MobileHolidaysPage() {
             }}
           />
         ) : null}
+
+        <HariKhususPanel canManage={canManage} />
 
         <HolidayWhitelistPanel canManage={canManage} />
       </div>

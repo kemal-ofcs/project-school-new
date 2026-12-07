@@ -448,80 +448,111 @@ pub fn save_teaching_journal(
         None,
     )?;
 
-    // Kelas gabungan: jurnal yang sama untuk sesi lain guru ini pada tanggal,
-    // mapel, dan jam yang sama yang belum berjurnal, dalam transaksi yang sama.
+    // Kelas gabungan: jurnal berlaku 100% atomik untuk seluruh sesi serumpun
+    // (termasuk yang sudah berjurnal agar suntingan selalu serempak).
     // Cerminan `saveTeachingJournal` di `services/teaching-journal.ts`.
+    let baris_semua: Vec<(String, String, String, Option<String>)> = {
+        let mut stmt = tx
+            .prepare(SESI_GABUNGAN_SEMUA_SQL)
+            .map_err(|_| CommandError::internal())?;
+        let rows = stmt
+            .query_map(params![id_presensi_mapel], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .map_err(|_| CommandError::internal())?
+            .filter_map(Result::ok)
+            .collect();
+        rows
+    };
     let mut jumlah_gabungan = 0usize;
-    if draft.get("terapkan_gabungan").and_then(Value::as_bool) == Some(true) {
-        let baris: Vec<(String, String, String)> = {
-            let mut stmt = tx
-                .prepare(SESI_GABUNGAN_TANPA_JURNAL_SQL)
-                .map_err(|_| CommandError::internal())?;
-            let rows = stmt
-                .query_map(params![id_presensi_mapel], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                })
-                .map_err(|_| CommandError::internal())?
-                .filter_map(Result::ok)
-                .collect();
-            rows
-        };
-        for id_sesi in pilih_sesi_gabungan(&baris) {
-            let id_gabungan = new_journal_id();
-            tx.execute(
-                r#"
-                INSERT INTO jurnal_mengajar (
-                    id_jurnal, id_presensi_mapel, materi_disampaikan, kendala, tindak_lanjut,
-                    paraf_nama, paraf_operator, paraf_at, created_at, updated_at
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
-                "#,
-                params![
-                    id_gabungan,
-                    id_sesi,
-                    materi,
-                    kendala,
-                    tindak_lanjut,
-                    paraf_nama,
-                    paraf_operator,
-                    paraf_at,
-                    now,
-                    now
-                ],
-            )
-            .map_err(|e| {
-                CommandError::new("DB_ERROR", format!("Gagal menyimpan jurnal mengajar: {e}"))
-            })?;
-            sync::enqueue(
-                &tx,
-                &client_id,
-                "teaching-journal",
-                "save",
-                &id_gabungan,
-                &json!({
-                    "id_jurnal": id_gabungan,
-                    "id_presensi_mapel": id_sesi,
-                    "materi_disampaikan": materi,
-                    "kendala": kendala,
-                    "tindak_lanjut": tindak_lanjut,
-                    "paraf_nama": paraf_nama,
-                    "paraf_operator": paraf_operator,
-                    "paraf_at": paraf_at,
-                    "created_at": now,
-                    "updated_at": now,
-                }),
-                None,
-            )?;
-            jumlah_gabungan += 1;
+    for (id_sesi, existing_jurnal) in pilih_semua_sesi_gabungan(&baris_semua) {
+        if id_sesi == id_presensi_mapel {
+            continue;
         }
+        let id_gabungan = existing_jurnal.unwrap_or_else(new_journal_id);
+        tx.execute(
+            r#"
+            INSERT INTO jurnal_mengajar (
+                id_jurnal, id_presensi_mapel, materi_disampaikan, kendala, tindak_lanjut,
+                paraf_nama, paraf_operator, paraf_at, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            ON CONFLICT(id_jurnal) DO UPDATE SET
+                id_presensi_mapel = excluded.id_presensi_mapel,
+                materi_disampaikan = excluded.materi_disampaikan,
+                kendala = excluded.kendala,
+                tindak_lanjut = excluded.tindak_lanjut,
+                paraf_nama = excluded.paraf_nama,
+                paraf_operator = excluded.paraf_operator,
+                paraf_at = excluded.paraf_at,
+                updated_at = excluded.updated_at;
+            "#,
+            params![
+                id_gabungan,
+                id_sesi,
+                materi,
+                kendala,
+                tindak_lanjut,
+                paraf_nama,
+                paraf_operator,
+                paraf_at,
+                now,
+                now
+            ],
+        )
+        .map_err(|e| {
+            CommandError::new("DB_ERROR", format!("Gagal menyimpan jurnal mengajar: {e}"))
+        })?;
+        sync::enqueue(
+            &tx,
+            &client_id,
+            "teaching-journal",
+            "save",
+            &id_gabungan,
+            &json!({
+                "id_jurnal": id_gabungan,
+                "id_presensi_mapel": id_sesi,
+                "materi_disampaikan": materi,
+                "kendala": kendala,
+                "tindak_lanjut": tindak_lanjut,
+                "paraf_nama": paraf_nama,
+                "paraf_operator": paraf_operator,
+                "paraf_at": paraf_at,
+                "created_at": now,
+                "updated_at": now,
+            }),
+            None,
+        )?;
+        jumlah_gabungan += 1;
     }
     tx.commit().map_err(|_| CommandError::internal())?;
 
     Ok(json!({ "sukses": true, "id_jurnal": id, "jumlah_gabungan": jumlah_gabungan }))
 }
 
+/// Seluruh sesi kelas gabungan yang sama dengan sesi `?1` (termasuk sesi utama
+/// dan sesi yang sudah berjurnal) untuk menjaga Jurnal Mengajar 100% atomik.
+/// Teksnya harfiah sama dengan `SESI_GABUNGAN_SEMUA_SQL` di `validations/class-attendance.ts`.
+pub const SESI_GABUNGAN_SEMUA_SQL: &str = "SELECT p.id_presensi_mapel, p.jam_ke, utama.jam_ke AS jam_utama, (SELECT j.id_jurnal FROM jurnal_mengajar j WHERE j.id_presensi_mapel = p.id_presensi_mapel ORDER BY j.updated_at DESC, j.id_jurnal ASC LIMIT 1) AS id_jurnal FROM presensi_mapel p JOIN presensi_mapel utama ON utama.id_presensi_mapel = ?1 WHERE p.id_tahun_ajaran = utama.id_tahun_ajaran AND p.id_guru = utama.id_guru AND p.tanggal = utama.tanggal AND p.id_mapel = utama.id_mapel ORDER BY p.id_presensi_mapel ASC;";
+
+/// Saring seluruh anggota grup kelas gabungan yang jamnya identik dengan sesi utama.
+/// Cerminan `pilihSemuaSesiGabungan` di `validations/class-attendance.ts`.
+pub fn pilih_semua_sesi_gabungan(
+    baris: &[(String, String, String, Option<String>)],
+) -> Vec<(String, Option<String>)> {
+    baris
+        .iter()
+        .filter(|(_, jam_ke, jam_utama, _)| match normalize_jam_ke(jam_utama) {
+            Ok(utama) => normalize_jam_ke(jam_ke).map(|jam| jam == utama).unwrap_or(false),
+            Err(_) => false,
+        })
+        .map(|(id, _, _, id_jurnal)| (id.clone(), id_jurnal.clone()))
+        .collect()
+}
+
 /// Sesi lain dari kelas gabungan yang sama dengan sesi `?1` dan BELUM punya
 /// jurnal. Teksnya harfiah sama dengan `SESI_GABUNGAN_TANPA_JURNAL_SQL` di
 /// `validations/class-attendance.ts` (diperiksa `class-attendance.test.ts`).
+#[allow(dead_code)]
 pub const SESI_GABUNGAN_TANPA_JURNAL_SQL: &str = "SELECT p.id_presensi_mapel, p.jam_ke, utama.jam_ke AS jam_utama FROM presensi_mapel p JOIN presensi_mapel utama ON utama.id_presensi_mapel = ?1 WHERE p.id_presensi_mapel <> utama.id_presensi_mapel AND p.id_guru = utama.id_guru AND p.tanggal = utama.tanggal AND p.id_mapel = utama.id_mapel AND NOT EXISTS (SELECT 1 FROM jurnal_mengajar j WHERE j.id_presensi_mapel = p.id_presensi_mapel) ORDER BY p.id_presensi_mapel\n-- batas: satu guru, satu tanggal, satu mapel; paling banyak sebanyak rombel kelas gabungan\n;";
 
 /// Id sesi yang jamnya SAMA dengan sesi utama; baris = (id, jam_ke, jam_utama).
@@ -546,37 +577,83 @@ pub fn delete_teaching_journal(
     let mut conn = storage::database(&state.data_dir)?;
     let tx = conn.transaction().map_err(|_| CommandError::internal())?;
 
-    let exists = tx
-        .prepare("SELECT 1 FROM jurnal_mengajar WHERE id_jurnal = ?1 LIMIT 1;")
-        .map_err(|_| CommandError::internal())?
-        .exists(params![id_jurnal])
+    let id_presensi_utama: Option<String> = tx
+        .query_row(
+            "SELECT id_presensi_mapel FROM jurnal_mengajar WHERE id_jurnal = ?1 LIMIT 1;",
+            params![id_jurnal],
+            |row| row.get(0),
+        )
+        .optional()
         .map_err(|_| CommandError::internal())?;
 
-    if !exists {
+    let Some(id_presensi_utama) = id_presensi_utama else {
         return Err(CommandError::new(
             "NOT_FOUND",
             "Jurnal mengajar tidak ditemukan.",
         ));
+    };
+
+    // Hapus seluruh jurnal milik anggota grup kelas gabungan yang sama secara atomik.
+    let mut id_jurnal_dihapus: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if seen.insert(id_jurnal.to_string()) {
+        id_jurnal_dihapus.push(id_jurnal.to_string());
     }
 
-    tx.execute(
-        "DELETE FROM jurnal_mengajar WHERE id_jurnal = ?1;",
-        params![id_jurnal],
-    )
-    .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menghapus jurnal mengajar: {e}")))?;
+    let baris_semua: Vec<(String, String, String, Option<String>)> = {
+        let mut stmt = tx
+            .prepare(SESI_GABUNGAN_SEMUA_SQL)
+            .map_err(|_| CommandError::internal())?;
+        let rows = stmt
+            .query_map(params![id_presensi_utama], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .map_err(|_| CommandError::internal())?
+            .filter_map(Result::ok)
+            .collect();
+        rows
+    };
 
-    sync::enqueue(
-        &tx,
-        &client_id,
-        "teaching-journal",
-        "delete",
-        id_jurnal,
-        &json!({ "id_jurnal": id_jurnal }),
-        None,
-    )?;
+    for (id_sesi, _) in pilih_semua_sesi_gabungan(&baris_semua) {
+        let mut stmt = tx
+            .prepare("SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel = ?1;")
+            .map_err(|_| CommandError::internal())?;
+        let ids: Vec<String> = stmt
+            .query_map(params![id_sesi], |row| row.get(0))
+            .map_err(|_| CommandError::internal())?
+            .filter_map(Result::ok)
+            .collect();
+        for jid in ids {
+            if seen.insert(jid.clone()) {
+                id_jurnal_dihapus.push(jid);
+            }
+        }
+    }
+
+    for jid in &id_jurnal_dihapus {
+        tx.execute(
+            "DELETE FROM jurnal_mengajar WHERE id_jurnal = ?1;",
+            params![jid],
+        )
+        .map_err(|e| {
+            CommandError::new("DB_ERROR", format!("Gagal menghapus jurnal mengajar: {e}"))
+        })?;
+
+        sync::enqueue(
+            &tx,
+            &client_id,
+            "teaching-journal",
+            "delete",
+            jid,
+            &json!({ "id_jurnal": jid }),
+            None,
+        )?;
+    }
+
+    let jumlah_dihapus = id_jurnal_dihapus.len();
     tx.commit().map_err(|_| CommandError::internal())?;
 
-    Ok(json!({ "sukses": true }))
+    Ok(json!({ "sukses": true, "jumlah_dihapus": jumlah_dihapus }))
 }
 
 #[cfg(test)]
@@ -584,7 +661,7 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
-    fn setup_test_state() -> (tempfile::TempDir, DesktopState) {
+    pub(super) fn setup_test_state() -> (tempfile::TempDir, DesktopState) {
         let dir = tempdir().expect("create tempdir");
         storage::initialize(dir.path()).expect("init db");
         let state = DesktopState {
@@ -830,5 +907,78 @@ mod tests_sesi_gabungan {
             .collect();
         assert_eq!(pilih_sesi_gabungan(&baris(&kasus["baris"])), harapan);
         assert!(pilih_sesi_gabungan(&baris(&kasus["utama_rusak"])).is_empty());
+    }
+
+    #[test]
+    fn jurnal_gabungan_atomik_buat_sunting_hapus() {
+        let (_dir, state) = super::tests::setup_test_state();
+        let conn = super::super::storage::database(&state.data_dir).expect("conn");
+        conn.execute_batch(
+            "INSERT INTO presensi_mapel (id_presensi_mapel, id_tahun_ajaran, id_rombel, id_mapel, id_guru, tanggal, jam_ke, created_at, updated_at)
+             VALUES
+               ('pm_a', 'ta1', 'r_a', 'm1', 'g1', '2026-12-01', '1-2', '2026-12-01', '2026-12-01'),
+               ('pm_b', 'ta1', 'r_b', 'm1', 'g1', '2026-12-01', '1 - 2', '2026-12-01', '2026-12-01'),
+               ('pm_c', 'ta1', 'r_c', 'm1', 'g1', '2026-12-01', '3', '2026-12-01', '2026-12-01');",
+        )
+        .expect("seed presensi_mapel");
+        drop(conn);
+
+        // Buat tanpa flag terapkan_gabungan -> otomatis mengisi pm_a dan pm_b
+        let res1 = super::save_teaching_journal(
+            &state,
+            "op1",
+            &serde_json::json!({
+                "id_presensi_mapel": "pm_a",
+                "materi_disampaikan": "Materi Awal",
+                "paraf_nama": "Pak Guru",
+            }),
+        )
+        .expect("save atomik");
+        assert_eq!(res1["jumlah_gabungan"], 1);
+        let id_a = res1["id_jurnal"].as_str().unwrap().to_owned();
+
+        let conn = super::super::storage::database(&state.data_dir).expect("conn");
+        let id_b: String = conn
+            .query_row(
+                "SELECT id_jurnal FROM jurnal_mengajar WHERE id_presensi_mapel = 'pm_b';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("jurnal b");
+        drop(conn);
+
+        // Sunting dari pm_a -> pm_b ikut terupdate dengan id_jurnal yang sama
+        let _res2 = super::save_teaching_journal(
+            &state,
+            "op1",
+            &serde_json::json!({
+                "id_jurnal": id_a,
+                "id_presensi_mapel": "pm_a",
+                "materi_disampaikan": "Materi Revisi",
+                "paraf_nama": "Pak Guru",
+            }),
+        )
+        .expect("edit atomik");
+
+        let conn = super::super::storage::database(&state.data_dir).expect("conn");
+        let (id_b_after, materi_b): (String, String) = conn
+            .query_row(
+                "SELECT id_jurnal, materi_disampaikan FROM jurnal_mengajar WHERE id_presensi_mapel = 'pm_b';",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("jurnal b after edit");
+        assert_eq!(id_b_after, id_b);
+        assert_eq!(materi_b, "Materi Revisi");
+        drop(conn);
+
+        // Hapus dari id_a -> pm_a dan pm_b terhapus serempak
+        let del = super::delete_teaching_journal(&state, &id_a).expect("delete atomik");
+        assert_eq!(del["jumlah_dihapus"], 2);
+        let conn = super::super::storage::database(&state.data_dir).expect("conn");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM jurnal_mengajar;", [], |r| r.get(0))
+            .expect("count");
+        assert_eq!(count, 0);
     }
 }

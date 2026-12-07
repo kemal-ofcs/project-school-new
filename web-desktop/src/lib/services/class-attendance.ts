@@ -1,5 +1,6 @@
 import "server-only";
 
+import { AuthorizationError } from "@/lib/auth/permission-assertion";
 import { db, ensureDbInitialized } from "@/lib/db";
 import {
   isValidOperatorPhone,
@@ -8,10 +9,14 @@ import {
 import { ApiRequestError } from "@/lib/server/http/api-response";
 import { generateWaNotificationId } from "@/lib/services/wa-notification";
 import {
+  cekBentrokJamGuru,
   composeReconciliationMessage,
+  hariDariTanggal,
+  JADWAL_GURU_SESI_SQL,
   JP_DURATION_SETTING_KEY,
   JP_MAX_PER_DAY_SETTING_KEY,
   jamKeBeririsan,
+  jamTercakupJadwal,
   jpUnitKey,
   MAX_JAM_KE,
   normalizeJamKe,
@@ -22,6 +27,14 @@ import {
   REKONSILIASI_TEMPLATE_KINDS,
   rentangJamKe,
 } from "@/lib/validations/class-attendance";
+import {
+  cariModeUjianTanggal,
+  KUNCI_HARI_KHUSUS,
+  KUNCI_KBM_KUNCI_JADWAL,
+  parseDaftarHariKhusus,
+  parseKbmKunciJadwal,
+} from "@/lib/validations/hari-khusus";
+import { KUNCI_TANPA_KBM, parseTanpaKbm } from "@/lib/validations/hr-kinerja";
 import {
   composeWaMessage,
   settingEnabled,
@@ -63,7 +76,11 @@ const GATE_SUMMARY_SUBQUERY = `(
 export async function readJpSettings(idUnit: string | null) {
   await ensureDbInitialized();
   const unit = idUnit?.trim() || null;
-  const keys = [JP_MAX_PER_DAY_SETTING_KEY, JP_DURATION_SETTING_KEY];
+  const keys = [
+    JP_MAX_PER_DAY_SETTING_KEY,
+    JP_DURATION_SETTING_KEY,
+    KUNCI_KBM_KUNCI_JADWAL,
+  ];
   if (unit) {
     keys.push(
       jpUnitKey(JP_MAX_PER_DAY_SETTING_KEY, unit),
@@ -94,6 +111,7 @@ export async function readJpSettings(idUnit: string | null) {
     ),
     batasStruktural: MAX_JAM_KE,
     khususUnit: maxUnit !== undefined || durasiUnit !== undefined,
+    kunciJadwalAktif: parseKbmKunciJadwal(nilai.get(KUNCI_KBM_KUNCI_JADWAL)),
   };
 }
 
@@ -340,8 +358,78 @@ type PernyataanSql = {
  * Dipakai simpan biasa dan simpan gabungan, supaya keduanya lewat aturan yang
  * persis sama dan presensi gabungan bisa ditulis dalam satu `db.batch`.
  */
+async function periksaJadwalDanModeUjian(params: {
+  semuaGuru: boolean;
+  idTahunAjaran: string;
+  idRombel: string;
+  idMapel: string;
+  idGuru: string;
+  tanggal: string;
+  jamKe: string;
+}) {
+  if (params.semuaGuru) return;
+
+  const setRes = await db.execute({
+    sql: "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?, ?);",
+    args: [KUNCI_HARI_KHUSUS, KUNCI_TANPA_KBM, KUNCI_KBM_KUNCI_JADWAL],
+  });
+  const peta = new Map(
+    setRes.rows.map((r) => [String(r.key ?? ""), String(r.value ?? "")]),
+  );
+  const daftarHk = parseDaftarHariKhusus(peta.get(KUNCI_HARI_KHUSUS));
+  const tanpaKbmLama = parseTanpaKbm(peta.get(KUNCI_TANPA_KBM) ?? null);
+  const modeUjian = cariModeUjianTanggal(
+    params.tanggal,
+    daftarHk,
+    tanpaKbmLama,
+  );
+
+  if (modeUjian.aktif) {
+    if (modeUjian.maksJamKe !== null) {
+      const rentang = rentangJamKe(params.jamKe);
+      if (rentang && rentang.akhir > modeUjian.maksJamKe) {
+        const namaUjian = modeUjian.nama || "Ujian";
+        throw new ApiRequestError(
+          `Pada masa ${namaUjian}, presensi dibatasi maksimal sampai jam ke-${modeUjian.maksJamKe} (jam ke-${rentang.akhir} ditolak).`,
+          400,
+        );
+      }
+    }
+    return;
+  }
+
+  if (!parseKbmKunciJadwal(peta.get(KUNCI_KBM_KUNCI_JADWAL))) {
+    return;
+  }
+
+  const hari = hariDariTanggal(params.tanggal);
+  if (hari === null) {
+    throw new ApiRequestError("Format tanggal presensi tidak valid.", 400);
+  }
+
+  const jadwalRes = await db.execute({
+    sql: JADWAL_GURU_SESI_SQL,
+    args: [
+      params.idTahunAjaran,
+      params.idGuru,
+      params.idRombel,
+      params.idMapel,
+      hari,
+      params.tanggal,
+    ],
+  });
+  const daftarJam = jadwalRes.rows.map((r) => String(r.jam_ke ?? ""));
+  if (!jamTercakupJadwal(params.jamKe, daftarJam)) {
+    throw new AuthorizationError(
+      "Presensi KBM dikunci ke jadwal mengajar: rombel, mapel, atau jam pelajaran ini tidak sesuai jadwal Anda hari ini.",
+      403,
+    );
+  }
+}
+
 async function siapkanSimpanPresensi(
   draft: SaveClassAttendanceDraft,
+  semuaGuru = false,
 ): Promise<{ statements: PernyataanSql[]; idPresensi: string }> {
   const idTahunAjaran = draft.id_tahun_ajaran.trim();
   const idRombel = draft.id_rombel.trim();
@@ -429,6 +517,50 @@ async function siapkanSimpanPresensi(
       409,
     );
   }
+
+  // Cegah guru mencatat 2 sesi beririsan pada tanggal sama (kecuali kelas gabungan sah).
+  const sesiGuruRes = await db.execute({
+    sql: `
+      SELECT pm.id_tahun_ajaran, pm.id_rombel, pm.id_mapel, pm.jam_ke,
+             r.nama_rombel, mp.nama_mapel
+      FROM presensi_mapel pm
+      LEFT JOIN akademik_rombel r ON r.id_rombel = pm.id_rombel
+      LEFT JOIN akademik_mapel mp ON mp.id_mapel = pm.id_mapel
+      WHERE pm.id_guru = ?
+        AND pm.tanggal = ?
+        AND pm.id_presensi_mapel <> ?;
+    `,
+    args: [idGuru, tanggal, idPresensi],
+  });
+  const pesanBentrokGuru = cekBentrokJamGuru(
+    {
+      id_tahun_ajaran: idTahunAjaran,
+      id_rombel: idRombel,
+      id_mapel: idMapel,
+      jam_ke: jamKeNormal,
+    },
+    sesiGuruRes.rows.map((r) => ({
+      id_tahun_ajaran: String(r.id_tahun_ajaran ?? ""),
+      id_rombel: String(r.id_rombel ?? ""),
+      id_mapel: String(r.id_mapel ?? ""),
+      jam_ke: String(r.jam_ke ?? ""),
+      nama_rombel: r.nama_rombel ? String(r.nama_rombel) : null,
+      nama_mapel: r.nama_mapel ? String(r.nama_mapel) : null,
+    })),
+  );
+  if (pesanBentrokGuru) {
+    throw new ApiRequestError(pesanBentrokGuru, 409);
+  }
+
+  await periksaJadwalDanModeUjian({
+    semuaGuru,
+    idTahunAjaran,
+    idRombel,
+    idMapel,
+    idGuru,
+    tanggal,
+    jamKe: jamKeNormal,
+  });
 
   let totalHadir = 0;
   let totalIzin = 0;
@@ -653,9 +785,15 @@ async function siapkanSimpanPresensi(
   return { statements, idPresensi };
 }
 
-export async function saveClassAttendance(draft: SaveClassAttendanceDraft) {
+export async function saveClassAttendance(
+  draft: SaveClassAttendanceDraft,
+  opts?: { semuaGuru?: boolean },
+) {
   await ensureDbInitialized();
-  const { statements, idPresensi } = await siapkanSimpanPresensi(draft);
+  const { statements, idPresensi } = await siapkanSimpanPresensi(
+    draft,
+    Boolean(opts?.semuaGuru),
+  );
   await db.batch(statements, "write");
   return { sukses: true, id_presensi_mapel: idPresensi };
 }
@@ -668,6 +806,7 @@ export async function saveClassAttendance(draft: SaveClassAttendanceDraft) {
  */
 export async function saveClassAttendanceGabungan(
   drafts: SaveClassAttendanceDraft[],
+  opts?: { semuaGuru?: boolean },
 ) {
   await ensureDbInitialized();
   const pesan = periksaPresensiGabungan(drafts);
@@ -675,9 +814,10 @@ export async function saveClassAttendanceGabungan(
 
   const statements: PernyataanSql[] = [];
   const ids: string[] = [];
+  const semuaGuru = Boolean(opts?.semuaGuru);
   for (const draft of drafts) {
     try {
-      const hasil = await siapkanSimpanPresensi(draft);
+      const hasil = await siapkanSimpanPresensi(draft, semuaGuru);
       statements.push(...hasil.statements);
       ids.push(hasil.idPresensi);
     } catch (error) {

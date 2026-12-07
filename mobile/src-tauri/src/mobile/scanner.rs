@@ -32,6 +32,7 @@ struct Employee {
     personnel_type: Option<String>,
     /// Kosong untuk guru/pegawai dan siswa yang NISN-nya belum diisi.
     nisn: String,
+    is_student: bool,
 }
 
 #[derive(Clone)]
@@ -881,6 +882,7 @@ fn load_shift(transaction: &Transaction<'_>, shift_id: i64) -> Result<Option<Shi
                         },
                         start,
                         end,
+                        effective_end: None,
                         // Bawaan NULL mengikuti DDL `tbl_shift` (awal 120, batas 60).
                         early_window_minutes: row.get::<_, Option<i64>>(4)?.unwrap_or(120),
                         normal_entry_minutes: row.get::<_, Option<i64>>(5)?.unwrap_or(60),
@@ -889,6 +891,7 @@ fn load_shift(transaction: &Transaction<'_>, shift_id: i64) -> Result<Option<Shi
                         night_buffer_minutes: row.get::<_, Option<i64>>(8)?.unwrap_or(120),
                         break_offset_minutes: row.get::<_, Option<i64>>(9)?.unwrap_or(240),
                         normal_work_minutes,
+                        min_work_minutes: None,
                         break_minutes: row.get::<_, Option<i64>>(11)?.unwrap_or(60),
                     },
                 })
@@ -1416,7 +1419,9 @@ fn submit_internal(
             r#"
       SELECT m.id_unik, m.nama, m.divisi, m.id_shift, m.status_aktif, m.token_absensi,
              m.jenis_personil,
-             (SELECT s.nisn FROM siswa_data s WHERE s.id_siswa = m.id_unik LIMIT 1)
+             (SELECT s.nisn FROM siswa_data s WHERE s.id_siswa = m.id_unik LIMIT 1),
+             (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa'
+              OR EXISTS (SELECT 1 FROM siswa_data s WHERE s.id_siswa = m.id_unik))
       FROM master_data m WHERE m.id_unik = ? OR m.kode_karyawan = ? LIMIT 1;
       "#,
             params![parts[0], parts[0]],
@@ -1436,6 +1441,7 @@ fn submit_internal(
                         .unwrap_or_default()
                         .trim()
                         .to_owned(),
+                    is_student: row.get::<_, i64>(8)? == 1,
                 })
             },
         )
@@ -1871,15 +1877,39 @@ fn submit_internal(
                 employee.shift_id
             );
             let normal_selesai = load_session_closed(&transaction, &base_session_id)?;
+            let daftar_hk = super::hari_khusus::parse_daftar_hari_khusus(
+                settings
+                    .get(super::hari_khusus::KUNCI_HARI_KHUSUS)
+                    .map(String::as_str),
+            );
+            let terapkan_hk_shift = |s: Option<&Shift>| -> Option<Shift> {
+                s.map(|sh| {
+                    let tgl = determine_work_date(&moment, &sh.policy)
+                        .unwrap_or_else(|_| base_date.clone());
+                    let jpk = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+                        &tgl,
+                        employee.is_student,
+                        &daftar_hk,
+                    );
+                    Shift {
+                        policy: super::time_policy::apply_special_checkout(
+                            &sh.policy,
+                            jpk.as_deref(),
+                        ),
+                    }
+                })
+            };
+            let base_shift_hk = terapkan_hk_shift(base_shift.as_ref());
             let (normal_cocok_masuk, normal_cocok_pulang, normal_jarak_masuk) =
-                evaluate_shift_window(&moment, base_shift.as_ref());
+                evaluate_shift_window(&moment, base_shift_hk.as_ref());
 
             let mut kandidat_backup = Vec::with_capacity(replacement_backups.len());
             for item in &replacement_backups {
                 let backup_session_id = format!("{}-PENGGANTI-{}", item.id, employee.id);
                 let selesai = load_session_closed(&transaction, &backup_session_id)?;
+                let item_shift_hk = terapkan_hk_shift(item.shift.as_ref());
                 let (cocok_masuk, cocok_pulang_tanpa_masuk, jarak_masuk_menit) =
-                    evaluate_shift_window(&moment, item.shift.as_ref());
+                    evaluate_shift_window(&moment, item_shift_hk.as_ref());
                 let sama_shift_normal = item.shift_id == employee.shift_id;
                 if selesai && sama_shift_normal {
                     backup_same_shift_closed = true;
@@ -2328,7 +2358,21 @@ fn submit_internal(
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(5)
         .max(0);
-    let decision = match decide_scan(&moment, &shift.policy, &history, multi_scan_minutes) {
+    let daftar_hk_scan = super::hari_khusus::parse_daftar_hari_khusus(
+        settings
+            .get(super::hari_khusus::KUNCI_HARI_KHUSUS)
+            .map(String::as_str),
+    );
+    let jam_pulang_khusus = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+        &work_date,
+        employee.is_student,
+        &daftar_hk_scan,
+    );
+    let effective_policy = super::time_policy::apply_special_checkout(
+        &shift.policy,
+        jam_pulang_khusus.as_deref(),
+    );
+    let decision = match decide_scan(&moment, &effective_policy, &history, multi_scan_minutes) {
         Ok(value) => value,
         Err(error) => {
             let note = format!("Konfigurasi shift tidak valid: {error}");

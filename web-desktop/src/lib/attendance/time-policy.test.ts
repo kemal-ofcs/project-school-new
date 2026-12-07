@@ -10,6 +10,7 @@ import {
   putuskanScanWaktu,
   type ShiftTimePolicy,
   tentukanTanggalKerja,
+  terapkanJamPulangKhusus,
 } from "./time-policy";
 
 const SHIFT_PAGI: ShiftTimePolicy = {
@@ -445,5 +446,106 @@ describe("input waktu eksplisit", () => {
     expect(() => scan("2026-08-12 07:00:00")).toThrow(
       "offset timezone eksplisit",
     );
+  });
+});
+
+describe("jam pulang khusus (pulang cepat hari ujian)", () => {
+  const shiftUjian = terapkanJamPulangKhusus(SHIFT_PAGI, "12:00");
+
+  test("pulang tepat jam khusus -> Pulang Normal, kurang=0, lembur=0", () => {
+    const hasil = putuskanScanWaktu({
+      waktuScan: "2026-12-01T12:00:00+07:00",
+      shift: shiftUjian,
+      riwayat: { waktuMasuk: "2026-12-01T07:00:00+07:00" },
+      batasMultiScanMenit: 15,
+    });
+    expect(hasil.alasan).toBe("NORMAL_CHECKOUT");
+    expect(hasil.keterangan).toBe("Pulang Normal");
+    expect(hasil.perhitungan?.jamKerjaKurangMenit).toBe(0);
+    expect(hasil.perhitungan?.lemburMenit).toBe(0);
+  });
+
+  test("pulang sebelum jam khusus -> Pulang Lebih Awal, kurang diukur dari jam khusus", () => {
+    const hasil = putuskanScanWaktu({
+      waktuScan: "2026-12-01T11:30:00+07:00",
+      shift: shiftUjian,
+      riwayat: { waktuMasuk: "2026-12-01T07:00:00+07:00" },
+      batasMultiScanMenit: 15,
+    });
+    expect(hasil.alasan).toBe("EARLY_CHECKOUT");
+    expect(hasil.keterangan).toBe("Pulang Lebih Awal");
+    // 07:00..12:00 (istirahat 11:00..12:00) -> 240 menit target; pulang 11:30 -> 270 - 60 = 210 -> kurang 30 menit
+    expect(hasil.perhitungan?.jamKerjaKurangMenit).toBe(30);
+    expect(hasil.perhitungan?.lemburMenit).toBe(0);
+  });
+
+  test("pulang di antara jam khusus dan jam normal asli -> Pulang Normal, kurang=0, lembur=0 (anti lembur palsu)", () => {
+    const hasil = putuskanScanWaktu({
+      waktuScan: "2026-12-01T14:00:00+07:00",
+      shift: shiftUjian,
+      riwayat: { waktuMasuk: "2026-12-01T07:00:00+07:00" },
+      batasMultiScanMenit: 15,
+    });
+    expect(hasil.alasan).toBe("NORMAL_CHECKOUT");
+    expect(hasil.keterangan).toBe("Pulang Normal");
+    expect(hasil.perhitungan?.jamKerjaKurangMenit).toBe(0);
+    expect(hasil.perhitungan?.lemburMenit).toBe(0);
+  });
+
+  test("pulang lewat jam normal asli -> lembur dihitung di atas jam normal asli", () => {
+    const hasil = putuskanScanWaktu({
+      waktuScan: "2026-12-01T16:00:00+07:00",
+      shift: shiftUjian,
+      riwayat: { waktuMasuk: "2026-12-01T07:00:00+07:00" },
+      batasMultiScanMenit: 15,
+    });
+    expect(hasil.alasan).toBe("OVERTIME_CHECKOUT");
+    expect(hasil.perhitungan?.lemburMenit).toBe(60);
+    expect(hasil.perhitungan?.jamKerjaKurangMenit).toBe(0);
+  });
+
+  test("batas tutup scan pulang tetap mengacu pada jam pulang shift asli (staf pulang sore tidak ditolak)", () => {
+    // 15:00 + 120 menit batasPulang = 17:00; pulang 16:30 tetap diterima
+    const hasil = putuskanScanWaktu({
+      waktuScan: "2026-12-01T16:30:00+07:00",
+      shift: shiftUjian,
+      riwayat: { waktuMasuk: "2026-12-01T07:00:00+07:00" },
+      batasMultiScanMenit: 15,
+    });
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.alasan).toBe("OVERTIME_CHECKOUT");
+  });
+
+  test("shift yang jam pulangnya lebih awal dari jam khusus tidak berubah", () => {
+    const shiftSiangAwal: ShiftTimePolicy = {
+      ...SHIFT_PAGI,
+      jamMasuk: "06:30",
+      jamPulang: "11:30",
+      jamKerjaNormalMenit: 300,
+      istirahatMenit: 0,
+    };
+    const hasil = terapkanJamPulangKhusus(shiftSiangAwal, "12:00");
+    expect(hasil.jamPulangEfektif).toBeUndefined();
+    expect(hasil.jamKerjaMinimumMenit).toBeUndefined();
+  });
+
+  test("hitungUlangAbsensiDariJam memakai jamKerjaMinimumMenit tanpa lembur palsu", () => {
+    const aturan = terapkanJamPulangKhusus(
+      {
+        jamMasuk: "07:00",
+        jamPulang: "15:00",
+        jamKerjaNormalMenit: 420,
+        istirahatMenit: 60,
+        offsetIstirahatMulai: 240,
+      },
+      "12:00",
+    );
+    const tepat = hitungUlangAbsensiDariJam({
+      masukMenit: 7 * 60,
+      durasiMenit: 300,
+      shift: aturan,
+    });
+    expect(tepat.jamKerjaKurang).toBe(0);
+    expect(tepat.lembur).toBe(0);
   });
 });

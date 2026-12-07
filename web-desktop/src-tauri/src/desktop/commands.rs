@@ -3259,7 +3259,12 @@ pub fn desktop_save_class_attendance(
     )?;
     class_attendance::periksa_sunting_presensi(&state, &draft, &operator)?;
     class_attendance::periksa_tanggal_presensi(&state, &draft, &operator)?;
-    class_attendance::save_class_attendance(&state, &draft)
+    let semua_guru = operator.is_superadmin
+        || operator
+            .permissions
+            .iter()
+            .any(|p| p == class_attendance::IZIN_PRESENSI_SEMUA_GURU);
+    class_attendance::save_class_attendance(&state, &draft, semua_guru)
 }
 
 /// Presensi kelas gabungan: satu sesi per rombel dalam satu transaksi.
@@ -3277,7 +3282,39 @@ pub fn desktop_save_class_attendance_gabungan(
         )?;
         class_attendance::periksa_tanggal_presensi(&state, draft, &operator)?;
     }
-    class_attendance::save_class_attendance_gabungan(&state, &drafts)
+    let semua_guru = operator.is_superadmin
+        || operator
+            .permissions
+            .iter()
+            .any(|p| p == class_attendance::IZIN_PRESENSI_SEMUA_GURU);
+    class_attendance::save_class_attendance_gabungan(&state, &drafts, semua_guru)
+}
+
+/// Daftar hari khusus (mode ujian & jam pulang cepat).
+#[tauri::command]
+pub fn desktop_get_special_days(state: State<'_, DesktopState>) -> Result<Value, CommandError> {
+    require_session(&state)?;
+    super::hari_khusus::get_special_days(&state)
+}
+
+/// Simpan daftar hari khusus (mode ujian & jam pulang cepat).
+#[tauri::command]
+pub fn desktop_save_special_days(
+    state: State<'_, DesktopState>,
+    items: Value,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "holidays.manage")?;
+    super::hari_khusus::save_special_days(&state, items)
+}
+
+/// Simpan sakelar kunci presensi KBM ke jadwal mengajar.
+#[tauri::command]
+pub fn desktop_save_kbm_schedule_lock(
+    state: State<'_, DesktopState>,
+    aktif: bool,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "settings.manage")?;
+    super::hari_khusus::save_kbm_schedule_lock(&state, aktif)
 }
 
 /// Jadwal bel sekolah. Dibaca layar presensi dan jurnal, termasuk role kustom.

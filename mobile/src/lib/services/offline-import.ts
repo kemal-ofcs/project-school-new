@@ -9,12 +9,18 @@ import {
   hitungUlangAbsensiDariJam,
   isShiftFleksibel,
   normalizeDate,
+  terapkanJamPulangKhusus,
 } from "@/lib/attendance/time-policy";
 import { db, ensureDbInitialized } from "@/lib/db";
+import {
+  bacaDaftarHariKhususDb,
+  cekPersonilSiswaDb,
+} from "@/lib/services/hari-khusus";
 import {
   MAX_WALI_NOTIFICATIONS_PER_IMPORT,
   queueWaliNotification,
 } from "@/lib/services/wa-notification";
+import { cariJamPulangKhususTanggal } from "@/lib/validations/hari-khusus";
 import { validasiBarisImport } from "@/lib/validations/operational";
 
 export interface OfflineImportRow {
@@ -127,13 +133,20 @@ async function processRow(
   );
   if (salah) return fail(salah);
   const employeeResult = await transaction.execute({
-    sql: "SELECT id_unik, nama, divisi, id_shift, status_aktif FROM master_data WHERE id_unik = ? OR kode_karyawan = ? LIMIT 1;",
+    sql: "SELECT id_unik, nama, divisi, id_shift, status_aktif, jenis_personil FROM master_data WHERE id_unik = ? OR kode_karyawan = ? LIMIT 1;",
     args: [row.id_unik, row.id_unik],
   });
   const employee = employeeResult.rows[0];
   if (!employee || String(employee.status_aktif) !== "Aktif")
     return fail("Personil tidak ditemukan atau nonaktif.");
   const id = String(employee.id_unik);
+  const daftarHk = await bacaDaftarHariKhususDb(transaction);
+  const adalahSiswa = await cekPersonilSiswaDb(transaction, id);
+  const jamPulangKhusus = cariJamPulangKhususTanggal(
+    date,
+    adalahSiswa,
+    daftarHk,
+  );
   const name = row.nama?.trim() || String(employee.nama);
   const division = row.divisi?.trim() || String(employee.divisi);
   let shiftId = Number(employee.id_shift);
@@ -182,11 +195,22 @@ async function processRow(
         if (diff > 720) diff -= 1440;
         return diDalamJendelaScanMasuk(diff, aturanShiftDariBaris(s));
       }
+      const sIn = parseMin(String(s.jam_masuk || "07:00"));
       const sOut = parseMin(String(s.jam_pulang || "15:00"));
-      let diff = userMin - sOut;
-      if (diff < -720) diff += 1440;
-      if (diff > 720) diff -= 1440;
-      return diff >= -120 && diff <= Number(s.batas_pulang_menit ?? 360);
+      const jpkMin = jamPulangKhusus ? parseMin(jamPulangKhusus) : null;
+      const effOut =
+        jpkMin !== null && sOut > sIn && jpkMin > sIn && jpkMin < sOut
+          ? jpkMin
+          : sOut;
+      let diffStart = userMin - effOut;
+      if (diffStart < -720) diffStart += 1440;
+      if (diffStart > 720) diffStart -= 1440;
+      let diffEnd = userMin - sOut;
+      if (diffEnd < -720) diffEnd += 1440;
+      if (diffEnd > 720) diffEnd -= 1440;
+      return (
+        diffStart >= -120 && diffEnd <= Number(s.batas_pulang_menit ?? 360)
+      );
     };
 
     const matchesBackup = checkShiftMatch(
@@ -320,8 +344,9 @@ async function processRow(
   const shiftData = shiftResult.rows[0];
   if (!shiftData) return fail(`Shift #${shiftId} tidak ditemukan.`);
 
-  const aturanShift = aturanShiftDariBaris(
-    shiftData as Record<string, unknown>,
+  const aturanShift = terapkanJamPulangKhusus(
+    aturanShiftDariBaris(shiftData as Record<string, unknown>),
+    jamPulangKhusus,
   );
   const normal = aturanShift.jamKerjaNormalMenit;
   const batasPulang = Number(shiftData?.batas_pulang_menit ?? 360);
@@ -358,10 +383,21 @@ async function processRow(
     }
     if (row.jam_pulang) {
       const userPulangMin = parseTimeMin(row.jam_pulang);
-      let diff = userPulangMin - shiftPulangMin;
-      if (diff < -720) diff += 1440;
-      if (diff > 720) diff -= 1440;
-      if (diff < -120 || diff > batasPulang) {
+      const jpkMin = jamPulangKhusus ? parseTimeMin(jamPulangKhusus) : null;
+      const effPulangMin =
+        jpkMin !== null &&
+        shiftPulangMin > shiftMasukMin &&
+        jpkMin > shiftMasukMin &&
+        jpkMin < shiftPulangMin
+          ? jpkMin
+          : shiftPulangMin;
+      let diffStart = userPulangMin - effPulangMin;
+      if (diffStart < -720) diffStart += 1440;
+      if (diffStart > 720) diffStart -= 1440;
+      let diffEnd = userPulangMin - shiftPulangMin;
+      if (diffEnd < -720) diffEnd += 1440;
+      if (diffEnd > 720) diffEnd -= 1440;
+      if (diffStart < -120 || diffEnd > batasPulang) {
         return fail(
           `Jam pulang (${row.jam_pulang}) di luar rentang jadwal ${shiftData.nama_shift || `Shift ${shiftId}`} (Jam Pulang: ${shiftJamPulang}).`,
         );

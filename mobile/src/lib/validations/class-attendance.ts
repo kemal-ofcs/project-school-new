@@ -774,3 +774,215 @@ export function pilihSesiGabungan(
     })
     .map((row) => row.id_presensi_mapel);
 }
+
+/**
+ * Seluruh sesi kelas gabungan yang sama dengan sesi `?1` (termasuk sesi utama
+ * dan sesi lain yang sudah memiliki jurnal) untuk menjaga Jurnal Mengajar 100%
+ * atomik saat buat, sunting, dan hapus.
+ * Teksnya harfiah sama dengan `SESI_GABUNGAN_SEMUA_SQL` di `teaching_journal.rs`.
+ */
+export const SESI_GABUNGAN_SEMUA_SQL =
+  "SELECT p.id_presensi_mapel, p.jam_ke, utama.jam_ke AS jam_utama, (SELECT j.id_jurnal FROM jurnal_mengajar j WHERE j.id_presensi_mapel = p.id_presensi_mapel ORDER BY j.updated_at DESC, j.id_jurnal ASC LIMIT 1) AS id_jurnal FROM presensi_mapel p JOIN presensi_mapel utama ON utama.id_presensi_mapel = ?1 WHERE p.id_tahun_ajaran = utama.id_tahun_ajaran AND p.id_guru = utama.id_guru AND p.tanggal = utama.tanggal AND p.id_mapel = utama.id_mapel ORDER BY p.id_presensi_mapel ASC;";
+
+/** Baris hasil `SESI_GABUNGAN_SEMUA_SQL`. */
+export interface BarisSesiGabunganJurnal {
+  id_presensi_mapel: string;
+  jam_ke: string;
+  jam_utama: string;
+  id_jurnal: string | null;
+}
+
+/**
+ * Saring seluruh anggota grup kelas gabungan yang jamnya identik dengan sesi
+ * utama. Cerminan `pilih_sesi_gabungan_semua` di `teaching_journal.rs`.
+ */
+export function pilihSemuaSesiGabungan(
+  rows: readonly BarisSesiGabunganJurnal[],
+): BarisSesiGabunganJurnal[] {
+  return rows.filter((row) => {
+    const utama = normalizeJamKe(row.jam_utama);
+    return utama !== null && normalizeJamKe(row.jam_ke) === utama;
+  });
+}
+
+export interface SesiUntukGrup {
+  id_presensi_mapel: string;
+  id_tahun_ajaran?: string | null;
+  id_guru?: string | null;
+  tanggal?: string | null;
+  id_mapel?: string | null;
+  jam_ke?: string | null;
+  nama_rombel?: string | null;
+  total_hadir?: number;
+  total_izin?: number;
+  total_sakit?: number;
+  total_alpa?: number;
+  total_dispen?: number;
+  total_dispensasi?: number;
+}
+
+export interface GrupSesiMengajar<T extends SesiUntukGrup> {
+  kunci: string;
+  utama: T;
+  sesi: T[];
+  daftarRombel: string[];
+  totalHadir: number;
+  totalIzin: number;
+  totalSakit: number;
+  totalAlpa: number;
+  totalDispen: number;
+}
+
+/**
+ * Kunci deterministik pengelompokan sesi kelas gabungan di UI Riwayat Sesi dan
+ * Jurnal Mengajar.
+ */
+export function kunciGrupSesi(sesi: SesiUntukGrup): string {
+  const ta = String(sesi.id_tahun_ajaran ?? "").trim();
+  const guru = String(sesi.id_guru ?? "").trim();
+  const tanggal = String(sesi.tanggal ?? "").trim();
+  const mapel = String(sesi.id_mapel ?? "").trim();
+  const jam = normalizeJamKe(String(sesi.jam_ke ?? ""));
+  if (!ta || !guru || !tanggal || !mapel || !jam) {
+    return `tunggal:${sesi.id_presensi_mapel}`;
+  }
+  return `${ta}|${guru}|${tanggal}|${mapel}|${jam}`;
+}
+
+/**
+ * Kelompokkan sesi mengajar berdasarkan `(tahun_ajaran, guru, tanggal, mapel, jam_ke)`
+ * sambil mempertahankan urutan kemunculan grup pertama.
+ */
+export function kelompokkanSesiMengajar<T extends SesiUntukGrup>(
+  sessions: readonly T[],
+): GrupSesiMengajar<T>[] {
+  const peta = new Map<string, T[]>();
+  const urutan: string[] = [];
+
+  for (const sesi of sessions) {
+    const kunci = kunciGrupSesi(sesi);
+    let daftar = peta.get(kunci);
+    if (!daftar) {
+      daftar = [];
+      peta.set(kunci, daftar);
+      urutan.push(kunci);
+    }
+    daftar.push(sesi);
+  }
+
+  return urutan.map((kunci) => {
+    const daftar = [...(peta.get(kunci) ?? [])].sort((a, b) =>
+      String(a.nama_rombel ?? "").localeCompare(
+        String(b.nama_rombel ?? ""),
+        "id",
+      ),
+    );
+    const utama = daftar[0];
+    let totalHadir = 0;
+    let totalIzin = 0;
+    let totalSakit = 0;
+    let totalAlpa = 0;
+    let totalDispen = 0;
+    const daftarRombel: string[] = [];
+    for (const s of daftar) {
+      if (s.nama_rombel) daftarRombel.push(s.nama_rombel);
+      totalHadir += Number(s.total_hadir ?? 0);
+      totalIzin += Number(s.total_izin ?? 0);
+      totalSakit += Number(s.total_sakit ?? 0);
+      totalAlpa += Number(s.total_alpa ?? 0);
+      totalDispen += Number(s.total_dispensasi ?? s.total_dispen ?? 0);
+    }
+    return {
+      kunci,
+      utama,
+      sesi: daftar,
+      daftarRombel,
+      totalHadir,
+      totalIzin,
+      totalSakit,
+      totalAlpa,
+      totalDispen,
+    };
+  });
+}
+
+export interface SesiGuruTersimpan {
+  id_tahun_ajaran: string;
+  id_rombel: string;
+  id_mapel: string;
+  jam_ke: string;
+  nama_rombel?: string | null;
+  nama_mapel?: string | null;
+}
+
+/**
+ * Cegah seorang guru mencatat dua sesi di jam beririsan pada tanggal yang sama
+ * kecuali keduanya adalah bagian dari kelas gabungan yang sah (tahun ajaran,
+ * mapel, dan jam persis sama, serta rombel berbeda).
+ * Cerminan `cek_bentrok_jam_guru` di `class_attendance.rs`.
+ */
+export function cekBentrokJamGuru(
+  calon: {
+    id_tahun_ajaran: string;
+    id_rombel: string;
+    id_mapel: string;
+    jam_ke: string;
+  },
+  tersimpan: readonly SesiGuruTersimpan[],
+): string | null {
+  const jamCalon = normalizeJamKe(calon.jam_ke);
+  if (!jamCalon) return null;
+
+  for (const baris of tersimpan) {
+    if (!jamKeBeririsan(jamCalon, baris.jam_ke)) continue;
+    const jamBaris = normalizeJamKe(baris.jam_ke);
+    const gabunganSah =
+      baris.id_tahun_ajaran === calon.id_tahun_ajaran &&
+      baris.id_mapel === calon.id_mapel &&
+      jamBaris !== null &&
+      jamBaris === jamCalon &&
+      baris.id_rombel !== calon.id_rombel;
+    if (gabunganSah) continue;
+
+    const labelMapel = baris.nama_mapel ? ` (${baris.nama_mapel})` : "";
+    const labelRombel = baris.nama_rombel ? ` di ${baris.nama_rombel}` : "";
+    return `Guru sudah memiliki sesi pada jam ke-${baris.jam_ke}${labelMapel}${labelRombel}.`;
+  }
+  return null;
+}
+
+/**
+ * Pastikan setiap jam integer dalam rentang `jamInput` tercakup oleh daftar jam
+ * pada jadwal mengajar / penugasan pengganti guru.
+ * Cerminan `jam_tercakup_jadwal` di `class_attendance.rs`.
+ */
+export function jamTercakupJadwal(
+  jamInput: string,
+  daftarJamJadwal: readonly string[],
+): boolean {
+  const target = rentangJamKe(jamInput);
+  if (!target) return false;
+  if (daftarJamJadwal.some((j) => j.trim() === "*")) return true;
+
+  const rentangJadwal: RentangJamKe[] = [];
+  for (const raw of daftarJamJadwal) {
+    const r = rentangJamKe(raw);
+    if (r) rentangJadwal.push(r);
+  }
+  if (rentangJadwal.length === 0) return false;
+
+  for (let jam = target.awal; jam <= target.akhir; jam++) {
+    const tercakup = rentangJadwal.some((r) => r.awal <= jam && jam <= r.akhir);
+    if (!tercakup) return false;
+  }
+  return true;
+}
+
+/**
+ * Ambil daftar `jam_ke` dari `jadwal_mengajar` aktif maupun penugasan pengganti
+ * (`hr_jp_penanganan`) yang sah untuk guru pada `(ta, guru, rombel, mapel, hari, tanggal)`.
+ * Parameter: ?1 id_tahun_ajaran, ?2 id_guru, ?3 id_rombel, ?4 id_mapel, ?5 hari (1..7), ?6 tanggal.
+ * Teksnya harfiah sama dengan `JADWAL_GURU_SESI_SQL` di `class_attendance.rs`.
+ */
+export const JADWAL_GURU_SESI_SQL =
+  "SELECT jd.jam_ke AS jam_ke FROM jadwal_mengajar jd WHERE COALESCE(jd.is_aktif, 1) = 1 AND jd.id_tahun_ajaran = ?1 AND jd.id_guru = ?2 AND jd.id_rombel = ?3 AND jd.id_mapel = ?4 AND jd.hari = ?5 UNION ALL SELECT CASE WHEN h.jam_ke IS NULL OR TRIM(h.jam_ke) = '' THEN '*' ELSE TRIM(h.jam_ke) END AS jam_ke FROM hr_jp_penanganan h JOIN hr_pengajuan p ON p.id_pengajuan = h.id_pengajuan WHERE h.tanggal = ?6 AND h.tanggal BETWEEN p.tanggal_mulai AND p.tanggal_selesai AND h.id_guru_pengganti = ?2 AND h.id_guru_pengganti <> p.id_karyawan AND h.status IN ('Diganti', 'Digabung') AND COALESCE(h.id_rombel, ?3) = ?3 AND COALESCE(h.id_mapel, ?4) = ?4 AND NOT EXISTS (SELECT 1 FROM hr_pengajuan_keputusan b WHERE b.id_pengajuan = p.id_pengajuan AND b.jenis = 'Batal') AND COALESCE((SELECT k.jenis FROM hr_pengajuan_keputusan k WHERE k.id_pengajuan = p.id_pengajuan AND k.sidik = p.sidik AND k.jenis IN ('Setujui', 'Tolak', 'Setujui Urgent') ORDER BY k.diterima_cloud IS NULL, k.diterima_cloud, k.waktu_perangkat, k.id_keputusan LIMIT 1), '') <> 'Tolak';";

@@ -9,6 +9,7 @@ export interface ShiftTimePolicy {
   kind: ShiftKind;
   jamMasuk: string;
   jamPulang: string;
+  jamPulangEfektif?: string | null;
   awalAbsenMenit: number;
   batasMasukMenit: number;
   toleransiMasukMenit: number;
@@ -16,6 +17,7 @@ export interface ShiftTimePolicy {
   bufferShiftMalamMenit: number;
   offsetIstirahatMulai: number;
   jamKerjaNormalMenit: number;
+  jamKerjaMinimumMenit?: number | null;
   istirahatMenit: number;
 }
 
@@ -283,7 +285,10 @@ export function hitungJamKerjaNormalMenit(
 
 export type AturanJamKerja = Pick<
   ShiftTimePolicy,
-  "offsetIstirahatMulai" | "istirahatMenit" | "jamKerjaNormalMenit"
+  | "offsetIstirahatMulai"
+  | "istirahatMenit"
+  | "jamKerjaNormalMenit"
+  | "jamKerjaMinimumMenit"
 >;
 
 /**
@@ -326,15 +331,15 @@ export function hitungMenitKerjaPadaGarisWaktu(
       potonganIstirahatMenit,
   );
 
+  const targetMinMenit =
+    aturan.jamKerjaMinimumMenit ?? aturan.jamKerjaNormalMenit;
+
   return {
     durasiHadirMenit,
     potonganIstirahatMenit,
     jamKerjaMenit,
     lemburMenit: Math.max(0, jamKerjaMenit - aturan.jamKerjaNormalMenit),
-    jamKerjaKurangMenit: Math.max(
-      0,
-      aturan.jamKerjaNormalMenit - jamKerjaMenit,
-    ),
+    jamKerjaKurangMenit: Math.max(0, targetMinMenit - jamKerjaMenit),
   };
 }
 
@@ -357,6 +362,79 @@ export function menitMasukPadaGarisWaktuShift(
 export interface AturanShiftDariJam extends AturanJamKerja {
   jamMasuk: string;
   jamPulang: string;
+  jamPulangEfektif?: string | null;
+}
+
+function parseClockOptional(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(trimmed);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+/**
+ * Hitung target menit kerja minimum untuk jam pulang khusus dengan aturan
+ * istirahat yang sama persis dengan `hitungMenitKerjaPadaGarisWaktu`.
+ * Cerminan Rust: `calculate_special_checkout_min_work` di `time_policy.rs`.
+ */
+export function hitungTargetKerjaPulangKhusus(
+  jamMasuk: string,
+  jamPulangKhusus: string,
+  aturan: Pick<
+    ShiftTimePolicy,
+    "offsetIstirahatMulai" | "istirahatMenit" | "jamKerjaNormalMenit"
+  >,
+): number {
+  const masukMenit = parseClock(jamMasuk, "jamMasuk");
+  const pulangKhususMenit = parseClock(jamPulangKhusus, "jamPulangKhusus");
+  const durasiKotor = Math.max(0, pulangKhususMenit - masukMenit);
+  const mulaiIstirahat = masukMenit + aturan.offsetIstirahatMulai;
+  const selesaiIstirahat = mulaiIstirahat + aturan.istirahatMenit;
+  const potongan =
+    pulangKhususMenit > mulaiIstirahat && masukMenit < selesaiIstirahat
+      ? aturan.istirahatMenit
+      : 0;
+  return Math.max(
+    1,
+    Math.min(aturan.jamKerjaNormalMenit, Math.max(0, durasiKotor - potongan)),
+  );
+}
+
+/**
+ * Terapkan jam pulang khusus (mis. pulang cepat hari ujian) tanpa mengubah
+ * `jamPulang` maupun `jamKerjaNormalMenit` asli sehingga lembur palsu dan
+ * penolakan scan pulang sore tetap terlindungi.
+ * Cerminan Rust: `apply_special_checkout` di `time_policy.rs`.
+ */
+export function terapkanJamPulangKhusus<T extends AturanShiftDariJam>(
+  shift: T,
+  jamPulangKhusus: string | null | undefined,
+): T {
+  const khususMenit = parseClockOptional(jamPulangKhusus);
+  if (khususMenit === null) return shift;
+  if (
+    isShiftFleksibel(shift.jamMasuk, shift.jamPulang, shift.jamKerjaNormalMenit)
+  ) {
+    return shift;
+  }
+  const masukMenit = parseClock(shift.jamMasuk, "jamMasuk");
+  const pulangMenit = parseClock(shift.jamPulang, "jamPulang");
+  // Shift malam lintas hari atau jam khusus tidak lebih awal dari jam pulang
+  // asli tidak diubah.
+  if (pulangMenit <= masukMenit) return shift;
+  if (khususMenit <= masukMenit || khususMenit >= pulangMenit) return shift;
+
+  const jamKhususTrim = jamPulangKhusus!.trim();
+  return {
+    ...shift,
+    jamPulangEfektif: jamKhususTrim,
+    jamKerjaMinimumMenit: hitungTargetKerjaPulangKhusus(
+      shift.jamMasuk,
+      jamKhususTrim,
+      shift,
+    ),
+  };
 }
 
 /**
@@ -719,6 +797,14 @@ export function putuskanScanWaktu(
   const jamPulangDasar = parseClock(input.shift.jamPulang, "jamPulang");
   const jamPulang =
     jamPulangDasar < jamMasuk ? jamPulangDasar + 1440 : jamPulangDasar;
+  const jamPulangKhususMenit = parseClockOptional(input.shift.jamPulangEfektif);
+  const jamPulangTarget =
+    jamPulangKhususMenit !== null &&
+    jamPulangDasar >= jamMasuk &&
+    jamPulangKhususMenit > jamMasuk &&
+    jamPulangKhususMenit < jamPulang
+      ? jamPulangKhususMenit
+      : jamPulang;
   const jendelaMasuk = jendelaScanMasuk(input.shift);
   const awalMasuk = jamMasuk + jendelaMasuk.bukaMenit;
   const mulaiTepatWaktu = jamMasuk + jendelaMasuk.tepatWaktuMenit;
@@ -731,7 +817,7 @@ export function putuskanScanWaktu(
 
   if (!waktuMasuk) {
     if (
-      menitPadaGarisWaktu >= jamPulang &&
+      menitPadaGarisWaktu >= jamPulangTarget &&
       menitPadaGarisWaktu <= batasAkhirPulang
     ) {
       return decision({
@@ -822,7 +908,7 @@ export function putuskanScanWaktu(
 
   const perhitungan = hitungMenitKerja(waktuMasuk, waktuScan, input.shift);
 
-  if (menitPadaGarisWaktu < jamPulang) {
+  if (menitPadaGarisWaktu < jamPulangTarget) {
     return decision({
       boleh: true,
       alasan: "EARLY_CHECKOUT",

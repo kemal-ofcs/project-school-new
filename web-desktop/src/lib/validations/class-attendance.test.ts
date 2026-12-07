@@ -6,15 +6,19 @@ import {
   aturNomorJamBel,
   barisBelBerbunyi,
   buildPresentWithoutGateScanWarning,
+  cekBentrokJamGuru,
   composeReconciliationMessage,
   findPresentWithoutGateScan,
   hariDariTanggal,
   hasUnsavedAttendanceMarks,
   hitungJp,
+  JADWAL_GURU_SESI_SQL,
   jadwalBelBerlaku,
   jamKeBeririsan,
   jamKeSekarang,
+  jamTercakupJadwal,
   jpUnitKey,
+  kelompokkanSesiMengajar,
   MAKS_ROMBEL_GABUNGAN,
   nomorJamKbmKosong,
   normalizeJamBel,
@@ -25,9 +29,11 @@ import {
   parseJpMaxForUnit,
   parseJpMaxPerDay,
   periksaPresensiGabungan,
+  pilihSemuaSesiGabungan,
   pilihSesiGabungan,
   pukulJamKe,
   rentangJamKe,
+  SESI_GABUNGAN_SEMUA_SQL,
   SESI_GABUNGAN_TANPA_JURNAL_SQL,
   susunJamKe,
   teksPengumumanBel,
@@ -710,5 +716,168 @@ describe("pilihSesiGabungan (vektor)", () => {
       );
     }
     expect(diperiksa).toBeGreaterThan(0);
+  });
+});
+
+describe("kelompokkanSesiMengajar & pilihSemuaSesiGabungan", () => {
+  test("mengelompokkan kelas gabungan menjadi 1 grup dengan urutan rombel dan total agregat", () => {
+    const grup = kelompokkanSesiMengajar([
+      {
+        id_presensi_mapel: "pm2",
+        id_tahun_ajaran: "ta1",
+        id_guru: "g1",
+        tanggal: "2026-12-01",
+        id_mapel: "m1",
+        jam_ke: "1 - 2",
+        nama_rombel: "X-B",
+        total_hadir: 20,
+        total_izin: 1,
+        total_sakit: 0,
+        total_alpa: 2,
+        total_dispen: 0,
+      },
+      {
+        id_presensi_mapel: "pm1",
+        id_tahun_ajaran: "ta1",
+        id_guru: "g1",
+        tanggal: "2026-12-01",
+        id_mapel: "m1",
+        jam_ke: "1-2",
+        nama_rombel: "X-A",
+        total_hadir: 25,
+        total_izin: 0,
+        total_sakit: 1,
+        total_alpa: 0,
+        total_dispen: 1,
+      },
+      {
+        id_presensi_mapel: "pm3",
+        id_tahun_ajaran: "ta1",
+        id_guru: "g1",
+        tanggal: "2026-12-01",
+        id_mapel: "m2",
+        jam_ke: "3",
+        nama_rombel: "X-C",
+        total_hadir: 30,
+      },
+    ]);
+    expect(grup).toHaveLength(2);
+    expect(grup[0].daftarRombel).toEqual(["X-A", "X-B"]);
+    expect(grup[0].totalHadir).toBe(45);
+    expect(grup[0].totalAlpa).toBe(2);
+    expect(grup[0].totalDispen).toBe(1);
+    expect(grup[1].daftarRombel).toEqual(["X-C"]);
+  });
+
+  test("pilihSemuaSesiGabungan menyertakan sesi yang sudah berjurnal", () => {
+    const hasil = pilihSemuaSesiGabungan([
+      {
+        id_presensi_mapel: "pm1",
+        jam_ke: "1-2",
+        jam_utama: "1 - 2",
+        id_jurnal: "jrn1",
+      },
+      {
+        id_presensi_mapel: "pm2",
+        jam_ke: "1 - 2",
+        jam_utama: "1 - 2",
+        id_jurnal: null,
+      },
+      {
+        id_presensi_mapel: "pm3",
+        jam_ke: "3",
+        jam_utama: "1 - 2",
+        id_jurnal: null,
+      },
+    ]);
+    expect(hasil.map((r) => r.id_presensi_mapel)).toEqual(["pm1", "pm2"]);
+  });
+});
+
+describe("cekBentrokJamGuru & jamTercakupJadwal", () => {
+  test("tolak mapel beda atau irisan parsial jam guru, izinkan kelas gabungan sah", () => {
+    const tersimpan = [
+      {
+        id_tahun_ajaran: "ta1",
+        id_rombel: "r1",
+        id_mapel: "m1",
+        jam_ke: "1-2",
+        nama_rombel: "X-A",
+        nama_mapel: "Matematika",
+      },
+    ];
+    // Beda mapel pada jam sama -> tolak
+    expect(
+      cekBentrokJamGuru(
+        {
+          id_tahun_ajaran: "ta1",
+          id_rombel: "r2",
+          id_mapel: "m2",
+          jam_ke: "1-2",
+        },
+        tersimpan,
+      ),
+    ).toContain("jam ke-1-2");
+    // Irisan parsial 2-3 pada mapel sama -> tolak
+    expect(
+      cekBentrokJamGuru(
+        {
+          id_tahun_ajaran: "ta1",
+          id_rombel: "r2",
+          id_mapel: "m1",
+          jam_ke: "2-3",
+        },
+        tersimpan,
+      ),
+    ).toContain("jam ke-1-2");
+    // Rombel sama pada mapel & jam sama -> tolak
+    expect(
+      cekBentrokJamGuru(
+        {
+          id_tahun_ajaran: "ta1",
+          id_rombel: "r1",
+          id_mapel: "m1",
+          jam_ke: "1-2",
+        },
+        tersimpan,
+      ),
+    ).not.toBeNull();
+    // Kelas gabungan sah: ta1, m1, jam 1-2 persis, rombel berbeda
+    expect(
+      cekBentrokJamGuru(
+        {
+          id_tahun_ajaran: "ta1",
+          id_rombel: "r2",
+          id_mapel: "m1",
+          jam_ke: "1 - 2",
+        },
+        tersimpan,
+      ),
+    ).toBeNull();
+    // Jam berbeda sama sekali -> lolos
+    expect(
+      cekBentrokJamGuru(
+        {
+          id_tahun_ajaran: "ta1",
+          id_rombel: "r2",
+          id_mapel: "m2",
+          jam_ke: "3-4",
+        },
+        tersimpan,
+      ),
+    ).toBeNull();
+  });
+
+  test("jamTercakupJadwal memverifikasi setiap jam dalam rentang", () => {
+    expect(jamTercakupJadwal("1-2", ["1-4"])).toBe(true);
+    expect(jamTercakupJadwal("1-4", ["1-2", "3-4"])).toBe(true);
+    expect(jamTercakupJadwal("1-5", ["1-2", "3-4"])).toBe(false);
+    expect(jamTercakupJadwal("2-3", ["*"])).toBe(true);
+    expect(jamTercakupJadwal("1", [])).toBe(false);
+  });
+
+  test("teks SQL SESI_GABUNGAN_SEMUA_SQL dan JADWAL_GURU_SESI_SQL tidak kosong", () => {
+    expect(SESI_GABUNGAN_SEMUA_SQL).toContain("jurnal_mengajar");
+    expect(JADWAL_GURU_SESI_SQL).toContain("jadwal_mengajar");
   });
 });

@@ -1768,12 +1768,23 @@ async fn hari_ini(client: &TursoClient) -> Result<String, CommandError> {
 
 /// Pengaturan dari cloud: hitungan otomatis satu sumber untuk Web dan Desktop.
 async fn pengaturan_cloud(client: &TursoClient) -> Result<PengaturanKinerja, CommandError> {
-    let peta = baris(client, PENGATURAN_KINERJA_SQL, vec![])
+    let peta: HashMap<String, String> = baris(client, PENGATURAN_KINERJA_SQL, vec![])
         .await?
         .iter()
         .map(|r| (teks(r, "key"), teks(r, "value")))
         .collect();
-    Ok(pengaturan_kinerja(&peta))
+    let mut hasil = pengaturan_kinerja(&peta);
+    let hk_rows = baris(
+        client,
+        "SELECT value FROM setting_gex_system WHERE key = 'kalender_hari_khusus' LIMIT 1;",
+        vec![],
+    )
+    .await?;
+    let hk_raw = hk_rows.first().map(|r| teks(r, "value"));
+    let daftar_hk = super::hari_khusus::parse_daftar_hari_khusus(hk_raw.as_deref());
+    hasil.tanpa_kbm =
+        super::hari_khusus::gabung_tanpa_kbm_dengan_hari_khusus(&hasil.tanpa_kbm, &daftar_hk);
+    Ok(hasil)
 }
 
 async fn baca_periode(client: &TursoClient, jenis: &str, kunci: &str) -> Result<Periode, CommandError> {

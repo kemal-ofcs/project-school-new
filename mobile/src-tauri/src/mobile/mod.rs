@@ -24,6 +24,7 @@ pub mod class_attendance;
 pub mod face_match;
 pub mod grades;
 pub mod hari_kerja;
+pub mod hari_khusus;
 // Rekap beban mengajar (HRIS Fase 3a): SALINAN `desktop/hr_beban.rs`.
 pub mod hr_beban;
 // SP dan pegawai keluar (HRIS Fase 4): SALINAN `desktop/hr_keluar.rs`.

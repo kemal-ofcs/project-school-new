@@ -9,6 +9,7 @@ pub struct ShiftPolicy {
     pub kind: ShiftKind,
     pub start: String,
     pub end: String,
+    pub effective_end: Option<String>,
     pub early_window_minutes: i64,
     pub normal_entry_minutes: i64,
     pub late_tolerance_minutes: i64,
@@ -16,6 +17,7 @@ pub struct ShiftPolicy {
     pub night_buffer_minutes: i64,
     pub break_offset_minutes: i64,
     pub normal_work_minutes: i64,
+    pub min_work_minutes: Option<i64>,
     pub break_minutes: i64,
 }
 
@@ -177,6 +179,7 @@ pub fn late_and_early_minutes(check_in_minute: i64, shift_start_minute: i64) -> 
 ///   itu tidak dipotong sama sekali.
 ///
 /// Cerminan TS: `hitungMenitKerjaPadaGarisWaktu`.
+#[allow(dead_code)]
 pub fn calculate_work_on_timeline(
     check_in_seconds: i64,
     check_out_seconds: i64,
@@ -184,6 +187,29 @@ pub fn calculate_work_on_timeline(
     break_offset_minutes: i64,
     break_minutes: i64,
     normal_work_minutes: i64,
+) -> WorkMetrics {
+    calculate_work_on_timeline_with_min(
+        check_in_seconds,
+        check_out_seconds,
+        shift_start_seconds,
+        break_offset_minutes,
+        break_minutes,
+        normal_work_minutes,
+        None,
+    )
+}
+
+/// Varian `calculate_work_on_timeline` dengan `min_work_minutes` opsional
+/// untuk jam pulang khusus (hari ujian). `overtime_minutes` tetap dihitung dari
+/// `normal_work_minutes` asli agar tidak memicu lembur palsu.
+pub fn calculate_work_on_timeline_with_min(
+    check_in_seconds: i64,
+    check_out_seconds: i64,
+    shift_start_seconds: i64,
+    break_offset_minutes: i64,
+    break_minutes: i64,
+    normal_work_minutes: i64,
+    min_work_minutes: Option<i64>,
 ) -> WorkMetrics {
     let presence_minutes = ((check_out_seconds - check_in_seconds) / 60).max(0);
     let work_start = check_in_seconds.max(shift_start_seconds);
@@ -196,12 +222,13 @@ pub fn calculate_work_on_timeline(
     };
     let work_minutes =
         ((check_out_seconds - work_start).max(0) / 60 - break_deduction_minutes).max(0);
+    let target_min_minutes = min_work_minutes.unwrap_or(normal_work_minutes);
     WorkMetrics {
         presence_minutes,
         break_deduction_minutes,
         work_minutes,
         overtime_minutes: (work_minutes - normal_work_minutes).max(0),
-        shortage_minutes: (normal_work_minutes - work_minutes).max(0),
+        shortage_minutes: (target_min_minutes - work_minutes).max(0),
     }
 }
 
@@ -256,8 +283,86 @@ pub struct ClockRules<'a> {
     pub start: &'a str,
     pub end: &'a str,
     pub normal_work_minutes: i64,
+    pub min_work_minutes: Option<i64>,
     pub break_minutes: i64,
     pub break_offset_minutes: i64,
+}
+
+/// Hitung target menit kerja minimum untuk jam pulang khusus.
+/// Cerminan TS: `hitungTargetKerjaPulangKhusus` di `time-policy.ts`.
+pub fn calculate_special_checkout_min_work(
+    start: &str,
+    special_checkout: &str,
+    break_offset_minutes: i64,
+    break_minutes: i64,
+    normal_work_minutes: i64,
+) -> Option<i64> {
+    let start_min = clock_minutes(start).ok()?;
+    let special_min = clock_minutes(special_checkout).ok()?;
+    let gross_duration = (special_min - start_min).max(0);
+    let break_start = start_min + break_offset_minutes;
+    let break_end = break_start + break_minutes;
+    let deduction = if special_min > break_start && start_min < break_end {
+        break_minutes
+    } else {
+        0
+    };
+    Some((gross_duration - deduction).max(0).min(normal_work_minutes).max(1))
+}
+
+/// Terapkan jam pulang khusus ke `ShiftPolicy` tanpa mengubah `end` maupun
+/// `normal_work_minutes` asli. Cerminan TS: `terapkanJamPulangKhusus`.
+pub fn apply_special_checkout(shift: &ShiftPolicy, special_checkout: Option<&str>) -> ShiftPolicy {
+    let Some(raw) = special_checkout.map(str::trim).filter(|s| !s.is_empty()) else {
+        return shift.clone();
+    };
+    let Ok(special_min) = clock_minutes(raw) else {
+        return shift.clone();
+    };
+    if is_flexible_shift(&shift.start, &shift.end, shift.normal_work_minutes) {
+        return shift.clone();
+    }
+    let (Ok(start_min), Ok(end_min)) = (clock_minutes(&shift.start), clock_minutes(&shift.end)) else {
+        return shift.clone();
+    };
+    if end_min <= start_min || special_min <= start_min || special_min >= end_min {
+        return shift.clone();
+    }
+    let min_work = calculate_special_checkout_min_work(
+        &shift.start,
+        raw,
+        shift.break_offset_minutes,
+        shift.break_minutes,
+        shift.normal_work_minutes,
+    );
+    let mut updated = shift.clone();
+    updated.effective_end = Some(raw.to_string());
+    updated.min_work_minutes = min_work;
+    updated
+}
+
+/// Terapkan jam pulang khusus ke `ClockRules` jalur admin.
+pub fn apply_special_checkout_to_clock_rules<'a>(
+    rules: &ClockRules<'a>,
+    special_checkout: Option<&str>,
+) -> Option<i64> {
+    let raw = special_checkout.map(str::trim).filter(|s| !s.is_empty())?;
+    let special_min = clock_minutes(raw).ok()?;
+    if is_flexible_shift(rules.start, rules.end, rules.normal_work_minutes) {
+        return None;
+    }
+    let start_min = clock_minutes(rules.start).ok()?;
+    let end_min = clock_minutes(rules.end).ok()?;
+    if end_min <= start_min || special_min <= start_min || special_min >= end_min {
+        return None;
+    }
+    calculate_special_checkout_min_work(
+        rules.start,
+        raw,
+        rules.break_offset_minutes,
+        rules.break_minutes,
+        rules.normal_work_minutes,
+    )
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -300,13 +405,14 @@ pub fn recalculate_from_clock(
     result.late_minutes = late;
     result.early_minutes = early;
     if let Some(duration) = duration_minutes {
-        let metrics = calculate_work_on_timeline(
+        let metrics = calculate_work_on_timeline_with_min(
             check_in * 60,
             (check_in + duration) * 60,
             shift_start * 60,
             rules.break_offset_minutes,
             rules.break_minutes,
             normal,
+            rules.min_work_minutes,
         );
         result.work_minutes = metrics.work_minutes;
         result.overtime_minutes = metrics.overtime_minutes;
@@ -335,13 +441,14 @@ pub fn calculate_work(
     // dengan `timestamp_seconds`.
     let work_date = determine_work_date(&timestamp_to_moment(check_in)?, shift)?;
     let shift_start_seconds = parse_date(&work_date)? * 86_400 + clock_minutes(&shift.start)? * 60;
-    Ok(calculate_work_on_timeline(
+    Ok(calculate_work_on_timeline_with_min(
         check_in_seconds,
         check_out_seconds,
         shift_start_seconds,
         shift.break_offset_minutes,
         shift.break_minutes,
         shift.normal_work_minutes,
+        shift.min_work_minutes,
     ))
 }
 
@@ -472,10 +579,16 @@ pub fn decide_scan(
     let on_time_start = start + on_time_offset;
     let final_entry_end = start + close_offset;
     let final_checkout = end + shift.checkout_limit_minutes;
+    let target_end = shift
+        .effective_end
+        .as_deref()
+        .and_then(|s| clock_minutes(s).ok())
+        .filter(|&eff| raw_end >= start && eff > start && eff < end)
+        .unwrap_or(end);
     let (late_minutes, early_minutes) = late_and_early_minutes(current, start);
 
     if check_in.is_none() {
-        if current >= end && current <= final_checkout {
+        if current >= target_end && current <= final_checkout {
             return Ok(decision(
                 true,
                 DecisionReason::CheckoutWithoutEntry,
@@ -560,7 +673,7 @@ pub fn decide_scan(
     }
 
     let metrics = calculate_work(check_in.unwrap_or_default(), &moment.timestamp, shift)?;
-    if current < end {
+    if current < target_end {
         let mut result = decision(
             true,
             DecisionReason::EarlyCheckout,
@@ -914,6 +1027,7 @@ mod tests {
             kind: ShiftKind::Regular,
             start: "07:00".into(),
             end: "15:00".into(),
+            effective_end: None,
             early_window_minutes: 60,
             normal_entry_minutes: 15,
             late_tolerance_minutes: 30,
@@ -921,6 +1035,7 @@ mod tests {
             night_buffer_minutes: 120,
             break_offset_minutes: 240,
             normal_work_minutes: 420,
+            min_work_minutes: None,
             break_minutes: 60,
         }
     }
@@ -977,6 +1092,7 @@ mod tests {
             start: "07:00",
             end: "15:00",
             normal_work_minutes: 420,
+            min_work_minutes: None,
             break_minutes: 60,
             break_offset_minutes: 240,
         };
@@ -1085,6 +1201,7 @@ mod tests {
             kind: ShiftKind::Flexible,
             start: "00:00".into(),
             end: "23:59".into(),
+            effective_end: None,
             early_window_minutes: 0,
             normal_entry_minutes: 0,
             late_tolerance_minutes: 0,
@@ -1092,6 +1209,7 @@ mod tests {
             night_buffer_minutes: 0,
             break_offset_minutes: 0,
             normal_work_minutes: 0,
+            min_work_minutes: None,
             break_minutes: 0,
         }
     }
@@ -1367,5 +1485,68 @@ mod tests {
     fn calendar_helpers_handle_month_and_leap_boundaries() {
         assert_eq!(add_days("2024-03-01", -1).expect("leap"), "2024-02-29");
         assert_eq!(days_between("2026-12-31", "2027-01-01").expect("year"), 1);
+    }
+
+    #[test]
+    fn jam_pulang_khusus_pulang_cepat_hari_ujian() {
+        let shift_ujian = apply_special_checkout(&regular(), Some("12:00"));
+        let tepat = decide_scan(
+            &moment("2026-12-01", "12:00"),
+            &shift_ujian,
+            &ScanHistory {
+                check_in: Some("2026-12-01 07:00:00".into()),
+                ..ScanHistory::default()
+            },
+            15,
+        )
+        .expect("tepat jam khusus");
+        assert_eq!(tepat.reason, DecisionReason::NormalCheckout);
+        assert_eq!(tepat.detail, "Pulang Normal");
+        assert_eq!(tepat.metrics.shortage_minutes, 0);
+        assert_eq!(tepat.metrics.overtime_minutes, 0);
+
+        let awal = decide_scan(
+            &moment("2026-12-01", "11:30"),
+            &shift_ujian,
+            &ScanHistory {
+                check_in: Some("2026-12-01 07:00:00".into()),
+                ..ScanHistory::default()
+            },
+            15,
+        )
+        .expect("sebelum jam khusus");
+        assert_eq!(awal.reason, DecisionReason::EarlyCheckout);
+        assert_eq!(awal.metrics.shortage_minutes, 30);
+        assert_eq!(awal.metrics.overtime_minutes, 0);
+
+        // Anti lembur palsu saat pulang di antara jam khusus & jam normal asli
+        let sore_ujian = decide_scan(
+            &moment("2026-12-01", "14:00"),
+            &shift_ujian,
+            &ScanHistory {
+                check_in: Some("2026-12-01 07:00:00".into()),
+                ..ScanHistory::default()
+            },
+            15,
+        )
+        .expect("pulang sore hari ujian");
+        assert_eq!(sore_ujian.reason, DecisionReason::NormalCheckout);
+        assert_eq!(sore_ujian.metrics.shortage_minutes, 0);
+        assert_eq!(sore_ujian.metrics.overtime_minutes, 0);
+
+        // Lembur tetap dihitung di atas jam normal asli
+        let lembur = decide_scan(
+            &moment("2026-12-01", "16:00"),
+            &shift_ujian,
+            &ScanHistory {
+                check_in: Some("2026-12-01 07:00:00".into()),
+                ..ScanHistory::default()
+            },
+            15,
+        )
+        .expect("lembur");
+        assert_eq!(lembur.reason, DecisionReason::OvertimeCheckout);
+        assert_eq!(lembur.metrics.overtime_minutes, 60);
+        assert_eq!(lembur.metrics.shortage_minutes, 0);
     }
 }

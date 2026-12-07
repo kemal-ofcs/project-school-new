@@ -221,6 +221,8 @@ export interface JpSettings {
   batasStruktural: number;
   /** Unit yang diminta sudah punya nilainya sendiri (v60). */
   khususUnit: boolean;
+  /** Sakelar kunci presensi KBM ke jadwal mengajar (`kbm_kunci_jadwal`). */
+  kunciJadwalAktif?: boolean;
 }
 
 /** `idUnit` kosong = pengaturan sekolah; unit tanpa nilai sendiri ikut sekolah. */
@@ -243,6 +245,7 @@ export async function saveJpSettings(
       "desktop_save_jp_settings",
       { maxPerHari, durasiMenit, idUnit },
     );
+    kickDesktopSync();
     return result.sukses;
   }
   const response = await requestWebApi<{ sukses: boolean }>(

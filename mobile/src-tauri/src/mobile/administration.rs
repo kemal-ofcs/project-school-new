@@ -271,18 +271,19 @@ fn recalc_with_shift_rules(
     rules: &ShiftClockRules,
     check_in_minute: Option<i64>,
     duration_minutes: Option<i64>,
+    special_checkout: Option<&str>,
 ) -> super::time_policy::ClockRecalc {
-    super::time_policy::recalculate_from_clock(
-        check_in_minute,
-        duration_minutes,
-        &super::time_policy::ClockRules {
-            start: &rules.0,
-            end: &rules.1,
-            normal_work_minutes: rules.2,
-            break_minutes: rules.3,
-            break_offset_minutes: rules.4,
-        },
-    )
+    let mut clock_rules = super::time_policy::ClockRules {
+        start: &rules.0,
+        end: &rules.1,
+        normal_work_minutes: rules.2,
+        min_work_minutes: None,
+        break_minutes: rules.3,
+        break_offset_minutes: rules.4,
+    };
+    clock_rules.min_work_minutes =
+        super::time_policy::apply_special_checkout_to_clock_rules(&clock_rules, special_checkout);
+    super::time_policy::recalculate_from_clock(check_in_minute, duration_minutes, &clock_rules)
 }
 
 /// Durasi hadir dari dua jam "HH:mm"; jam pulang yang lebih kecil dianggap
@@ -331,6 +332,7 @@ fn time_matches_shift_window(
     batas_masuk: i64,
     toleransi: i64,
     batas_pulang: i64,
+    special_checkout: Option<&str>,
 ) -> bool {
     let parse_min = |v: &str| -> i64 {
         let clean = if v.contains(' ') {
@@ -363,15 +365,29 @@ fn time_matches_shift_window(
         }
         super::time_policy::is_within_entry_window(diff, awal_absen, batas_masuk, toleransi)
     } else {
+        let shift_in = parse_min(jam_masuk);
         let shift_out = parse_min(jam_pulang);
-        let mut diff = user_min - shift_out;
-        if diff < -720 {
-            diff += 1440;
+        let eff_out = special_checkout
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(parse_min)
+            .filter(|&eff| shift_out > shift_in && eff > shift_in && eff < shift_out)
+            .unwrap_or(shift_out);
+        let mut diff_start = user_min - eff_out;
+        if diff_start < -720 {
+            diff_start += 1440;
         }
-        if diff > 720 {
-            diff -= 1440;
+        if diff_start > 720 {
+            diff_start -= 1440;
         }
-        diff >= -120 && diff <= batas_pulang
+        let mut diff_end = user_min - shift_out;
+        if diff_end < -720 {
+            diff_end += 1440;
+        }
+        if diff_end > 720 {
+            diff_end -= 1440;
+        }
+        diff_start >= -120 && diff_end <= batas_pulang
     }
 }
 
@@ -556,10 +572,18 @@ fn rebuild_attendance_from_logs(
     }
 
     let in_m = parse_time_min(&in_val);
+    let daftar_hk_rebuild = super::hari_khusus::baca_daftar_hari_khusus(transaction);
+    let adalah_siswa_rebuild = super::hari_khusus::cek_personil_siswa(transaction, id_karyawan);
+    let jam_pulang_khusus_rebuild = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+        tanggal,
+        adalah_siswa_rebuild,
+        &daftar_hk_rebuild,
+    );
     let recalc = recalc_with_shift_rules(
         &rules,
         in_m,
         clock_duration(in_m, parse_time_min(&out_val)),
+        jam_pulang_khusus_rebuild.as_deref(),
     );
     // Log Pulang yang dihapus tidak mengubah kapan karyawannya masuk, jadi
     // terlambat/datang awal yang sudah tercatat dipertahankan.
@@ -857,6 +881,14 @@ pub fn create_correction(
                 correction_type,
                 "Lupa Absen Masuk" | "Kendala Sistem - Jam Masuk" | "Terlambat"
             );
+            let daftar_hk_kor = super::hari_khusus::baca_daftar_hari_khusus(&transaction);
+            let adalah_siswa_kor =
+                super::hari_khusus::cek_personil_siswa(&transaction, &employee_id);
+            let jpk_kor = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+                &date,
+                adalah_siswa_kor,
+                &daftar_hk_kor,
+            );
 
             let matches_backup = backup_shift_cfg
                 .as_ref()
@@ -870,6 +902,7 @@ pub fn create_correction(
                         s.3,
                         s.4,
                         s.5,
+                        jpk_kor.as_deref(),
                     )
                 })
                 .unwrap_or(false);
@@ -886,6 +919,7 @@ pub fn create_correction(
                         s.3,
                         s.4,
                         s.5,
+                        jpk_kor.as_deref(),
                     )
                 })
                 .unwrap_or(false);
@@ -1092,6 +1126,14 @@ pub fn create_correction(
         && !shift_awal_fleksibel
     {
         let user_time = to_minutes(correction_time);
+        let daftar_hk_kor2 = super::hari_khusus::baca_daftar_hari_khusus(&transaction);
+        let adalah_siswa_kor2 =
+            super::hari_khusus::cek_personil_siswa(&transaction, &employee_id);
+        let jpk_kor2 = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+            &date,
+            adalah_siswa_kor2,
+            &daftar_hk_kor2,
+        );
         let fits_current = if is_in_check {
             let shift_in = to_minutes(&shift_config.0);
             let mut diff = user_time - shift_in;
@@ -1110,15 +1152,28 @@ pub fn create_correction(
                 &shift_config.1,
             )
         } else {
+            let shift_in = to_minutes(&shift_config.0);
             let shift_out = to_minutes(&shift_config.1);
-            let mut diff = user_time - shift_out;
-            if diff < -720 {
-                diff += 1440;
+            let eff_out = jpk_kor2
+                .as_deref()
+                .map(to_minutes)
+                .filter(|&eff| shift_out > shift_in && eff > shift_in && eff < shift_out)
+                .unwrap_or(shift_out);
+            let mut diff_start = user_time - eff_out;
+            if diff_start < -720 {
+                diff_start += 1440;
             }
-            if diff > 720 {
-                diff -= 1440;
+            if diff_start > 720 {
+                diff_start -= 1440;
             }
-            diff >= -120 && diff <= shift_config.7
+            let mut diff_end = user_time - shift_out;
+            if diff_end < -720 {
+                diff_end += 1440;
+            }
+            if diff_end > 720 {
+                diff_end -= 1440;
+            }
+            diff_start >= -120 && diff_end <= shift_config.7
         };
 
         if !fits_current {
@@ -1332,16 +1387,31 @@ pub fn create_correction(
             duration = Some(total_presence.max(0));
         }
 
+        let daftar_hk_kor3 = super::hari_khusus::baca_daftar_hari_khusus(&transaction);
+        let adalah_siswa_kor3 =
+            super::hari_khusus::cek_personil_siswa(&transaction, &employee_id);
+        let jpk_kor3 = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+            &date,
+            adalah_siswa_kor3,
+            &daftar_hk_kor3,
+        );
+        let mut kor_clock_rules = super::time_policy::ClockRules {
+            start: &shift_config.0,
+            end: &shift_config.1,
+            normal_work_minutes: shift_config.2,
+            min_work_minutes: None,
+            break_minutes: shift_config.3,
+            break_offset_minutes: shift_config.8,
+        };
+        kor_clock_rules.min_work_minutes =
+            super::time_policy::apply_special_checkout_to_clock_rules(
+                &kor_clock_rules,
+                jpk_kor3.as_deref(),
+            );
         let recalc = super::time_policy::recalculate_from_clock(
             has_check_in.then(|| to_minutes(&clean_time(&check_in))),
             duration,
-            &super::time_policy::ClockRules {
-                start: &shift_config.0,
-                end: &shift_config.1,
-                normal_work_minutes: shift_config.2,
-                break_minutes: shift_config.3,
-                break_offset_minutes: shift_config.8,
-            },
+            &kor_clock_rules,
         );
         if scan_kind == "Pulang" {
             // Koreksi jam pulang tidak mengubah kapan karyawannya masuk.
@@ -1882,12 +1952,27 @@ pub fn import_offline(
                         &check_out_time
                     };
                     let is_in = !check_in_time.is_empty();
+                    let daftar_hk_imp = super::hari_khusus::baca_daftar_hari_khusus(&transaction);
+                    let adalah_siswa_imp = super::hari_khusus::cek_personil_siswa(&transaction, &id);
+                    let jpk_imp = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+                        &date,
+                        adalah_siswa_imp,
+                        &daftar_hk_imp,
+                    );
 
                     let matches_backup = backup_shift_cfg
                         .as_ref()
                         .map(|s| {
                             time_matches_shift_window(
-                                check_time, &s.0, &s.1, is_in, s.2, s.3, s.4, s.5,
+                                check_time,
+                                &s.0,
+                                &s.1,
+                                is_in,
+                                s.2,
+                                s.3,
+                                s.4,
+                                s.5,
+                                jpk_imp.as_deref(),
                             )
                         })
                         .unwrap_or(false);
@@ -1896,7 +1981,15 @@ pub fn import_offline(
                         .as_ref()
                         .map(|s| {
                             time_matches_shift_window(
-                                check_time, &s.0, &s.1, is_in, s.2, s.3, s.4, s.5,
+                                check_time,
+                                &s.0,
+                                &s.1,
+                                is_in,
+                                s.2,
+                                s.3,
+                                s.4,
+                                s.5,
+                                jpk_imp.as_deref(),
                             )
                         })
                         .unwrap_or(false);
@@ -2168,17 +2261,37 @@ pub fn import_offline(
                         ));
                     }
                 }
+                let daftar_hk_imp2 = super::hari_khusus::baca_daftar_hari_khusus(&transaction);
+                let adalah_siswa_imp2 = super::hari_khusus::cek_personil_siswa(&transaction, &id);
+                let jpk_imp2 = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+                    &date,
+                    adalah_siswa_imp2,
+                    &daftar_hk_imp2,
+                );
                 if !check_out_time.is_empty() {
                     let user_out = to_min(&check_out_time);
+                    let shift_in = to_min(&shift.0);
                     let shift_out = to_min(&shift.1);
-                    let mut diff = user_out - shift_out;
-                    if diff < -720 {
-                        diff += 1440;
+                    let eff_out = jpk_imp2
+                        .as_deref()
+                        .map(to_min)
+                        .filter(|&eff| shift_out > shift_in && eff > shift_in && eff < shift_out)
+                        .unwrap_or(shift_out);
+                    let mut diff_start = user_out - eff_out;
+                    if diff_start < -720 {
+                        diff_start += 1440;
                     }
-                    if diff > 720 {
-                        diff -= 1440;
+                    if diff_start > 720 {
+                        diff_start -= 1440;
                     }
-                    if diff < -120 || diff > shift.7 {
+                    let mut diff_end = user_out - shift_out;
+                    if diff_end < -720 {
+                        diff_end += 1440;
+                    }
+                    if diff_end > 720 {
+                        diff_end -= 1440;
+                    }
+                    if diff_start < -120 || diff_end > shift.7 {
                         return Err(CommandError::new(
                             "OPERATIONAL_VALIDATION_FAILED",
                             format!(
@@ -2203,19 +2316,34 @@ pub fn import_offline(
             } else {
                 None
             };
+            let daftar_hk_imp_recalc = super::hari_khusus::baca_daftar_hari_khusus(&transaction);
+            let adalah_siswa_imp_recalc =
+                super::hari_khusus::cek_personil_siswa(&transaction, &id);
+            let jpk_imp_recalc = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+                &date,
+                adalah_siswa_imp_recalc,
+                &daftar_hk_imp_recalc,
+            );
+            let mut imp_clock_rules = super::time_policy::ClockRules {
+                start: &shift.0,
+                end: &shift.1,
+                normal_work_minutes: shift.2,
+                min_work_minutes: None,
+                break_minutes: shift.3,
+                break_offset_minutes: shift.8,
+            };
+            imp_clock_rules.min_work_minutes =
+                super::time_policy::apply_special_checkout_to_clock_rules(
+                    &imp_clock_rules,
+                    jpk_imp_recalc.as_deref(),
+                );
             // Terlambat/datang awal diukur dari Jam Masuk, jam kerja dimulai
             // dari Jam Masuk — rumus yang sama dengan scanner. Shift fleksibel
             // tidak punya jam masuk efektif, sehingga keduanya 0 di sana.
             let recalc = super::time_policy::recalculate_from_clock(
                 (!check_in.is_empty()).then(|| to_min(&clean_time(&check_in))),
                 duration,
-                &super::time_policy::ClockRules {
-                    start: &shift.0,
-                    end: &shift.1,
-                    normal_work_minutes: shift.2,
-                    break_minutes: shift.3,
-                    break_offset_minutes: shift.8,
-                },
+                &imp_clock_rules,
             );
             let (late, early, worked) =
                 (recalc.late_minutes, recalc.early_minutes, recalc.work_minutes);
@@ -3078,7 +3206,14 @@ pub fn update_attendance(
                 *value += 1440;
             }
         }
-        let recalc = recalc_with_shift_rules(&shift_rules, in_m, duration);
+        let daftar_hk_upd = super::hari_khusus::baca_daftar_hari_khusus(&transaction);
+        let adalah_siswa_upd = super::hari_khusus::cek_personil_siswa(&transaction, &id_karyawan);
+        let jpk_upd = super::hari_khusus::cari_jam_pulang_khusus_tanggal(
+            &tanggal,
+            adalah_siswa_upd,
+            &daftar_hk_upd,
+        );
+        let recalc = recalc_with_shift_rules(&shift_rules, in_m, duration, jpk_upd.as_deref());
         calculated_late = recalc.late_minutes;
         calculated_early = recalc.early_minutes;
         calculated_work = recalc.work_minutes;

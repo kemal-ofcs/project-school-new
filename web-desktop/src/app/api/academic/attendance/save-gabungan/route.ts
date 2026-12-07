@@ -19,6 +19,7 @@ import {
   type StudentAttendanceDraftItem,
   saveClassAttendanceGabungan,
 } from "@/lib/services/class-attendance";
+import { IZIN_PRESENSI_SEMUA_GURU } from "@/lib/validations/cakupan-guru";
 import { MAKS_ROMBEL_GABUNGAN } from "@/lib/validations/class-attendance";
 
 export const runtime = "nodejs";
@@ -84,7 +85,12 @@ export async function POST(request: NextRequest) {
     for (const draft of drafts) {
       await periksaTanggalPresensi(getServerDatabase(), actor, draft.tanggal);
     }
-    return noStoreJson(await saveClassAttendanceGabungan(drafts));
+    const semuaGuru =
+      actor.isSuperadmin ||
+      actor.permissions.includes(IZIN_PRESENSI_SEMUA_GURU);
+    return noStoreJson(
+      await saveClassAttendanceGabungan(drafts, { semuaGuru }),
+    );
   } catch (error) {
     return toApiErrorResponse(error);
   }
