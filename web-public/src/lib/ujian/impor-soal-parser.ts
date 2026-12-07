@@ -138,17 +138,19 @@ function deteksiJudulTipeBagian(baris: string): TipeButirUjian | null {
 
   // Kalimat petunjuk bagian naskah ujian Indonesia (bukan pertanyaan soal)
   if (rapi.length <= 160 && !rapi.includes("?")) {
+    const awalanBagian =
+      "(?:(?:BAGIAN\\s+)?(?:\\(?[A-Z0-9]{1,3}\\)?|[IVX]+|\\([IVX]+\\))\\s*[.):\\-]?\\s+)?";
     if (
-      /^(?:(?:[A-Z]|[IVX]+)\.\s*)?(?:PILIHLAH|BERILAH\s+TANDA\s+SILANG)\b.*(?:A\s*,\s*B|JAWABAN\s+YANG\s+(?:PALING\s+)?(?:BENAR|TEPAT)|PADA\s+SOAL\s+DI\s+BAWAH)/.test(
-        rapi,
-      )
+      new RegExp(
+        `^${awalanBagian}(?:PILIHLAH|BERILAH\\s+TANDA\\s+SILANG)\\b.*(?:A\\s*,\\s*B|JAWABAN\\s+YANG\\s+(?:PALING\\s+)?(?:BENAR|TEPAT)|PADA\\s+SOAL\\s+DI\\s*BAWAH|BERIKUT)`,
+      ).test(rapi)
     ) {
       return "pg";
     }
     if (
-      /^(?:(?:[A-Z]|[IVX]+)\.\s*)?(?:JAWABLAH|URAIKANLAH|SELESAIKANLAH)\s+(?:PERTANYAAN|SOAL)(?:[- ]*(?:PERTANYAAN|SOAL))?\s+(?:DI\s+BAWAH|BERIKUT)/.test(
-        rapi,
-      )
+      new RegExp(
+        `^${awalanBagian}(?:JAWABLAH|URAIKANLAH|SELESAIKANLAH|KERJAKANLAH)\\s+(?:(?:PERTANYAAN|SOAL)(?:[- ]*(?:PERTANYAAN|SOAL))?\\s+)?(?:DI\\s*BAWAH|BERIKUT|DENGAN\\s+(?:BENAR|TEPAT|JELAS|SINGKAT))`,
+      ).test(rapi)
     ) {
       return "uraian";
     }
@@ -716,10 +718,11 @@ export function parseImporSoalDariTeks(
         continue;
       }
 
-      // Lindungi sub-daftar bernomor di dalam wacana soal (mis. `1. ... 2. ...`
-      // atau `1) ... 2) ...` sebelum opsi A-D). Jika blok aktif sudah punya
-      // opsi PG, nomor `1.` berikutnya adalah soal baru (mis. bagian uraian).
-      const belumPunyaOpsi = !punyaOpsiPg(blokAktif.baris);
+      // Lindungi sub-daftar bernomor di dalam wacana soal PG (mis. `1. ... 2. ...`
+      // atau `1) ... 2) ...` sebelum opsi A-D). Pada bagian uraian atau jika blok
+      // aktif sudah punya opsi PG, nomor baru selalu memulai soal baru.
+      const adalahBlokPg = blokAktif.tipeDefault === "pg";
+      const belumPunyaOpsi = adalahBlokPg && !punyaOpsiPg(blokAktif.baris);
       const adalahResetKeSatu =
         belumPunyaOpsi && nomor === 1 && nomorSoalTerakhir >= 1;
       const pemisahBerbedaDalamStem =
@@ -767,7 +770,7 @@ export function parseImporSoalDariTeks(
 
   // Abaikan kop surat / petunjuk pembuka tanpa nomor sebelum soal bernomor pertama
   const indeksBernomorPertama = blokList.findIndex((b) => b.nomorAsli !== null);
-  const blokFinal =
+  const blokTersaring =
     indeksBernomorPertama > 0
       ? blokList.filter(
           (b, idx) =>
@@ -776,6 +779,51 @@ export function parseImporSoalDariTeks(
             punyaOpsiPg(b.baris),
         )
       : blokList;
+
+  // Jika bagian uraian berisi beberapa pertanyaan tanpa nomor (mis. memakai
+  // bullet/paragraf polos setelah instruksi "Jawablah pertanyaan di bawah ini"),
+  // pecah menjadi butir uraian terpisah per baris pertanyaan.
+  const blokFinal: BlokMentah[] = [];
+  for (const blok of blokTersaring) {
+    if (blok.nomorAsli === null && blok.tipeDefault === "uraian") {
+      const barisNonKosong = blok.baris.map((b) => b.trim()).filter(Boolean);
+      const adalahKalimatTanya = (teksBaris: string) =>
+        /(?:\?|…|\.{3,}|!)\s*$/.test(teksBaris) &&
+        !/^(?:Bobot|Skor|Poin|Kunci|Jawaban|Pembahasan|Penjelasan)\s*[:=]/i.test(
+          teksBaris,
+        );
+      const jumlahTanya = barisNonKosong.filter(adalahKalimatTanya).length;
+      if (jumlahTanya >= 2) {
+        let buf: string[] = [];
+        let urutUraian = 0;
+        for (const b of barisNonKosong) {
+          buf.push(b);
+          if (adalahKalimatTanya(b)) {
+            urutUraian++;
+            blokFinal.push({
+              nomorAsli: urutUraian,
+              baris: buf,
+              tipeDefault: "uraian",
+            });
+            buf = [];
+          }
+        }
+        if (buf.length > 0) {
+          if (blokFinal.length > 0) {
+            blokFinal[blokFinal.length - 1]?.baris.push(...buf);
+          } else {
+            blokFinal.push({
+              nomorAsli: 1,
+              baris: buf,
+              tipeDefault: "uraian",
+            });
+          }
+        }
+        continue;
+      }
+    }
+    blokFinal.push(blok);
+  }
 
   const draf: DrafButirImpor[] = [];
   for (let idx = 0; idx < blokFinal.length; idx++) {

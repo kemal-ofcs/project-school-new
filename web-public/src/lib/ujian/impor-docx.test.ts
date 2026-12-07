@@ -259,4 +259,51 @@ describe("Pembaca .docx murni (impor-docx)", () => {
       "64 cm²",
     ]);
   });
+
+  test("membaca numbering yang diwarisi dari word/styles.xml dan lvlOverride untuk memisahkan 5 soal uraian", async () => {
+    const enc = new TextEncoder();
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:style w:type="paragraph" w:styleId="SoalUraianStyle">
+          <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>
+        </w:style>
+      </w:styles>`;
+    const numberingXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:abstractNum w:abstractNumId="1">
+          <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/></w:lvl>
+        </w:abstractNum>
+        <w:num w:numId="2">
+          <w:abstractNumId w:val="1"/>
+          <w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>
+        </w:num>
+      </w:numbering>`;
+    const docXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body>
+          <w:p><w:r><w:t>Jawablah pertanyaan di bawah ini dengan benar!</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="SoalUraianStyle"/></w:pPr><w:r><w:t>Soal uraian satu?</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="SoalUraianStyle"/></w:pPr><w:r><w:t>Soal uraian dua?</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="SoalUraianStyle"/></w:pPr><w:r><w:t>Soal uraian tiga?</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="SoalUraianStyle"/></w:pPr><w:r><w:t>Soal uraian empat?</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="SoalUraianStyle"/></w:pPr><w:r><w:t>Soal uraian lima?</w:t></w:r></w:p>
+        </w:body>
+      </w:document>`;
+
+    const zip = await bangunZip([
+      { nama: "word/document.xml", data: enc.encode(docXml), deflate: true },
+      { nama: "word/numbering.xml", data: enc.encode(numberingXml) },
+      { nama: "word/styles.xml", data: enc.encode(stylesXml) },
+    ]);
+    const hasil = await uraiDokumenDocx(zip);
+    expect(hasil.draf).toHaveLength(5);
+    expect(hasil.draf.every((d) => d.tipe === "uraian")).toBe(true);
+    expect(hasil.draf.map((d) => d.pertanyaanTeks)).toEqual([
+      "Soal uraian satu?",
+      "Soal uraian dua?",
+      "Soal uraian tiga?",
+      "Soal uraian empat?",
+      "Soal uraian lima?",
+    ]);
+  });
 });

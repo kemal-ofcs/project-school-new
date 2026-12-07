@@ -308,4 +308,54 @@ Jawablah pertanyaan di bawah ini dengan benar!
     expect(hasil.draf[5]?.tipe).toBe("uraian");
     expect(hasil.draf[5]?.pertanyaanTeks).toContain("Sebuah kolam renang");
   });
+
+  test("memecah 5 soal uraian menjadi 5 butir terpisah baik saat bernomor maupun tanpa nomor/bullet di bawah instruksi uraian", () => {
+    const teksTanpaNomor = `
+1. PLDV adalah…
+a. Satu variabel
+b. Dua variabel
+c. Tiga variabel
+d. Semua salah
+
+II. Jawablah pertanyaan di bawah ini dengan benar!
+Harga 1 kg jeruk adalah Rp18.000,00. Berapakah harga 1 kg apel?
+Harga 5 kg gula pasir dan 30 kg beras adalah Rp410.000,00. Harga 2 kg gula pasir dan 5 kg beras adalah…
+Suatu batu bata berukuran 10 cm x 7,5 cm x 4 cm. Berapakah banyak batu bata yang muat?
+Sebuah kolam renang berbentuk balok. Berapa liter air yang diperlukan hingga penuh?
+Sebuah kotak berbentuk kubus akan dicat. Berapa biaya total yang diperlukan?
+`;
+    const hasilTanpaNomor = parseImporSoalDariTeks(teksTanpaNomor);
+    expect(hasilTanpaNomor.draf).toHaveLength(6);
+    expect(hasilTanpaNomor.draf[0]?.tipe).toBe("pg");
+    expect(
+      hasilTanpaNomor.draf.slice(1).every((d) => d.tipe === "uraian"),
+    ).toBe(true);
+    expect(hasilTanpaNomor.draf[1]?.pertanyaanTeks).toContain(
+      "Harga 1 kg jeruk",
+    );
+    expect(hasilTanpaNomor.draf[2]?.pertanyaanTeks).toContain("gula pasir");
+    expect(hasilTanpaNomor.draf[3]?.pertanyaanTeks).toContain("batu bata");
+    expect(hasilTanpaNomor.draf[4]?.pertanyaanTeks).toContain("kolam renang");
+    expect(hasilTanpaNomor.draf[5]?.pertanyaanTeks).toContain("dicat");
+
+    const teksDenganNomorBagian = `
+1. PLDV adalah…
+a. Satu variabel
+b. Dua variabel
+c. Tiga variabel
+d. Semua salah
+
+2. Jawablah pertanyaan di bawah ini dengan benar!
+1. Uraian pertama?
+2. Uraian kedua?
+3. Uraian ketiga?
+4. Uraian keempat?
+5. Uraian kelima?
+`;
+    const hasilBernomor = parseImporSoalDariTeks(teksDenganNomorBagian);
+    expect(hasilBernomor.draf).toHaveLength(6);
+    expect(hasilBernomor.draf.slice(1).every((d) => d.tipe === "uraian")).toBe(
+      true,
+    );
+  });
 });
