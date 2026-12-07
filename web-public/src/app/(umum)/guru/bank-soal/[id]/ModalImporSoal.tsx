@@ -83,12 +83,14 @@ export function ModalImporSoal({
   onOpenChange,
   idPaket,
   jumlahButirSaatIni,
+  totalBobotSaatIni,
   onBerhasil,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   idPaket: string;
   jumlahButirSaatIni: number;
+  totalBobotSaatIni: number;
   onBerhasil: (jumlahTersimpan: number) => Promise<void>;
 }) {
   const id = useId();
@@ -173,15 +175,38 @@ export function ModalImporSoal({
 
   const ringkasan = useMemo(() => {
     let butuhPerhatian = 0;
+    let totalBobotDraf = 0;
+    const perTipe = new Map<TipeButirUjian, number>();
     for (const item of drafList) {
       if (validasiDrafItem(item) !== null) butuhPerhatian++;
+      const b =
+        Number.isFinite(item.bobotPoin) && item.bobotPoin > 0
+          ? item.bobotPoin
+          : 0;
+      totalBobotDraf += b;
+      perTipe.set(item.tipe, (perTipe.get(item.tipe) ?? 0) + b);
     }
+    const bobotDrafBulat = Math.round(totalBobotDraf * 100) / 100;
+    const totalPaket =
+      Math.round((totalBobotSaatIni + bobotDrafBulat) * 100) / 100;
+    const rincianTipe =
+      perTipe.size > 1
+        ? Array.from(perTipe.entries())
+            .map(
+              ([t, v]) =>
+                `${LABEL_TIPE_BUTIR[t]}: ${Math.round(v * 100) / 100}`,
+            )
+            .join(" + ")
+        : null;
     return {
       total: drafList.length,
       siap: drafList.length - butuhPerhatian,
       butuhPerhatian,
+      totalBobotDraf: bobotDrafBulat,
+      totalBobotPaket: totalPaket,
+      rincianTipe,
     };
-  }, [drafList]);
+  }, [drafList, totalBobotSaatIni]);
 
   const drafDitampilkan = useMemo(() => {
     if (!hanyaPerluLengkap) return drafList;
@@ -666,6 +691,19 @@ export function ModalImporSoal({
                       {ringkasan.butuhPerhatian} perlu dilengkapi
                     </span>
                   ) : null}
+                  <span
+                    title={ringkasan.rincianTipe ?? undefined}
+                    className={`rounded-full px-2.5 py-1 font-semibold ${
+                      ringkasan.totalBobotPaket === 100
+                        ? "bg-accent/15 text-accent"
+                        : "bg-muted text-foreground"
+                    }`}
+                  >
+                    {totalBobotSaatIni > 0
+                      ? `Bobot impor: ${ringkasan.totalBobotDraf} · Total paket: ${ringkasan.totalBobotPaket} poin`
+                      : `Total bobot: ${ringkasan.totalBobotDraf} poin`}
+                    {ringkasan.rincianTipe ? ` (${ringkasan.rincianTipe})` : ""}
+                  </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -827,6 +865,18 @@ export function ModalImporSoal({
                               }}
                               className="h-8 w-16 rounded-lg border border-border bg-background px-2 text-xs text-foreground"
                             />
+                            {ringkasan.totalBobotPaket > 0 &&
+                            Number.isFinite(item.bobotPoin) &&
+                            item.bobotPoin > 0 ? (
+                              <span className="text-[11px] text-muted-foreground">
+                                (
+                                {Math.round(
+                                  (item.bobotPoin / ringkasan.totalBobotPaket) *
+                                    1000,
+                                ) / 10}
+                                %)
+                              </span>
+                            ) : null}
                           </label>
                           {masalah ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-2.5 py-0.5 text-[11px] font-semibold text-destructive">

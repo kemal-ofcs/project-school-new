@@ -2229,7 +2229,7 @@ export default function SiswaPage() {
             }
             maxWidth="max-w-4xl"
           >
-            <div className="flex flex-col gap-4 py-2">
+            <div className="flex flex-col gap-4 py-2 print:block print:p-0">
               <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3 print:hidden">
                 <button
                   type="button"
@@ -2599,49 +2599,67 @@ export default function SiswaPage() {
               )}
               <style>{`
                 @media print {
-                  body * {
-                    visibility: hidden !important;
-                  }
-                  #printable-wali-slips, #printable-wali-slips * {
-                    visibility: visible !important;
+                  @page {
+                    margin: 8mm;
                   }
                   #printable-wali-slips {
-                    position: absolute !important;
-                    left: 0 !important;
-                    top: 0 !important;
+                    position: static !important;
                     width: 100% !important;
                     max-height: none !important;
                     overflow: visible !important;
                     margin: 0 !important;
-                    padding: 16px !important;
+                    padding: 0 !important;
                     background: #ffffff !important;
-                    color: #000000 !important;
+                    color: #0f172a !important;
                     display: grid !important;
-                    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                    gap: 16px !important;
-                    page-break-inside: avoid !important;
+                    grid-template-columns: repeat(auto-fill, minmax(76mm, 1fr)) !important;
+                    gap: 4mm !important;
+                    page-break-inside: auto !important;
+                    break-inside: auto !important;
                   }
-                  .slip-card {
-                    border: 1.5px dashed #475569 !important;
-                    background: #f8fafc !important;
+                  #printable-wali-slips .slip-card {
+                    border: 1px dashed #475569 !important;
+                    border-radius: 8px !important;
+                    background: #ffffff !important;
                     color: #0f172a !important;
                     page-break-inside: avoid !important;
                     break-inside: avoid !important;
                     box-shadow: none !important;
-                    padding: 14px !important;
+                    padding: 8px 10px !important;
+                    font-size: 10px !important;
+                    line-height: 1.3 !important;
                   }
-                  .slip-card h5 {
+                  #printable-wali-slips .slip-card .mt-3 {
+                    margin-top: 6px !important;
+                  }
+                  #printable-wali-slips .slip-card .pb-2\\.5 {
+                    padding-bottom: 5px !important;
+                  }
+                  #printable-wali-slips .slip-card .pt-2 {
+                    padding-top: 5px !important;
+                  }
+                  #printable-wali-slips .slip-card h5 {
                     color: #0f172a !important;
+                    font-size: 12px !important;
+                    line-height: 1.25 !important;
                   }
-                  .slip-card p, .slip-card span, .slip-card div {
+                  #printable-wali-slips .slip-card p,
+                  #printable-wali-slips .slip-card span,
+                  #printable-wali-slips .slip-card div {
                     color: #334155 !important;
                   }
-                  .slip-password-box {
-                    background: #e2e8f0 !important;
+                  #printable-wali-slips .slip-password-box {
+                    background: #f1f5f9 !important;
                     border: 1px solid #cbd5e1 !important;
+                    border-radius: 6px !important;
+                    padding: 5px 8px !important;
+                    margin-top: 6px !important;
+                    -webkit-print-color-adjust: exact !important;
+                    print-color-adjust: exact !important;
                   }
-                  .slip-password-box div {
+                  #printable-wali-slips .slip-password-box > div:last-child {
                     color: #0f172a !important;
+                    font-size: 13px !important;
                   }
                 }
               `}</style>

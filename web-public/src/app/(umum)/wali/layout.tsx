@@ -69,7 +69,7 @@ export default async function WaliLayout({
   ];
 
   return (
-    <div className="mx-auto max-w-3xl px-6 py-10">
+    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 xl:px-10">
       {sesi ? (
         <div className="mb-8 border-garis border-b pb-5">
           <div className="flex flex-wrap items-baseline justify-between gap-3">

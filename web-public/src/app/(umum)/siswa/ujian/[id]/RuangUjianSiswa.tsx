@@ -8,7 +8,8 @@ import {
   CheckCircle2,
   Clock,
   Flag,
-  LayoutGrid,
+  PanelLeftClose,
+  PanelLeftOpen,
   Send,
   WifiOff,
 } from "lucide-react";
@@ -76,6 +77,7 @@ export function RuangUjianSiswa({
   const [skorAkhir, setSkorAkhir] = useState<number | null>(dataAwal.skorAkhir);
   const [indeksAktif, setIndeksAktif] = useState(0);
   const [raguSet, setRaguSet] = useState<Set<string>>(() => new Set());
+  const [sidebarTerbuka, setSidebarTerbuka] = useState(true);
   const [sheetBuka, setSheetBuka] = useState(false);
   const [dialogKumpulBuka, setDialogKumpulBuka] = useState(false);
   const [statusSimpan, setStatusSimpan] = useState<StatusSimpan>("tersimpan");
@@ -462,15 +464,25 @@ export function RuangUjianSiswa({
     });
   }
 
-  function renderGridNomor() {
+  const persenTerjawab =
+    dataAwal.butir.length > 0
+      ? Math.round((ringkasanTerjawab.terjawab / dataAwal.butir.length) * 100)
+      : 0;
+
+  function renderDaftarNomor() {
     return (
-      <div className="grid grid-cols-5 gap-2">
+      <div className="flex flex-col gap-1.5">
         {dataAwal.butir.map((b, idx) => {
           const j = jawabanMap[b.idButir];
           const terjawab =
             Boolean(j?.pilihanPg) ||
             Boolean(j?.jawabanTeks?.trim()) ||
             Boolean(j?.idGambarJawaban);
+          const labelPilihan =
+            b.tipe === "pg" && j?.pilihanPg
+              ? (b.opsi?.find((o) => o.nilai === j.pilihanPg)?.labelTampil ??
+                null)
+              : null;
           const ragu = raguSet.has(b.idButir);
           const aktif = idx === indeksAktif;
           return (
@@ -478,19 +490,57 @@ export function RuangUjianSiswa({
               key={b.idButir}
               type="button"
               onClick={() => pindahNomor(idx)}
-              className={`min-h-12 rounded-xl text-sm font-bold transition ${
+              aria-current={aktif ? "step" : undefined}
+              className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition ${
                 aktif
-                  ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
-                  : ""
-              } ${
-                ragu
-                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/50"
-                  : terjawab
-                    ? "bg-primary text-primary-foreground"
-                    : "border border-border bg-background text-foreground hover:bg-muted"
+                  ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary/30"
+                  : ragu
+                    ? "border-amber-500/40 bg-amber-500/10 text-foreground hover:bg-amber-500/15"
+                    : terjawab
+                      ? "border-border bg-background text-foreground hover:bg-muted/60"
+                      : "border-transparent bg-transparent text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-foreground"
               }`}
             >
-              {b.nomorTampil}
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                    ragu
+                      ? "bg-amber-500/25 text-amber-400"
+                      : terjawab
+                        ? "bg-primary text-primary-foreground"
+                        : aktif
+                          ? "bg-primary/20 text-primary"
+                          : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {b.nomorTampil}
+                </span>
+                <span
+                  className={`truncate ${aktif ? "font-bold text-foreground" : "font-medium"}`}
+                >
+                  Soal {b.nomorTampil}
+                </span>
+              </span>
+
+              {ragu ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-400">
+                  <Flag className="h-3 w-3" />
+                  <span>Ragu</span>
+                </span>
+              ) : labelPilihan ? (
+                <span className="shrink-0 rounded-md bg-primary/15 px-2 py-0.5 text-[11px] font-bold text-primary">
+                  {labelPilihan}
+                </span>
+              ) : terjawab ? (
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Diisi</span>
+                </span>
+              ) : (
+                <span className="shrink-0 text-[11px] text-muted-foreground/70">
+                  Belum
+                </span>
+              )}
             </button>
           );
         })}
@@ -500,15 +550,53 @@ export function RuangUjianSiswa({
 
   return (
     <div className="space-y-4 pb-20">
-      {/* Top Bar Sticky: Timer, Status Simpan, Navigasi */}
+      {/* Top Bar Sticky: Toggle Sidebar, Judul Ujian, Timer */}
       <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card/95 p-3 shadow-sm backdrop-blur">
-        <div className="min-w-0">
-          <p className="truncate text-xs font-semibold text-primary">
-            {dataAwal.namaMapel}
-          </p>
-          <p className="truncate text-sm font-bold text-foreground">
-            {dataAwal.namaPenilaian}
-          </p>
+        <div className="flex min-w-0 items-center gap-2.5">
+          {/* Tombol Hide/Unhide Sidebar (Desktop) */}
+          <button
+            type="button"
+            onClick={() => setSidebarTerbuka((v) => !v)}
+            aria-expanded={sidebarTerbuka}
+            aria-label={
+              sidebarTerbuka
+                ? "Sembunyikan daftar soal"
+                : "Tampilkan daftar soal"
+            }
+            className="hidden min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-muted lg:inline-flex"
+          >
+            {sidebarTerbuka ? (
+              <PanelLeftClose className="h-4 w-4 text-primary" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4 text-primary" />
+            )}
+            <span>
+              {sidebarTerbuka ? "Sembunyikan" : "Daftar Soal"} (
+              {butirAktif.nomorTampil}/{dataAwal.butir.length})
+            </span>
+          </button>
+
+          {/* Tombol Drawer Kiri (Mobile) */}
+          <button
+            type="button"
+            onClick={() => setSheetBuka(true)}
+            aria-label="Buka daftar soal"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-muted lg:hidden"
+          >
+            <PanelLeftOpen className="h-4 w-4 text-primary" />
+            <span>
+              {butirAktif.nomorTampil}/{dataAwal.butir.length}
+            </span>
+          </button>
+
+          <div className="min-w-0">
+            <p className="truncate text-xs font-semibold text-primary">
+              {dataAwal.namaMapel}
+            </p>
+            <p className="truncate text-sm font-bold text-foreground">
+              {dataAwal.namaPenilaian}
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -523,16 +611,20 @@ export function RuangUjianSiswa({
             <span>{formatHitungMundur(sisaDetik)}</span>
           </span>
 
-          <button
-            type="button"
-            onClick={() => setSheetBuka(true)}
-            className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground lg:hidden"
-          >
-            <LayoutGrid className="h-4 w-4" />
-            <span>
-              {butirAktif.nomorTampil}/{dataAwal.butir.length}
-            </span>
-          </button>
+          {!sidebarTerbuka ? (
+            <button
+              type="button"
+              disabled={modeBacaSaja}
+              onClick={() => {
+                void kirimAntrean();
+                setDialogKumpulBuka(true);
+              }}
+              className="hidden min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50 lg:inline-flex"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>Kumpulkan</span>
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -573,9 +665,64 @@ export function RuangUjianSiswa({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        {/* Sidebar Navigasi Nomor 1 Kolom di Sebelah Kiri (Desktop) */}
+        {sidebarTerbuka ? (
+          <aside className="hidden overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100vh-6rem)] lg:w-64 lg:shrink-0 lg:flex-col">
+            <div className="space-y-2.5 border-b border-border p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-foreground">
+                  Daftar Soal
+                </h2>
+                <span className="text-xs font-semibold text-muted-foreground">
+                  {ringkasanTerjawab.terjawab}/{dataAwal.butir.length}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary transition-all duration-300"
+                  style={{ width: `${persenTerjawab}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-primary" />
+                  <span>Terjawab</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-amber-400" />
+                  <span>Ragu</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-muted-foreground/40" />
+                  <span>Belum</span>
+                </span>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2.5">
+              {renderDaftarNomor()}
+            </div>
+
+            <div className="border-t border-border p-3">
+              <button
+                type="button"
+                disabled={modeBacaSaja}
+                onClick={() => {
+                  void kirimAntrean();
+                  setDialogKumpulBuka(true);
+                }}
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Kumpulkan Ujian</span>
+              </button>
+            </div>
+          </aside>
+        ) : null}
+
         {/* Panel Soal Aktif */}
-        <section className="space-y-5 rounded-2xl border border-border bg-card p-4 sm:p-6 lg:col-span-8">
+        <section className="min-w-0 flex-1 space-y-5 rounded-2xl border border-border bg-card p-4 sm:p-6 lg:p-8">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <span className="text-sm font-bold text-foreground">
               Soal Nomor {butirAktif.nomorTampil}
@@ -795,51 +942,43 @@ export function RuangUjianSiswa({
             )}
           </div>
         </section>
-
-        {/* Sidebar Navigasi Nomor (Desktop) */}
-        <aside className="hidden space-y-4 rounded-2xl border border-border bg-card p-4 lg:col-span-4 lg:block lg:self-start">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-foreground">Daftar Soal</h2>
-            <span className="text-xs text-muted-foreground">
-              {ringkasanTerjawab.terjawab}/{dataAwal.butir.length}
-            </span>
-          </div>
-          {renderGridNomor()}
-          <button
-            type="button"
-            onClick={() => {
-              void kirimAntrean();
-              setDialogKumpulBuka(true);
-            }}
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground hover:opacity-95"
-          >
-            <Send className="h-4 w-4" />
-            <span>Kumpulkan Ujian</span>
-          </button>
-        </aside>
       </div>
 
-      {/* Bottom Sheet Navigasi Nomor (Mobile) */}
+      {/* Drawer Kiri Navigasi Nomor 1 Kolom (Mobile) */}
       <Sheet open={sheetBuka} onOpenChange={setSheetBuka}>
-        <SheetContent side="bottom" className="max-h-[80vh] overflow-y-auto">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
+        <SheetContent
+          side="left"
+          className="flex w-[280px] max-w-[85vw] flex-col p-0"
+        >
+          <div className="space-y-2.5 border-b border-border p-4">
+            <div className="flex items-center justify-between gap-2 pr-6">
               <h2 className="text-base font-bold text-foreground">
-                Navigasi Nomor Soal
+                Daftar Soal
               </h2>
-              <span className="text-xs text-muted-foreground">
-                {ringkasanTerjawab.terjawab}/{dataAwal.butir.length} terjawab
+              <span className="text-xs font-semibold text-muted-foreground">
+                {ringkasanTerjawab.terjawab}/{dataAwal.butir.length}
               </span>
             </div>
-            {renderGridNomor()}
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-300"
+                style={{ width: `${persenTerjawab}%` }}
+              />
+            </div>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3">
+            {renderDaftarNomor()}
+          </div>
+          <div className="border-t border-border p-3">
             <button
               type="button"
+              disabled={modeBacaSaja}
               onClick={() => {
                 setSheetBuka(false);
                 void kirimAntrean();
                 setDialogKumpulBuka(true);
               }}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground"
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
             >
               <Send className="h-4 w-4" />
               <span>Kumpulkan Ujian</span>

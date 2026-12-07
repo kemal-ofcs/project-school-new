@@ -3937,18 +3937,88 @@ html.light .theme-invariant .bg-emerald-500.text-slate-950 {
   color: #020617 !important;
 }
 
-/* A2-62: isolasi cetak Slip Gaji Web agar hanya slip yang dicetak tanpa chrome modal/scroll */
+/* Isolasi cetak dokumen dari dalam Modal (Slip Wali/Ujian, Slip Gaji, Surat BK):
+   lepas pembungkus modal (`fixed`, `flex`, `overflow`, `max-height`, `backdrop-filter`)
+   dan pulihkan `overflow: visible` yang dikunci `useDialogFocus`, agar dokumen
+   mengalir dari tepi atas halaman 1 lintas halaman mengikuti ukuran kertas. */
 @media print {
-  body:has(.slip-gaji-print-root) * {
-    visibility: hidden !important;
+  html:has(body .visual-modal-backdrop #printable-wali-slips),
+  html:has(body .visual-modal-backdrop .slip-gaji-print-root),
+  html:has(body .visual-modal-backdrop #printable-counseling-letter),
+  body:has(.visual-modal-backdrop #printable-wali-slips),
+  body:has(.visual-modal-backdrop .slip-gaji-print-root),
+  body:has(.visual-modal-backdrop #printable-counseling-letter) {
+    overflow: visible !important;
+    height: auto !important;
+    background: #ffffff !important;
   }
-  body:has(.slip-gaji-print-root) .slip-gaji-print-root,
-  body:has(.slip-gaji-print-root) .slip-gaji-print-root * {
-    visibility: visible !important;
+
+  body:has(.visual-modal-backdrop #printable-wali-slips)
+    > *:not(.visual-modal-backdrop),
+  body:has(.visual-modal-backdrop .slip-gaji-print-root)
+    > *:not(.visual-modal-backdrop),
+  body:has(.visual-modal-backdrop #printable-counseling-letter)
+    > *:not(.visual-modal-backdrop) {
+    display: none !important;
   }
-  body:has(.slip-gaji-print-root) .slip-gaji-print-root {
-    position: fixed !important;
-    inset: 0 !important;
+
+  .visual-modal-backdrop:has(#printable-wali-slips),
+  .visual-modal-backdrop:has(.slip-gaji-print-root),
+  .visual-modal-backdrop:has(#printable-counseling-letter) {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .visual-modal-backdrop:has(#printable-wali-slips) .app-modal-panel,
+  .visual-modal-backdrop:has(.slip-gaji-print-root) .app-modal-panel,
+  .visual-modal-backdrop:has(#printable-counseling-letter) .app-modal-panel {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transform: none !important;
+  }
+
+  .visual-modal-backdrop:has(#printable-wali-slips) .app-modal-header,
+  .visual-modal-backdrop:has(#printable-wali-slips) .app-modal-footer,
+  .visual-modal-backdrop:has(.slip-gaji-print-root) .app-modal-header,
+  .visual-modal-backdrop:has(.slip-gaji-print-root) .app-modal-footer,
+  .visual-modal-backdrop:has(#printable-counseling-letter) .app-modal-header,
+  .visual-modal-backdrop:has(#printable-counseling-letter) .app-modal-footer {
+    display: none !important;
+  }
+
+  .visual-modal-backdrop:has(#printable-wali-slips) .app-modal-body,
+  .visual-modal-backdrop:has(.slip-gaji-print-root) .app-modal-body,
+  .visual-modal-backdrop:has(#printable-counseling-letter) .app-modal-body {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .slip-gaji-print-root {
+    position: static !important;
     max-height: none !important;
     overflow: visible !important;
     background: #ffffff !important;

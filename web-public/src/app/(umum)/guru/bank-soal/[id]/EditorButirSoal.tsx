@@ -55,11 +55,13 @@ function buatOpsiAwal(awal?: OpsiPgItem[] | null): OpsiPgItem[] {
 export function EditorButirSoal({
   idPaket,
   mode,
+  totalBobotSaatIni,
   onBatal,
   onTersimpan,
 }: {
   idPaket: string;
   mode: ModeEditorButir;
+  totalBobotSaatIni: number;
   onBatal: () => void;
   onTersimpan: () => Promise<void>;
 }) {
@@ -79,6 +81,21 @@ export function EditorButirSoal({
     asal?.idGambarSoal ?? null,
   );
   const [bobotPoin, setBobotPoin] = useState(String(asal?.bobotPoin ?? 1));
+  const bobotInputAngka = Number(bobotPoin.replace(",", "."));
+  const bobotInputValid =
+    Number.isFinite(bobotInputAngka) && bobotInputAngka > 0;
+  const bobotSoalLain =
+    mode.jenis === "ubah"
+      ? Math.max(0, totalBobotSaatIni - (asal?.bobotPoin ?? 0))
+      : totalBobotSaatIni;
+  const proyeksiTotalBobot =
+    Math.round(
+      (bobotSoalLain + (bobotInputValid ? bobotInputAngka : 0)) * 100,
+    ) / 100;
+  const porsiPersenSoal =
+    bobotInputValid && proyeksiTotalBobot > 0
+      ? Math.round((bobotInputAngka / proyeksiTotalBobot) * 1000) / 10
+      : 0;
   const [pembahasanTeks, setPembahasanTeks] = useState(
     asal?.pembahasanTeks ?? "",
   );
@@ -472,6 +489,20 @@ export function EditorButirSoal({
             disabled={menyimpan}
             className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground"
           />
+          <p className="text-xs text-muted-foreground">
+            Total bobot paket:{" "}
+            <strong
+              className={
+                proyeksiTotalBobot === 100 ? "text-accent" : "text-foreground"
+              }
+            >
+              {proyeksiTotalBobot}
+            </strong>{" "}
+            poin
+            {bobotInputValid && proyeksiTotalBobot > 0
+              ? ` (${porsiPersenSoal}% dari 100)`
+              : ""}
+          </p>
         </div>
       </div>
 

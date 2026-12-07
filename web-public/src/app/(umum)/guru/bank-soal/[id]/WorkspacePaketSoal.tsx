@@ -498,6 +498,7 @@ export function WorkspacePaketSoal({
           }
           idPaket={paket.idPaket}
           mode={modeEditor}
+          totalBobotSaatIni={paket.totalBobot}
           onBatal={() => setModeEditor(null)}
           onTersimpan={async () => {
             setModeEditor(null);
@@ -952,6 +953,7 @@ export function WorkspacePaketSoal({
         onOpenChange={setModalImporTerbuka}
         idPaket={paket.idPaket}
         jumlahButirSaatIni={butir.length}
+        totalBobotSaatIni={paket.totalBobot}
         onBerhasil={async (jumlah) => {
           setModalImporTerbuka(false);
           setPesanSukses(

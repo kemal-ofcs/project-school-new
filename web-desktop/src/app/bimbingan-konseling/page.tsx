@@ -1394,7 +1394,7 @@ export default function BimbinganKonselingPage() {
             }
           >
             {/* Form Konfigurasi Jadwal Pertemuan */}
-            <div className="border-b border-slate-800 bg-slate-950/60 p-4">
+            <div className="border-b border-slate-800 bg-slate-950/60 p-4 print:hidden">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
                 <div>
                   <label
@@ -1445,10 +1445,10 @@ export default function BimbinganKonselingPage() {
             </div>
 
             {/* Halaman Cetak Surat Resmi (Kop Sekolah) */}
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="flex-1 overflow-y-auto p-6 print:overflow-visible print:p-0">
               <div
                 id="printable-counseling-letter"
-                className="mx-auto max-w-xl rounded border border-slate-300 bg-white p-8 text-black shadow-lg"
+                className="mx-auto max-w-xl rounded border border-slate-300 bg-white p-8 text-black shadow-lg print:max-w-none print:rounded-none print:border-0 print:p-4 print:shadow-none"
                 style={{ fontFamily: "'Times New Roman', Times, serif" }}
               >
                 {/* Kop Surat */}
