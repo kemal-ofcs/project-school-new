@@ -14,12 +14,14 @@ import {
   History,
   LayoutDashboard,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Receipt,
   User,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { adalahHalamanRuangUjianSiswa } from "@/lib/ujian/rute-fokus-ujian";
@@ -122,6 +124,8 @@ function menuSedangAktif(pathname: string, item: ItemMenuPortal): boolean {
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
+const KUNCI_SIDEBAR_TERSEMBUNYI = "portal_sidebar_tersembunyi";
+
 export function PortalShell({
   peran,
   judulPortal,
@@ -147,6 +151,29 @@ export function PortalShell({
 }) {
   const pathname = usePathname() ?? "";
   const [drawerTerbuka, setDrawerTerbuka] = useState(false);
+  const [sidebarTersembunyi, setSidebarTersembunyi] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(KUNCI_SIDEBAR_TERSEMBUNYI) === "1") {
+        setSidebarTersembunyi(true);
+      }
+    } catch {
+      // Abaikan bila localStorage tidak tersedia.
+    }
+  }, []);
+
+  function ubahSidebarDesktop(sembunyi: boolean) {
+    setSidebarTersembunyi(sembunyi);
+    try {
+      window.localStorage.setItem(
+        KUNCI_SIDEBAR_TERSEMBUNYI,
+        sembunyi ? "1" : "0",
+      );
+    } catch {
+      // Abaikan bila localStorage tidak tersedia.
+    }
+  }
 
   if (cekFokusUjianSiswa && adalahHalamanRuangUjianSiswa(pathname)) {
     return (
@@ -163,32 +190,48 @@ export function PortalShell({
   const perluTombolLainnya = menu.length > 4;
   const menuBawah = perluTombolLainnya ? menu.slice(0, 4) : menu;
 
-  const isiSidebar = (tutupSetelahKlik: boolean) => (
+  const isiSidebar = (
+    tutupSetelahKlik: boolean,
+    tampilTombolSembunyi: boolean,
+  ) => (
     <div className="flex h-full flex-col">
       {/* Identitas Sekolah & Peran */}
-      <div className="flex items-center gap-3 px-4 pt-5 pb-4">
-        {logoUrl ? (
-          // biome-ignore lint/performance/noImgElement: dynamic logo URL from school profile
-          <img
-            src={logoUrl}
-            alt={namaSekolah}
-            className="h-9 w-9 shrink-0 rounded-xl object-contain bg-[var(--portal-subtle)] p-1 ring-1 ring-[var(--portal-border)]"
-          />
-        ) : (
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-            <GraduationCap className="h-5 w-5" />
+      <div className="flex items-start justify-between gap-2 px-4 pt-5 pb-4">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          {logoUrl ? (
+            // biome-ignore lint/performance/noImgElement: dynamic logo URL from school profile
+            <img
+              src={logoUrl}
+              alt={namaSekolah}
+              className="h-9 w-9 shrink-0 rounded-xl bg-[var(--portal-subtle)] object-contain p-1 ring-1 ring-[var(--portal-border)]"
+            />
+          ) : (
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+              <GraduationCap className="h-5 w-5" />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold tracking-tight text-foreground">
+              {namaSekolah}
+            </p>
+            <span
+              className={`mt-1 inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${tema.lencana}`}
+            >
+              {judulPortal}
+            </span>
           </div>
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-bold text-foreground tracking-tight">
-            {namaSekolah}
-          </p>
-          <span
-            className={`mt-1 inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${tema.lencana}`}
-          >
-            {judulPortal}
-          </span>
         </div>
+        {tampilTombolSembunyi ? (
+          <button
+            type="button"
+            onClick={() => ubahSidebarDesktop(true)}
+            aria-label="Sembunyikan sidebar"
+            title="Sembunyikan sidebar"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-[var(--portal-subtle)] hover:text-foreground"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        ) : null}
       </div>
 
       {/* Daftar Menu Navigasi */}
@@ -277,8 +320,17 @@ export function PortalShell({
   return (
     <div className="portal-canvas flex min-h-dvh w-full flex-col lg:flex-row">
       {/* Sidebar Desktop */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[264px] lg:shrink-0 lg:flex-col border-r border-[var(--portal-border)] bg-[var(--portal-surface)]">
-        {isiSidebar(false)}
+      <aside
+        aria-hidden={sidebarTersembunyi}
+        className={`hidden border-r border-[var(--portal-border)] bg-[var(--portal-surface)] transition-[width,opacity] duration-200 ease-out lg:sticky lg:top-0 lg:flex lg:h-dvh lg:shrink-0 lg:flex-col ${
+          sidebarTersembunyi
+            ? "lg:invisible lg:pointer-events-none lg:w-0 lg:overflow-hidden lg:border-r-0 lg:opacity-0"
+            : "lg:visible lg:w-[264px] lg:opacity-100"
+        }`}
+      >
+        <div className="flex h-full w-[264px] flex-col">
+          {isiSidebar(false, true)}
+        </div>
       </aside>
 
       {/* Topbar Mobile & Tablet */}
@@ -312,13 +364,37 @@ export function PortalShell({
           side="left"
           className="w-[280px] p-0 bg-[var(--portal-surface)] border-r border-[var(--portal-border)]"
         >
-          {isiSidebar(true)}
+          {isiSidebar(true, false)}
         </SheetContent>
       </Sheet>
 
       {/* Area Konten Utama */}
-      <div className="flex-1 min-w-0 pb-20 lg:pb-10">
-        <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-7 lg:px-8 lg:py-8">
+      <div className="min-w-0 flex-1 pb-20 lg:pb-10">
+        <div
+          className={`mx-auto w-full px-4 py-5 transition-[max-width] duration-200 sm:px-6 sm:py-7 lg:px-8 lg:py-8 ${
+            sidebarTersembunyi ? "max-w-7xl" : "max-w-6xl"
+          }`}
+        >
+          {sidebarTersembunyi ? (
+            <div className="mb-4 hidden items-center justify-between gap-3 lg:flex">
+              <button
+                type="button"
+                onClick={() => ubahSidebarDesktop(false)}
+                aria-label="Tampilkan sidebar"
+                title="Tampilkan sidebar"
+                className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-[var(--portal-border)] bg-[var(--portal-surface)] px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs transition hover:bg-[var(--portal-subtle)]"
+              >
+                <PanelLeftOpen className="h-4 w-4 text-muted-foreground" />
+                <span>Tampilkan Menu</span>
+              </button>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {namaPengguna} · {judulPortal}
+                </span>
+                <ThemeToggle className="h-9 w-9 rounded-xl border-[var(--portal-border)] bg-[var(--portal-surface)] shadow-xs" />
+              </div>
+            </div>
+          ) : null}
           {children}
         </div>
       </div>

@@ -1,23 +1,10 @@
 ---
 name: audit-lalu-perbaiki
 description: >-
-  Audit berbasis bukti atas satu area Manajemen Sekolah (keamanan pre-launch, atau satu fitur seperti
-  export/import/template, notifikasi WA, lisensi, ID card) di Web, Desktop, dan Mobile: petakan
-  kodenya dari UI sampai Rust, laporkan temuan bernomor dengan severity + file:baris + dampak nyata +
-  fix yang pasti, minta keputusan per huruf, BERHENTI, lalu setelah disetujui kerjakan HANYA yang
-  disetujui dengan paritas TS+Rust, sinkronisasi Mobile, tes, dan gerbang kualitas penuh. Pakai
-  setiap kali user meminta audit, review, atau "cek apakah sudah benar" atas sebuah area, misalnya
-  "audit keamanan sebelum rilis", "audit fitur export import dan template", "cek apakah jalur X
-  sudah aman", "review halaman karyawan guru siswa apakah sudah benar", "cari celah di login",
-  "apakah fitur ini ada bug", "cari celah/bug keamanan", "apakah aman dari hacker", "cek serangan
-  siber/checklist serangan", "pentest", "bug hunting", "tutup celah keamanan", atau ketika user
-  membalas daftar temuan dengan keputusan per huruf
-  ("A setuju, B lewati, lanjutkan rekomendasi kamu 5, 6, 8-16"). JANGAN dipakai untuk: satu bug
-  dengan gejala yang sudah jelas dan user minta hipotesis dulu (itu alur debugging, bukan audit),
-  fitur baru atau perubahan aturan bisnis (pakai `kerjakan-fitur-lintas-platform`), perbaikan
-  tema/tampilan saja (`fix-mobile-theme-and-native-share`), konflik skema sync yang sudah terjadi
-  (`resolve-sync-schema-mismatch`), review diff atau PR (`code-review`), pertanyaan penjelasan murni,
-  build/rilis APK, atau commit/PR.
+  Audit berbasis bukti atas satu area Manajemen Sekolah (keamanan pre-launch, pentest/bug hunting,
+  atau review fitur di Web/Desktop/Mobile): laporkan temuan bernomor + file:baris + fix, tunggu
+  keputusan per huruf, lalu perbaiki HANYA yang disetujui dengan paritas TS+Rust & sync Mobile.
+  Bukan untuk fitur baru (`kerjakan-fitur-lintas-platform`), bug tunggal, tema saja, atau PR review.
 ---
 
 # Audit lalu Perbaiki

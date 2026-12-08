@@ -1,17 +1,10 @@
 ---
 name: kerjakan-fitur-lintas-platform
 description: >-
-  Alur kerja lengkap untuk menambah fitur atau memperbaiki perilaku di Absensi SPPG yang harus
-  bekerja SAMA di Web (TypeScript/Next.js), Desktop, dan Mobile (Rust/Tauri) — analisis dulu, minta
-  persetujuan, lalu implementasi paritas TS+Rust, sinkronisasi salinan Mobile, tes vektor kembar,
-  dan gerbang kualitas penuh. Pakai skill ini setiap kali user meminta fitur baru, perubahan aturan
-  bisnis, sakelar/setting baru, perubahan skema tabel, command Tauri baru, atau menanyakan
-  "selanjutnya apa" lalu memilih pekerjaan dari backlog di repo ini — misalnya "tambahkan kirim WA
-  otomatis", "buat sakelar X di Pengaturan", "fitur ini harus jalan juga di mobile", "lanjutkan poin
-  1", "kerjakan rencana itu", "implementasikan sekarang serta test-nya". JANGAN dipakai untuk:
-  pertanyaan penjelasan murni tanpa perubahan kode, perbaikan tampilan/tema saja (pakai
-  `fix-mobile-theme-and-native-share`), konflik skema sinkronisasi yang sudah terjadi di lapangan
-  (pakai `resolve-sync-schema-mismatch`), build/rilis APK, atau commit/PR.
+  Tambah fitur, ubah aturan bisnis, setting, skema tabel, atau command Tauri di Manajemen Sekolah
+  yang harus paritas di Web (TS), Desktop, dan Mobile (Rust): analisis dulu, minta persetujuan,
+  lalu implementasi TS+Rust, sync Mobile, dan tes vektor kembar. Bukan untuk pertanyaan murni,
+  tema saja, konflik sync aktif, build APK, atau commit/PR.
 ---
 
 # Kerjakan Fitur Lintas Platform
