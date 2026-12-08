@@ -293,17 +293,23 @@ export function TabPengawasanUjian({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          Diperbarui otomatis setiap 10 detik · Mode:{" "}
-          <strong className="text-foreground">
-            {data.jadwal.modeKeamanan === "ketat" ? "Ketat" : "Standar"}
-          </strong>{" "}
-          (Batas {data.jadwal.batasPelanggaran}x)
-        </p>
+        <div className="inline-flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+          </span>
+          <span>
+            Diperbarui otomatis setiap 10 detik · Mode:{" "}
+            <strong className="text-foreground">
+              {data.jadwal.modeKeamanan === "ketat" ? "Ketat" : "Standar"}
+            </strong>{" "}
+            (Batas {data.jadwal.batasPelanggaran}x)
+          </span>
+        </div>
         <button
           type="button"
           onClick={() => void muatData(false)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--portal-border)] bg-[var(--portal-surface)] px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs transition hover:bg-[var(--portal-subtle)]"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${memuat ? "animate-spin" : ""}`}
@@ -313,66 +319,84 @@ export function TabPengawasanUjian({
       </div>
 
       {pesan ? (
-        <div className="rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs font-medium text-foreground">
+        <div className="rounded-xl bg-blue-500/10 px-4 py-2.5 text-xs font-medium text-blue-900 ring-1 ring-inset ring-blue-600/20 dark:text-blue-200">
           {pesan}
         </div>
       ) : null}
       {galat || galatMuat ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs font-medium text-destructive">
+        <div className="rounded-xl bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-700 ring-1 ring-inset ring-rose-600/20 dark:text-rose-300">
           {galat ?? galatMuat}
         </div>
       ) : null}
 
       {/* Kartu Ringkasan Live */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <p className="text-[11px] text-muted-foreground">Total Peserta</p>
-          <p className="mt-1 text-xl font-bold text-foreground">
+        <div className="portal-card p-4">
+          <p className="text-xs font-medium text-muted-foreground">
+            Total Peserta
+          </p>
+          <p className="mt-1.5 text-2xl font-bold tracking-tight text-foreground tabular-nums">
             {data.ringkasan.totalPeserta}
           </p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <p className="text-[11px] text-muted-foreground">
+        <div className="portal-card p-4">
+          <p className="text-xs font-medium text-muted-foreground">
             Sedang Mengerjakan
           </p>
-          <p className="mt-1 text-xl font-bold text-primary">
+          <p className="mt-1.5 text-2xl font-bold tracking-tight text-blue-700 tabular-nums dark:text-blue-300">
             {data.ringkasan.sedangMengerjakan}
           </p>
         </div>
         <div
-          className={`rounded-xl border p-3.5 ${
+          className={`portal-card relative overflow-hidden p-4 ${
             data.ringkasan.terkunci > 0
-              ? "border-destructive/50 bg-destructive/10"
-              : "border-border bg-card"
+              ? "ring-1 ring-rose-500/30 dark:ring-rose-400/30"
+              : ""
           }`}
         >
-          <p className="text-[11px] text-muted-foreground">Terkunci</p>
+          {data.ringkasan.terkunci > 0 ? (
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 w-1 bg-rose-600 dark:bg-rose-400"
+            />
+          ) : null}
+          <p className="text-xs font-medium text-muted-foreground">Terkunci</p>
           <p
-            className={`mt-1 text-xl font-bold ${
+            className={`mt-1.5 text-2xl font-bold tracking-tight tabular-nums ${
               data.ringkasan.terkunci > 0
-                ? "text-destructive"
+                ? "text-rose-700 dark:text-rose-300"
                 : "text-foreground"
             }`}
           >
             {data.ringkasan.terkunci}
           </p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <p className="text-[11px] text-muted-foreground">Sudah Kumpul</p>
-          <p className="mt-1 text-xl font-bold text-foreground">
+        <div className="portal-card p-4">
+          <p className="text-xs font-medium text-muted-foreground">
+            Sudah Kumpul
+          </p>
+          <p className="mt-1.5 text-2xl font-bold tracking-tight text-emerald-700 tabular-nums dark:text-emerald-300">
             {data.ringkasan.sudahKumpul}
           </p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <p className="text-[11px] text-muted-foreground">Pelanggaran Berat</p>
-          <p className="mt-1 text-xl font-bold text-amber-400">
+        <div className="portal-card p-4">
+          <p className="text-xs font-medium text-muted-foreground">
+            Pelanggaran Berat
+          </p>
+          <p
+            className={`mt-1.5 text-2xl font-bold tracking-tight tabular-nums ${
+              data.ringkasan.totalPelanggaranBerat > 0
+                ? "text-amber-700 dark:text-amber-300"
+                : "text-foreground"
+            }`}
+          >
             {data.ringkasan.totalPelanggaranBerat}
           </p>
         </div>
       </div>
 
       {/* Filter Cepat */}
-      <div className="flex flex-wrap gap-2">
+      <div className="portal-tab-strip inline-flex max-w-full flex-wrap gap-1">
         {(
           [
             ["semua", "Semua"],
@@ -388,8 +412,8 @@ export function TabPengawasanUjian({
             onClick={() => setFilter(kode)}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               filter === kode
-                ? "bg-primary text-primary-foreground"
-                : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                ? "bg-[var(--portal-surface)] text-foreground shadow-xs ring-1 ring-[var(--portal-border)]"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             {label}
@@ -399,165 +423,199 @@ export function TabPengawasanUjian({
 
       {/* Daftar Peserta */}
       {pesertaTersaring.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">
+        <div className="portal-card border-dashed p-8 text-center text-sm text-muted-foreground">
           Tidak ada peserta yang cocok dengan filter ini.
         </div>
       ) : (
         <div className="space-y-3">
-          {pesertaTersaring.map((p) => (
-            <div
-              key={p.idSiswa}
-              className={`rounded-2xl border p-4 ${
-                p.isTerkunci
-                  ? "border-destructive/50 bg-destructive/5"
-                  : "border-border bg-card"
-              }`}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-foreground">
-                      {p.namaSiswa}
-                    </span>
-                    {p.nis ? (
-                      <span className="text-xs text-muted-foreground">
-                        NIPD {p.nis}
-                      </span>
-                    ) : null}
-                    {p.isTerkunci ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-2.5 py-0.5 text-[11px] font-semibold text-destructive">
-                        <Lock className="h-3 w-3" />
-                        <span>Terkunci</span>
-                      </span>
-                    ) : p.statusKoreksi === "Mengerjakan" ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                        <Clock className="h-3 w-3" />
-                        <span>Mengerjakan</span>
-                      </span>
-                    ) : p.statusKoreksi === "Belum_Mulai" ? (
-                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                        Belum Mulai
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent">
-                        <CheckCircle2 className="h-3 w-3" />
-                        <span>{p.statusKoreksi.replace("_", " ")}</span>
-                      </span>
-                    )}
-                  </div>
+          {pesertaTersaring.map((p) => {
+            const persenProgres =
+              data.totalButir > 0
+                ? Math.min(
+                    100,
+                    Math.round((p.jumlahTerjawab / data.totalButir) * 100),
+                  )
+                : 0;
+            const garisStatus = p.isTerkunci
+              ? "bg-rose-600 dark:bg-rose-400"
+              : p.pelanggaranEfektif > 0
+                ? "bg-amber-500 dark:bg-amber-400"
+                : p.statusKoreksi === "Mengerjakan"
+                  ? "bg-blue-600 dark:bg-blue-400"
+                  : p.statusKoreksi === "Belum_Mulai"
+                    ? "bg-slate-300 dark:bg-slate-600"
+                    : "bg-emerald-600 dark:bg-emerald-400";
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    <span>
-                      Progres: {p.jumlahTerjawab}/{data.totalButir} soal
-                    </span>
-                    {p.statusKoreksi === "Mengerjakan" ? (
-                      <span className="font-mono">
-                        Sisa: {formatSisaDetik(p.sisaDetik)}
+            return (
+              <div
+                key={p.idSiswa}
+                className={`portal-card relative overflow-hidden p-4 pl-5 transition ${
+                  p.isTerkunci
+                    ? "ring-1 ring-rose-500/25 dark:ring-rose-400/25"
+                    : ""
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-y-0 left-0 w-1 ${garisStatus}`}
+                />
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-foreground">
+                        {p.namaSiswa}
                       </span>
-                    ) : null}
-                    <span
-                      className={
-                        p.pelanggaranEfektif > 0
-                          ? "font-semibold text-amber-400"
-                          : ""
-                      }
-                    >
-                      Pelanggaran: {p.pelanggaranEfektif}/
-                      {data.jadwal.batasPelanggaran}
-                      {p.totalPelanggaranRingan > 0
-                        ? ` (+${p.totalPelanggaranRingan} ringan)`
-                        : ""}
-                    </span>
-                    {data.jadwal.kunciPerangkat && p.idPeserta ? (
-                      <span className="inline-flex items-center gap-1">
-                        <Smartphone className="h-3 w-3" />
-                        <span>
-                          {p.perangkatTerikat ? "Terikat" : "Menunggu ikatan"}
-                          {p.jumlahResetPerangkat > 0
-                            ? ` (Reset ${p.jumlahResetPerangkat}x)`
-                            : ""}
+                      {p.nis ? (
+                        <span className="font-mono text-xs text-muted-foreground">
+                          NIPD {p.nis}
                         </span>
+                      ) : null}
+                      {p.isTerkunci ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-600/20 dark:text-rose-300">
+                          <Lock className="h-3 w-3" />
+                          <span>Terkunci</span>
+                        </span>
+                      ) : p.statusKoreksi === "Mengerjakan" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-blue-800 ring-1 ring-inset ring-blue-600/20 dark:text-blue-300">
+                          <Clock className="h-3 w-3" />
+                          <span>Mengerjakan</span>
+                        </span>
+                      ) : p.statusKoreksi === "Belum_Mulai" ? (
+                        <span className="rounded-full bg-[var(--portal-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground ring-1 ring-inset ring-[var(--portal-border)]">
+                          Belum Mulai
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/20 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3 w-3" />
+                          <span>{p.statusKoreksi.replace("_", " ")}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Progres visual & metrik peserta */}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                      <div className="inline-flex items-center gap-2">
+                        <span className="font-medium text-foreground tabular-nums">
+                          {p.jumlahTerjawab}/{data.totalButir} soal
+                        </span>
+                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[var(--portal-subtle)] ring-1 ring-inset ring-[var(--portal-border)]">
+                          <div
+                            className={`h-full rounded-full transition-all ${garisStatus}`}
+                            style={{ width: `${persenProgres}%` }}
+                          />
+                        </div>
+                      </div>
+                      {p.statusKoreksi === "Mengerjakan" ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--portal-subtle)] px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground ring-1 ring-inset ring-[var(--portal-border)]">
+                          Sisa {formatSisaDetik(p.sisaDetik)}
+                        </span>
+                      ) : null}
+                      <span
+                        className={
+                          p.pelanggaranEfektif > 0
+                            ? "inline-flex items-center gap-1 rounded-md bg-amber-500/12 px-2 py-0.5 font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:text-amber-300"
+                            : ""
+                        }
+                      >
+                        Pelanggaran: {p.pelanggaranEfektif}/
+                        {data.jadwal.batasPelanggaran}
+                        {p.totalPelanggaranRingan > 0
+                          ? ` (+${p.totalPelanggaranRingan} ringan)`
+                          : ""}
                       </span>
+                      {data.jadwal.kunciPerangkat && p.idPeserta ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Smartphone className="h-3 w-3" />
+                          <span>
+                            {p.perangkatTerikat ? "Terikat" : "Menunggu ikatan"}
+                            {p.jumlahResetPerangkat > 0
+                              ? ` (Reset ${p.jumlahResetPerangkat}x)`
+                              : ""}
+                          </span>
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {p.pelanggaranTerakhir ? (
+                      <p className="rounded-lg bg-[var(--portal-subtle)] px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                        Insiden terakhir:{" "}
+                        <span className="font-semibold text-foreground">
+                          {LABEL_JENIS_PELANGGARAN[p.pelanggaranTerakhir.jenis]}
+                        </span>{" "}
+                        ({formatWaktuWib(p.pelanggaranTerakhir.createdAt)})
+                      </p>
                     ) : null}
                   </div>
 
-                  {p.pelanggaranTerakhir ? (
-                    <p className="text-[11px] text-muted-foreground">
-                      Terakhir:{" "}
-                      <span className="font-medium text-foreground">
-                        {LABEL_JENIS_PELANGGARAN[p.pelanggaranTerakhir.jenis]}
-                      </span>{" "}
-                      ({formatWaktuWib(p.pelanggaranTerakhir.createdAt)})
-                    </p>
+                  {p.idPeserta ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {p.isTerkunci ? (
+                        <button
+                          type="button"
+                          disabled={sibuk || modeBacaSaja}
+                          onClick={() => {
+                            setGalatModal(null);
+                            setModeBukaKunci("reset_nol");
+                            setModalBukaKunci(p);
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95 disabled:opacity-50"
+                        >
+                          <LockOpen className="h-3.5 w-3.5" />
+                          <span>Buka Kunci</span>
+                        </button>
+                      ) : null}
+
+                      {data.jadwal.kunciPerangkat &&
+                      p.statusKoreksi === "Mengerjakan" ? (
+                        <button
+                          type="button"
+                          disabled={
+                            sibuk || modeBacaSaja || !p.perangkatTerikat
+                          }
+                          onClick={() => {
+                            setGalatModal(null);
+                            setModalResetPerangkat(p);
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--portal-border)] bg-[var(--portal-subtle)] px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-50"
+                        >
+                          <Smartphone className="h-3.5 w-3.5" />
+                          <span>Reset Perangkat</span>
+                        </button>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        onClick={() => setModalLogIdSiswa(p.idSiswa)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--portal-border)] bg-[var(--portal-subtle)] px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-muted"
+                      >
+                        <History className="h-3.5 w-3.5" />
+                        <span>
+                          Log (
+                          {p.totalPelanggaranBerat + p.totalPelanggaranRingan})
+                        </span>
+                      </button>
+
+                      {p.statusKoreksi === "Mengerjakan" ? (
+                        <button
+                          type="button"
+                          disabled={sibuk || modeBacaSaja}
+                          onClick={() => {
+                            setGalatModal(null);
+                            setKonfirmasiPaksaKumpul(false);
+                            setModalPaksaKumpul(p);
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-600/20 transition hover:bg-rose-500/15 dark:text-rose-300 disabled:opacity-50"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          <span>Paksa Kumpulkan</span>
+                        </button>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
-
-                {p.idPeserta ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {p.isTerkunci ? (
-                      <button
-                        type="button"
-                        disabled={sibuk || modeBacaSaja}
-                        onClick={() => {
-                          setGalatModal(null);
-                          setModeBukaKunci("reset_nol");
-                          setModalBukaKunci(p);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
-                      >
-                        <LockOpen className="h-3.5 w-3.5" />
-                        <span>Buka Kunci</span>
-                      </button>
-                    ) : null}
-
-                    {data.jadwal.kunciPerangkat &&
-                    p.statusKoreksi === "Mengerjakan" ? (
-                      <button
-                        type="button"
-                        disabled={sibuk || modeBacaSaja || !p.perangkatTerikat}
-                        onClick={() => {
-                          setGalatModal(null);
-                          setModalResetPerangkat(p);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
-                      >
-                        <Smartphone className="h-3.5 w-3.5" />
-                        <span>Reset Perangkat</span>
-                      </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={() => setModalLogIdSiswa(p.idSiswa)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted"
-                    >
-                      <History className="h-3.5 w-3.5" />
-                      <span>
-                        Log (
-                        {p.totalPelanggaranBerat + p.totalPelanggaranRingan})
-                      </span>
-                    </button>
-
-                    {p.statusKoreksi === "Mengerjakan" ? (
-                      <button
-                        type="button"
-                        disabled={sibuk || modeBacaSaja}
-                        onClick={() => {
-                          setGalatModal(null);
-                          setKonfirmasiPaksaKumpul(false);
-                          setModalPaksaKumpul(p);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/15 disabled:opacity-50"
-                      >
-                        <Send className="h-3.5 w-3.5" />
-                        <span>Paksa Kumpulkan</span>
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -715,8 +773,8 @@ export function TabPengawasanUjian({
                     <span
                       className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                         log.tingkat === "berat"
-                          ? "bg-destructive/15 text-destructive"
-                          : "bg-amber-500/15 text-amber-400"
+                          ? "bg-rose-500/12 text-rose-700 dark:text-rose-300"
+                          : "bg-amber-500/12 text-amber-800 dark:text-amber-300"
                       }`}
                     >
                       <ShieldAlert className="h-3 w-3" />

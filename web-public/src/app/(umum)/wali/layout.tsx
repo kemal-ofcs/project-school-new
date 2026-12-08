@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import {
+  type ItemMenuPortal,
+  PortalShell,
+} from "@/components/portal/PortalShell";
 import { getReadyPublicDatabase } from "@/lib/server/db";
+import { muatProfilSekolah } from "@/lib/server/school-data";
 import { ambilSesiWali } from "@/lib/server/wali-session";
+import { namaTampil, profilKosong } from "@/lib/services/school-profile";
 import { portalBkAktif } from "@/lib/services/wali-bk";
 import { portalTagihanAktif } from "@/lib/services/wali-tagihan";
 import { TombolKeluar } from "./TombolKeluar";
 
 export const metadata: Metadata = {
   title: "Portal Wali Murid",
-  // Halaman ini menampilkan data seorang anak setelah pemeriksaan identitas.
-  // `robots.ts` sudah melarang crawl-nya sejak Fase 5.1; ini penegasan kedua
-  // pada level halaman, karena tautan yang dibagikan lewat pesan bisa sampai ke
-  // perayap yang tidak membaca robots.txt.
   robots: { index: false, follow: false },
 };
 
@@ -25,77 +26,96 @@ export const metadata: Metadata = {
  */
 export const revalidate = 0;
 
-const MENU = [
-  { href: "/wali/kehadiran", label: "Kehadiran" },
-  { href: "/wali/presensi", label: "Presensi Mapel" },
-  { href: "/wali/rapor", label: "Rekap Rapor" },
-  { href: "/wali/nilai", label: "Nilai" },
-  { href: "/wali/profil", label: "Profil" },
-] as const;
+const MENU_AWAL: ItemMenuPortal[] = [
+  { href: "/wali/kehadiran", label: "Kehadiran", ikon: "kehadiran" },
+  {
+    href: "/wali/presensi",
+    label: "Presensi Mapel",
+    labelSingkat: "Presensi",
+    ikon: "presensi",
+  },
+  {
+    href: "/wali/rapor",
+    label: "Rekap Rapor",
+    labelSingkat: "Rapor",
+    ikon: "rapor",
+  },
+  { href: "/wali/nilai", label: "Nilai", ikon: "nilai" },
+];
+
+const MENU_PROFIL: ItemMenuPortal = {
+  href: "/wali/profil",
+  label: "Profil Anak",
+  labelSingkat: "Profil",
+  ikon: "profil",
+};
 
 export default async function WaliLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const sesi = await ambilSesiWali();
-  // Menu Tagihan hanya muncul bila sekolah membukanya (Fase K4c). Database
-  // yang gagal dibaca cukup menyembunyikan menunya; halamannya sendiri yang
-  // mengatakan kegagalan itu.
+  const [sesi, hasilProfil] = await Promise.all([
+    ambilSesiWali(),
+    muatProfilSekolah(),
+  ]);
+
+  if (!sesi) {
+    return <>{children}</>;
+  }
+
+  // Menu Tagihan & BK hanya muncul bila sekolah membukanya.
   let tagihanAktif = false;
   let bkAktif = false;
-  if (sesi) {
-    try {
-      const client = await getReadyPublicDatabase();
-      const [tagihan, bk] = await Promise.all([
-        portalTagihanAktif(client).catch((error) => {
-          console.error("[web-public] gagal memeriksa menu tagihan:", error);
-          return false;
-        }),
-        portalBkAktif(client).catch((error) => {
-          console.error("[web-public] gagal memeriksa menu BK:", error);
-          return false;
-        }),
-      ]);
-      tagihanAktif = tagihan;
-      bkAktif = bk;
-    } catch (error) {
-      console.error("[web-public] gagal memuat koneksi menu wali:", error);
-    }
+  try {
+    const client = await getReadyPublicDatabase();
+    const [tagihan, bk] = await Promise.all([
+      portalTagihanAktif(client).catch((error) => {
+        console.error("[web-public] gagal memeriksa menu tagihan:", error);
+        return false;
+      }),
+      portalBkAktif(client).catch((error) => {
+        console.error("[web-public] gagal memeriksa menu BK:", error);
+        return false;
+      }),
+    ]);
+    tagihanAktif = tagihan;
+    bkAktif = bk;
+  } catch (error) {
+    console.error("[web-public] gagal memuat koneksi menu wali:", error);
   }
-  const menu = [
-    ...MENU.slice(0, 4),
-    ...(bkAktif ? [{ href: "/wali/bk", label: "Bimbingan Konseling" }] : []),
-    ...(tagihanAktif ? [{ href: "/wali/tagihan", label: "Tagihan" }] : []),
-    ...MENU.slice(4),
+
+  const menu: ItemMenuPortal[] = [
+    ...MENU_AWAL,
+    ...(bkAktif
+      ? [
+          {
+            href: "/wali/bk",
+            label: "Bimbingan Konseling",
+            labelSingkat: "BK",
+            ikon: "bk" as const,
+          },
+        ]
+      : []),
+    ...(tagihanAktif
+      ? [{ href: "/wali/tagihan", label: "Tagihan", ikon: "tagihan" as const }]
+      : []),
+    MENU_PROFIL,
   ];
 
+  const profil =
+    hasilProfil.status === "ok" ? hasilProfil.data : profilKosong();
+
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 xl:px-10">
-      {sesi ? (
-        <div className="mb-8 border-garis border-b pb-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <div>
-              <p className="text-sm text-teks-lembut">Portal Wali Murid</p>
-              <p className="font-semibold text-xl">{sesi.namaSiswa}</p>
-            </div>
-            <TombolKeluar />
-          </div>
-          <nav aria-label="Navigasi portal wali" className="mt-4">
-            <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-              {menu.map((item) => (
-                <li key={item.href}>
-                  <Link
-                    className="text-teks-lembut transition-colors hover:text-aksen"
-                    href={item.href}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </div>
-      ) : null}
+    <PortalShell
+      peran="wali"
+      judulPortal="Portal Wali Murid"
+      namaSekolah={namaTampil(profil)}
+      logoUrl={profil.logoUrl}
+      namaPengguna={sesi.namaSiswa}
+      subjudulPengguna="Akun Orang Tua / Wali"
+      menu={menu}
+      tombolKeluar={<TombolKeluar />}
+    >
       {children}
-    </div>
+    </PortalShell>
   );
 }

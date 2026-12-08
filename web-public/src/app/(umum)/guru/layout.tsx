@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
+import {
+  type ItemMenuPortal,
+  PortalShell,
+} from "@/components/portal/PortalShell";
 import { ambilSesiGuru } from "@/lib/server/guru-session";
-import { NavigasiGuru } from "./NavigasiGuru";
+import { muatProfilSekolah } from "@/lib/server/school-data";
+import { namaTampil, profilKosong } from "@/lib/services/school-profile";
 import { TombolKeluarGuru } from "./TombolKeluarGuru";
 
 export const metadata: Metadata = {
@@ -10,34 +15,56 @@ export const metadata: Metadata = {
 
 export const revalidate = 0;
 
+const MENU_GURU: ItemMenuPortal[] = [
+  { href: "/guru", label: "Beranda", ikon: "beranda", cocokPersis: true },
+  {
+    href: "/guru/bank-soal",
+    label: "Bank Soal",
+    ikon: "bank-soal",
+    cocokPersis: false,
+  },
+  {
+    href: "/guru/ujian",
+    label: "Jadwal Ujian",
+    labelSingkat: "Ujian",
+    ikon: "ujian",
+    cocokPersis: false,
+  },
+];
+
 export default async function GuruLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const sesi = await ambilSesiGuru();
+  const [sesi, hasilProfil] = await Promise.all([
+    ambilSesiGuru(),
+    muatProfilSekolah(),
+  ]);
+
+  if (!sesi) {
+    return <>{children}</>;
+  }
+
+  const profil =
+    hasilProfil.status === "ok" ? hasilProfil.data : profilKosong();
+  const subjudul = [
+    sesi.nip ? `NIP ${sesi.nip}` : `@${sesi.username}`,
+    sesi.unit,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 xl:px-10">
-      {sesi ? (
-        <div className="mb-8 border-b border-border pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Portal Guru
-              </p>
-              <p className="text-xl font-semibold text-foreground">
-                {sesi.namaGuru}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {sesi.nip ? `NIP ${sesi.nip}` : `@${sesi.username}`}
-                {sesi.unit ? ` · ${sesi.unit}` : ""}
-              </p>
-            </div>
-            <TombolKeluarGuru />
-          </div>
-          <NavigasiGuru />
-        </div>
-      ) : null}
+    <PortalShell
+      peran="guru"
+      judulPortal="Portal Guru"
+      namaSekolah={namaTampil(profil)}
+      logoUrl={profil.logoUrl}
+      namaPengguna={sesi.namaGuru}
+      subjudulPengguna={subjudul}
+      menu={MENU_GURU}
+      tombolKeluar={<TombolKeluarGuru />}
+    >
       {children}
-    </div>
+    </PortalShell>
   );
 }

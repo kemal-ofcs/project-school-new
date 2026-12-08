@@ -40,10 +40,10 @@ export function TombolKeluarSiswa() {
       type="button"
       onClick={() => void handleKeluar()}
       disabled={keluar}
-      className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted disabled:opacity-50"
+      className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--portal-border)] bg-[var(--portal-surface)] px-3.5 py-2 text-xs font-semibold text-muted-foreground transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 disabled:opacity-50"
     >
-      <LogOut className="h-4 w-4" />
-      <span>{keluar ? "Keluar..." : "Keluar"}</span>
+      <LogOut className="h-3.5 w-3.5" />
+      <span>{keluar ? "Keluar..." : "Keluar Akun"}</span>
     </button>
   );
 }

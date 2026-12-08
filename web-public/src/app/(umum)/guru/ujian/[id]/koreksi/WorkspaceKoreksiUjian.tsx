@@ -250,10 +250,7 @@ export function WorkspaceKoreksiUjian({
     const presetFraksi = [0, 0.25, 0.5, 0.75, 1];
 
     return (
-      <div
-        key={key}
-        className="rounded-2xl border border-border bg-card p-4 space-y-3"
-      >
+      <div key={key} className="portal-card p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             {modeTampil === "per_siswa" ? (
@@ -261,11 +258,11 @@ export function WorkspaceKoreksiUjian({
                 <p className="text-sm font-semibold text-foreground">
                   Soal No. {butir.urutan}
                 </p>
-                <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                <span className="rounded-md bg-[var(--portal-subtle)] px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                   {LABEL_TIPE_BUTIR[butir.tipe]}
                 </span>
                 {butir.isAnulir ? (
-                  <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-400">
+                  <span className="rounded-md bg-amber-500/12 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:text-amber-300">
                     Dianulir / Bonus
                   </span>
                 ) : null}
@@ -443,16 +440,16 @@ export function WorkspaceKoreksiUjian({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={`/guru/ujian/${data.jadwal.idJadwal}/statistik`}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--portal-border)] bg-[var(--portal-surface)] px-3.5 py-2 text-xs font-semibold text-foreground shadow-xs transition hover:bg-[var(--portal-subtle)]"
           >
-            <BarChart3 className="h-3.5 w-3.5 text-primary" />
+            <BarChart3 className="h-3.5 w-3.5 text-blue-700 dark:text-blue-300" />
             <span>Statistik &amp; Analisis</span>
           </Link>
           <button
             type="button"
             disabled={sibuk || data.semesterTerkunci || modeBacaSaja}
             onClick={() => void sinkronSemua()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-95 disabled:opacity-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Sinkronkan ke Buku Nilai</span>
@@ -461,7 +458,7 @@ export function WorkspaceKoreksiUjian({
       </div>
 
       {modeBacaSaja ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-foreground">
+        <div className="rounded-xl bg-amber-500/10 px-4 py-3 text-xs text-amber-900 ring-1 ring-inset ring-amber-600/20 dark:text-amber-200">
           Portal sedang dalam mode lihat saja. Anda tetap dapat meninjau jawaban
           dan statistik, namun penyimpanan skor, ralat kunci, dan sinkronisasi
           nilai dinonaktifkan.
@@ -469,8 +466,8 @@ export function WorkspaceKoreksiUjian({
       ) : null}
 
       {data.semesterTerkunci ? (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground">
-          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+        <div className="flex items-start gap-2.5 rounded-xl bg-amber-500/10 p-3.5 text-xs text-amber-900 ring-1 ring-inset ring-amber-600/20 dark:text-amber-200">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
           <span>
             Semester ini sudah dikunci oleh admin sekolah. Anda tetap dapat
             memeriksa jawaban, namun pembaruan ke halaman Penilaian ditahan
@@ -480,17 +477,17 @@ export function WorkspaceKoreksiUjian({
       ) : null}
 
       {pesan ? (
-        <div className="rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs font-medium text-foreground">
+        <div className="rounded-xl bg-blue-500/10 px-4 py-2.5 text-xs font-medium text-blue-900 ring-1 ring-inset ring-blue-600/20 dark:text-blue-200">
           {pesan}
         </div>
       ) : null}
       {galat ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs font-medium text-destructive">
+        <div className="rounded-xl bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-700 ring-1 ring-inset ring-rose-600/20 dark:text-rose-300">
           {galat}
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-2 border-b border-border pb-3">
+      <div className="portal-tab-strip inline-flex max-w-full flex-wrap gap-1">
         {(
           [
             [
@@ -508,10 +505,10 @@ export function WorkspaceKoreksiUjian({
             key={kunciTab}
             type="button"
             onClick={() => setTab(kunciTab)}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               tab === kunciTab
-                ? "bg-primary text-primary-foreground"
-                : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                ? "bg-[var(--portal-surface)] text-foreground shadow-xs ring-1 ring-[var(--portal-border)]"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             {label}
@@ -677,8 +674,8 @@ export function WorkspaceKoreksiUjian({
 
       {tab === "ralat_kunci" ? (
         <div className="space-y-3">
-          <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <div className="flex items-start gap-2.5 rounded-xl bg-amber-500/10 p-3.5 text-xs text-amber-900 ring-1 ring-inset ring-amber-600/20 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
             <span>
               Mengubah kunci PG atau menandai soal sebagai Bonus/Anulir akan
               menghitung ulang skor seluruh peserta secara otomatis dan
@@ -689,18 +686,18 @@ export function WorkspaceKoreksiUjian({
           {data.butir.map((b) => (
             <div
               key={b.idButir}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4"
+              className="portal-card flex flex-wrap items-center justify-between gap-3 p-4"
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-2 text-xs">
                   <span className="font-bold text-foreground">
                     No. {b.urutan}
                   </span>
-                  <span className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
+                  <span className="rounded-md bg-[var(--portal-subtle)] px-2 py-0.5 text-muted-foreground">
                     {LABEL_TIPE_BUTIR[b.tipe]}
                   </span>
                   {b.isAnulir ? (
-                    <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-400">
+                    <span className="rounded-md bg-amber-500/12 px-2 py-0.5 font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:text-amber-300">
                       Dianulir / Bonus
                     </span>
                   ) : null}
@@ -727,10 +724,10 @@ export function WorkspaceKoreksiUjian({
                               kunciPg: { jawaban: o.kunci },
                             })
                           }
-                          className={`h-8 w-8 rounded-lg text-xs font-bold ${
+                          className={`h-8 w-8 rounded-lg text-xs font-bold transition ${
                             sedangKunci
-                              ? "bg-primary text-primary-foreground"
-                              : "border border-border bg-background text-foreground hover:bg-muted"
+                              ? "bg-primary text-primary-foreground shadow-xs"
+                              : "border border-[var(--portal-border)] bg-[var(--portal-subtle)] text-foreground hover:bg-muted"
                           }`}
                         >
                           {o.kunci}
@@ -749,9 +746,9 @@ export function WorkspaceKoreksiUjian({
                       isAnulir: !b.isAnulir,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--portal-border)] bg-[var(--portal-subtle)] px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-muted"
                 >
-                  <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                  <ShieldAlert className="h-3.5 w-3.5 text-amber-700 dark:text-amber-300" />
                   <span>{b.isAnulir ? "Aktifkan Kembali" : "Anulir Soal"}</span>
                 </button>
               </div>

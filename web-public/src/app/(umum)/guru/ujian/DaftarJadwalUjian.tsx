@@ -570,7 +570,7 @@ export function DaftarJadwalUjian({
               return (
                 <article
                   key={item.idJadwal}
-                  className="rounded-2xl border border-border bg-card p-5 transition hover:border-primary/40"
+                  className="portal-card-interactive p-5"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
@@ -578,16 +578,16 @@ export function DaftarJadwalUjian({
                         <span
                           className={`rounded-full px-2.5 py-0.5 font-semibold ${
                             item.status === "Terbit"
-                              ? "bg-primary/15 text-primary"
+                              ? "bg-blue-500/12 text-blue-800 ring-1 ring-inset ring-blue-600/20 dark:text-blue-300"
                               : item.status === "Ditutup"
-                                ? "bg-muted text-muted-foreground"
-                                : "bg-amber-500/15 text-amber-400"
+                                ? "bg-[var(--portal-subtle)] text-muted-foreground ring-1 ring-inset ring-[var(--portal-border)]"
+                                : "bg-amber-500/12 text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:text-amber-300"
                           }`}
                         >
                           {item.status}
                         </span>
                         {item.adalahRemedial ? (
-                          <span className="rounded-full bg-purple-500/15 px-2.5 py-0.5 font-semibold text-purple-300">
+                          <span className="rounded-full bg-purple-500/12 px-2.5 py-0.5 font-semibold text-purple-800 ring-1 ring-inset ring-purple-600/20 dark:text-purple-300">
                             Remedial
                           </span>
                         ) : null}
@@ -691,7 +691,7 @@ export function DaftarJadwalUjian({
                       <p
                         className={`mt-0.5 font-semibold ${
                           item.jumlahMenungguUraian > 0
-                            ? "text-amber-400"
+                            ? "text-amber-700 dark:text-amber-300"
                             : "text-foreground"
                         }`}
                       >
@@ -816,22 +816,19 @@ export function DaftarJadwalUjian({
               .join(" · ");
 
             return (
-              <article
-                key={grup.kunci}
-                className="rounded-2xl border border-border bg-card p-5 transition hover:border-primary/40"
-              >
+              <article key={grup.kunci} className="portal-card-interactive p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span
                         className={`rounded-full px-2.5 py-0.5 font-semibold ${
                           grup.semuaSamaStatus === "Terbit"
-                            ? "bg-primary/15 text-primary"
+                            ? "bg-blue-500/12 text-blue-800 ring-1 ring-inset ring-blue-600/20 dark:text-blue-300"
                             : grup.semuaSamaStatus === "Ditutup"
-                              ? "bg-muted text-muted-foreground"
+                              ? "bg-[var(--portal-subtle)] text-muted-foreground ring-1 ring-inset ring-[var(--portal-border)]"
                               : grup.semuaSamaStatus === "Draf"
-                                ? "bg-amber-500/15 text-amber-400"
-                                : "bg-primary/10 text-foreground"
+                                ? "bg-amber-500/12 text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:text-amber-300"
+                                : "bg-blue-500/10 text-foreground"
                         }`}
                       >
                         {grup.semuaSamaStatus ?? ringkasStatus}
@@ -921,7 +918,7 @@ export function DaftarJadwalUjian({
                     <p
                       className={`mt-0.5 font-semibold ${
                         grup.totalMenungguUraian > 0
-                          ? "text-amber-400"
+                          ? "text-amber-700 dark:text-amber-300"
                           : "text-foreground"
                       }`}
                     >
@@ -1020,10 +1017,10 @@ export function DaftarJadwalUjian({
                             <span
                               className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                                 item.status === "Terbit"
-                                  ? "bg-primary/15 text-primary"
+                                  ? "bg-blue-500/12 text-blue-800 dark:text-blue-300"
                                   : item.status === "Ditutup"
                                     ? "bg-muted text-muted-foreground"
-                                    : "bg-amber-500/15 text-amber-400"
+                                    : "bg-amber-500/12 text-amber-800 dark:text-amber-300"
                               }`}
                             >
                               {item.status}
@@ -1033,7 +1030,7 @@ export function DaftarJadwalUjian({
                               mulai
                             </span>
                             {item.jumlahMenungguUraian > 0 ? (
-                              <span className="font-medium text-amber-400">
+                              <span className="font-medium text-amber-700 dark:text-amber-300">
                                 · {item.jumlahMenungguUraian} uraian
                               </span>
                             ) : null}

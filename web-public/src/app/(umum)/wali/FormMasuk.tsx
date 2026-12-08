@@ -330,14 +330,14 @@ export function FormMasuk() {
   const memproses = langkah.tahap === "memproses";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Tab Switcher */}
-      <div className="grid grid-cols-2 gap-2 rounded-lg border border-garis bg-latar-lembut p-1">
+      <div className="portal-tab-strip grid grid-cols-2 gap-1">
         <button
-          className={`rounded-md py-2 text-sm font-medium transition-all ${
+          className={`rounded-lg py-2 text-xs font-semibold transition-all ${
             mode === "password"
-              ? "bg-latar text-teks shadow-sm"
-              : "text-teks-lembut hover:text-teks"
+              ? "bg-[var(--portal-surface)] text-foreground shadow-xs ring-1 ring-[var(--portal-border)]"
+              : "text-muted-foreground hover:text-foreground"
           }`}
           onClick={() => {
             setMode("password");
@@ -348,10 +348,10 @@ export function FormMasuk() {
           Kata Sandi
         </button>
         <button
-          className={`rounded-md py-2 text-sm font-medium transition-all ${
+          className={`rounded-lg py-2 text-xs font-semibold transition-all ${
             mode === "otp"
-              ? "bg-latar text-teks shadow-sm"
-              : "text-teks-lembut hover:text-teks"
+              ? "bg-[var(--portal-surface)] text-foreground shadow-xs ring-1 ring-[var(--portal-border)]"
+              : "text-muted-foreground hover:text-foreground"
           }`}
           onClick={() => {
             setMode("otp");
@@ -365,15 +365,15 @@ export function FormMasuk() {
 
       {mode === "password" ? (
         <form className="space-y-4" onSubmit={masukPassword}>
-          <div>
+          <div className="space-y-1.5">
             <label
-              className="block text-sm text-teks-lembut"
+              className="block text-sm font-medium text-foreground"
               htmlFor={`${id}-induk-password`}
             >
               NIS atau NISN anak
             </label>
             <input
-              className="mt-1 w-full rounded-md border border-garis bg-latar px-3 py-2 text-teks"
+              className="h-12 w-full rounded-xl border border-border bg-background px-4 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               id={`${id}-induk-password`}
               inputMode="numeric"
               maxLength={40}
@@ -384,16 +384,16 @@ export function FormMasuk() {
             />
           </div>
 
-          <div>
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label
-                className="block text-sm text-teks-lembut"
+                className="block text-sm font-medium text-foreground"
                 htmlFor={`${id}-password`}
               >
                 Kata Sandi
               </label>
               <button
-                className="text-xs text-teks-lembut hover:text-teks"
+                className="text-xs font-medium text-muted-foreground transition hover:text-foreground"
                 onClick={() => setLihatPassword(!lihatPassword)}
                 type="button"
               >
@@ -402,14 +402,14 @@ export function FormMasuk() {
             </div>
             <input
               autoComplete="current-password"
-              className="mt-1 w-full rounded-md border border-garis bg-latar px-3 py-2 text-teks"
+              className="h-12 w-full rounded-xl border border-border bg-background px-4 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               id={`${id}-password`}
               name="password"
               placeholder="Kata sandi akun wali"
               required
               type={lihatPassword ? "text" : "password"}
             />
-            <p className="mt-1.5 text-teks-lembut text-xs leading-relaxed">
+            <p className="pt-0.5 text-xs leading-relaxed text-muted-foreground">
               Kata sandi awal tercetak di slip akun wali dari sekolah. Lupa kata
               sandi? Masuk dengan kode WhatsApp, lalu buat kata sandi baru di
               halaman Profil. Tanpa WhatsApp, hubungi tata usaha sekolah.
@@ -417,13 +417,16 @@ export function FormMasuk() {
           </div>
 
           {galat ? (
-            <p className="rounded-md border border-garis bg-latar-lembut p-3 text-sm text-red-600 dark:text-red-400">
+            <p
+              role="alert"
+              className="rounded-xl bg-rose-500/10 px-4 py-3 text-sm text-rose-700 ring-1 ring-inset ring-rose-600/20 dark:text-rose-300"
+            >
               {galat}
             </p>
           ) : null}
 
           <button
-            className="w-full rounded-md bg-aksen px-5 py-3 font-medium text-aksen-teks disabled:opacity-60"
+            className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-5 py-3 text-base font-semibold text-primary-foreground shadow-sm transition active:scale-[0.98] hover:opacity-95 disabled:opacity-50"
             type="submit"
           >
             Masuk dengan Kata Sandi
@@ -431,15 +434,15 @@ export function FormMasuk() {
         </form>
       ) : (
         <form className="space-y-4" onSubmit={mintaKodeOtp}>
-          <div>
+          <div className="space-y-1.5">
             <label
-              className="block text-sm text-teks-lembut"
+              className="block text-sm font-medium text-foreground"
               htmlFor={`${id}-induk-otp`}
             >
               NIS atau NISN anak
             </label>
             <input
-              className="mt-1 w-full rounded-md border border-garis bg-latar px-3 py-2 text-teks"
+              className="h-12 w-full rounded-xl border border-border bg-background px-4 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               disabled={memproses}
               id={`${id}-induk-otp`}
               inputMode="numeric"
@@ -449,20 +452,23 @@ export function FormMasuk() {
               required
               type="text"
             />
-            <p className="mt-1.5 text-teks-lembut text-xs leading-relaxed">
+            <p className="pt-0.5 text-xs leading-relaxed text-muted-foreground">
               Kode sekali pakai (OTP) akan dikirim ke nomor WhatsApp wali murid
               yang terdaftar di sekolah.
             </p>
           </div>
 
           {galat ? (
-            <p className="rounded-md border border-garis bg-latar-lembut p-3 text-sm text-red-600 dark:text-red-400">
+            <p
+              role="alert"
+              className="rounded-xl bg-rose-500/10 px-4 py-3 text-sm text-rose-700 ring-1 ring-inset ring-rose-600/20 dark:text-rose-300"
+            >
               {galat}
             </p>
           ) : null}
 
           <button
-            className="w-full rounded-md bg-aksen px-5 py-3 font-medium text-aksen-teks disabled:opacity-60"
+            className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-5 py-3 text-base font-semibold text-primary-foreground shadow-sm transition active:scale-[0.98] hover:opacity-95 disabled:opacity-50"
             disabled={memproses}
             type="submit"
           >

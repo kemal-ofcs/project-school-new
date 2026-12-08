@@ -10,6 +10,17 @@ import {
 import { tanggalTampil } from "@/lib/services/wali-tagihan";
 import { PesanGagal } from "../PesanGagal";
 
+function warnaStatusBk(status: string): string {
+  const s = status.trim().toLowerCase();
+  if (s === "selesai") {
+    return "bg-emerald-500/12 text-emerald-800 ring-1 ring-inset ring-emerald-600/20 dark:text-emerald-300";
+  }
+  if (s.includes("bimbingan")) {
+    return "bg-amber-500/12 text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:text-amber-300";
+  }
+  return "bg-indigo-500/12 text-indigo-800 ring-1 ring-inset ring-indigo-600/20 dark:text-indigo-300";
+}
+
 function KartuKasusBk({
   kasus,
   tampilkanTahun = false,
@@ -18,62 +29,65 @@ function KartuKasusBk({
   tampilkanTahun?: boolean;
 }) {
   return (
-    <li className="rounded-lg border border-garis p-5">
+    <li className="portal-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded border border-garis px-2 py-0.5 font-medium">
+          <span className="rounded-full bg-[var(--portal-subtle)] px-2.5 py-0.5 font-semibold text-foreground ring-1 ring-inset ring-[var(--portal-border)]">
             {labelKategoriBk(kasus.kategori)}
           </span>
-          <span className="rounded border border-garis px-2 py-0.5 text-teks-lembut">
+          <span
+            className={`rounded-full px-2.5 py-0.5 font-semibold ${warnaStatusBk(kasus.status)}`}
+          >
             {kasus.status}
           </span>
           {kasus.semester ? (
-            <span className="text-teks-lembut">Semester {kasus.semester}</span>
+            <span className="text-muted-foreground">
+              Semester {kasus.semester}
+            </span>
           ) : null}
           {tampilkanTahun ? (
-            <span className="text-teks-lembut">TA {kasus.namaTahun}</span>
+            <span className="text-muted-foreground">TA {kasus.namaTahun}</span>
           ) : null}
         </div>
-        <span className="text-teks-lembut text-xs tabular-nums">
+        <span className="text-xs text-muted-foreground tabular-nums">
           {kasus.tanggal ? tanggalTampil(kasus.tanggal) : "—"}
         </span>
       </div>
 
-      <p className="mt-3 font-medium text-sm leading-relaxed">
+      <p className="mt-3 text-sm font-semibold leading-relaxed text-foreground">
         {kasus.ringkasan}
       </p>
 
       {kasus.konselor.length > 0 ? (
-        <p className="mt-1.5 text-teks-lembut text-xs">
+        <p className="mt-1.5 text-xs text-muted-foreground">
           Konselor: {kasus.konselor.join(", ")}
         </p>
       ) : null}
 
       {kasus.sesi.length > 0 ? (
-        <div className="mt-4 border-garis border-t pt-3">
-          <p className="font-medium text-teks-lembut text-xs uppercase tracking-wide">
+        <div className="mt-4 border-t border-[var(--portal-border)] pt-3.5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Sesi Pertemuan ({kasus.sesi.length})
           </p>
-          <ul className="mt-2 space-y-2.5 text-sm">
+          <ul className="mt-2.5 space-y-2.5 text-sm">
             {kasus.sesi.map((sesi) => (
-              <li
-                className="rounded border border-garis px-3 py-2"
-                key={sesi.idSesi}
-              >
-                <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-teks-lembut">
-                  <span className="tabular-nums">
+              <li className="portal-panel px-3.5 py-2.5" key={sesi.idSesi}>
+                <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="font-medium tabular-nums">
                     {sesi.tanggal ? tanggalTampil(sesi.tanggal) : "—"}
                   </span>
                   {sesi.konselor ? <span>Oleh {sesi.konselor}</span> : null}
                 </div>
-                <p className="mt-1 text-sm">
+                <p className="mt-1 text-sm text-foreground">
                   {sesi.tindakLanjut ? (
                     <>
-                      <span className="text-teks-lembut">Tindak lanjut: </span>
+                      <span className="font-medium text-muted-foreground">
+                        Tindak lanjut:{" "}
+                      </span>
                       {sesi.tindakLanjut}
                     </>
                   ) : (
-                    <span className="text-teks-lembut">
+                    <span className="text-muted-foreground">
                       Belum ada catatan tindak lanjut untuk orang tua.
                     </span>
                   )}
@@ -83,7 +97,7 @@ function KartuKasusBk({
           </ul>
         </div>
       ) : (
-        <p className="mt-3 text-teks-lembut text-xs">
+        <p className="mt-3 text-xs text-muted-foreground">
           Belum ada jadwal sesi pertemuan tercatat.
         </p>
       )}
@@ -114,9 +128,16 @@ export default async function HalamanBkWali() {
 
   if (!aktif || !data) {
     return (
-      <main>
-        <h1 className="font-semibold text-xl">Bimbingan Konseling</h1>
-        <div className="mt-6 rounded-lg border border-garis border-dashed p-5 text-sm text-teks-lembut leading-relaxed">
+      <main className="space-y-6">
+        <header>
+          <p className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+            Pendampingan Siswa
+          </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
+            Bimbingan Konseling
+          </h1>
+        </header>
+        <div className="portal-card border-dashed p-8 text-center text-sm leading-relaxed text-muted-foreground">
           Informasi Bimbingan Konseling belum dibuka sekolah di portal ini.
           Untuk keterangan pembinaan anak, silakan hubungi wali kelas atau guru
           BK sekolah.
@@ -128,17 +149,22 @@ export default async function HalamanBkWali() {
   const { ringkasan, kasusAktif, kasusRiwayat } = data;
 
   return (
-    <main className="space-y-8">
+    <main className="space-y-7">
       <header>
-        <h1 className="font-semibold text-xl">Bimbingan Konseling</h1>
-        <p className="mt-1 text-sm text-teks-lembut leading-relaxed">
+        <p className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+          Pendampingan Siswa
+        </p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
+          Bimbingan Konseling
+        </h1>
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
           Ringkasan pembinaan dan tindak lanjut untuk kerja sama sekolah dengan
           orang tua. Catatan konseling internal tetap dijaga kerahasiaannya.
         </p>
       </header>
 
-      <section className="rounded-lg border border-garis p-5">
-        <p className="font-medium text-sm">
+      <section className="portal-card p-5 sm:p-6">
+        <p className="text-sm font-semibold text-foreground">
           {ringkasan.totalKasus === 0
             ? "Tidak ada catatan pembinaan khusus pada tahun ajaran ini."
             : `Tercatat ${ringkasan.totalKasus} kasus dengan ${ringkasan.totalSesi} sesi pembinaan${
@@ -149,58 +175,58 @@ export default async function HalamanBkWali() {
         </p>
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <div>
-            <p className="text-teks-lembut text-xs uppercase tracking-wide">
+          <div className="portal-panel p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Per Kategori
             </p>
-            <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+            <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
               <div>
-                <dt className="text-teks-lembut text-xs">Kedisiplinan</dt>
-                <dd className="font-medium tabular-nums">
+                <dt className="text-xs text-muted-foreground">Kedisiplinan</dt>
+                <dd className="mt-0.5 text-lg font-bold text-foreground tabular-nums">
                   {ringkasan.perKategori.kedisiplinan}
                 </dd>
               </div>
               <div>
-                <dt className="text-teks-lembut text-xs">Akademik</dt>
-                <dd className="font-medium tabular-nums">
+                <dt className="text-xs text-muted-foreground">Akademik</dt>
+                <dd className="mt-0.5 text-lg font-bold text-foreground tabular-nums">
                   {ringkasan.perKategori.akademik}
                 </dd>
               </div>
               <div>
-                <dt className="text-teks-lembut text-xs">Kehadiran</dt>
-                <dd className="font-medium tabular-nums">
+                <dt className="text-xs text-muted-foreground">Kehadiran</dt>
+                <dd className="mt-0.5 text-lg font-bold text-foreground tabular-nums">
                   {ringkasan.perKategori.kehadiran}
                 </dd>
               </div>
               <div>
-                <dt className="text-teks-lembut text-xs">Sosial</dt>
-                <dd className="font-medium tabular-nums">
+                <dt className="text-xs text-muted-foreground">Sosial</dt>
+                <dd className="mt-0.5 text-lg font-bold text-foreground tabular-nums">
                   {ringkasan.perKategori.sosial}
                 </dd>
               </div>
             </dl>
           </div>
 
-          <div>
-            <p className="text-teks-lembut text-xs uppercase tracking-wide">
+          <div className="portal-panel p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Per Status
             </p>
-            <dl className="mt-2 grid grid-cols-3 gap-x-4 gap-y-1.5 text-sm">
+            <dl className="mt-3 grid grid-cols-3 gap-3 text-sm">
               <div>
-                <dt className="text-teks-lembut text-xs">Terbuka</dt>
-                <dd className="font-medium tabular-nums">
+                <dt className="text-xs text-muted-foreground">Terbuka</dt>
+                <dd className="mt-0.5 text-lg font-bold text-indigo-700 tabular-nums dark:text-indigo-300">
                   {ringkasan.perStatus.terbuka}
                 </dd>
               </div>
               <div>
-                <dt className="text-teks-lembut text-xs">Bimbingan</dt>
-                <dd className="font-medium tabular-nums">
+                <dt className="text-xs text-muted-foreground">Bimbingan</dt>
+                <dd className="mt-0.5 text-lg font-bold text-amber-700 tabular-nums dark:text-amber-300">
                   {ringkasan.perStatus.dalamBimbingan}
                 </dd>
               </div>
               <div>
-                <dt className="text-teks-lembut text-xs">Selesai</dt>
-                <dd className="font-medium tabular-nums">
+                <dt className="text-xs text-muted-foreground">Selesai</dt>
+                <dd className="mt-0.5 text-lg font-bold text-emerald-700 tabular-nums dark:text-emerald-300">
                   {ringkasan.perStatus.selesai}
                 </dd>
               </div>
@@ -209,17 +235,17 @@ export default async function HalamanBkWali() {
         </div>
       </section>
 
-      <section>
-        <h2 className="font-semibold text-base">
+      <section className="space-y-3">
+        <h2 className="text-base font-bold text-foreground">
           Riwayat Pembinaan
           {ringkasan.namaTahunAktif ? ` (${ringkasan.namaTahunAktif})` : ""}
         </h2>
         {kasusAktif.length === 0 ? (
-          <p className="mt-4 rounded-lg border border-garis border-dashed p-5 text-sm text-teks-lembut">
+          <div className="portal-card border-dashed p-8 text-center text-sm text-muted-foreground">
             Tidak ada catatan pembinaan khusus pada tahun ajaran ini.
-          </p>
+          </div>
         ) : (
-          <ul className="mt-4 grid gap-4">
+          <ul className="grid gap-4">
             {kasusAktif.map((kasus) => (
               <KartuKasusBk kasus={kasus} key={kasus.idKasus} />
             ))}
@@ -228,11 +254,11 @@ export default async function HalamanBkWali() {
       </section>
 
       {kasusRiwayat.length > 0 ? (
-        <section>
-          <h2 className="font-semibold text-base">
+        <section className="space-y-3">
+          <h2 className="text-base font-bold text-foreground">
             Riwayat Tahun Ajaran Sebelumnya
           </h2>
-          <ul className="mt-4 grid gap-4">
+          <ul className="grid gap-4">
             {kasusRiwayat.map((kasus) => (
               <KartuKasusBk
                 kasus={kasus}

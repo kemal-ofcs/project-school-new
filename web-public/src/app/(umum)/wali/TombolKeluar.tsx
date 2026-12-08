@@ -1,5 +1,6 @@
 "use client";
 
+import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
@@ -32,12 +33,13 @@ export function TombolKeluar() {
 
   return (
     <button
-      className="rounded-md border border-garis px-3 py-1.5 text-sm text-teks-lembut disabled:opacity-60"
+      className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--portal-border)] bg-[var(--portal-surface)] px-3.5 py-2 text-xs font-semibold text-muted-foreground transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 disabled:opacity-50"
       disabled={keluar}
       onClick={kerjakan}
       type="button"
     >
-      {keluar ? "Keluar…" : "Keluar"}
+      <LogOut className="h-3.5 w-3.5" />
+      <span>{keluar ? "Keluar…" : "Keluar Akun"}</span>
     </button>
   );
 }

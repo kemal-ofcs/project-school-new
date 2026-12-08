@@ -752,7 +752,7 @@ export function RuangUjianSiswa({
   if (pengawas.tabGanda) {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-amber-500/40 bg-card p-6 text-center sm:p-8">
-        <ShieldAlert className="mx-auto h-12 w-12 text-amber-400" />
+        <ShieldAlert className="mx-auto h-12 w-12 text-amber-600 dark:text-amber-400" />
         <h1 className="mt-4 text-xl font-bold text-foreground">
           Ruang Ujian Sudah Aktif di Tab Lain
         </h1>
@@ -1001,7 +1001,7 @@ export function RuangUjianSiswa({
                 <span
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
                     ragu
-                      ? "bg-amber-500/25 text-amber-400"
+                      ? "bg-amber-500/20 text-amber-800 dark:text-amber-300"
                       : terjawab
                         ? "bg-primary text-primary-foreground"
                         : aktif
@@ -1019,7 +1019,7 @@ export function RuangUjianSiswa({
               </span>
 
               {ragu ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-400">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
                   <Flag className="h-3 w-3" />
                   <span>Ragu</span>
                 </span>
@@ -1147,8 +1147,8 @@ export function RuangUjianSiswa({
               <span
                 className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold ${
                   pelanggaranEfektif === 0
-                    ? "bg-accent/15 text-accent"
-                    : "bg-amber-500/15 text-amber-400"
+                    ? "bg-emerald-500/12 text-emerald-800 dark:text-emerald-300"
+                    : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
                 }`}
               >
                 {pelanggaranEfektif === 0 ? (
@@ -1202,7 +1202,7 @@ export function RuangUjianSiswa({
             ) : statusSimpan === "menyimpan" ? (
               <span className="text-muted-foreground">Menyimpan...</span>
             ) : (
-              <span className="inline-flex items-center gap-1 font-medium text-amber-400">
+              <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300">
                 <WifiOff className="h-3.5 w-3.5" />
                 <span>Koneksi terputus — jawaban diamankan di perangkat</span>
               </span>
@@ -1223,7 +1223,7 @@ export function RuangUjianSiswa({
 
         {pengawas.toastKeamanan ? (
           <output className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 p-3 text-xs font-medium text-foreground">
-            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
             <span>{pengawas.toastKeamanan}</span>
           </output>
         ) : null}
@@ -1302,7 +1302,7 @@ export function RuangUjianSiswa({
                 onClick={() => toggleRagu(butirAktif.idButir)}
                 className={`inline-flex min-h-12 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                   sedangRagu
-                    ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                    ? "border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300"
                     : "border-border bg-background text-muted-foreground hover:text-foreground"
                 }`}
               >

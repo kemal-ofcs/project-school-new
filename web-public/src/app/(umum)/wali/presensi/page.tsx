@@ -1,3 +1,7 @@
+import {
+  kelasBadgeStatus,
+  nadaStatusKehadiran,
+} from "@/components/portal/PortalStatusBadge";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { wajibSesiWaliSiap } from "@/lib/server/wali-session";
 import {
@@ -21,48 +25,74 @@ export default async function HalamanPresensiMapel() {
   }
 
   return (
-    <main>
-      <h1 className="font-semibold text-xl">Presensi Mata Pelajaran</h1>
-      <p className="mt-1 text-sm text-teks-lembut">
-        {RENTANG_BAWAAN_HARI} hari terakhir
-      </p>
+    <main className="space-y-6">
+      <header>
+        <p className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+          Kegiatan Belajar Mengajar
+        </p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
+          Presensi Mata Pelajaran
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Kehadiran anak di setiap sesi pelajaran selama {RENTANG_BAWAAN_HARI}{" "}
+          hari terakhir.
+        </p>
+      </header>
 
       {baris.length === 0 ? (
-        <p className="mt-6 rounded-lg border border-garis border-dashed p-5 text-sm text-teks-lembut">
+        <div className="portal-card border-dashed p-8 text-center text-sm text-muted-foreground">
           Belum ada presensi mata pelajaran pada rentang ini.
-        </p>
+        </div>
       ) : (
-        <div className="mt-6 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-teks-lembut text-xs uppercase">
-              <tr>
-                <th className="py-2">Tanggal</th>
-                <th className="py-2">Jam</th>
-                <th className="py-2">Mata pelajaran</th>
-                <th className="py-2">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {baris.map((item, urutan) => (
-                <tr
-                  className="border-garis border-t"
-                  key={`${item.tanggal}-${item.jamKe}-${urutan}`}
-                >
-                  <td className="py-2">{item.tanggal}</td>
-                  <td className="py-2">{item.jamKe}</td>
-                  <td className="py-2">{item.namaMapel}</td>
-                  <td className="py-2">
-                    {item.status}
-                    {item.catatan ? (
-                      <span className="ml-2 text-teks-lembut text-xs">
-                        {item.catatan}
-                      </span>
-                    ) : null}
-                  </td>
+        <div className="portal-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[var(--portal-border)] bg-[var(--portal-subtle)] text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th className="px-5 py-3.5">Tanggal</th>
+                  <th className="px-5 py-3.5">Jam</th>
+                  <th className="px-5 py-3.5">Mata Pelajaran</th>
+                  <th className="px-5 py-3.5">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[var(--portal-border)]">
+                {baris.map((item, urutan) => (
+                  <tr
+                    className="transition-colors hover:bg-[var(--portal-subtle)]/70"
+                    key={`${item.tanggal}-${item.jamKe}-${urutan}`}
+                  >
+                    <td className="px-5 py-3.5 font-medium text-foreground">
+                      {item.tanggal}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <span className="inline-flex rounded-md bg-[var(--portal-subtle)] px-2 py-0.5 font-mono text-xs font-semibold text-foreground ring-1 ring-inset ring-[var(--portal-border)]">
+                        Jam {item.jamKe}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 font-semibold text-foreground">
+                      {item.namaMapel}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={kelasBadgeStatus(
+                            nadaStatusKehadiran(item.status),
+                          )}
+                        >
+                          {item.status}
+                        </span>
+                        {item.catatan ? (
+                          <span className="text-xs text-muted-foreground">
+                            {item.catatan}
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </main>

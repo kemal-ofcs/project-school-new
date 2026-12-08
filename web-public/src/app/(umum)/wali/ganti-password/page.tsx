@@ -22,18 +22,22 @@ export default async function HalamanGantiPasswordWali() {
   );
 
   return (
-    <main className="mx-auto max-w-md">
-      <h1 className="font-semibold text-2xl">Buat Kata Sandi Baru</h1>
-      <p className="mt-2 text-sm text-teks-lembut leading-relaxed">
-        {sesi.perluGantiPassword
-          ? `Satu langkah lagi sebelum Anda dapat melihat data ${sesi.namaSiswa}.`
-          : `Kata sandi baru berlaku untuk portal wali ${sesi.namaSiswa}.`}
-      </p>
-      <div className="mt-8">
-        <FormGantiPassword
-          wajib={sesi.perluGantiPassword}
-          tanpaPasswordLama={lewatOtp}
-        />
+    <main className="mx-auto max-w-md py-2">
+      <div className="portal-card p-6 sm:p-8">
+        <h1 className="text-xl font-bold tracking-tight text-foreground">
+          Buat Kata Sandi Baru
+        </h1>
+        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+          {sesi.perluGantiPassword
+            ? `Satu langkah lagi sebelum Anda dapat melihat data ${sesi.namaSiswa}.`
+            : `Kata sandi baru berlaku untuk portal wali ${sesi.namaSiswa}.`}
+        </p>
+        <div className="mt-6">
+          <FormGantiPassword
+            wajib={sesi.perluGantiPassword}
+            tanpaPasswordLama={lewatOtp}
+          />
+        </div>
       </div>
     </main>
   );

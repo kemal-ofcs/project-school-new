@@ -234,7 +234,7 @@ export function DaftarPaketSoal({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4">
+          <div className="portal-card flex flex-wrap items-center gap-3 p-4">
             <div className="relative min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -291,10 +291,10 @@ export function DaftarPaketSoal({
               {paketTersaring.map((paket) => (
                 <div
                   key={paket.idPaket}
-                  className={`flex flex-col justify-between rounded-2xl border bg-card p-5 transition ${
+                  className={`flex flex-col justify-between p-5 ${
                     paket.isArsip
-                      ? "border-border/70 opacity-75"
-                      : "border-border hover:border-primary/40"
+                      ? "portal-card opacity-75"
+                      : "portal-card-interactive"
                   }`}
                 >
                   <div>

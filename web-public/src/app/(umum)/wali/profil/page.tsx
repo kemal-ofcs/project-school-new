@@ -1,3 +1,4 @@
+import { KeyRound, User } from "lucide-react";
 import Link from "next/link";
 import { getReadyPublicDatabase } from "@/lib/server/db";
 import { wajibSesiWaliSiap } from "@/lib/server/wali-session";
@@ -18,34 +19,76 @@ export default async function HalamanProfil() {
   if (!profil) return <PesanGagal konteks="Profil anak" />;
 
   const baris = [
-    { label: "Nama", nilai: profil.namaLengkap },
+    { label: "Nama Lengkap", nilai: profil.namaLengkap },
     { label: "NIS", nilai: profil.nis },
     { label: "NISN", nilai: profil.nisn },
-    { label: "Rombel", nilai: profil.namaRombel },
-    { label: "Wali", nilai: profil.namaWali },
+    { label: "Rombongan Belajar", nilai: profil.namaRombel },
+    { label: "Nama Orang Tua / Wali", nilai: profil.namaWali },
   ].filter((item) => item.nilai);
 
   return (
-    <main>
-      <h1 className="font-semibold text-xl">Profil</h1>
-      <dl className="mt-6 divide-y divide-garis border-garis border-t border-b">
-        {baris.map((item) => (
-          <div className="grid gap-1 py-3 sm:grid-cols-3" key={item.label}>
-            <dt className="text-sm text-teks-lembut">{item.label}</dt>
-            <dd className="sm:col-span-2">{item.nilai}</dd>
+    <main className="space-y-6">
+      <header>
+        <p className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+          Identitas Siswa &amp; Keamanan Akun
+        </p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
+          Profil Anak
+        </h1>
+      </header>
+
+      <section className="portal-card overflow-hidden">
+        <div className="flex items-center gap-4 border-b border-[var(--portal-border)] bg-[var(--portal-subtle)] px-6 py-5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-amber-600 text-white shadow-sm">
+            <User className="h-6 w-6" />
           </div>
-        ))}
-      </dl>
-      <p className="mt-6 text-sm text-teks-lembut leading-relaxed">
-        Perubahan data anak dilakukan oleh sekolah. Bila ada yang tidak sesuai,
-        silakan hubungi wali kelas.
-      </p>
-      <Link
-        className="mt-4 inline-flex min-h-11 items-center font-medium text-aksen underline underline-offset-4"
-        href="/wali/ganti-password"
-      >
-        Ganti kata sandi
-      </Link>
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-bold text-foreground">
+              {profil.namaLengkap}
+            </h2>
+            {profil.namaRombel ? (
+              <p className="text-xs font-medium text-muted-foreground">
+                {profil.namaRombel}
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <dl className="divide-y divide-[var(--portal-border)] px-6">
+          {baris.map((item) => (
+            <div
+              className="grid gap-1 py-4 sm:grid-cols-3 sm:items-center"
+              key={item.label}
+            >
+              <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                {item.label}
+              </dt>
+              <dd className="text-sm font-medium text-foreground sm:col-span-2">
+                {item.nilai}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="portal-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+        <div className="max-w-lg">
+          <h2 className="text-sm font-bold text-foreground">
+            Keamanan &amp; Pembaruan Data
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Perubahan data identitas anak dilakukan oleh sekolah. Bila ada data
+            yang tidak sesuai, silakan hubungi wali kelas.
+          </p>
+        </div>
+        <Link
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95"
+          href="/wali/ganti-password"
+        >
+          <KeyRound className="h-4 w-4" />
+          <span>Ganti Kata Sandi</span>
+        </Link>
+      </section>
     </main>
   );
 }

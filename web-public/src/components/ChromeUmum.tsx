@@ -1,7 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { adalahHalamanRuangUjianSiswa } from "@/lib/ujian/rute-fokus-ujian";
+import {
+  adalahHalamanPortal,
+  adalahHalamanRuangUjianSiswa,
+} from "@/lib/ujian/rute-fokus-ujian";
 
 export function ChromeUmum({
   header,
@@ -13,8 +16,8 @@ export function ChromeUmum({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  if (adalahHalamanRuangUjianSiswa(pathname)) {
-    return <div className="flex-1">{children}</div>;
+  if (adalahHalamanRuangUjianSiswa(pathname) || adalahHalamanPortal(pathname)) {
+    return <div className="flex min-h-dvh flex-1 flex-col">{children}</div>;
   }
 
   return (

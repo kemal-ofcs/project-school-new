@@ -89,25 +89,27 @@ export function DaftarUjianSiswa({
   return (
     <div className="space-y-6">
       {modeBacaSaja ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-foreground">
+        <div className="rounded-xl bg-amber-500/10 px-4 py-3 text-xs text-amber-900 ring-1 ring-inset ring-amber-600/20 dark:text-amber-200">
           Layanan pengerjaan ujian sementara dalam mode lihat saja. Anda tetap
           dapat melihat riwayat dan nilai yang sudah terbit.
         </div>
       ) : null}
 
       {galat && !ujianToken ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-xl bg-rose-500/10 px-4 py-3 text-sm text-rose-700 ring-1 ring-inset ring-rose-600/20 dark:text-rose-300">
           {galat}
         </div>
       ) : null}
 
       <section className="space-y-3">
-        <h2 className="text-lg font-bold text-foreground">
-          Sedang Berlangsung ({dataAwal.sedangBerlangsung.length})
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-bold tracking-tight text-foreground">
+            Sedang Berlangsung ({dataAwal.sedangBerlangsung.length})
+          </h2>
+        </div>
 
         {dataAwal.sedangBerlangsung.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">
+          <div className="portal-card border-dashed p-8 text-center text-sm text-muted-foreground">
             Tidak ada ujian yang sedang berlangsung saat ini.
           </div>
         ) : (
@@ -118,37 +120,47 @@ export function DaftarUjianSiswa({
               return (
                 <article
                   key={item.idJadwal}
-                  className="rounded-2xl border border-border bg-card p-5"
+                  className="portal-card-interactive relative overflow-hidden p-5 pl-6"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-y-0 left-0 w-1 ${
+                      item.isTerkunci
+                        ? "bg-rose-600 dark:bg-rose-400"
+                        : sedangLanjut
+                          ? "bg-blue-600 dark:bg-blue-400"
+                          : "bg-teal-600 dark:bg-teal-400"
+                    }`}
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="rounded-full bg-primary/15 px-2.5 py-0.5 font-semibold text-primary">
+                        <span className="rounded-full bg-teal-500/12 px-2.5 py-0.5 font-semibold text-teal-800 ring-1 ring-inset ring-teal-600/20 dark:text-teal-300">
                           {item.namaMapel}
                         </span>
-                        <span className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
+                        <span className="rounded-md bg-[var(--portal-subtle)] px-2 py-0.5 font-medium text-muted-foreground ring-1 ring-inset ring-[var(--portal-border)]">
                           {item.namaJenis}
                         </span>
                         {item.adalahRemedial ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/15 px-2.5 py-0.5 font-semibold text-purple-300">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/12 px-2.5 py-0.5 font-semibold text-purple-800 ring-1 ring-inset ring-purple-600/20 dark:text-purple-300">
                             <RotateCcw className="h-3 w-3" />
                             <span>Remedial</span>
                           </span>
                         ) : null}
                         {item.perluToken && !sedangLanjut ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 font-medium text-amber-400">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/12 px-2 py-0.5 font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:text-amber-300">
                             <KeyRound className="h-3 w-3" />
                             <span>Perlu Token</span>
                           </span>
                         ) : null}
                         {item.modeKeamanan === "ketat" ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 font-medium text-primary">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-blue-500/12 px-2 py-0.5 font-semibold text-blue-800 ring-1 ring-inset ring-blue-600/20 dark:text-blue-300">
                             <ShieldCheck className="h-3 w-3" />
                             <span>Mode Ketat</span>
                           </span>
                         ) : null}
                         {item.isTerkunci ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-destructive/15 px-2 py-0.5 font-semibold text-destructive">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/12 px-2 py-0.5 font-semibold text-rose-700 ring-1 ring-inset ring-rose-600/20 dark:text-rose-300">
                             <Lock className="h-3 w-3" />
                             <span>Terkunci</span>
                           </span>
@@ -170,7 +182,7 @@ export function DaftarUjianSiswa({
                       type="button"
                       disabled={sibuk || modeBacaSaja}
                       onClick={() => handleKlikMulai(item)}
-                      className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50"
+                      className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-teal-700/20 transition hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950 dark:hover:bg-teal-400 disabled:opacity-50"
                     >
                       {sedangLanjut ? (
                         <>
@@ -194,28 +206,28 @@ export function DaftarUjianSiswa({
 
       {dataAwal.akanDatang.length > 0 ? (
         <section className="space-y-3">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             Jadwal Akan Datang ({dataAwal.akanDatang.length})
           </h2>
-          <div className="space-y-2.5">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {dataAwal.akanDatang.map((item) => (
               <div
                 key={item.idJadwal}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-4"
+                className="portal-card flex flex-wrap items-center justify-between gap-3 p-4"
               >
-                <div>
-                  <p className="text-xs font-semibold text-primary">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
                     {item.namaMapel} · {item.namaJenis}
                   </p>
-                  <p className="text-sm font-bold text-foreground">
+                  <p className="mt-0.5 text-sm font-bold text-foreground">
                     {item.namaPenilaian}
                   </p>
-                  <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                  <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
                     <Clock className="h-3.5 w-3.5" />
                     <span>Mulai {formatWaktuWib(item.mulaiAt)}</span>
                   </p>
                 </div>
-                <span className="rounded-xl border border-border bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                <span className="rounded-full bg-[var(--portal-subtle)] px-3 py-1 text-xs font-semibold text-muted-foreground ring-1 ring-inset ring-[var(--portal-border)]">
                   Belum Dibuka
                 </span>
               </div>
@@ -227,33 +239,33 @@ export function DaftarUjianSiswa({
       {dataAwal.selesai.length > 0 ? (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-foreground">
+            <h2 className="text-base font-bold text-foreground">
               Ujian Terakhir Selesai
             </h2>
             <Link
               href="/siswa/riwayat"
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs font-semibold text-teal-700 hover:underline dark:text-teal-300"
             >
-              Lihat Semua Riwayat
+              Lihat Semua Riwayat →
             </Link>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {dataAwal.selesai.slice(0, 3).map((item) => (
               <div
                 key={item.idJadwal}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-4 text-xs"
+                className="portal-card flex flex-wrap items-center justify-between gap-3 p-4 text-xs"
               >
                 <div>
-                  <p className="font-semibold text-foreground">
+                  <p className="text-sm font-semibold text-foreground">
                     {item.namaPenilaian}
                   </p>
-                  <p className="text-muted-foreground">
+                  <p className="mt-0.5 text-muted-foreground">
                     {item.namaMapel} · {item.statusPeserta.replace("_", " ")}
                   </p>
                   {item.bisaLihatPembahasan ? (
                     <Link
                       href={`/siswa/ujian/${item.idJadwal}/pembahasan`}
-                      className="mt-1 inline-block font-semibold text-primary hover:underline"
+                      className="mt-1.5 inline-block font-semibold text-teal-700 hover:underline dark:text-teal-300"
                     >
                       Lihat Pembahasan →
                     </Link>
@@ -265,11 +277,11 @@ export function DaftarUjianSiswa({
                 </div>
                 <div className="text-right">
                   {item.skorAkhir !== null ? (
-                    <span className="rounded-lg bg-primary/15 px-3 py-1 text-sm font-bold text-primary">
+                    <span className="inline-flex min-w-12 items-center justify-center rounded-xl bg-teal-500/12 px-3 py-1.5 text-sm font-bold text-teal-800 ring-1 ring-inset ring-teal-600/20 tabular-nums dark:text-teal-300">
                       {item.skorAkhir}
                     </span>
                   ) : (
-                    <span className="text-muted-foreground">
+                    <span className="rounded-full bg-amber-500/12 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:text-amber-300">
                       {item.statusPeserta === "Menunggu_Uraian"
                         ? "Menunggu Koreksi"
                         : "Selesai"}
