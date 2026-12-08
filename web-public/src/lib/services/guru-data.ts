@@ -15,6 +15,7 @@ export interface PenugasanGuruItem {
   idRombel: string;
   namaRombel: string;
   tingkat: number;
+  namaUnit: string | null;
   idMapel: string;
   kodeMapel: string;
   namaMapel: string;
@@ -41,21 +42,37 @@ export interface KonteksAkademikGuru {
   };
 }
 
-export async function muatKonteksAkademikGuru(
-  client: Client,
-  idGuru: string,
-): Promise<KonteksAkademikGuru> {
-  const [taRes, tugasRes, jenisRes] = await Promise.all([
-    client.execute(
-      `SELECT id_tahun_ajaran, nama_tahun, semester
-         FROM akademik_tahun_ajaran
-        WHERE is_aktif = 1
-        LIMIT 1;`,
-    ),
-    client.execute({
+async function muatPenugasanGuru(client: Client, idGuru: string) {
+  const sqlDenganUnit = `SELECT gm.id_penugasan, gm.id_tahun_ajaran,
+                                ta.nama_tahun, ta.semester, ta.is_aktif AS tahun_aktif,
+                                r.id_rombel, r.nama_rombel, r.tingkat,
+                                u.nama_unit AS nama_unit,
+                                m.id_mapel, m.kode_mapel, m.nama_mapel, m.kkm,
+                                (SELECT COUNT(*)
+                                   FROM siswa_data sd
+                                  WHERE sd.id_rombel = r.id_rombel AND sd.status = 'Aktif') AS jumlah_siswa
+                           FROM akademik_guru_mapel gm
+                           JOIN akademik_tahun_ajaran ta ON ta.id_tahun_ajaran = gm.id_tahun_ajaran
+                           JOIN akademik_rombel r ON r.id_rombel = gm.id_rombel
+                      LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
+                           JOIN akademik_mapel m ON m.id_mapel = gm.id_mapel
+                          WHERE gm.id_guru = ?
+                            AND r.is_aktif = 1
+                            AND m.is_aktif = 1
+                          ORDER BY ta.is_aktif DESC, ta.nama_tahun DESC, r.tingkat ASC, r.nama_rombel ASC, m.nama_mapel ASC
+                          LIMIT 500;`;
+  try {
+    return await client.execute({ sql: sqlDenganUnit, args: [idGuru] });
+  } catch (error) {
+    const pesan = error instanceof Error ? error.message : String(error);
+    if (!/no such table|no such column/i.test(pesan)) {
+      throw error;
+    }
+    return client.execute({
       sql: `SELECT gm.id_penugasan, gm.id_tahun_ajaran,
                    ta.nama_tahun, ta.semester, ta.is_aktif AS tahun_aktif,
                    r.id_rombel, r.nama_rombel, r.tingkat,
+                   NULL AS nama_unit,
                    m.id_mapel, m.kode_mapel, m.nama_mapel, m.kkm,
                    (SELECT COUNT(*)
                       FROM siswa_data sd
@@ -70,7 +87,22 @@ export async function muatKonteksAkademikGuru(
              ORDER BY ta.is_aktif DESC, ta.nama_tahun DESC, r.tingkat ASC, r.nama_rombel ASC, m.nama_mapel ASC
              LIMIT 500;`,
       args: [idGuru],
-    }),
+    });
+  }
+}
+
+export async function muatKonteksAkademikGuru(
+  client: Client,
+  idGuru: string,
+): Promise<KonteksAkademikGuru> {
+  const [taRes, tugasRes, jenisRes] = await Promise.all([
+    client.execute(
+      `SELECT id_tahun_ajaran, nama_tahun, semester
+         FROM akademik_tahun_ajaran
+        WHERE is_aktif = 1
+        LIMIT 1;`,
+    ),
+    muatPenugasanGuru(client, idGuru),
     client.execute(
       `SELECT id_jenis, nama, bobot, urutan
          FROM nilai_jenis
@@ -98,6 +130,7 @@ export async function muatKonteksAkademikGuru(
     idRombel: String(baris.id_rombel),
     namaRombel: String(baris.nama_rombel ?? ""),
     tingkat: Number(baris.tingkat ?? 0),
+    namaUnit: baris.nama_unit ? String(baris.nama_unit) : null,
     idMapel: String(baris.id_mapel),
     kodeMapel: String(baris.kode_mapel ?? ""),
     namaMapel: String(baris.nama_mapel ?? ""),

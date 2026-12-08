@@ -1,3 +1,4 @@
+import { ChromeUmum } from "@/components/ChromeUmum";
 import { SiteFooter, SiteHeader } from "@/components/SiteChrome";
 import { muatKontenHalaman } from "@/lib/server/content-data";
 import { muatProfilSekolah } from "@/lib/server/school-data";
@@ -25,10 +26,11 @@ export default async function LayoutUmum({
   const profil = hasil.status === "ok" ? hasil.data : profilKosong();
 
   return (
-    <>
-      <SiteHeader profil={profil} konten={kontenSitus} />
-      <div className="flex-1">{children}</div>
-      <SiteFooter profil={profil} konten={kontenSitus} />
-    </>
+    <ChromeUmum
+      header={<SiteHeader profil={profil} konten={kontenSitus} />}
+      footer={<SiteFooter profil={profil} konten={kontenSitus} />}
+    >
+      {children}
+    </ChromeUmum>
   );
 }
