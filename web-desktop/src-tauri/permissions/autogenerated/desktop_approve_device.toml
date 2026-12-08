@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-approve-device"
+description = "Enables the desktop_approve_device command without any pre-configured scope."
+commands.allow = ["desktop_approve_device"]
+
+[[permission]]
+identifier = "deny-desktop-approve-device"
+description = "Denies the desktop_approve_device command without any pre-configured scope."
+commands.deny = ["desktop_approve_device"]

@@ -5,9 +5,13 @@ mock.module("server-only", () => ({}));
 
 const { initDatabaseSchema } = await import("@/lib/db-schema");
 const { runDatabaseMigrations } = await import("@/lib/db-migrations");
-const { cabutPerangkat, daftarPerangkat, pulihkanPerangkat } = await import(
-  "./perangkat"
-);
+const {
+  cabutPerangkat,
+  daftarPerangkat,
+  pulihkanPerangkat,
+  setujuiPerangkat,
+  tolakPerangkat,
+} = await import("./perangkat");
 
 const client: Client = createClient({ url: "file::memory:" });
 
@@ -58,5 +62,35 @@ describe("daftar perangkat", () => {
       pulih?.dicabut_oleh,
       pulih?.alasan_cabut,
     ]).toEqual([null, null, null]);
+  });
+
+  test("pengajuan menunggu muncul paling atas, lalu setujui dan tolak", async () => {
+    await client.execute({
+      sql: "INSERT INTO perangkat_terdaftar (kode_perangkat, nama, platform, operator_terakhir, terakhir_terlihat, status_persetujuan, created_at) VALUES (?, ?, 'android', NULL, '2026-11-28 07:00:00', 'menunggu', '2026-11-28 07:00:00');",
+      args: ["AND-WAIT", "HP Guru Baru"],
+    });
+
+    const antre = await daftarPerangkat(client);
+    // Meskipun terakhir_terlihat lebih lama, status 'menunggu' wajib paling atas.
+    expect(antre[0]?.kode_perangkat).toBe("AND-WAIT");
+    expect(antre[0]?.status_persetujuan).toBe("menunggu");
+
+    await setujuiPerangkat(client, "superadmin", "AND-WAIT");
+    const disetujui = (await daftarPerangkat(client)).find(
+      (p) => p.kode_perangkat === "AND-WAIT",
+    );
+    expect(disetujui?.status_persetujuan).toBe("disetujui");
+    expect(disetujui?.disetujui_oleh).toBe("superadmin");
+    expect(disetujui?.disetujui_pada).toMatch(
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+    );
+
+    await tolakPerangkat(client, "superadmin", "AND-WAIT", "Perangkat pribadi");
+    const ditolak = (await daftarPerangkat(client)).find(
+      (p) => p.kode_perangkat === "AND-WAIT",
+    );
+    expect(ditolak?.status_persetujuan).toBe("ditolak");
+    expect(ditolak?.alasan_cabut).toBe("Perangkat pribadi");
+    expect(ditolak?.dicabut_oleh).toBe("superadmin");
   });
 });

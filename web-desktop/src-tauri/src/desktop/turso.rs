@@ -442,6 +442,8 @@ pub struct BootstrapStatus {
     pub reachable: bool,
     /// Alasan `reachable = false`, apa adanya dari klien Turso.
     pub message: Option<String>,
+    /// Status persetujuan perangkat saat pairing terenkripsi (`approved` | `pending` | `rejected` | `revoked`).
+    pub approval_status: Option<String>,
 }
 
 impl BootstrapStatus {
@@ -453,6 +455,7 @@ impl BootstrapStatus {
             server_origin,
             reachable: false,
             message: Some(error.message.clone()),
+            approval_status: None,
         }
     }
 }
@@ -4615,6 +4618,9 @@ impl TursoClient {
                     platform TEXT NOT NULL DEFAULT '',
                     operator_terakhir TEXT,
                     terakhir_terlihat TEXT NOT NULL,
+                    status_persetujuan TEXT NOT NULL DEFAULT 'disetujui',
+                    disetujui_pada TEXT,
+                    disetujui_oleh TEXT,
                     dicabut_pada TEXT,
                     dicabut_oleh TEXT,
                     alasan_cabut TEXT,
@@ -6004,6 +6010,10 @@ impl TursoClient {
             ("ujian_peserta", "jumlah_buka_kunci", "ALTER TABLE ujian_peserta ADD COLUMN jumlah_buka_kunci INTEGER NOT NULL DEFAULT 0 CHECK (jumlah_buka_kunci >= 0);"),
             ("ujian_peserta", "token_perangkat_hash", "ALTER TABLE ujian_peserta ADD COLUMN token_perangkat_hash TEXT;"),
             ("ujian_peserta", "jumlah_reset_perangkat", "ALTER TABLE ujian_peserta ADD COLUMN jumlah_reset_perangkat INTEGER NOT NULL DEFAULT 0 CHECK (jumlah_reset_perangkat >= 0);"),
+            // Persetujuan pairing perangkat (v85, cloud-only).
+            ("perangkat_terdaftar", "status_persetujuan", "ALTER TABLE perangkat_terdaftar ADD COLUMN status_persetujuan TEXT NOT NULL DEFAULT 'disetujui';"),
+            ("perangkat_terdaftar", "disetujui_pada", "ALTER TABLE perangkat_terdaftar ADD COLUMN disetujui_pada TEXT;"),
+            ("perangkat_terdaftar", "disetujui_oleh", "ALTER TABLE perangkat_terdaftar ADD COLUMN disetujui_oleh TEXT;"),
         ] {
             self.ensure_column(table, column, sql).await?;
         }
@@ -6625,6 +6635,17 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // v85 / -2065: persetujuan pairing perangkat (cloud-only).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (85, 'perangkat-persetujuan', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2065, 'perangkat-persetujuan-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -7170,7 +7191,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2064;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2065;",
                 vec![],
             )
             .await
@@ -7337,6 +7358,7 @@ impl TursoClient {
             server_origin: self.base_url.origin().ascii_serialization(),
             reachable: true,
             message: None,
+            approval_status: None,
         })
     }
 

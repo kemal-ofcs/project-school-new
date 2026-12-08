@@ -314,7 +314,7 @@ export function BootstrapPanel({
         {status.configured ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <p className="bootstrap-server-origin min-w-0 flex-1 truncate rounded-xl border border-white/10 bg-slate-950/70 px-3 py-2 font-mono text-xs text-sky-200">
-              {status.serverOrigin}
+              Server sekolah sudah terkonfigurasi
             </p>
             <button
               type="button"

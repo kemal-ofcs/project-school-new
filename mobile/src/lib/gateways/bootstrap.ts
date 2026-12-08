@@ -20,6 +20,8 @@ export type BootstrapStatus = {
   reachable: boolean;
   /** Alasan `reachable: false`, langsung dari klien Turso. */
   message: string | null;
+  /** Status persetujuan perangkat saat pairing terenkripsi. */
+  approvalStatus?: "approved" | "pending" | "rejected" | "revoked" | null;
 };
 
 export type BootstrapDraft = {

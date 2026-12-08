@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { BootstrapPanel } from "@/components/BootstrapPanel";
+import { DevicePairingPanel } from "@/components/DevicePairingPanel";
 import { LicenseActivationPanel } from "@/components/license/LicenseActivationPanel";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -76,6 +77,9 @@ export default function LoginPage() {
   // sudah dihapus terkunci di form login: provisioning tidak pernah muncul lagi
   // dan tidak ada tempat untuk memasukkan URL database baru.
   const [showDatabaseSetup, setShowDatabaseSetup] = useState(false);
+  const [showPairingPanel, setShowPairingPanel] = useState(false);
+  const [manualBootstrapMode, setManualBootstrapMode] = useState(false);
+  const [pairingNotice, setPairingNotice] = useState<string | null>(null);
   // Status provisioning belum diketahui pada render pertama. Tanpa penanda ini
   // form login sempat tampil lebih dulu di peluncuran pertama, sehingga instalasi
   // baru terlihat seperti "langsung masuk ke halaman login" padahal layar
@@ -87,6 +91,15 @@ export default function LoginPage() {
       .then((status) => {
         setBootstrapStatus(status);
         if (status?.reachable) setShowDatabaseSetup(false);
+        if (
+          status &&
+          !status.configured &&
+          (status.approvalStatus === "rejected" ||
+            status.approvalStatus === "revoked") &&
+          status.message
+        ) {
+          setPairingNotice(status.message);
+        }
       })
       .catch(() => setBootstrapStatus(null))
       .finally(() => setBootstrapChecked(true));
@@ -220,6 +233,64 @@ export default function LoginPage() {
 
   if (
     !isAuthenticated &&
+    bootstrapStatus &&
+    !bootstrapStatus.configured &&
+    !manualBootstrapMode
+  ) {
+    return (
+      <DevicePairingPanel
+        mode="pair"
+        initialMessage={pairingNotice}
+        onPaired={() => {
+          setPairingNotice(null);
+          refreshBootstrapStatus();
+          void refreshLicense();
+        }}
+        onApproved={() => {
+          setPairingNotice(null);
+          refreshBootstrapStatus();
+          void refreshLicense();
+        }}
+        onResetToPair={(msg) => {
+          setPairingNotice(msg);
+          refreshBootstrapStatus();
+        }}
+        onSwitchToManualSetup={() => {
+          setPairingNotice(null);
+          setManualBootstrapMode(true);
+        }}
+      />
+    );
+  }
+
+  if (
+    !isAuthenticated &&
+    bootstrapStatus?.configured &&
+    bootstrapStatus.approvalStatus === "pending"
+  ) {
+    return (
+      <DevicePairingPanel
+        mode="pending"
+        onPaired={() => {
+          refreshBootstrapStatus();
+          void refreshLicense();
+        }}
+        onApproved={() => {
+          setShowPairingPanel(false);
+          refreshBootstrapStatus();
+          void refreshLicense();
+        }}
+        onResetToPair={(msg) => {
+          setPairingNotice(msg);
+          setShowPairingPanel(false);
+          refreshBootstrapStatus();
+        }}
+      />
+    );
+  }
+
+  if (
+    !isAuthenticated &&
     bootstrapStatus?.required &&
     !joiningLicensedDatabase &&
     licenseStatus &&
@@ -243,6 +314,15 @@ export default function LoginPage() {
           >
             Perangkat ini bergabung ke database lembaga yang sudah berlisensi
           </button>
+          {!bootstrapStatus.configured ? (
+            <button
+              type="button"
+              onClick={() => setManualBootstrapMode(false)}
+              className="mt-2 min-h-10 w-full rounded-xl border border-white/10 px-3 text-xs font-semibold text-slate-400 active:scale-[0.98] transition"
+            >
+              Kembali ke Hubungkan Perangkat (QR / Kode)
+            </button>
+          ) : null}
         </div>
       </div>
     );
@@ -253,6 +333,40 @@ export default function LoginPage() {
       <BootstrapPanel
         status={bootstrapStatus}
         onCompleted={refreshBootstrapStatus}
+        onCancel={
+          !bootstrapStatus.configured
+            ? () => setManualBootstrapMode(false)
+            : undefined
+        }
+      />
+    );
+  }
+
+  if (!isAuthenticated && bootstrapStatus && showPairingPanel) {
+    return (
+      <DevicePairingPanel
+        mode="pair"
+        initialMessage={pairingNotice}
+        onPaired={() => {
+          setShowPairingPanel(false);
+          setPairingNotice(null);
+          refreshBootstrapStatus();
+          void refreshLicense();
+        }}
+        onApproved={() => {
+          setShowPairingPanel(false);
+          refreshBootstrapStatus();
+          void refreshLicense();
+        }}
+        onResetToPair={(msg) => {
+          setPairingNotice(msg);
+          refreshBootstrapStatus();
+        }}
+        onSwitchToManualSetup={() => {
+          setShowPairingPanel(false);
+          setShowDatabaseSetup(true);
+        }}
+        onCancel={() => setShowPairingPanel(false)}
       />
     );
   }
@@ -281,10 +395,10 @@ export default function LoginPage() {
           {bootstrapStatus ? (
             <button
               type="button"
-              onClick={() => setShowDatabaseSetup(true)}
+              onClick={() => setShowPairingPanel(true)}
               className="mt-3 min-h-10 w-full rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-300 active:scale-[0.98] transition"
             >
-              Koneksi Database
+              Hubungkan Ulang Perangkat
             </button>
           ) : (
             <button
@@ -336,28 +450,28 @@ export default function LoginPage() {
       </header>
 
       <main className="relative -mt-10 flex flex-1 flex-col px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-        {/* Database cloud tersimpan tetapi tidak menjawab: tawarkan konfigurasi
-            ulang, jangan biarkan pengguna menebak-nebak di form login. */}
+        {/* Server sekolah tersimpan tetapi tidak menjawab: tawarkan hubungkan ulang
+            perangkat, jangan tampilkan URL/host. */}
         {bootstrapStatus?.configured && !bootstrapStatus.reachable ? (
           <div className="mb-4 w-full max-w-sm mx-auto rounded-2xl border border-amber-500/30 bg-amber-950/50 p-4 text-xs leading-5 text-amber-100">
             <p className="font-bold text-amber-300">
-              Database cloud tidak dapat dihubungi
+              Server sekolah tidak dapat dihubungi
             </p>
             <p className="mt-1 text-[11px] text-amber-200/90">
               {bootstrapStatus.message ??
-                "Perangkat ini masih menunjuk database lama."}
+                "Periksa koneksi internet perangkat Anda."}
             </p>
             <p className="mt-1 text-[11px] text-amber-200/70">
-              Kalau internet aktif dan database sudah diganti/dihapus, arahkan
-              aplikasi ke database yang baru. Login offline tetap bisa dipakai
-              bila perangkat ini pernah login online sebelumnya.
+              Kalau internet aktif dan server sekolah sudah diperbarui, minta
+              kode koneksi baru kepada Superadmin. Login offline tetap bisa
+              dipakai bila perangkat ini pernah login online sebelumnya.
             </p>
             <button
               type="button"
-              onClick={() => setShowDatabaseSetup(true)}
+              onClick={() => setShowPairingPanel(true)}
               className="mt-3 min-h-10 w-full rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 text-xs font-bold text-amber-200 active:scale-[0.98] transition"
             >
-              Konfigurasi ulang database
+              Hubungkan Ulang Perangkat
             </button>
           </div>
         ) : null}
@@ -537,10 +651,10 @@ export default function LoginPage() {
               akademik, sehingga antrean perangkat macet permanen. */}
           <button
             type="button"
-            onClick={() => setShowDatabaseSetup(true)}
+            onClick={() => setShowPairingPanel(true)}
             className="login-link mt-4 inline-flex min-h-11 w-full items-center justify-center rounded text-xs font-semibold"
           >
-            Koneksi Database
+            Hubungkan Ulang Perangkat
           </button>
         </div>
 

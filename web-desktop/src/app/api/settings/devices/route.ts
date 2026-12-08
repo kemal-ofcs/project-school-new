@@ -14,7 +14,12 @@ import {
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
 import { assertSameOriginMutation } from "@/lib/server/http/request-security";
-import { cabutPerangkat, pulihkanPerangkat } from "@/lib/services/perangkat";
+import {
+  cabutPerangkat,
+  pulihkanPerangkat,
+  setujuiPerangkat,
+  tolakPerangkat,
+} from "@/lib/services/perangkat";
 import { aksiPerangkatSchema } from "@/lib/validations/perangkat";
 
 export const runtime = "nodejs";
@@ -54,6 +59,16 @@ export async function POST(request: NextRequest) {
         parsed.data.kodePerangkat,
         parsed.data.alasan,
       );
+    } else if (parsed.data.aksi === "tolak") {
+      await tolakPerangkat(
+        client,
+        actor.username,
+        parsed.data.kodePerangkat,
+        parsed.data.alasan,
+      );
+    } else if (parsed.data.aksi === "setujui") {
+      await assertWebLicense(request, "settings.manage");
+      await setujuiPerangkat(client, actor.username, parsed.data.kodePerangkat);
     } else {
       await assertWebLicense(request, "settings.manage");
       await pulihkanPerangkat(client, parsed.data.kodePerangkat);

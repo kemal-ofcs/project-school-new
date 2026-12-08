@@ -40,6 +40,8 @@ const filesToCopy = [
   "components/AutoSyncRunner.tsx",
   // Audit keamanan Fase 1b: daftar perangkat dan sakelar cabut (T-18).
   "components/PerangkatTerdaftarCard.tsx",
+  // Pairing perangkat baru terenkripsi (`KOSP1`) + layar menunggu persetujuan.
+  "components/DevicePairingPanel.tsx",
   // Bel sekolah per perangkat (v60): runner di shell dan panel pengaturannya.
   "components/BelSekolahRunner.tsx",
   "components/BelPerangkatPanel.tsx",

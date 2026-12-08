@@ -12,7 +12,7 @@ use super::{
         OperatorUser, SessionMode,
     },
     hr_beban, hr_keluar, hr_kinerja, hr_pelatihan, hr_pengajuan, hr_pengingat, hr_reimburse, hr_rekrutmen, hris, hris_cloud, lapor_pajak,
-    operational, payroll_slip_email, perangkat, portability, rapel,
+    operational, pairing, payroll_slip_email, perangkat, portability, rapel,
     scanner, secrets, siswa_kredensial, storage, sync, teaching_journal, transfer, turso, uks, wa_notification,
 };
 
@@ -211,17 +211,71 @@ pub async fn desktop_get_bootstrap_status(
     state: State<'_, DesktopState>,
 ) -> Result<turso::BootstrapStatus, CommandError> {
     akses_publik("layar provisioning Superadmin pertama");
-    // Perintah ini menentukan apakah layar provisioning muncul, jadi ia tidak
-    // boleh gagal keras. Sebelumnya, database cloud yang mati/terhapus membuat
-    // perintah ini mengembalikan Err, frontend menelannya menjadi `null`, dan
-    // perangkat terkunci selamanya di layar login tanpa jalan kembali ke
-    // provisioning. Sekarang kegagalan koneksi dilaporkan sebagai status.
     match state.get_turso_client() {
         Ok(client) => {
-            let origin = state.server_origin();
+            let pending_local = perangkat::sedang_menunggu_persetujuan(&state);
             match client.bootstrap_status().await {
-                Ok(status) => Ok(status),
-                Err(error) => Ok(turso::BootstrapStatus::unreachable(origin, &error)),
+                Ok(mut status) => {
+                    // Jangan pernah bocorkan URL/origin database ke layar pra-login.
+                    status.server_origin = String::new();
+                    if pending_local && !client.is_local() {
+                        match perangkat::cek_status_persetujuan(&state).await {
+                            Ok(val) => {
+                                match val.get("status").and_then(Value::as_str) {
+                                    Some("disetujui") => {
+                                        status.approval_status = Some("approved".into());
+                                    }
+                                    Some("ditolak") => {
+                                        return Ok(turso::BootstrapStatus {
+                                            configured: false,
+                                            required: true,
+                                            server_origin: String::new(),
+                                            reachable: true,
+                                            message: val
+                                                .get("pesan")
+                                                .and_then(Value::as_str)
+                                                .map(str::to_owned),
+                                            approval_status: Some("rejected".into()),
+                                        });
+                                    }
+                                    Some("dicabut") => {
+                                        return Ok(turso::BootstrapStatus {
+                                            configured: false,
+                                            required: true,
+                                            server_origin: String::new(),
+                                            reachable: true,
+                                            message: val
+                                                .get("pesan")
+                                                .and_then(Value::as_str)
+                                                .map(str::to_owned),
+                                            approval_status: Some("revoked".into()),
+                                        });
+                                    }
+                                    _ => {
+                                        status.approval_status = Some("pending".into());
+                                    }
+                                }
+                            }
+                            Err(_) => {
+                                status.approval_status = Some("pending".into());
+                            }
+                        }
+                    } else {
+                        status.approval_status = Some("approved".into());
+                    }
+                    Ok(status)
+                }
+                Err(_) => Ok(turso::BootstrapStatus {
+                    configured: true,
+                    required: false,
+                    server_origin: String::new(),
+                    reachable: false,
+                    message: Some(
+                        "Server sekolah tidak dapat dihubungi. Periksa koneksi internet perangkat Anda."
+                            .into(),
+                    ),
+                    approval_status: Some(if pending_local { "pending" } else { "approved" }.into()),
+                }),
             }
         }
         Err(error) if error.code == "TURSO_NOT_CONFIGURED" => Ok(turso::BootstrapStatus {
@@ -229,7 +283,8 @@ pub async fn desktop_get_bootstrap_status(
             required: true,
             server_origin: String::new(),
             reachable: false,
-            message: Some(error.message),
+            message: None,
+            approval_status: None,
         }),
         Err(error) => Err(error),
     }
@@ -292,6 +347,7 @@ pub async fn desktop_bootstrap_superadmin(
         Vec::new()
     };
     state.set_database_config(&config)?;
+    let _ = perangkat::tandai_menunggu_persetujuan(&state, false);
     let _ = sync::pull_snapshot(&state).await;
     storage::audit(&state.data_dir, None, "bootstrap-superadmin-success", None);
     Ok(json!({ "sukses": true, "recoveryCodes": recovery_codes }))
@@ -465,6 +521,7 @@ pub async fn desktop_link_bootstrap_database(
         eprintln!("[link-database] Lisensi lokal gagal dibawa ke database: {}", error.code);
     }
     state.set_database_config(&config)?;
+    let _ = perangkat::tandai_menunggu_persetujuan(&state, false);
     let _ = sync::pull_snapshot(&state).await;
     storage::audit(&state.data_dir, None, "bootstrap-database-linked", None);
     Ok(check)
@@ -511,6 +568,7 @@ pub async fn desktop_login(
         ));
     }
     ensure_login_not_locked(&state, &identifier)?;
+    perangkat::tolak_jika_menunggu_persetujuan(&state)?;
     // Lisensi diperiksa SEBELUM kredensial, satu kali untuk jalur online dan
     // offline sekaligus. Statusnya sudah terbuka lewat
     // `desktop_get_license_status`, jadi urutan ini tidak membocorkan apa pun.
@@ -536,9 +594,9 @@ pub async fn desktop_login(
             .await
         {
             Ok(operator) => {
-                // Pastikan perangkat belum dicabut SEBELUM menyimpan vault luring
+                // Pastikan perangkat disetujui & belum dicabut SEBELUM menyimpan vault luring
                 // atau membuka sesi baru (temuan A2-14).
-                perangkat::periksa_tidak_dicabut(&state, &turso, Some(&operator.username)).await?;
+                perangkat::periksa_diizinkan(&state, &turso, Some(&operator.username)).await?;
                 storage::clear_login_failures(&state.data_dir, &identifier)?;
                 let provisioned = secrets::provision(&state, operator.clone(), &password);
                 let (offline_ready, offline_valid_until, mut message): (
@@ -567,7 +625,12 @@ pub async fn desktop_login(
                         Ok(_) => {
                             message.push_str(" Data operasional lokal berhasil disinkronkan.");
                         }
-                        Err(err) if err.code == "DEVICE_REVOKED" => {
+                        Err(err)
+                            if matches!(
+                                err.code,
+                                "DEVICE_REVOKED" | "DEVICE_REJECTED" | "DEVICE_PENDING_APPROVAL"
+                            ) =>
+                        {
                             return Err(err);
                         }
                         Err(err) => {
@@ -671,6 +734,7 @@ pub async fn desktop_login(
     if state.turso_config().is_none() {
         return Err(super::config::database_not_configured());
     }
+    perangkat::tolak_jika_menunggu_persetujuan(&state)?;
 
     // 3. Fallback offline credential snapshot
     let credential = match secrets::load_offline(&state, &identifier, &password) {
@@ -686,14 +750,10 @@ pub async fn desktop_login(
             // tidak menjawab: yang salah adalah konfigurasi database, bukan
             // koneksi internet pengguna. Sebutkan penyebab aslinya.
             if error.code == "OFFLINE_NOT_PROVISIONED" {
-                if let Some(reason) = cloud_failure {
+                if cloud_failure.is_some() {
                     return Err(CommandError::new(
                         "TURSO_UNREACHABLE",
-                        format!(
-                            "Database cloud ({}) tidak dapat dihubungi, sehingga login pertama pada perangkat ini belum bisa dilakukan. Penyebab: {} Periksa kembali URL dan Auth Token database pada layar konfigurasi database.",
-                            state.server_origin(),
-                            reason,
-                        ),
+                        "Server sekolah tidak dapat dihubungi, sehingga login pertama pada perangkat ini belum bisa dilakukan. Periksa koneksi internet perangkat atau hubungkan ulang perangkat.",
                     ));
                 }
             }
@@ -2743,6 +2803,163 @@ pub async fn desktop_restore_device(
     let operator = require_permission(&state, "settings.manage")?;
     tolak_bukan_superadmin(&operator)?;
     perangkat::pulihkan(&state, &kode_perangkat).await
+}
+
+/// Setujui perangkat baru yang mengajukan pairing terenkripsi. Superadmin.
+#[tauri::command]
+pub async fn desktop_approve_device(
+    state: State<'_, DesktopState>,
+    kode_perangkat: String,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "settings.manage")?;
+    wajib_superadmin(&operator)?;
+    perangkat::setujui(&state, &operator.username, &kode_perangkat).await
+}
+
+/// Tolak pengajuan perangkat baru. Superadmin, tetap terbuka saat mode baca-saja lisensi.
+#[tauri::command]
+pub async fn desktop_reject_device(
+    state: State<'_, DesktopState>,
+    kode_perangkat: String,
+    alasan: Option<String>,
+) -> Result<Value, CommandError> {
+    let operator = require_superadmin_read_only_allowed(&state)?;
+    perangkat::tolak(&state, &operator.username, &kode_perangkat, alasan.as_deref()).await
+}
+
+/// Buat paket kode koneksi terenkripsi (`KOSP1`) + PIN acak untuk perangkat baru.
+/// Wajib Superadmin dengan konfirmasi ulang password akun.
+#[tauri::command]
+pub async fn desktop_generate_device_pairing(
+    state: State<'_, DesktopState>,
+    password: String,
+    durasi_menit: u32,
+) -> Result<pairing::GeneratedPairing, CommandError> {
+    let actor = require_permission(&state, "settings.manage")?;
+    wajib_superadmin(&actor)?;
+    let durasi_menit = pairing::validasi_durasi_menit(durasi_menit)?;
+    let config = state
+        .turso_config()
+        .ok_or_else(super::config::database_not_configured)?;
+    if config.provider.is_local_file() {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Mode Database Lokal tidak dapat dibagikan ke perangkat lain.",
+        ));
+    }
+    let password = Zeroizing::new(password);
+    let rate_key = format!("self-auth:{}", actor.id);
+    ensure_login_not_locked(&state, &rate_key)?;
+    let turso = state.get_turso_client()?;
+    if let Err(error) = assert_password_saat_ini(&turso, actor.id, &password).await {
+        reject_login(&state, &rate_key)?;
+        return Err(error);
+    }
+    storage::clear_login_failures(&state.data_dir, &rate_key)?;
+
+    let cloud_now = turso.database_unix_seconds().await?;
+    let exp = cloud_now + i64::from(durasi_menit) * 60;
+    let pin = pairing::generate_pairing_pin();
+    let kode_terenkripsi = pairing::encrypt_pairing_package(&config, exp, &pin)?;
+    storage::audit(&state.data_dir, Some(actor.id), "device-pairing-generated", None);
+    Ok(pairing::GeneratedPairing {
+        kode_terenkripsi,
+        pin: pin.to_string(),
+        berlaku_sampai_epoch: exp,
+        berlaku_sampai_wib: pairing::format_wib_timestamp(exp),
+        durasi_menit,
+    })
+}
+
+/// Hubungkan perangkat baru menggunakan paket kode koneksi terenkripsi (`KOSP1`) dan PIN.
+#[tauri::command]
+pub async fn desktop_pair_device(
+    state: State<'_, DesktopState>,
+    kode_terenkripsi: String,
+    pin: String,
+) -> Result<Value, CommandError> {
+    akses_publik("pairing perangkat baru memakai kode koneksi terenkripsi");
+    ensure_bootstrap_window_open(&state)?;
+    let payload = pairing::decrypt_pairing_package(&kode_terenkripsi, &pin)?;
+    let config = turso::TursoConfig::new(
+        payload.database_url,
+        payload.auth_token.to_string(),
+        payload.provider,
+        payload.allow_insecure_transport,
+    );
+    let client = turso::TursoClient::from_config(&config, state.http.clone())?;
+    let check = client.inspect_database().await.map_err(|_| {
+        CommandError::new(
+            "PAIRING_SERVER_UNREACHABLE",
+            "Tidak dapat terhubung ke server sekolah. Periksa koneksi internet perangkat Anda.",
+        )
+    })?;
+    if !check.superadmin_exists {
+        return Err(CommandError::new(
+            "TURSO_SUPERADMIN_MISSING",
+            "Database sekolah belum memiliki Superadmin aktif.",
+        ));
+    }
+    let cloud_now = client.database_unix_seconds().await.map_err(|_| {
+        CommandError::new(
+            "PAIRING_SERVER_UNREACHABLE",
+            "Tidak dapat memeriksa masa berlaku kode ke server sekolah.",
+        )
+    })?;
+    if cloud_now > payload.expires_at_epoch {
+        return Err(CommandError::new(
+            "PAIRING_EXPIRED",
+            "Kode koneksi sudah kedaluwarsa. Minta kode baru kepada Superadmin.",
+        ));
+    }
+    client.ensure_schema_current().await?;
+
+    let (status, kode_perangkat, nama_perangkat) =
+        perangkat::ajukan_perangkat(&state, &client).await?;
+    state.set_database_config(&config)?;
+    if status == "menunggu" {
+        perangkat::tandai_menunggu_persetujuan(&state, true)?;
+    } else {
+        perangkat::tandai_menunggu_persetujuan(&state, false)?;
+        let _ = sync::pull_snapshot(&state).await;
+        let _ = license::resolve(&state).await;
+    }
+    storage::audit(&state.data_dir, None, "device-paired", Some(&status));
+    Ok(json!({
+        "status": status,
+        "kodePerangkat": kode_perangkat,
+        "namaPerangkat": nama_perangkat,
+        "namaSekolah": check.company_name,
+    }))
+}
+
+/// Periksa status persetujuan perangkat saat layar pra-login menunggu Superadmin.
+#[tauri::command]
+pub async fn desktop_get_device_approval_status(
+    state: State<'_, DesktopState>,
+) -> Result<Value, CommandError> {
+    akses_publik("memeriksa status persetujuan perangkat sebelum login");
+    perangkat::cek_status_persetujuan(&state).await
+}
+
+/// Batalkan pengajuan pairing yang masih menunggu persetujuan dan hapus vault lokal.
+#[tauri::command]
+pub async fn desktop_cancel_device_pairing(
+    state: State<'_, DesktopState>,
+) -> Result<Value, CommandError> {
+    akses_publik("membatalkan pengajuan perangkat yang menunggu persetujuan");
+    ensure_bootstrap_window_open(&state)?;
+    if !perangkat::sedang_menunggu_persetujuan(&state) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Tidak ada pengajuan perangkat yang sedang menunggu persetujuan.",
+        ));
+    }
+    perangkat::lupakan_database(&state)?;
+    let _ = storage::reset_cloud_linked_data(&state.data_dir, sync::DEVICE_LOCAL_SETTING_KEYS);
+    turso::lupakan_skema_terverifikasi();
+    perangkat::reset_jeda();
+    Ok(json!({ "sukses": true }))
 }
 
 /// T-55: pemulihan menimpa seluruh hub, termasuk operator dan role-nya.

@@ -25,7 +25,7 @@ use super::{
 /// `CURRENT_SCHEMA_VERSION` di `web-desktop/src/lib/db-schema.ts` setiap kali
 /// migrasi baru ditambahkan, karena keduanya membaca tabel `schema_migration`
 /// yang sama di Turso.
-pub const CLIENT_SCHEMA_VERSION: i64 = 84;
+pub const CLIENT_SCHEMA_VERSION: i64 = 85;
 
 /// Hanya `cloud > client` yang berbahaya; `cloud <= client` adalah kondisi normal.
 fn is_client_schema_outdated(cloud_version: i64) -> bool {
@@ -2091,6 +2091,7 @@ pub const DEVICE_LOCAL_SETTING_KEYS: &[&str] = &[
     // menghubungi 192.168.x.x dari jaringan yang sama sekali berbeda.
     "turso_database_provider",
     "turso_allow_insecure_transport",
+    "device_approval_pending",
 ];
 
 pub fn is_device_local_setting(key: &str) -> bool {
@@ -3273,6 +3274,7 @@ fn load_tombstone_cursor(state: &MobileState) -> Result<i64, CommandError> {
 /// sudah dipensiunkan; tanpa konfigurasi database, pull gagal dengan pesan
 /// yang menyuruh mengatur koneksi, bukan diam-diam kembali tanpa data.
 pub async fn pull_snapshot(state: &MobileState) -> Result<MobileSyncStatus, CommandError> {
+    super::perangkat::tolak_jika_menunggu_persetujuan(state)?;
     let turso = state.get_turso_client()?;
     let (last_rev, _) = {
         let connection = storage::database(&state.data_dir)?;

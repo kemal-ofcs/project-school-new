@@ -1,5 +1,6 @@
 "use client";
 
+import { Eye, EyeOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 
@@ -18,6 +19,8 @@ export function FormMasuk() {
   const [langkah, setLangkah] = useState<Langkah>({ tahap: "form_masuk" });
   const [galat, setGalat] = useState<string | null>(null);
   const [lihatPassword, setLihatPassword] = useState(false);
+  const [lihatPasswordBaru, setLihatPasswordBaru] = useState(false);
+  const [lihatKonfirmasi, setLihatKonfirmasi] = useState(false);
 
   // Penjaga klik ganda
   const isSubmittingRef = useRef(false);
@@ -217,15 +220,34 @@ export function FormMasuk() {
           >
             Kata Sandi Baru (min. 8 karakter)
           </label>
-          <input
-            autoComplete="new-password"
-            className="mt-1 w-full rounded-md border border-garis bg-latar px-3 py-2 text-teks"
-            id={`${id}-password-baru`}
-            minLength={8}
-            name="passwordBaru"
-            required
-            type="password"
-          />
+          <div className="relative mt-1">
+            <input
+              autoComplete="new-password"
+              className="w-full rounded-md border border-garis bg-latar py-2 pl-3 pr-11 text-teks"
+              id={`${id}-password-baru`}
+              minLength={8}
+              name="passwordBaru"
+              required
+              type={lihatPasswordBaru ? "text" : "password"}
+            />
+            <button
+              type="button"
+              onClick={() => setLihatPasswordBaru((prev) => !prev)}
+              aria-label={
+                lihatPasswordBaru
+                  ? "Sembunyikan kata sandi baru"
+                  : "Tampilkan kata sandi baru"
+              }
+              aria-pressed={lihatPasswordBaru}
+              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-md text-teks-lembut transition hover:text-teks"
+            >
+              {lihatPasswordBaru ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
         </div>
 
         <div>
@@ -235,15 +257,34 @@ export function FormMasuk() {
           >
             Ulangi Kata Sandi Baru
           </label>
-          <input
-            autoComplete="new-password"
-            className="mt-1 w-full rounded-md border border-garis bg-latar px-3 py-2 text-teks"
-            id={`${id}-konfirmasi-password`}
-            minLength={8}
-            name="konfirmasiPassword"
-            required
-            type="password"
-          />
+          <div className="relative mt-1">
+            <input
+              autoComplete="new-password"
+              className="w-full rounded-md border border-garis bg-latar py-2 pl-3 pr-11 text-teks"
+              id={`${id}-konfirmasi-password`}
+              minLength={8}
+              name="konfirmasiPassword"
+              required
+              type={lihatKonfirmasi ? "text" : "password"}
+            />
+            <button
+              type="button"
+              onClick={() => setLihatKonfirmasi((prev) => !prev)}
+              aria-label={
+                lihatKonfirmasi
+                  ? "Sembunyikan konfirmasi kata sandi baru"
+                  : "Tampilkan konfirmasi kata sandi baru"
+              }
+              aria-pressed={lihatKonfirmasi}
+              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-md text-teks-lembut transition hover:text-teks"
+            >
+              {lihatKonfirmasi ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
         </div>
 
         {galat ? (

@@ -1,7 +1,8 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { periksaPasswordBaru } from "@/lib/auth/password";
 import { useAuth } from "@/lib/context/AuthContext";
 import { gantiPasswordSaya } from "@/lib/gateways/password-saya";
@@ -15,9 +16,13 @@ import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
  */
 export function GantiPasswordForm({ onSelesai }: { onSelesai?: () => void }) {
   const { logout } = useAuth();
+  const id = useId();
   const [lama, setLama] = useState("");
   const [baru, setBaru] = useState("");
   const [ulang, setUlang] = useState("");
+  const [tampilLama, setTampilLama] = useState(false);
+  const [tampilBaru, setTampilBaru] = useState(false);
+  const [tampilUlang, setTampilUlang] = useState(false);
   const [pesan, setPesan] = useState<{
     tone: "error" | "success";
     teks: string;
@@ -44,6 +49,9 @@ export function GantiPasswordForm({ onSelesai }: { onSelesai?: () => void }) {
       setLama("");
       setBaru("");
       setUlang("");
+      setTampilLama(false);
+      setTampilBaru(false);
+      setTampilUlang(false);
       if (isDesktopRuntime()) {
         setPesan({ tone: "success", teks: "Password berhasil diganti." });
         onSelesai?.();
@@ -64,7 +72,7 @@ export function GantiPasswordForm({ onSelesai }: { onSelesai?: () => void }) {
   };
 
   const kelasInput =
-    "w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-sky-500";
+    "w-full rounded-xl border border-white/10 bg-slate-950 py-2.5 pl-3 pr-11 text-sm text-white outline-none focus:border-sky-500";
 
   return (
     <form
@@ -72,41 +80,38 @@ export function GantiPasswordForm({ onSelesai }: { onSelesai?: () => void }) {
       data-tanpa-konfirmasi
       className="space-y-3 text-sm text-slate-300"
     >
-      <label className="grid gap-1.5 text-xs font-semibold text-slate-400">
-        Password saat ini
-        <input
-          type="password"
-          autoComplete="current-password"
-          value={lama}
-          onChange={(e) => setLama(e.target.value)}
-          required
-          className={kelasInput}
-        />
-      </label>
-      <label className="grid gap-1.5 text-xs font-semibold text-slate-400">
-        Password baru
-        <input
-          type="password"
-          autoComplete="new-password"
-          value={baru}
-          onChange={(e) => setBaru(e.target.value)}
-          required
-          minLength={12}
-          className={kelasInput}
-        />
-      </label>
-      <label className="grid gap-1.5 text-xs font-semibold text-slate-400">
-        Ulangi password baru
-        <input
-          type="password"
-          autoComplete="new-password"
-          value={ulang}
-          onChange={(e) => setUlang(e.target.value)}
-          required
-          minLength={12}
-          className={kelasInput}
-        />
-      </label>
+      <InputPassword
+        id={`${id}-lama`}
+        label="Password saat ini"
+        autoComplete="current-password"
+        value={lama}
+        onChange={setLama}
+        tampil={tampilLama}
+        onToggle={() => setTampilLama((prev) => !prev)}
+        kelasInput={kelasInput}
+      />
+      <InputPassword
+        id={`${id}-baru`}
+        label="Password baru"
+        autoComplete="new-password"
+        value={baru}
+        onChange={setBaru}
+        minLength={12}
+        tampil={tampilBaru}
+        onToggle={() => setTampilBaru((prev) => !prev)}
+        kelasInput={kelasInput}
+      />
+      <InputPassword
+        id={`${id}-ulang`}
+        label="Ulangi password baru"
+        autoComplete="new-password"
+        value={ulang}
+        onChange={setUlang}
+        minLength={12}
+        tampil={tampilUlang}
+        onToggle={() => setTampilUlang((prev) => !prev)}
+        kelasInput={kelasInput}
+      />
       <p className="text-[11px] leading-4 text-slate-400">
         Minimal 12 karakter, dengan huruf besar, huruf kecil, dan angka.
       </p>
@@ -128,5 +133,56 @@ export function GantiPasswordForm({ onSelesai }: { onSelesai?: () => void }) {
         {menyimpan ? "Menyimpan..." : "Ganti Password"}
       </button>
     </form>
+  );
+}
+
+function InputPassword({
+  id,
+  label,
+  autoComplete,
+  value,
+  onChange,
+  minLength,
+  tampil,
+  onToggle,
+  kelasInput,
+}: {
+  id: string;
+  label: string;
+  autoComplete: string;
+  value: string;
+  onChange: (value: string) => void;
+  minLength?: number;
+  tampil: boolean;
+  onToggle: () => void;
+  kelasInput: string;
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <label htmlFor={id} className="text-xs font-semibold text-slate-400">
+        {label}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          type={tampil ? "text" : "password"}
+          autoComplete={autoComplete}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          required
+          minLength={minLength}
+          className={kelasInput}
+        />
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={tampil ? `Sembunyikan ${label}` : `Tampilkan ${label}`}
+          aria-pressed={tampil}
+          className="absolute inset-y-0 right-1 my-auto grid size-9 place-items-center rounded-lg text-slate-400 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+        >
+          <Icon name={tampil ? "eye-off" : "eye"} className="size-4" />
+        </button>
+      </div>
+    </div>
   );
 }

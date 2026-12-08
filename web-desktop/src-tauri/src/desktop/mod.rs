@@ -39,6 +39,7 @@ pub mod cicilan;
 pub mod inventory_pengajuan;
 pub mod konten_gambar;
 pub mod license;
+pub mod pairing;
 pub mod perangkat;
 pub mod loan;
 pub mod nilai_akhir;

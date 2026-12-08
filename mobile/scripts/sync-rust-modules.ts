@@ -105,6 +105,8 @@ const filesToSync = [
   "license.rs",
   // Audit keamanan Fase 1b: daftar perangkat dan sakelar cabut (T-18).
   "perangkat.rs",
+  // Paket kode koneksi terenkripsi (`KOSP1`) untuk pairing perangkat baru.
+  "pairing.rs",
   // Kirim slip gaji ke email karyawan (v80): aturan, template, dan antrean cloud.
   "payroll_slip_email.rs",
   // Kredensial ujian siswa (v81, cloud-only).

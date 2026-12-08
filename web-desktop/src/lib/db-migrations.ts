@@ -119,6 +119,7 @@ const PORTAL_UJIAN_AUTH_MIGRATION_VERSION = 81;
 const PORTAL_UJIAN_BANK_SOAL_MIGRATION_VERSION = 82;
 const PORTAL_UJIAN_PELAKSANAAN_MIGRATION_VERSION = 83;
 const PORTAL_UJIAN_KEAMANAN_MIGRATION_VERSION = 84;
+const PERANGKAT_PERSETUJUAN_MIGRATION_VERSION = 85;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -3910,12 +3911,43 @@ export async function runDatabaseMigrations(client: Client) {
       platform TEXT NOT NULL DEFAULT '',
       operator_terakhir TEXT,
       terakhir_terlihat TEXT NOT NULL,
+      status_persetujuan TEXT NOT NULL DEFAULT 'disetujui',
+      disetujui_pada TEXT,
+      disetujui_oleh TEXT,
       dicabut_pada TEXT,
       dicabut_oleh TEXT,
       alasan_cabut TEXT,
       created_at TEXT NOT NULL
     );
   `);
+
+  // v85: persetujuan pairing perangkat terenkripsi (cloud-only).
+  const perangkatColsResult = await client.execute(
+    "PRAGMA table_info(perangkat_terdaftar);",
+  );
+  const perangkatCols = new Set(
+    perangkatColsResult.rows.map((row) => String(row.name)),
+  );
+  if (!perangkatCols.has("status_persetujuan")) {
+    await client.execute(
+      "ALTER TABLE perangkat_terdaftar ADD COLUMN status_persetujuan TEXT NOT NULL DEFAULT 'disetujui';",
+    );
+  }
+  if (!perangkatCols.has("disetujui_pada")) {
+    await client.execute(
+      "ALTER TABLE perangkat_terdaftar ADD COLUMN disetujui_pada TEXT;",
+    );
+  }
+  if (!perangkatCols.has("disetujui_oleh")) {
+    await client.execute(
+      "ALTER TABLE perangkat_terdaftar ADD COLUMN disetujui_oleh TEXT;",
+    );
+  }
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'perangkat-persetujuan', ?);`,
+    args: [PERANGKAT_PERSETUJUAN_MIGRATION_VERSION, now],
+  });
 
   // v66: notifikasi grup Telegram, cloud-only seperti `app_wa_config`. DDL
   // WAJIB identik dengan `turso.rs`. `kejadian` tanpa CHECK: barisnya hanya
