@@ -61,10 +61,12 @@ export function TabPengawasanUjian({
   idJadwal,
   modeBacaSaja = false,
   onPerubahan,
+  onRingkasanTerkunci,
 }: {
   idJadwal: string;
   modeBacaSaja?: boolean;
   onPerubahan?: () => Promise<void> | void;
+  onRingkasanTerkunci?: (jumlahTerkunci: number) => void;
 }) {
   const id = useId();
   const isSubmittingRef = useRef(false);
@@ -74,6 +76,8 @@ export function TabPengawasanUjian({
   const [filter, setFilter] = useState<FilterPengawasan>("semua");
   const [pesan, setPesan] = useState<string | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
+  const [galatMuat, setGalatMuat] = useState<string | null>(null);
+  const [galatModal, setGalatModal] = useState<string | null>(null);
   const [sibuk, setSibuk] = useState(false);
 
   const [modalBukaKunci, setModalBukaKunci] =
@@ -82,7 +86,11 @@ export function TabPengawasanUjian({
     useState<ModeBukaKunciUjian>("reset_nol");
   const [modalResetPerangkat, setModalResetPerangkat] =
     useState<PesertaPengawasanItem | null>(null);
-  const [modalLog, setModalLog] = useState<PesertaPengawasanItem | null>(null);
+  const [modalLogIdSiswa, setModalLogIdSiswa] = useState<string | null>(null);
+  const modalLog = useMemo(
+    () => data?.peserta.find((p) => p.idSiswa === modalLogIdSiswa) ?? null,
+    [data, modalLogIdSiswa],
+  );
   const [modalPaksaKumpul, setModalPaksaKumpul] =
     useState<PesertaPengawasanItem | null>(null);
   const [konfirmasiPaksaKumpul, setKonfirmasiPaksaKumpul] = useState(false);
@@ -96,18 +104,21 @@ export function TabPengawasanUjian({
         });
         const isi = await res.json();
         if (!res.ok) {
-          setGalat(String(isi?.message ?? "Gagal memuat data pengawasan."));
+          setGalatMuat(String(isi?.message ?? "Gagal memuat data pengawasan."));
           return;
         }
-        setData(isi as DataPengawasanUjian);
+        setGalatMuat(null);
+        const parsed = isi as DataPengawasanUjian;
+        setData(parsed);
+        onRingkasanTerkunci?.(parsed.ringkasan.terkunci);
       } catch (error) {
         console.error("[web-public] gagal memuat data pengawasan:", error);
-        setGalat("Gagal menghubungi server saat memuat data pengawasan.");
+        setGalatMuat("Gagal menghubungi server saat memuat data pengawasan.");
       } finally {
         setMemuat(false);
       }
     },
-    [idJadwal],
+    [idJadwal, onRingkasanTerkunci],
   );
 
   useEffect(() => {
@@ -146,6 +157,7 @@ export function TabPengawasanUjian({
     isSubmittingRef.current = true;
     setSibuk(true);
     setGalat(null);
+    setGalatModal(null);
     setPesan(null);
     try {
       const res = await fetch(
@@ -161,16 +173,17 @@ export function TabPengawasanUjian({
       );
       const isi = await res.json();
       if (!res.ok) {
-        setGalat(String(isi?.message ?? "Gagal membuka kunci peserta."));
+        setGalatModal(String(isi?.message ?? "Gagal membuka kunci peserta."));
         return;
       }
       setPesan(`Kunci ujian ${modalBukaKunci.namaSiswa} telah dibuka.`);
       setModalBukaKunci(null);
+      setGalatModal(null);
       await muatData(true);
       await onPerubahan?.();
     } catch (error) {
       console.error("[web-public] gagal buka kunci:", error);
-      setGalat("Gagal menghubungi server.");
+      setGalatModal("Gagal menghubungi server.");
     } finally {
       isSubmittingRef.current = false;
       setSibuk(false);
@@ -182,6 +195,7 @@ export function TabPengawasanUjian({
     isSubmittingRef.current = true;
     setSibuk(true);
     setGalat(null);
+    setGalatModal(null);
     setPesan(null);
     try {
       const res = await fetch(
@@ -194,17 +208,20 @@ export function TabPengawasanUjian({
       );
       const isi = await res.json();
       if (!res.ok) {
-        setGalat(String(isi?.message ?? "Gagal mereset perangkat peserta."));
+        setGalatModal(
+          String(isi?.message ?? "Gagal mereset perangkat peserta."),
+        );
         return;
       }
       setPesan(
         `Ikatan perangkat ${modalResetPerangkat.namaSiswa} telah dilepas. Siswa dapat masuk dari perangkat pengganti.`,
       );
       setModalResetPerangkat(null);
+      setGalatModal(null);
       await muatData(true);
     } catch (error) {
       console.error("[web-public] gagal reset perangkat:", error);
-      setGalat("Gagal menghubungi server.");
+      setGalatModal("Gagal menghubungi server.");
     } finally {
       isSubmittingRef.current = false;
       setSibuk(false);
@@ -222,6 +239,7 @@ export function TabPengawasanUjian({
     isSubmittingRef.current = true;
     setSibuk(true);
     setGalat(null);
+    setGalatModal(null);
     setPesan(null);
     try {
       const res = await fetch(
@@ -234,7 +252,7 @@ export function TabPengawasanUjian({
       );
       const isi = await res.json();
       if (!res.ok) {
-        setGalat(
+        setGalatModal(
           String(isi?.message ?? "Gagal mengumpulkan ujian secara paksa."),
         );
         return;
@@ -244,11 +262,12 @@ export function TabPengawasanUjian({
       );
       setModalPaksaKumpul(null);
       setKonfirmasiPaksaKumpul(false);
+      setGalatModal(null);
       await muatData(true);
       await onPerubahan?.();
     } catch (error) {
       console.error("[web-public] gagal paksa kumpul:", error);
-      setGalat("Gagal menghubungi server.");
+      setGalatModal("Gagal menghubungi server.");
     } finally {
       isSubmittingRef.current = false;
       setSibuk(false);
@@ -266,7 +285,7 @@ export function TabPengawasanUjian({
   if (!data) {
     return (
       <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-6 text-center text-sm text-destructive">
-        {galat ?? "Data pengawasan tidak tersedia."}
+        {galatMuat ?? "Data pengawasan tidak tersedia."}
       </div>
     );
   }
@@ -298,9 +317,9 @@ export function TabPengawasanUjian({
           {pesan}
         </div>
       ) : null}
-      {galat ? (
+      {galat || galatMuat ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs font-medium text-destructive">
-          {galat}
+          {galat ?? galatMuat}
         </div>
       ) : null}
 
@@ -480,6 +499,7 @@ export function TabPengawasanUjian({
                         type="button"
                         disabled={sibuk || modeBacaSaja}
                         onClick={() => {
+                          setGalatModal(null);
                           setModeBukaKunci("reset_nol");
                           setModalBukaKunci(p);
                         }}
@@ -495,7 +515,10 @@ export function TabPengawasanUjian({
                       <button
                         type="button"
                         disabled={sibuk || modeBacaSaja || !p.perangkatTerikat}
-                        onClick={() => setModalResetPerangkat(p)}
+                        onClick={() => {
+                          setGalatModal(null);
+                          setModalResetPerangkat(p);
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
                       >
                         <Smartphone className="h-3.5 w-3.5" />
@@ -505,7 +528,7 @@ export function TabPengawasanUjian({
 
                     <button
                       type="button"
-                      onClick={() => setModalLog(p)}
+                      onClick={() => setModalLogIdSiswa(p.idSiswa)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted"
                     >
                       <History className="h-3.5 w-3.5" />
@@ -520,6 +543,7 @@ export function TabPengawasanUjian({
                         type="button"
                         disabled={sibuk || modeBacaSaja}
                         onClick={() => {
+                          setGalatModal(null);
                           setKonfirmasiPaksaKumpul(false);
                           setModalPaksaKumpul(p);
                         }}
@@ -541,7 +565,10 @@ export function TabPengawasanUjian({
       <Dialog
         open={Boolean(modalBukaKunci)}
         onOpenChange={(buka) => {
-          if (!buka) setModalBukaKunci(null);
+          if (!buka) {
+            setModalBukaKunci(null);
+            setGalatModal(null);
+          }
         }}
       >
         <DialogContent className="max-w-md">
@@ -575,10 +602,21 @@ export function TabPengawasanUjian({
               </label>
             ))}
           </div>
+          {galatModal ? (
+            <p
+              className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              role="alert"
+            >
+              {galatModal}
+            </p>
+          ) : null}
           <div className="mt-4 flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setModalBukaKunci(null)}
+              onClick={() => {
+                setModalBukaKunci(null);
+                setGalatModal(null);
+              }}
               className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
             >
               Batal
@@ -599,7 +637,10 @@ export function TabPengawasanUjian({
       <Dialog
         open={Boolean(modalResetPerangkat)}
         onOpenChange={(buka) => {
-          if (!buka) setModalResetPerangkat(null);
+          if (!buka) {
+            setModalResetPerangkat(null);
+            setGalatModal(null);
+          }
         }}
       >
         <DialogContent className="max-w-md">
@@ -612,10 +653,21 @@ export function TabPengawasanUjian({
               pengganti.
             </DialogDescription>
           </DialogHeader>
+          {galatModal ? (
+            <p
+              className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              role="alert"
+            >
+              {galatModal}
+            </p>
+          ) : null}
           <div className="mt-4 flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setModalResetPerangkat(null)}
+              onClick={() => {
+                setModalResetPerangkat(null);
+                setGalatModal(null);
+              }}
               className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
             >
               Batal
@@ -636,7 +688,7 @@ export function TabPengawasanUjian({
       <Dialog
         open={Boolean(modalLog)}
         onOpenChange={(buka) => {
-          if (!buka) setModalLog(null);
+          if (!buka) setModalLogIdSiswa(null);
         }}
       >
         <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
@@ -696,6 +748,7 @@ export function TabPengawasanUjian({
           if (!buka) {
             setModalPaksaKumpul(null);
             setKonfirmasiPaksaKumpul(false);
+            setGalatModal(null);
           }
         }}
       >
@@ -719,12 +772,21 @@ export function TabPengawasanUjian({
               Saya yakin ingin mengakhiri pengerjaan siswa ini sekarang.
             </span>
           </label>
+          {galatModal ? (
+            <p
+              className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              role="alert"
+            >
+              {galatModal}
+            </p>
+          ) : null}
           <div className="mt-4 flex justify-end gap-2">
             <button
               type="button"
               onClick={() => {
                 setModalPaksaKumpul(null);
                 setKonfirmasiPaksaKumpul(false);
+                setGalatModal(null);
               }}
               className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
             >

@@ -89,6 +89,7 @@ export function ModalBuatJadwal({
       setGalat(null);
       setRombelIds([]);
       setNamaPenilaian("");
+      setKeamanan({ ...PRESET_KEAMANAN_BAWAAN_FORM });
       return;
     }
     if (!paketTerpilih) return;

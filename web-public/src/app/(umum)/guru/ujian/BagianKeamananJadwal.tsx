@@ -1,6 +1,7 @@
 "use client";
 
 import { Lock, ShieldAlert, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
   AKSI_PELANGGARAN_UJIAN,
   type AksiPelanggaranUjian,
@@ -31,6 +32,14 @@ export function BagianKeamananJadwal({
   idPrefix: string;
 }) {
   const hanyaLonggar = Boolean(batasMinimal);
+  const batasMin = batasMinimal
+    ? batasMinimal.batasPelanggaran
+    : BATAS_PELANGGARAN_MIN;
+  const [teksBatas, setTeksBatas] = useState(String(nilai.batasPelanggaran));
+
+  useEffect(() => {
+    setTeksBatas(String(nilai.batasPelanggaran));
+  }, [nilai.batasPelanggaran]);
 
   function terapkanPreset(mode: ModeKeamananUjian) {
     const preset = PRESET_KEAMANAN_UJIAN[mode];
@@ -120,24 +129,31 @@ export function BagianKeamananJadwal({
           <input
             id={`${idPrefix}-batas-pelanggaran`}
             type="number"
-            min={
-              batasMinimal
-                ? batasMinimal.batasPelanggaran
-                : BATAS_PELANGGARAN_MIN
-            }
+            min={batasMin}
             max={BATAS_PELANGGARAN_MAKS}
-            value={nilai.batasPelanggaran}
+            value={teksBatas}
             onChange={(e) => {
-              const angka = Math.trunc(Number(e.target.value));
-              if (!Number.isFinite(angka)) return;
-              const min = batasMinimal
-                ? batasMinimal.batasPelanggaran
-                : BATAS_PELANGGARAN_MIN;
-              const terjepit = Math.max(
-                min,
-                Math.min(BATAS_PELANGGARAN_MAKS, angka),
-              );
-              onChange({ ...nilai, batasPelanggaran: terjepit });
+              const mentah = e.target.value;
+              setTeksBatas(mentah);
+              if (mentah.trim() === "") return;
+              const angka = Math.trunc(Number(mentah));
+              if (
+                Number.isFinite(angka) &&
+                angka >= batasMin &&
+                angka <= BATAS_PELANGGARAN_MAKS
+              ) {
+                onChange({ ...nilai, batasPelanggaran: angka });
+              }
+            }}
+            onBlur={() => {
+              const mentah = Math.trunc(Number(teksBatas));
+              const terjepit = Number.isFinite(mentah)
+                ? Math.max(batasMin, Math.min(BATAS_PELANGGARAN_MAKS, mentah))
+                : batasMin;
+              setTeksBatas(String(terjepit));
+              if (terjepit !== nilai.batasPelanggaran) {
+                onChange({ ...nilai, batasPelanggaran: terjepit });
+              }
             }}
             className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
           />

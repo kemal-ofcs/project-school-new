@@ -72,6 +72,7 @@ export function DaftarJadwalUjian({
     useState<JadwalUjianRingkas | null>(null);
   const [draftKeamanan, setDraftKeamanan] =
     useState<KonfigurasiKeamananUjian | null>(null);
+  const [galatKeamanan, setGalatKeamanan] = useState<string | null>(null);
   const [pesan, setPesan] = useState<string | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
   const [memuatId, setMemuatId] = useState<string | null>(null);
@@ -260,6 +261,7 @@ export function DaftarJadwalUjian({
 
   function bukaModalKeamanan(item: JadwalUjianRingkas) {
     setGalat(null);
+    setGalatKeamanan(null);
     setPesan(null);
     setJadwalEditKeamanan(item);
     setDraftKeamanan({
@@ -279,7 +281,7 @@ export function DaftarJadwalUjian({
     }
     isSubmittingRef.current = true;
     setMemuatId(jadwalEditKeamanan.idJadwal);
-    setGalat(null);
+    setGalatKeamanan(null);
     setPesan(null);
     try {
       const res = await fetch(
@@ -292,7 +294,7 @@ export function DaftarJadwalUjian({
       );
       const isi = await res.json();
       if (!res.ok) {
-        setGalat(
+        setGalatKeamanan(
           String(isi?.message ?? "Gagal memperbarui pengaturan keamanan."),
         );
         return;
@@ -302,10 +304,11 @@ export function DaftarJadwalUjian({
       );
       setJadwalEditKeamanan(null);
       setDraftKeamanan(null);
+      setGalatKeamanan(null);
       await muatUlang();
     } catch (error) {
       console.error("[web-public] gagal ubah keamanan jadwal:", error);
-      setGalat("Gagal menghubungi server.");
+      setGalatKeamanan("Gagal menghubungi server.");
     } finally {
       isSubmittingRef.current = false;
       setMemuatId(null);
@@ -740,6 +743,7 @@ export function DaftarJadwalUjian({
           if (!buka) {
             setJadwalEditKeamanan(null);
             setDraftKeamanan(null);
+            setGalatKeamanan(null);
           }
         }}
       >
@@ -771,12 +775,21 @@ export function DaftarJadwalUjian({
                 }
                 idPrefix={`${id}-edit-keamanan`}
               />
+              {galatKeamanan ? (
+                <p
+                  className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                  role="alert"
+                >
+                  {galatKeamanan}
+                </p>
+              ) : null}
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setJadwalEditKeamanan(null);
                     setDraftKeamanan(null);
+                    setGalatKeamanan(null);
                   }}
                   className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
                 >

@@ -4,6 +4,7 @@ import {
   buatDeduplikatorPelanggaranBerat,
   buatPengelolaIzinKamera,
   deteksiSplitScreen,
+  evaluasiPesanTab,
 } from "./pengawas-ujian";
 
 describe("pengawas-ujian (logika anti-false-positive & deduplikasi)", () => {
@@ -157,5 +158,31 @@ describe("pengawas-ujian (logika anti-false-positive & deduplikasi)", () => {
         shiftKey: false,
       }),
     ).toBe(false);
+  });
+
+  test("evaluasiPesanTab hanya memblokir tab baru dan tidak menendang tab pertama yang aktif", () => {
+    expect(
+      evaluasiPesanTab({ tipe: "CLAIM", id: "tab-2" }, "tab-1", false),
+    ).toBe("balas_exist");
+    expect(
+      evaluasiPesanTab(
+        { tipe: "EXIST", id: "tab-1", target: "tab-2" },
+        "tab-2",
+        false,
+      ),
+    ).toBe("tandai_ganda");
+    expect(
+      evaluasiPesanTab({ tipe: "CLAIM", id: "tab-1" }, "tab-1", false),
+    ).toBe("abaikan");
+    expect(
+      evaluasiPesanTab(
+        { tipe: "EXIST", id: "tab-1", target: "tab-3" },
+        "tab-2",
+        false,
+      ),
+    ).toBe("abaikan");
+    expect(
+      evaluasiPesanTab({ tipe: "CLAIM", id: "tab-3" }, "tab-2", true),
+    ).toBe("abaikan");
   });
 });

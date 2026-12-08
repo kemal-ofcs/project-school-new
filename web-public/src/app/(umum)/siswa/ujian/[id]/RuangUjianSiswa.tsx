@@ -142,6 +142,8 @@ export function RuangUjianSiswa({
     Date.now() + Math.max(0, dataAwal.sisaDetik) * 1000,
   );
   const [sisaDetik, setSisaDetik] = useState(dataAwal.sisaDetik);
+  const isTerkunciRef = useRef(isTerkunci);
+  isTerkunciRef.current = isTerkunci;
 
   const handleUpdatePelanggaran = useCallback(
     (info: {
@@ -177,7 +179,7 @@ export function RuangUjianSiswa({
       !mengikatPerangkat,
     sudahMasukRuang,
     isTerkunci,
-    pelanggaranAwal: dataAwal.pelanggaranEfektif,
+    pelanggaranAwal: pelanggaranEfektif,
     onUpdatePelanggaran: handleUpdatePelanggaran,
     onPerangkatBerbeda: handlePerangkatBerbeda,
   });
@@ -378,6 +380,69 @@ export function RuangUjianSiswa({
   }, [bacaAntreanStorage, kirimAntrean]);
 
   useEffect(() => {
+    if (dataAwal.jawabanTersimpan.length === 0) return;
+    setJawabanMap((prev) => {
+      const next = { ...prev };
+      for (const j of dataAwal.jawabanTersimpan) {
+        if (!antreanRef.current.has(j.idButir)) {
+          next[j.idButir] = j;
+        }
+      }
+      return next;
+    });
+  }, [dataAwal.jawabanTersimpan]);
+
+  useEffect(() => {
+    targetSelesaiMsRef.current =
+      Date.now() + Math.max(0, dataAwal.sisaDetik) * 1000;
+    setSisaDetik(dataAwal.sisaDetik);
+  }, [dataAwal.sisaDetik]);
+
+  useEffect(() => {
+    if (isTerkunci && butuhGerbangPraMasuk) {
+      setSudahMasukRuang(false);
+    }
+  }, [isTerkunci, butuhGerbangPraMasuk]);
+
+  const cekStatusKunci = useCallback(async () => {
+    if (!isTerkunci || statusKoreksi !== "Mengerjakan") return;
+    setMengecekKunci(true);
+    try {
+      const res = await fetch(
+        `/api/siswa/ujian/${dataAwal.idJadwal}/status-kunci`,
+        { cache: "no-store" },
+      );
+      if (res.status === 409) {
+        setPerangkatBerbeda(true);
+        return;
+      }
+      if (!res.ok) return;
+      const isi = await res.json();
+      setPelanggaranEfektif(Number(isi.pelanggaranEfektif ?? 0));
+      setAlasanTerkunci(isi.alasanTerkunci ? String(isi.alasanTerkunci) : null);
+      if (typeof isi.sisaDetik === "number") {
+        targetSelesaiMsRef.current =
+          Date.now() + Math.max(0, isi.sisaDetik) * 1000;
+        setSisaDetik(isi.sisaDetik);
+      }
+      if (isi.statusKoreksi && isi.statusKoreksi !== "Mengerjakan") {
+        setStatusKoreksi(isi.statusKoreksi);
+        setSkorAkhir(isi.skorAkhir ?? null);
+        setIsTerkunci(false);
+        return;
+      }
+      if (!isi.isTerkunci) {
+        setIsTerkunci(false);
+        router.refresh();
+      }
+    } catch {
+      // Abaikan gangguan polling sesaat; akan dicoba ulang 5 detik kemudian.
+    } finally {
+      setMengecekKunci(false);
+    }
+  }, [dataAwal.idJadwal, isTerkunci, router, statusKoreksi]);
+
+  useEffect(() => {
     if (statusKoreksi !== "Mengerjakan") return;
 
     const timer = window.setInterval(() => {
@@ -388,7 +453,11 @@ export function RuangUjianSiswa({
       setSisaDetik(sisa);
       if (sisa <= 0 && !autoKumpulSudahDipicuRef.current) {
         autoKumpulSudahDipicuRef.current = true;
-        void jalankanKumpul();
+        if (isTerkunciRef.current) {
+          void cekStatusKunci();
+        } else {
+          void jalankanKumpul();
+        }
       }
     }, 1000);
 
@@ -409,40 +478,7 @@ export function RuangUjianSiswa({
       window.clearInterval(retryTimer);
       window.removeEventListener("online", handleOnline);
     };
-  }, [statusKoreksi, jalankanKumpul, kirimAntrean]);
-
-  const cekStatusKunci = useCallback(async () => {
-    if (!isTerkunci || statusKoreksi !== "Mengerjakan") return;
-    setMengecekKunci(true);
-    try {
-      const res = await fetch(
-        `/api/siswa/ujian/${dataAwal.idJadwal}/status-kunci`,
-        { cache: "no-store" },
-      );
-      if (res.status === 409) {
-        setPerangkatBerbeda(true);
-        return;
-      }
-      if (!res.ok) return;
-      const isi = await res.json();
-      setPelanggaranEfektif(Number(isi.pelanggaranEfektif ?? 0));
-      setAlasanTerkunci(isi.alasanTerkunci ? String(isi.alasanTerkunci) : null);
-      if (isi.statusKoreksi && isi.statusKoreksi !== "Mengerjakan") {
-        setStatusKoreksi(isi.statusKoreksi);
-        setSkorAkhir(isi.skorAkhir ?? null);
-        setIsTerkunci(false);
-        return;
-      }
-      if (!isi.isTerkunci) {
-        setIsTerkunci(false);
-        router.refresh();
-      }
-    } catch {
-      // Abaikan gangguan polling sesaat; akan dicoba ulang 5 detik kemudian.
-    } finally {
-      setMengecekKunci(false);
-    }
-  }, [dataAwal.idJadwal, isTerkunci, router, statusKoreksi]);
+  }, [statusKoreksi, jalankanKumpul, kirimAntrean, cekStatusKunci]);
 
   // Auto-polling status buka kunci setiap 5 detik saat layar terkunci (berhenti saat tab tidak aktif).
   useEffect(() => {
@@ -454,6 +490,8 @@ export function RuangUjianSiswa({
     }, 5000);
     return () => window.clearInterval(interval);
   }, [cekStatusKunci, isTerkunci, statusKoreksi]);
+
+  const { catatManipulasiTampilan } = pengawas;
 
   // Penjaga watermark dinamis via MutationObserver.
   useEffect(() => {
@@ -472,7 +510,7 @@ export function RuangUjianSiswa({
       const wm = watermarkRef.current;
       if (!wm || !container.contains(wm)) {
         setWatermarkNonce((n) => n + 1);
-        pengawas.catatManipulasiTampilan();
+        catatManipulasiTampilan();
         return;
       }
       const style = window.getComputedStyle(wm);
@@ -485,7 +523,7 @@ export function RuangUjianSiswa({
         wm.style.visibility = "";
         wm.style.opacity = "";
         setWatermarkNonce((n) => n + 1);
-        pengawas.catatManipulasiTampilan();
+        catatManipulasiTampilan();
       }
     };
 
@@ -502,7 +540,7 @@ export function RuangUjianSiswa({
   }, [
     dataAwal.keamanan.watermarkLayar,
     isTerkunci,
-    pengawas,
+    catatManipulasiTampilan,
     statusKoreksi,
     sudahMasukRuang,
   ]);
@@ -863,15 +901,25 @@ export function RuangUjianSiswa({
           </span>
           <button
             type="button"
+            disabled={dataAwal.butir.length === 0}
             onClick={() => {
               void pengawas.masukLayarPenuh().then(() => {
                 setSudahMasukRuang(true);
               });
             }}
-            className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:opacity-95"
+            className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
           >
-            <Maximize2 className="h-4 w-4" />
-            <span>Masuk Layar Penuh &amp; Kerjakan Soal</span>
+            {dataAwal.butir.length === 0 ? (
+              <>
+                <RefreshCw className="h-4 w-4 animate-spin" />
+                <span>Menyiapkan Soal...</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-4 w-4" />
+                <span>Masuk Layar Penuh &amp; Kerjakan Soal</span>
+              </>
+            )}
           </button>
         </div>
       </div>
@@ -879,7 +927,19 @@ export function RuangUjianSiswa({
   }
 
   const butirAktif = dataAwal.butir[indeksAktif] ?? dataAwal.butir[0];
-  if (!butirAktif) return null;
+  if (!butirAktif) {
+    return (
+      <div className="mx-auto max-w-md rounded-2xl border border-border bg-card p-6 text-center sm:p-8">
+        <RefreshCw className="mx-auto h-10 w-10 animate-spin text-primary" />
+        <h1 className="mt-4 text-lg font-bold text-foreground">
+          Memuat soal ujian...
+        </h1>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Mohon tunggu sebentar, sedang menyinkronkan soal ujian Anda.
+        </p>
+      </div>
+    );
+  }
 
   const jawabanAktif = jawabanMap[butirAktif.idButir];
   const sedangRagu = raguSet.has(butirAktif.idButir);
@@ -1087,7 +1147,7 @@ export function RuangUjianSiswa({
               <span
                 className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold ${
                   pelanggaranEfektif === 0
-                    ? "bg-primary/15 text-primary"
+                    ? "bg-accent/15 text-accent"
                     : "bg-amber-500/15 text-amber-400"
                 }`}
               >
@@ -1398,11 +1458,12 @@ export function RuangUjianSiswa({
                           capture="environment"
                           className="sr-only"
                           disabled={mengunggahFoto}
-                          onClick={() => {
+                          onClick={(e) => {
                             const boleh = pengawas.mulaiIzinKamera(
                               butirAktif.idButir,
                             );
                             if (!boleh) {
+                              e.preventDefault();
                               setGalat(
                                 "Batas izin kamera untuk soal ini sudah tercapai (maksimal 3 kali).",
                               );

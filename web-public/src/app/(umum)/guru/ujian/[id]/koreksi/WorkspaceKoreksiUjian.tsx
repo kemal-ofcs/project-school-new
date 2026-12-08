@@ -49,6 +49,9 @@ export function WorkspaceKoreksiUjian({
   const isSubmittingRef = useRef(false);
 
   const [data, setData] = useState<WorkspaceKoreksiData>(dataAwal);
+  const [jumlahTerkunciLive, setJumlahTerkunciLive] = useState<number>(
+    dataAwal.jadwal.jumlahTerkunci,
+  );
   const [tab, setTab] = useState<TabKoreksi>(() =>
     dataAwal.jadwal.status === "Terbit" &&
     dataAwal.jadwal.jumlahPesertaMulai > 0
@@ -113,6 +116,7 @@ export function WorkspaceKoreksiUjian({
     const isi = await res.json();
     if (res.ok && isi?.jadwal) {
       setData(isi);
+      setJumlahTerkunciLive(Number(isi.jadwal.jumlahTerkunci ?? 0));
     }
   }
 
@@ -491,8 +495,8 @@ export function WorkspaceKoreksiUjian({
           [
             [
               "pengawasan",
-              data.jadwal.jumlahTerkunci > 0
-                ? `Pengawasan (${data.jadwal.jumlahTerkunci} Terkunci)`
+              jumlahTerkunciLive > 0
+                ? `Pengawasan (${jumlahTerkunciLive} Terkunci)`
                 : "Pengawasan",
             ],
             ["per_soal", "Koreksi per Soal"],
@@ -520,6 +524,7 @@ export function WorkspaceKoreksiUjian({
           idJadwal={data.jadwal.idJadwal}
           modeBacaSaja={modeBacaSaja}
           onPerubahan={muatUlang}
+          onRingkasanTerkunci={setJumlahTerkunciLive}
         />
       ) : null}
 

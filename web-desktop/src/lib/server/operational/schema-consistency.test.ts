@@ -3,13 +3,13 @@ import { type Client, createClient } from "@libsql/client";
 
 mock.module("server-only", () => ({}));
 
+import { runDatabaseMigrations } from "@/lib/db-migrations";
 import {
   CURRENT_SCHEMA_VERSION,
   initDatabaseSchema,
   isDatabaseSchemaReady,
   REQUIRED_TABLE_COUNT,
 } from "@/lib/db-schema";
-import { runDatabaseMigrations } from "@/lib/db-migrations";
 
 let client: Client;
 

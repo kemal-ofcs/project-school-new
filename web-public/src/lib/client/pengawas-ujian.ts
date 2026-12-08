@@ -132,6 +132,29 @@ export function buatPengelolaIzinKamera(
   };
 }
 
+export interface PesanKanalTab {
+  tipe: "CLAIM" | "EXIST";
+  id: string;
+  target?: string;
+  ts?: number;
+}
+
+export function evaluasiPesanTab(
+  pesan: PesanKanalTab | null | undefined,
+  tabIdSendiri: string,
+  sedangTabGanda: boolean,
+): "balas_exist" | "tandai_ganda" | "abaikan" {
+  if (!pesan || !pesan.id || pesan.id === tabIdSendiri) return "abaikan";
+  if (pesan.tipe === "CLAIM") {
+    return sedangTabGanda ? "abaikan" : "balas_exist";
+  }
+  if (pesan.tipe === "EXIST") {
+    if (pesan.target && pesan.target !== tabIdSendiri) return "abaikan";
+    return "tandai_ganda";
+  }
+  return "abaikan";
+}
+
 export function adalahPintasanTerlarang(ev: {
   key: string;
   ctrlKey: boolean;
@@ -210,6 +233,8 @@ export function usePengawasUjian(params: {
   const [splitScreenAktif, setSplitScreenAktif] = useState(false);
   const [toastKeamanan, setToastKeamanan] = useState<string | null>(null);
   const [tabGanda, setTabGanda] = useState(false);
+  const tabGandaRef = useRef(false);
+  tabGandaRef.current = tabGanda;
 
   const pelanggaranEfektifRef = useRef(pelanggaranAwal);
   pelanggaranEfektifRef.current = pelanggaranAwal;
@@ -326,7 +351,10 @@ export function usePengawasUjian(params: {
       const evaluasi = dedupRef.current.evaluasi(jenis);
       const jenisTampil = evaluasi.jenisTampil;
 
-      if (keamanan.modeKeamanan === "ketat") {
+      if (
+        keamanan.modeKeamanan === "ketat" ||
+        (jenisTampil === "keluar_fullscreen" && keamanan.wajibFullscreen)
+      ) {
         setTiraiPelanggaran((prev) => ({
           jenis: jenisTampil,
           pesan: LABEL_JENIS_PELANGGARAN[jenisTampil],
@@ -354,6 +382,7 @@ export function usePengawasUjian(params: {
       isTerkunci,
       sudahMasukRuang,
       keamanan.modeKeamanan,
+      keamanan.wajibFullscreen,
       keamanan.batasPelanggaran,
       kirimSatuPelanggaran,
       simpanAntreanOffline,
@@ -435,35 +464,36 @@ export function usePengawasUjian(params: {
     void flushAntreanOffline();
   }, [flushAntreanOffline, muatAntreanOffline]);
 
+  useEffect(() => {
+    if (isTerkunci) {
+      setTiraiPelanggaran(null);
+      setSplitScreenAktif(false);
+    }
+  }, [isTerkunci]);
+
   // Single-tab lock via BroadcastChannel + fallback localStorage.
   useEffect(() => {
     if (!aktif) return;
     const namaKanal = `sppg_ujian_${idPeserta}`;
     const kunciTab = `sppg_tab_aktif_${idPeserta}`;
-    let channel: BroadcastChannel | null = null;
-
-    const klaimTabIni = () => {
-      try {
-        window.localStorage.setItem(
-          kunciTab,
-          JSON.stringify({ id: tabIdRef.current, ts: Date.now() }),
-        );
-      } catch {
-        // Abaikan jika localStorage diblokir.
-      }
-    };
-
-    klaimTabIni();
 
     if (typeof BroadcastChannel !== "undefined") {
-      channel = new BroadcastChannel(namaKanal);
-      channel.postMessage({ tipe: "CLAIM", id: tabIdRef.current });
+      const channel = new BroadcastChannel(namaKanal);
       channel.onmessage = (ev) => {
-        const data = ev.data as { tipe?: string; id?: string } | null;
-        if (!data || data.id === tabIdRef.current) return;
-        if (data.tipe === "CLAIM") {
-          channel?.postMessage({ tipe: "EXIST", id: tabIdRef.current });
-        } else if (data.tipe === "EXIST") {
+        const data = ev.data as PesanKanalTab | null;
+        const aksi = evaluasiPesanTab(
+          data,
+          tabIdRef.current,
+          tabGandaRef.current,
+        );
+        if (aksi === "balas_exist") {
+          channel.postMessage({
+            tipe: "EXIST",
+            id: tabIdRef.current,
+            target: data?.id,
+          });
+        } else if (aksi === "tandai_ganda") {
+          tabGandaRef.current = true;
           setTabGanda(true);
           catatPelanggaranRingan(
             "multi_tab_browser",
@@ -471,14 +501,38 @@ export function usePengawasUjian(params: {
           );
         }
       };
+      channel.postMessage({ tipe: "CLAIM", id: tabIdRef.current });
+      return () => {
+        channel.close();
+      };
     }
 
     const onStorage = (ev: StorageEvent) => {
       if (ev.key !== kunciTab || !ev.newValue) return;
       try {
-        const parsed = JSON.parse(ev.newValue) as { id?: string };
-        if (parsed.id && parsed.id !== tabIdRef.current) {
+        const parsed = JSON.parse(ev.newValue) as PesanKanalTab;
+        const aksi = evaluasiPesanTab(
+          parsed,
+          tabIdRef.current,
+          tabGandaRef.current,
+        );
+        if (aksi === "balas_exist") {
+          window.localStorage.setItem(
+            kunciTab,
+            JSON.stringify({
+              tipe: "EXIST",
+              id: tabIdRef.current,
+              target: parsed.id,
+              ts: Date.now(),
+            }),
+          );
+        } else if (aksi === "tandai_ganda") {
+          tabGandaRef.current = true;
           setTabGanda(true);
+          catatPelanggaranRingan(
+            "multi_tab_browser",
+            "Ruang ujian sudah aktif di tab lain.",
+          );
         }
       } catch {
         // Abaikan JSON rusak dari tab lain.
@@ -486,8 +540,19 @@ export function usePengawasUjian(params: {
     };
 
     window.addEventListener("storage", onStorage);
+    try {
+      window.localStorage.setItem(
+        kunciTab,
+        JSON.stringify({
+          tipe: "CLAIM",
+          id: tabIdRef.current,
+          ts: Date.now(),
+        }),
+      );
+    } catch {
+      // Abaikan jika localStorage diblokir.
+    }
     return () => {
-      channel?.close();
       window.removeEventListener("storage", onStorage);
     };
   }, [aktif, idPeserta, catatPelanggaranRingan]);
@@ -515,7 +580,6 @@ export function usePengawasUjian(params: {
 
     const handleFullscreen = () => {
       if (
-        keamanan.modeKeamanan === "ketat" &&
         keamanan.wajibFullscreen &&
         dukungFullscreen &&
         !document.fullscreenElement
@@ -584,6 +648,11 @@ export function usePengawasUjian(params: {
       );
     }
 
+    const splitAwalTimer = window.setTimeout(
+      evaluasiSplit,
+      KONSTANTA_PENGAWAS.GRACE_TRANSISI_MS + 100,
+    );
+
     window.addEventListener("online", handleOnline);
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("blur", handleBlur);
@@ -599,6 +668,7 @@ export function usePengawasUjian(params: {
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
+      window.clearTimeout(splitAwalTimer);
       window.removeEventListener("online", handleOnline);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("blur", handleBlur);
