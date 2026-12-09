@@ -64,6 +64,7 @@ import { dirname, join } from "node:path";
  *                                     pemanggil di sini.
  */
 const filesToCopy = [
+  "lib/constants/privacy-policy.ts",
   "lib/validations/database-endpoint.ts",
   "lib/validations/database-endpoint.test.ts",
   "lib/server/database-config.ts",

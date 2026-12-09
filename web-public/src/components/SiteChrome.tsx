@@ -392,9 +392,17 @@ export function SiteFooter({
 
         {/* Baris Bawah */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground text-center sm:text-left">
-          <p>
-            © {tahun} {nama}. Hak Cipta Dilindungi Undang-Undang.
-          </p>
+          <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
+            <p>
+              © {tahun} {nama}. Hak Cipta Dilindungi Undang-Undang.
+            </p>
+            <Link
+              href="/kebijakan-privasi"
+              className="hover:text-primary transition-colors underline-offset-4 hover:underline"
+            >
+              Kebijakan Privasi
+            </Link>
+          </div>
           {slogan ? (
             <p className="font-medium text-foreground">{slogan}</p>
           ) : null}

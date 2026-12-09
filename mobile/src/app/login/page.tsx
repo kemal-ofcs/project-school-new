@@ -658,12 +658,21 @@ export default function LoginPage() {
           </button>
         </div>
 
-        <footer className="login-muted mt-auto pt-6 text-center text-xs space-y-0.5">
+        <footer className="login-muted mt-auto pt-6 text-center text-xs space-y-1">
           {licenseStatus?.license ? (
             <p>Berlisensi untuk {licenseStatus.license.holder}</p>
           ) : null}
-          <p>
-            {appName} v{packageJson.version} • KOS
+          <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+            <span>
+              {appName} v{packageJson.version} • KOS
+            </span>
+            <span aria-hidden="true">&middot;</span>
+            <Link
+              href="/kebijakan-privasi"
+              className="login-link rounded font-medium"
+            >
+              Kebijakan Privasi
+            </Link>
           </p>
         </footer>
       </main>

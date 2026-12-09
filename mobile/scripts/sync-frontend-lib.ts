@@ -75,6 +75,7 @@ const filesToCopy = [
   "components/inventory/PanelPemantauan.tsx",
   "components/inventory/gaya.ts",
   "components/inventory/beritaAcara.ts",
+  "components/PrivacyPolicyView.tsx",
   // Pembantu cetak A4 (HRIS Fase 3b), dipakai `beritaAcara.ts` di atas.
   "components/cetak-a4.ts",
   "components/inventory/ekspor.ts",

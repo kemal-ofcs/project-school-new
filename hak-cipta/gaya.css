@@ -149,3 +149,40 @@ strong {
   color: #475569;
   margin-top: 1.5mm;
 }
+
+/* Kop surat dan lembar pengesahan */
+.kop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6mm;
+  border-bottom: 2px solid #c9a227;
+  padding-bottom: 3mm;
+  margin-bottom: 5mm;
+}
+.kop img {
+  width: 36mm;
+}
+.kop .identitas {
+  text-align: right;
+  font-size: 9pt;
+  color: #334155;
+}
+.kop .identitas strong {
+  font-size: 11pt;
+  display: block;
+}
+.ttd-grid {
+  display: flex;
+  justify-content: space-between;
+  gap: 10mm;
+  margin-top: 6mm;
+  break-inside: avoid;
+}
+.ttd-kolom {
+  width: 48%;
+  text-align: center;
+}
+.ttd-ruang {
+  height: 22mm;
+}

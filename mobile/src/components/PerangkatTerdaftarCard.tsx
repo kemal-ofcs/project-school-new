@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { saveFileWithPicker } from "@/lib/client/download";
 import { createQrPng } from "@/lib/client/qr-code";
 import {
   buatKodeKoneksiPerangkat,
@@ -79,6 +80,7 @@ export function PerangkatTerdaftarCard() {
     null,
   );
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [mengunduhQr, setMengunduhQr] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const isSubmittingRef = useRef(false);
@@ -106,6 +108,40 @@ export function PerangkatTerdaftarCard() {
       setInfoSalin(`${label} berhasil disalin.`);
     } catch {
       setError(`Gagal menyalin ${label.toLowerCase()}.`);
+    }
+  };
+
+  const unduhQr = async () => {
+    if (!hasilPairing || mengunduhQr) return;
+    setMengunduhQr(true);
+    setError(null);
+    setInfoSalin(null);
+    try {
+      const qrTinggi = await createQrPng(hasilPairing.kodeTerenkripsi, 1024);
+      const cocok = hasilPairing.berlakuSampaiWib.match(
+        /(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/,
+      );
+      const stemp = cocok
+        ? `${cocok[1]}${cocok[2]}${cocok[3]}-${cocok[4]}${cocok[5]}`
+        : "";
+      const namaBerkas = stemp
+        ? `qr-koneksi-perangkat-${stemp}.png`
+        : "qr-koneksi-perangkat.png";
+      const hasil = await saveFileWithPicker(qrTinggi, namaBerkas, {
+        description: "Gambar QR Code (PNG)",
+        accept: { "image/png": [".png"] },
+      });
+      if (hasil.sukses) {
+        setInfoSalin("QR Code resolusi tinggi berhasil disimpan.");
+      }
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Gagal mengunduh gambar QR Code.",
+      );
+    } finally {
+      setMengunduhQr(false);
     }
   };
 
@@ -335,6 +371,14 @@ export function PerangkatTerdaftarCard() {
                   className="min-h-10 rounded-xl border border-white/15 px-3.5 text-xs font-bold text-slate-200"
                 >
                   Salin Kode Koneksi
+                </button>
+                <button
+                  type="button"
+                  disabled={mengunduhQr}
+                  onClick={() => void unduhQr()}
+                  className="min-h-10 rounded-xl bg-sky-700 px-3.5 text-xs font-black text-on-accent disabled:opacity-50"
+                >
+                  {mengunduhQr ? "Menyimpan QR…" : "Download QR"}
                 </button>
               </div>
               <p className="rounded-xl border border-amber-400/30 bg-amber-950/40 p-2.5 text-[11px] leading-4 text-amber-100">

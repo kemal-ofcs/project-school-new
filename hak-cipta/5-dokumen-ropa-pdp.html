@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Dokumen RoPA (Dokumentasi Kegiatan Pemrosesan Data Pribadi) - Manajemen Sekolah</title>
+<link rel="stylesheet" href="gaya.css">
+</head>
+<body>
+
+<div class="kop">
+  <img src="../kos-logo/logo-full.svg" alt="Kemal Office Studio">
+  <div class="identitas">
+    <strong>KEMAL OFFICE STUDIO</strong>
+    Dokumentasi Kegiatan Pemrosesan Data Pribadi (RoPA)<br>
+    Sistem Elektronik: Manajemen Sekolah (KBLI 58290)
+  </div>
+</div>
+
+<h1>Dokumentasi Kegiatan Pemrosesan Data Pribadi (RoPA)</h1>
+
+<table>
+  <tr><th style="width:28%">Atribut Dokumen</th><th>Keterangan</th></tr>
+  <tr><td>Nomor Dokumen</td><td>ROPA-PDP-KOS-001</td></tr>
+  <tr><td>Versi</td><td>1.0</td></tr>
+  <tr><td>Penyelenggara (PSE)</td><td>Kemal Office Studio</td></tr>
+  <tr><td>Sistem Elektronik</td><td>Manajemen Sekolah (Web, Desktop, Android, dan Situs Publik)</td></tr>
+  <tr><td>Lokasi Pemrosesan</td><td>Jl. Seruni 1 Blok DA4, Mangunjaya, Tambun Selatan, Bekasi, Jawa Barat, Indonesia</td></tr>
+  <tr><td>Referensi Kebijakan</td><td>SOP-PDP-KOS-001 (Aturan Internal Pengelolaan PDP)</td></tr>
+</table>
+
+<div class="catatan">
+  <b>Catatan Pemetaan Peran:</b> Dokumen ini disusun mengacu pada format dokumentasi pemrosesan Panduan Asesmen Implementasi PDP Kementerian Kominfo/Komdigi (Poin 6.1). Pada skema pemasangan <i>self-hosted</i> di server sekolah, institusi sekolah berperan sebagai pengendali data utama atas data operasional lembaganya, sementara Kemal Office Studio bertindak sebagai penyelenggara sistem elektronik dan penyedia dukungan teknis sesuai kontrak lisensi.
+</div>
+
+<h2>Bagian 1 &mdash; Identitas Pengendali, Pejabat PDP (DPO), dan Perwakilan</h2>
+<table>
+  <tr>
+    <th style="width:24%">Peran</th>
+    <th style="width:24%">Nama</th>
+    <th style="width:22%">Alamat &amp; Negara</th>
+    <th style="width:14%">No. Telepon</th>
+    <th style="width:16%">Email</th>
+  </tr>
+  <tr>
+    <td><b>Pengendali Data Pribadi</b></td>
+    <td>Kemal Office Studio</td>
+    <td>Jl. Seruni 1 Blok DA4, Mangunjaya, Tambun Selatan, Bekasi, Jawa Barat, Indonesia</td>
+    <td>085846153092</td>
+    <td>kemalofficestudio@gmail.com</td>
+  </tr>
+  <tr>
+    <td><b>Pejabat / Petugas PDP (DPO)</b></td>
+    <td>Ciola Arjunior</td>
+    <td>Jl. Seruni 1 Blok DA4, Mangunjaya, Tambun Selatan, Bekasi, Jawa Barat, Indonesia</td>
+    <td>085846153092</td>
+    <td>kemalofficestudio@gmail.com</td>
+  </tr>
+  <tr>
+    <td><b>Perwakilan (Representative)</b></td>
+    <td>Ciola Arjunior (Kemal Office Studio)</td>
+    <td>Jl. Seruni 1 Blok DA4, Mangunjaya, Tambun Selatan, Bekasi, Jawa Barat, Indonesia</td>
+    <td>085846153092</td>
+    <td>kemalofficestudio@gmail.com</td>
+  </tr>
+</table>
+
+<h2>Bagian 2 &mdash; Deskripsi &amp; Rincian Kegiatan Pemrosesan</h2>
+<table>
+  <tr><th style="width:30%">Ringkasan Tindakan Pemrosesan</th><th>Keterangan</th></tr>
+  <tr><td>Nama Tindakan Pemrosesan</td><td>Pengelolaan Administrasi Sekolah Terpadu (Manajemen Sekolah)</td></tr>
+  <tr><td>Tujuan Utama</td><td>Menyelenggarakan sistem administrasi pendidikan, presensi, KBM, kepegawaian, penggajian, keuangan sekolah, dan portal layanan wali/PMB.</td></tr>
+  <tr><td>Tujuan Pendukung 1</td><td>Pencatatan kehadiran siswa, guru, dan pegawai berbasis kartu QR, foto bukti, dan pencocokan wajah opsional.</td></tr>
+  <tr><td>Tujuan Pendukung 2</td><td>Pengelolaan data kepegawaian (HRIS), kontrak, cuti, beban mengajar, serta perhitungan gaji, PPh 21, dan BPJS.</td></tr>
+  <tr><td>Tujuan Pendukung 3</td><td>Administrasi tagihan/pembayaran siswa, pembukuan keuangan sekolah, inventaris sarpras, serta layanan UKS dan BK.</td></tr>
+  <tr><td>Tujuan Pendukung 4</td><td>Pengiriman notifikasi informasi sekolah kepada wali murid dan pengelolaan situs publik serta pendaftaran murid baru (PMB).</td></tr>
+  <tr><td>Tujuan Pendukung 5</td><td>Pengamanan akses berbasis peran (RBAC), autentikasi dua langkah (TOTP), audit log, dan sinkronisasi luring&ndash;daring.</td></tr>
+</table>
+
+<h3>Daftar Rincian Kegiatan Pemrosesan Data Pribadi</h3>
+<table>
+  <tr>
+    <th style="width:9%">No.</th>
+    <th style="width:24%">Nama Kegiatan Pemrosesan</th>
+    <th style="width:12%">Tgl Dibuat / Diperbarui</th>
+    <th style="width:31%">Tujuan Pemrosesan Data</th>
+    <th style="width:15%">Dasar Legalitas</th>
+    <th style="width:9%">Data Spesifik</th>
+  </tr>
+  <tr>
+    <td>ROP-01</td>
+    <td>Pengelolaan Data Induk Peserta Didik, Akademik, KBM &amp; Penilaian</td>
+    <td>10 Desember 2026</td>
+    <td>Administrasi siswa, rombel, jadwal, presensi kelas per jam pelajaran, jurnal mengajar, nilai akhir, dan leger rapor.</td>
+    <td>Perjanjian layanan sekolah &amp; persetujuan wali</td>
+    <td><b>Ya</b></td>
+  </tr>
+  <tr>
+    <td>ROP-02</td>
+    <td>Presensi Gerbang QR, Foto Bukti &amp; Verifikasi Wajah Opsional</td>
+    <td>10 Desember 2026</td>
+    <td>Pencatatan waktu masuk/pulang siswa, guru, dan pegawai secara akurat beserta foto bukti dan verifikasi wajah opsional.</td>
+    <td>Perjanjian kerja / layanan &amp; persetujuan</td>
+    <td><b>Ya</b></td>
+  </tr>
+  <tr>
+    <td>ROP-03</td>
+    <td>Pengelolaan Kepegawaian (HRIS), Identitas PTK &amp; Cuti/Izin</td>
+    <td>10 Desember 2026</td>
+    <td>Administrasi profil pegawai/guru, struktur organisasi, kontrak, cuti/izin, tugas tambahan, kinerja, dan riwayat identitas.</td>
+    <td>Pelaksanaan kontrak kerja &amp; perjanjian</td>
+    <td><b>Ya</b></td>
+  </tr>
+  <tr>
+    <td>ROP-04</td>
+    <td>Tata Kelola Penggajian, PPh 21, BPJS &amp; Kasbon Karyawan</td>
+    <td>10 Desember 2026</td>
+    <td>Perhitungan honor/gaji, tunjangan, potongan PPh 21, iuran BPJS, cicilan kasbon, rapel, dan penerbitan slip gaji.</td>
+    <td>Pelaksanaan kontrak kerja &amp; kepatuhan pajak/BPJS</td>
+    <td><b>Ya</b></td>
+  </tr>
+  <tr>
+    <td>ROP-05</td>
+    <td>Pengelolaan Tagihan Siswa (SPP), Pembayaran &amp; Pembukuan</td>
+    <td>10 Desember 2026</td>
+    <td>Pencatatan tagihan sekolah, pembayaran, kuitansi, keringanan/tunggakan, serta jurnal dan laporan keuangan sekolah.</td>
+    <td>Perjanjian layanan pendidikan sekolah</td>
+    <td><b>Ya</b></td>
+  </tr>
+  <tr>
+    <td>ROP-06</td>
+    <td>Layanan Kesehatan Sekolah (UKS) &amp; Bimbingan Konseling (BK)</td>
+    <td>10 Desember 2026</td>
+    <td>Pencatatan kunjungan kesehatan siswa di UKS, keluhan/obat, serta pembinaan kedisiplinan dan sesi konseling siswa.</td>
+    <td>Persetujuan &amp; pelaksanaan layanan sekolah</td>
+    <td><b>Ya</b></td>
+  </tr>
+  <tr>
+    <td>ROP-07</td>
+    <td>Komunikasi (Notifikasi WhatsApp Wali), Situs Publik &amp; PMB Daring</td>
+    <td>10 Desember 2026</td>
+    <td>Antrean pesan informasi kehadiran/tagihan ke wali murid, portal guru/siswa/wali, serta pendaftaran calon siswa baru (PMB).</td>
+    <td>Persetujuan pemilik data / wali murid</td>
+    <td><b>Ya</b></td>
+  </tr>
+  <tr>
+    <td>ROP-08</td>
+    <td>Manajemen Akun Operator, Keamanan Akses &amp; Jejak Audit</td>
+    <td>10 Desember 2026</td>
+    <td>Pengaturan akun/peran (RBAC), autentikasi TOTP, pembatasan percobaan masuk, pendaftaran perangkat, dan rekam jejak audit.</td>
+    <td>Perjanjian layanan &amp; keamanan sistem</td>
+    <td><b>Tidak</b></td>
+  </tr>
+</table>
+
+<h2>Bagian 3 &mdash; Inventaris Jenis Data Pribadi &amp; Jangka Waktu Penyimpanan</h2>
+<h3>3.1 Data Pribadi Bersifat Umum</h3>
+<table>
+  <tr>
+    <th style="width:28%">Kategori Data Umum</th>
+    <th style="width:48%">Deskripsi Data dalam Aplikasi</th>
+    <th style="width:24%">Jangka Waktu Simpan</th>
+  </tr>
+  <tr>
+    <td>Nama lengkap, jenis kelamin, dan identitas lainnya</td>
+    <td>Nama lengkap siswa/guru/pegawai/wali/operator, jenis kelamin, tempat &amp; tanggal lahir, alamat domisili, email, no. HP/WhatsApp wali, NIS, NISN, NIP, kode QR personil.</td>
+    <td>Selama masa aktif layanan + retensi min. 5 tahun</td>
+  </tr>
+  <tr>
+    <td>Informasi kehidupan privasi &amp; keluarga</td>
+    <td>Nama wali murid, hubungan/kontak wali, status tanggungan untuk keperluan PTKP penggajian.</td>
+    <td>Selama masa aktif layanan + retensi min. 5 tahun</td>
+  </tr>
+  <tr>
+    <td>Informasi keadaan keuangan / ekonomi</td>
+    <td>Komponen gaji, tunjangan, potongan PPh 21, NPWP, status keringanan/tagihan SPP siswa.</td>
+    <td>Min. 5 tahun (sesuai ketentuan administrasi/pajak)</td>
+  </tr>
+  <tr>
+    <td>Data koneksitas &amp; sistem</td>
+    <td>Username operator, hash kata sandi, secret TOTP, alamat IP terminal scanner, kode perangkat terdaftar, log audit peran &amp; reset password.</td>
+    <td>Selama akun aktif + masa retensi log audit (min. 5 tahun)</td>
+  </tr>
+  <tr>
+    <td>Data lokasi</td>
+    <td>Koordinat lokasi geofencing presensi (hanya bila fitur diaktifkan oleh pengelola sekolah).</td>
+    <td>Selama masa retensi log absensi (min. 5 tahun)</td>
+  </tr>
+</table>
+
+<h3>3.2 Data Pribadi Bersifat Spesifik</h3>
+<table>
+  <tr>
+    <th style="width:30%">Kategori Data Spesifik</th>
+    <th style="width:16%">Status</th>
+    <th style="width:32%">Deskripsi / Keterangan</th>
+    <th style="width:22%">Jangka Waktu Simpan</th>
+  </tr>
+  <tr>
+    <td>Data dan informasi kesehatan</td>
+    <td><b>Diproses</b></td>
+    <td>Catatan kunjungan UKS (keluhan, tindakan, obat) dan nomor kepesertaan BPJS Kesehatan pegawai.</td>
+    <td>Selama masa aktif + retensi min. 5 tahun</td>
+  </tr>
+  <tr>
+    <td>Data biometrik</td>
+    <td><b>Diproses (Opsional)</b></td>
+    <td>Foto profil, foto bukti absensi, dan data pengenalan wajah opsional pada modul scanner.</td>
+    <td>Selama aktif / sesuai kebijakan retensi sekolah</td>
+  </tr>
+  <tr>
+    <td>Data genetika</td>
+    <td>Tidak diproses</td>
+    <td>Tidak dikumpulkan maupun disimpan oleh sistem.</td>
+    <td>&mdash;</td>
+  </tr>
+  <tr>
+    <td>Kehidupan/orientasi seksual</td>
+    <td>Tidak diproses</td>
+    <td>Tidak dikumpulkan maupun disimpan oleh sistem.</td>
+    <td>&mdash;</td>
+  </tr>
+  <tr>
+    <td>Pandangan politik</td>
+    <td>Tidak diproses</td>
+    <td>Tidak dikumpulkan maupun disimpan oleh sistem.</td>
+    <td>&mdash;</td>
+  </tr>
+  <tr>
+    <td>Catatan kejahatan</td>
+    <td>Tidak diproses</td>
+    <td>Tidak menyimpan catatan kriminal; catatan BK hanya pembinaan tata tertib internal sekolah.</td>
+    <td>&mdash;</td>
+  </tr>
+  <tr>
+    <td>Data anak</td>
+    <td><b>Diproses</b></td>
+    <td>Data peserta didik (usia sekolah di bawah 18 tahun) yang dikelola lembaga pendidikan dengan kontak/persetujuan wali.</td>
+    <td>Selama masa studi + retensi min. 5 tahun</td>
+  </tr>
+  <tr>
+    <td>Data keuangan pribadi</td>
+    <td><b>Diproses</b></td>
+    <td>Nomor &amp; nama rekening bank pegawai, rincian slip gaji, kasbon karyawan, serta transaksi tagihan/kuitansi siswa.</td>
+    <td>Min. 5 tahun sesuai ketentuan pembukuan/pajak</td>
+  </tr>
+  <tr>
+    <td>Data suku/ras</td>
+    <td>Tidak diproses</td>
+    <td>Tidak dikumpulkan maupun disimpan oleh sistem.</td>
+    <td>&mdash;</td>
+  </tr>
+  <tr>
+    <td>Keikutsertaan organisasi masyarakat</td>
+    <td>Tidak diproses</td>
+    <td>Tidak dikumpulkan maupun disimpan oleh sistem.</td>
+    <td>&mdash;</td>
+  </tr>
+</table>
+
+<h2>Bagian 4 &mdash; Kategori Subjek Data, Penerima Data, &amp; Teknik Pengamanan</h2>
+<table>
+  <tr><th style="width:28%">Subjek / Pemilik Data</th><th>Deskripsi Kategori Subjek</th></tr>
+  <tr><td>Peserta Didik &amp; Calon Siswa (PMB)</td><td>Siswa aktif dan calon pendaftar baru pada institusi sekolah pengguna aplikasi.</td></tr>
+  <tr><td>Orang Tua / Wali Murid</td><td>Wali yang terdaftar sebagai kontak resmi peserta didik dan pengguna portal wali.</td></tr>
+  <tr><td>Guru / PTK &amp; Pegawai / Staf</td><td>Tenaga pendidik, staf administrasi, dan pelamar rekrutmen internal sekolah.</td></tr>
+  <tr><td>Operator / Administrator Sekolah</td><td>Pengguna terotorisasi yang mengelola operasional dan pengaturan sistem sekolah.</td></tr>
+</table>
+
+<table>
+  <tr><th style="width:28%">Penerima Data (<i>Recipient</i>)</th><th>Kategori &amp; Detail Akses</th></tr>
+  <tr><td>Unit Internal Sekolah Terotorisasi</td><td>Administrator, bagian akademik, keuangan, HRD/tata usaha, UKS, dan BK sesuai hak akses RBAC masing-masing.</td></tr>
+  <tr><td>Pemilik Data / Wali Murid</td><td>Akses data miliknya sendiri melalui portal siswa/guru/wali, slip gaji, dan kuitansi resmi.</td></tr>
+  <tr><td>Aparat Penegak Hukum / K&amp;L</td><td>Hanya apabila terdapat permintaan resmi yang sah secara hukum dan telah diverifikasi Pejabat PDP.</td></tr>
+  <tr><td>Penyedia Layanan Teknis (Opsional)</td><td>Gateway WhatsApp/Email atau infrastruktur cloud apabila diaktifkan oleh sekolah, terikat ketentuan PDP tertulis.</td></tr>
+</table>
+
+<table>
+  <tr><th style="width:28%">Aspek Pengamanan</th><th>Teknik Pengamanan yang Diterapkan</th></tr>
+  <tr><td>Kontrol Akses &amp; Autentikasi</td><td>RBAC di UI dan server, hash kata sandi, dukungan 2FA (TOTP SHA-1), pembatasan percobaan login (<i>rate limit</i>), dan pencabutan sesi/perangkat.</td></tr>
+  <tr><td>Kriptografi &amp; Cadangan</td><td>Enkripsi kredensial perangkat <b>AES-256-GCM</b> + <b>Argon2id</b>, verifikasi lisensi <b>Ed25519</b>, komunikasi <b>HTTPS/TLS</b>, dan backup database terenkripsi.</td></tr>
+  <tr><td>Jejak Audit &amp; Tata Kelola</td><td>Audit izin peran, riwayat identitas pegawai, audit log presensi, pemeriksaan berkala tiap 6 bulan, serta SOP internal (<code>SOP-PDP-KOS-001</code>).</td></tr>
+</table>
+
+<h2>Bagian 5 &mdash; Transfer Data Internasional</h2>
+<table>
+  <tr>
+    <th style="width:22%">Transfer Data Lintas Negara</th>
+    <th style="width:18%">Penerima</th>
+    <th style="width:16%">Negara Tujuan</th>
+    <th style="width:44%">Dasar Hukum &amp; Keterangan</th>
+  </tr>
+  <tr>
+    <td><b>Tidak Ada</b></td>
+    <td>&mdash;</td>
+    <td>Indonesia (Domestik)</td>
+    <td>Seluruh pemrosesan dan penyimpanan basis data produksi dilakukan di wilayah hukum Republik Indonesia (konsisten dengan pendaftaran PSE Poin 8.1 = Tidak). Apabila di masa depan terdapat kebutuhan transfer ke luar negeri, wajib dilakukan pembaruan RoPA, persetujuan subjek data, serta pelaporan koordinasi kepada Komdigi.</td>
+  </tr>
+</table>
+
+<div class="ttd-grid">
+  <div class="ttd-kolom">
+    <p>Ditetapkan di: Bekasi<br>Pada tanggal: 10 Desember 2026</p>
+    <p><b>Pemilik / Pimpinan<br>Kemal Office Studio</b></p>
+    <div class="ttd-ruang"></div>
+    <p><b><u>Ciola Arjunior</u></b></p>
+  </div>
+  <div class="ttd-kolom">
+    <p>Disusun &amp; Diketahui oleh:<br>&nbsp;</p>
+    <p><b>Pejabat Pelindungan Data Pribadi<br>(DPO / Penanggung Jawab PDP)</b></p>
+    <div class="ttd-ruang"></div>
+    <p><b><u>Ciola Arjunior</u></b></p>
+  </div>
+</div>
+
+</body>
+</html>
