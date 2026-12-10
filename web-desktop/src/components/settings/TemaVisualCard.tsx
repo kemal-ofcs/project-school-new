@@ -55,7 +55,7 @@ export function TemaVisualCard({ isOnline }: TemaVisualCardProps) {
         <div className="flex items-center justify-between gap-4 py-3 text-xs">
           <dt className="text-slate-400">Aplikasi</dt>
           <dd className="font-bold text-white">
-            {BRANDING.appDisplayName} v0.1.0
+            {BRANDING.appDisplayName} v1.0.0
           </dd>
         </div>
         <div className="flex items-center justify-between gap-4 py-3 text-xs">

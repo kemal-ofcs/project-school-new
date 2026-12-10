@@ -1,6 +1,6 @@
 [package]
 name = "manajemen_sekolah_mobile"
-version = "0.1.0"
+version = "1.0.0"
 description = "SPPG Attendance Mobile App"
 authors = ["SPPG Team"]
 edition = "2021"
