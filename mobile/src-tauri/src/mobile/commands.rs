@@ -2188,6 +2188,52 @@ pub fn desktop_get_sync_status(
     sync::status(&state)
 }
 
+const CONNECTIVITY_FALLBACK_PROBES: [&str; 2] = [
+    "https://connectivitycheck.gstatic.com/generate_204",
+    "https://cp.cloudflare.com/generate_204",
+];
+
+fn connectivity_probe_targets(config: Option<&turso::TursoConfig>) -> Vec<String> {
+    match config {
+        Some(cfg) if cfg.provider.is_local_file() => Vec::new(),
+        Some(cfg) => cfg
+            .normalized_url()
+            .ok()
+            .map(|url| vec![url.to_string()])
+            .unwrap_or_default(),
+        None => CONNECTIVITY_FALLBACK_PROBES
+            .iter()
+            .map(|url| (*url).to_string())
+            .collect(),
+    }
+}
+
+async fn probe_connectivity(state: &MobileState) -> bool {
+    let config = state.turso_config();
+    let targets = connectivity_probe_targets(config.as_ref());
+    if targets.is_empty() {
+        return false;
+    }
+    let timeout_secs = if config.is_some() { 4 } else { 3 };
+    let timeout = std::time::Duration::from_secs(timeout_secs);
+    for url in targets {
+        if state.http.head(&url).timeout(timeout).send().await.is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Memeriksa keterjangkauan server database (atau internet bila belum dikonfigurasi)
+/// untuk indikator status Online/Offline di Desktop dan Mobile.
+#[tauri::command]
+pub async fn desktop_check_connectivity(
+    state: State<'_, MobileState>,
+) -> Result<bool, CommandError> {
+    akses_publik("pemeriksaan keterjangkauan jaringan untuk indikator status online/offline");
+    Ok(probe_connectivity(&state).await)
+}
+
 #[tauri::command]
 pub async fn desktop_sync_now(
     state: State<'_, MobileState>,
@@ -7819,5 +7865,55 @@ mod tests_counseling_portal {
             .expect("outbox");
         assert_eq!(jumlah, 1);
         assert!(payload.contains("\"false\""), "{payload}");
+    }
+}
+
+#[cfg(test)]
+mod tests_connectivity {
+    use super::{connectivity_probe_targets, turso};
+
+    #[test]
+    fn turso_config_resolves_to_https_origin() {
+        let cfg = turso::TursoConfig::turso(
+            "libsql://demo.turso.io".to_string(),
+            "token".to_string(),
+        );
+        assert_eq!(
+            connectivity_probe_targets(Some(&cfg)),
+            vec!["https://demo.turso.io/".to_string()]
+        );
+    }
+
+    #[test]
+    fn self_hosted_config_resolves_to_configured_url() {
+        let cfg = turso::TursoConfig::new(
+            "http://192.168.1.10:8080".to_string(),
+            String::new(),
+            turso::DatabaseProvider::SelfHosted,
+            true,
+        );
+        assert_eq!(
+            connectivity_probe_targets(Some(&cfg)),
+            vec!["http://192.168.1.10:8080/".to_string()]
+        );
+    }
+
+    #[test]
+    fn local_file_config_returns_empty_targets() {
+        let cfg = turso::TursoConfig::new(
+            "C:\\temp\\sppg-hub.db".to_string(),
+            String::new(),
+            turso::DatabaseProvider::LocalFile,
+            false,
+        );
+        assert!(connectivity_probe_targets(Some(&cfg)).is_empty());
+    }
+
+    #[test]
+    fn unconfigured_state_uses_fallback_probes() {
+        let targets = connectivity_probe_targets(None);
+        assert_eq!(targets.len(), 2);
+        assert!(targets[0].starts_with("https://"));
+        assert!(targets[1].starts_with("https://"));
     }
 }

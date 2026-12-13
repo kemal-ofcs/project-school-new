@@ -124,6 +124,7 @@ pub fn run() {
             mobile::commands::desktop_get_app_display_name,
             mobile::commands::desktop_update_app_display_name,
             mobile::commands::desktop_get_sync_status,
+            mobile::commands::desktop_check_connectivity,
             mobile::commands::desktop_sync_now,
             mobile::commands::desktop_get_sync_conflicts,
             mobile::commands::desktop_retry_failed_sync,

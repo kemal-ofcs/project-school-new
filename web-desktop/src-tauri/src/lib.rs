@@ -99,6 +99,7 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             desktop::commands::desktop_get_app_display_name,
             desktop::commands::desktop_update_app_display_name,
             desktop::commands::desktop_get_sync_status,
+            desktop::commands::desktop_check_connectivity,
             desktop::commands::desktop_sync_now,
             desktop::commands::desktop_get_sync_conflicts,
             desktop::commands::desktop_retry_failed_sync,

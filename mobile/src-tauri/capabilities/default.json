@@ -92,6 +92,7 @@
     "allow-desktop-get-app-display-name",
     "allow-desktop-update-app-display-name",
     "allow-desktop-get-sync-status",
+    "allow-desktop-check-connectivity",
     "allow-desktop-sync-now",
     "allow-desktop-get-sync-conflicts",
     "allow-desktop-retry-failed-sync",

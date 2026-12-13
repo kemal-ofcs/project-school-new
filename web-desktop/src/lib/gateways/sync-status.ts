@@ -154,3 +154,39 @@ export async function forceResyncSettings() {
     "desktop_force_resync_settings",
   );
 }
+
+/**
+ * Periksa keterjangkauan server database (Desktop/Mobile) atau origin Web
+ * secara nyata — karena `navigator.onLine` pada WebView2/Android WebView sering
+ * tetap `true` meskipun perangkat tidak terhubung ke internet.
+ */
+export async function checkConnectivity(): Promise<boolean> {
+  if (typeof window === "undefined") return true;
+
+  if (isDesktopRuntime()) {
+    try {
+      return await invokeDesktop<boolean>("desktop_check_connectivity");
+    } catch {
+      return false;
+    }
+  }
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return false;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4_000);
+  try {
+    await fetch(window.location.origin, {
+      method: "HEAD",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}

@@ -87,6 +87,7 @@ const MOBILE_COMMANDS: &[&str] = &[
     "desktop_get_app_display_name",
     "desktop_update_app_display_name",
     "desktop_get_sync_status",
+    "desktop_check_connectivity",
     "desktop_sync_now",
     "desktop_get_sync_conflicts",
     "desktop_retry_failed_sync",

@@ -72,6 +72,8 @@ export function SinkronisasiDesktopCard({
   resolveConflictsLocal,
   resyncSettings,
 }: SinkronisasiDesktopCardProps) {
+  const canSync = isOnline || syncStatus?.localMode === true;
+
   return (
     <section className="app-panel rounded-3xl p-5 sm:p-7">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -95,7 +97,7 @@ export function SinkronisasiDesktopCard({
           </button>
           <button
             type="button"
-            disabled={syncBusy || !isOnline}
+            disabled={syncBusy || !canSync}
             onClick={() => refreshSync(true)}
             className="min-h-10 rounded-xl bg-sky-700 px-4 text-xs font-black text-on-accent disabled:opacity-50"
           >
@@ -104,7 +106,7 @@ export function SinkronisasiDesktopCard({
           {user?.isSuperadmin ? (
             <button
               type="button"
-              disabled={syncBusy || !isOnline}
+              disabled={syncBusy || !canSync}
               onClick={resyncSettings}
               className="min-h-10 rounded-xl border border-sky-400/40 bg-sky-400/10 px-4 text-xs font-bold text-sky-200 hover:bg-sky-400/20 disabled:opacity-50"
               title="Kirim ulang data Profil Perusahaan & Template ID Card lokal ke server"
@@ -117,7 +119,7 @@ export function SinkronisasiDesktopCard({
             <>
               <button
                 type="button"
-                disabled={syncBusy || !isOnline}
+                disabled={syncBusy || !canSync}
                 onClick={retryFailed}
                 className="min-h-10 rounded-xl bg-amber-300 px-4 text-xs font-black text-slate-950 disabled:opacity-50"
               >
