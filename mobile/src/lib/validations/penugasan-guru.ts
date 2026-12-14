@@ -141,3 +141,224 @@ export function ringkasSpesialisasiMapel(
   }
   return hasil;
 }
+
+export interface GrupPenugasanRombel<
+  T extends Record<string, unknown> = Record<string, unknown>,
+> {
+  id_rombel: string;
+  nama_rombel: string;
+  tingkat: number;
+  totalMapel: number;
+  totalJp: number;
+  items: T[];
+}
+
+export interface GrupPenugasanGuru<
+  T extends Record<string, unknown> = Record<string, unknown>,
+> {
+  id_guru: string;
+  nama_guru: string;
+  nip: string;
+  gelar: string;
+  totalRombel: number;
+  totalPenugasan: number;
+  totalJp: number;
+  items: T[];
+}
+
+export interface RingkasanPenugasan {
+  totalPenugasan: number;
+  totalRombel: number;
+  totalGuru: number;
+  totalJp: number;
+}
+
+function normalisasiTeks(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function compareNatural(a: string, b: string): number {
+  return a.localeCompare(b, "id", { numeric: true, sensitivity: "base" });
+}
+
+export function formatNamaGuruDenganGelar(
+  nama: unknown,
+  gelar?: unknown,
+): string {
+  const namaBersih = normalisasiTeks(nama);
+  if (!namaBersih) return "-";
+  const gelarBersih = normalisasiTeks(gelar);
+  if (!gelarBersih || gelarBersih === "-") return namaBersih;
+  if (namaBersih.toLowerCase().endsWith(gelarBersih.toLowerCase())) {
+    return namaBersih;
+  }
+  return `${namaBersih}, ${gelarBersih}`;
+}
+
+export function bersihkanNip(nip: unknown): string {
+  const bersih = normalisasiTeks(nip);
+  if (!bersih || bersih === "-") return "";
+  return bersih;
+}
+
+export function urutkanPenugasan<T extends Record<string, unknown>>(
+  items: ReadonlyArray<T>,
+): T[] {
+  return [...items].sort((a, b) => {
+    const tingkatA = Number(a.tingkat);
+    const tingkatB = Number(b.tingkat);
+    const normA = Number.isFinite(tingkatA) && tingkatA > 0 ? tingkatA : 999;
+    const normB = Number.isFinite(tingkatB) && tingkatB > 0 ? tingkatB : 999;
+    if (normA !== normB) return normA - normB;
+
+    const rombelCmp = compareNatural(
+      normalisasiTeks(a.nama_rombel),
+      normalisasiTeks(b.nama_rombel),
+    );
+    if (rombelCmp !== 0) return rombelCmp;
+
+    return compareNatural(
+      normalisasiTeks(a.nama_mapel),
+      normalisasiTeks(b.nama_mapel),
+    );
+  });
+}
+
+export function saringPenugasan<T extends Record<string, unknown>>(
+  items: ReadonlyArray<T>,
+  filter: { idGuru?: string; query?: string },
+): T[] {
+  const idGuru = normalisasiTeks(filter.idGuru);
+  const query = normalisasiTeks(filter.query).toLowerCase();
+
+  return items.filter((item) => {
+    if (idGuru && normalisasiTeks(item.id_guru) !== idGuru) {
+      return false;
+    }
+    if (!query) return true;
+    const gabungan = [
+      item.nama_rombel,
+      item.nama_mapel,
+      item.kode_mapel,
+      item.kelompok,
+      item.nama_guru,
+      item.nip,
+      item.gelar,
+    ]
+      .map((val) => normalisasiTeks(val).toLowerCase())
+      .join(" ");
+    return gabungan.includes(query);
+  });
+}
+
+export function kelompokkanPenugasanPerRombel<
+  T extends Record<string, unknown>,
+>(items: ReadonlyArray<T>): GrupPenugasanRombel<T>[] {
+  const terurut = urutkanPenugasan(items);
+  const map = new Map<string, GrupPenugasanRombel<T>>();
+
+  for (const item of terurut) {
+    const idRombel = normalisasiTeks(item.id_rombel);
+    const namaRombel = normalisasiTeks(item.nama_rombel) || "-";
+    const key = idRombel || `nama:${namaRombel.toLowerCase()}`;
+    const tingkatRaw = Number(item.tingkat);
+    const tingkat = Number.isFinite(tingkatRaw) ? tingkatRaw : 0;
+    const jp = Number(item.beban_jam) || 0;
+
+    const eksis = map.get(key);
+    if (eksis) {
+      eksis.items.push(item);
+      eksis.totalMapel += 1;
+      eksis.totalJp += jp;
+    } else {
+      map.set(key, {
+        id_rombel: idRombel || key,
+        nama_rombel: namaRombel,
+        tingkat,
+        totalMapel: 1,
+        totalJp: jp,
+        items: [item],
+      });
+    }
+  }
+
+  return Array.from(map.values());
+}
+
+export function kelompokkanPenugasanPerGuru<T extends Record<string, unknown>>(
+  items: ReadonlyArray<T>,
+): GrupPenugasanGuru<T>[] {
+  const terurut = urutkanPenugasan(items);
+  const map = new Map<
+    string,
+    GrupPenugasanGuru<T> & { rombelSet: Set<string> }
+  >();
+
+  for (const item of terurut) {
+    const idGuru = normalisasiTeks(item.id_guru);
+    const namaGuru = normalisasiTeks(item.nama_guru) || "-";
+    const key = idGuru || `nama:${namaGuru.toLowerCase()}`;
+    const nip = bersihkanNip(item.nip);
+    const gelarRaw = normalisasiTeks(item.gelar);
+    const gelar = gelarRaw === "-" ? "" : gelarRaw;
+    const jp = Number(item.beban_jam) || 0;
+    const rombelKey =
+      normalisasiTeks(item.id_rombel) || normalisasiTeks(item.nama_rombel);
+
+    const eksis = map.get(key);
+    if (eksis) {
+      eksis.items.push(item);
+      eksis.totalPenugasan += 1;
+      eksis.totalJp += jp;
+      if (!eksis.nip && nip) eksis.nip = nip;
+      if (!eksis.gelar && gelar) eksis.gelar = gelar;
+      if (rombelKey) eksis.rombelSet.add(rombelKey);
+      eksis.totalRombel = eksis.rombelSet.size;
+    } else {
+      const rombelSet = new Set<string>();
+      if (rombelKey) rombelSet.add(rombelKey);
+      map.set(key, {
+        id_guru: idGuru || key,
+        nama_guru: namaGuru,
+        nip,
+        gelar,
+        totalRombel: rombelSet.size,
+        totalPenugasan: 1,
+        totalJp: jp,
+        items: [item],
+        rombelSet,
+      });
+    }
+  }
+
+  return Array.from(map.values())
+    .map(({ rombelSet: _rombelSet, ...grup }) => grup)
+    .sort((a, b) => compareNatural(a.nama_guru, b.nama_guru));
+}
+
+export function ringkasanPenugasan(
+  items: ReadonlyArray<Record<string, unknown>>,
+): RingkasanPenugasan {
+  const rombelSet = new Set<string>();
+  const guruSet = new Set<string>();
+  let totalJp = 0;
+
+  for (const item of items) {
+    const rombelKey =
+      normalisasiTeks(item.id_rombel) || normalisasiTeks(item.nama_rombel);
+    const guruKey =
+      normalisasiTeks(item.id_guru) || normalisasiTeks(item.nama_guru);
+    if (rombelKey) rombelSet.add(rombelKey);
+    if (guruKey) guruSet.add(guruKey);
+    totalJp += Number(item.beban_jam) || 0;
+  }
+
+  return {
+    totalPenugasan: items.length,
+    totalRombel: rombelSet.size,
+    totalGuru: guruSet.size,
+    totalJp,
+  };
+}

@@ -419,7 +419,7 @@ export default function LoginPage() {
       {/* Hero selalu navy; `theme-invariant` menjaga isinya tetap palet gelap
           walau tema terang aktif. */}
       <header className="login-hero theme-invariant overflow-hidden px-6 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-16">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <BrandLogo size={44} />
             {hasCompany ? (
@@ -429,7 +429,7 @@ export default function LoginPage() {
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <span className="login-chip inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium">
+            <span className="login-chip inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium">
               <span
                 aria-hidden="true"
                 className={`size-2 rounded-full ${
@@ -449,33 +449,7 @@ export default function LoginPage() {
         </p>
       </header>
 
-      <main className="relative -mt-10 flex flex-1 flex-col px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-        {/* Server sekolah tersimpan tetapi tidak menjawab: tawarkan hubungkan ulang
-            perangkat, jangan tampilkan URL/host. */}
-        {bootstrapStatus?.configured && !bootstrapStatus.reachable ? (
-          <div className="mb-4 w-full max-w-sm mx-auto rounded-2xl border border-amber-500/30 bg-amber-950/50 p-4 text-xs leading-5 text-amber-100">
-            <p className="font-bold text-amber-300">
-              Server sekolah tidak dapat dihubungi
-            </p>
-            <p className="mt-1 text-[11px] text-amber-200/90">
-              {bootstrapStatus.message ??
-                "Periksa koneksi internet perangkat Anda."}
-            </p>
-            <p className="mt-1 text-[11px] text-amber-200/70">
-              Kalau internet aktif dan server sekolah sudah diperbarui, minta
-              kode koneksi baru kepada Superadmin. Login offline tetap bisa
-              dipakai bila perangkat ini pernah login online sebelumnya.
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowPairingPanel(true)}
-              className="mt-3 min-h-10 w-full rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 text-xs font-bold text-amber-200 active:scale-[0.98] transition"
-            >
-              Hubungkan Ulang Perangkat
-            </button>
-          </div>
-        ) : null}
-
+      <main className="relative z-10 -mt-10 flex flex-1 flex-col px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
         <div className="login-panel w-full max-w-sm mx-auto rounded-3xl p-6 shadow-2xl">
           <h2 className="login-heading text-2xl font-extrabold tracking-tight">
             Masuk ke Aplikasi
@@ -483,6 +457,32 @@ export default function LoginPage() {
           <p className="login-muted mt-1 mb-5 text-sm">
             Masukkan username dan kata sandi Anda.
           </p>
+
+          {/* Server sekolah tersimpan tetapi tidak menjawab: tawarkan hubungkan ulang
+              perangkat, jangan tampilkan URL/host. */}
+          {bootstrapStatus?.configured && !bootstrapStatus.reachable ? (
+            <div className="mb-4 rounded-2xl border border-amber-500/40 bg-amber-950/80 p-4 text-xs leading-5 text-amber-100">
+              <p className="font-bold text-amber-300">
+                Server sekolah tidak dapat dihubungi
+              </p>
+              <p className="mt-1 text-[11px] text-amber-200/90">
+                {bootstrapStatus.message ??
+                  "Periksa koneksi internet perangkat Anda."}
+              </p>
+              <p className="mt-1 text-[11px] text-amber-200/70">
+                Kalau internet aktif dan server sekolah sudah diperbarui, minta
+                kode koneksi baru kepada Superadmin. Login offline tetap bisa
+                dipakai bila perangkat ini pernah login online sebelumnya.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowPairingPanel(true)}
+                className="mt-3 min-h-10 w-full rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 text-xs font-bold text-amber-200 active:scale-[0.98] transition"
+              >
+                Hubungkan Ulang Perangkat
+              </button>
+            </div>
+          ) : null}
 
           {cooldownSeconds > 0 ? (
             <div

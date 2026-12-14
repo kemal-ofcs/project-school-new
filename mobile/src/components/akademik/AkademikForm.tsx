@@ -133,7 +133,10 @@ export type AcademicDraft =
     }
   | {
       kind: "penugasan";
+      id?: string;
       id_tahun_ajaran: string;
+      id_rombel?: string;
+      id_mapel?: string;
       id_guru: string;
       mapelIds: string[];
       rombelIds: string[];
@@ -155,6 +158,7 @@ type AcademicInput =
   | { kind: "rombel"; input: RombelInput }
   | { kind: "rombel_batch"; inputs: RombelInput[] }
   | { kind: "mapel"; input: MapelInput }
+  | { kind: "penugasan"; input: GuruMapelInput }
   | {
       kind: "penugasan_batch";
       inputs: GuruMapelInput[];
@@ -341,6 +345,29 @@ export function toAcademicInput(
       };
     }
     case "penugasan": {
+      if (draft.id) {
+        if (
+          !draft.id_tahun_ajaran ||
+          !draft.id_rombel ||
+          !draft.id_mapel ||
+          !draft.id_guru
+        ) {
+          return {
+            error:
+              "Tahun ajaran, rombel, mata pelajaran, dan guru pengampu wajib dipilih.",
+          };
+        }
+        return {
+          kind: "penugasan",
+          input: {
+            id_penugasan: draft.id,
+            id_tahun_ajaran: draft.id_tahun_ajaran,
+            id_rombel: draft.id_rombel,
+            id_mapel: draft.id_mapel,
+            id_guru: draft.id_guru,
+          },
+        };
+      }
       if (!draft.id_tahun_ajaran || !draft.id_guru) {
         return { error: "Tahun ajaran dan guru pengampu wajib dipilih." };
       }
@@ -1272,6 +1299,103 @@ export function AkademikFormFields({
       const ta = options.tahunAjaran.find(
         (t) => String(t.id_tahun_ajaran) === draft.id_tahun_ajaran,
       );
+      if (draft.id) {
+        const bentrok = (options.penugasan ?? []).find(
+          (row) =>
+            String(row.id_penugasan ?? "") !== draft.id &&
+            String(row.id_tahun_ajaran ?? "").trim() ===
+              draft.id_tahun_ajaran.trim() &&
+            String(row.id_rombel ?? "").trim() ===
+              (draft.id_rombel ?? "").trim() &&
+            String(row.id_mapel ?? "").trim() === (draft.id_mapel ?? "").trim(),
+        );
+        return (
+          <>
+            <p className="rounded-xl border border-white/10 bg-slate-950/60 p-2.5 text-[11px] text-slate-400">
+              Tahun ajaran:{" "}
+              <strong className="text-slate-200">
+                {ta ? `${String(ta.nama_tahun)} (${String(ta.semester)})` : "-"}
+              </strong>
+            </p>
+            <div>
+              <label htmlFor="ak-pen-edit-rombel" className={LABEL}>
+                Rombel / Kelas
+              </label>
+              <PilihCari
+                id="ak-pen-edit-rombel"
+                value={draft.id_rombel ?? ""}
+                onChange={(e) =>
+                  onChange({ ...draft, id_rombel: e.target.value })
+                }
+                required
+                className={INPUT}
+              >
+                <option value="">-- Pilih rombel --</option>
+                {options.rombel.map((r) => (
+                  <option key={String(r.id_rombel)} value={String(r.id_rombel)}>
+                    {String(r.nama_rombel)}
+                  </option>
+                ))}
+              </PilihCari>
+            </div>
+            <div>
+              <label htmlFor="ak-pen-edit-mapel" className={LABEL}>
+                Mata pelajaran
+              </label>
+              <PilihCari
+                id="ak-pen-edit-mapel"
+                value={draft.id_mapel ?? ""}
+                onChange={(e) =>
+                  onChange({ ...draft, id_mapel: e.target.value })
+                }
+                required
+                className={INPUT}
+              >
+                <option value="">-- Pilih mapel --</option>
+                {options.mapel.map((m) => (
+                  <option key={String(m.id_mapel)} value={String(m.id_mapel)}>
+                    {String(m.nama_mapel)} ({String(m.beban_jam)} JP)
+                  </option>
+                ))}
+              </PilihCari>
+            </div>
+            <div>
+              <label htmlFor="ak-pen-edit-guru" className={LABEL}>
+                Guru pengampu
+              </label>
+              <PilihCari
+                id="ak-pen-edit-guru"
+                value={draft.id_guru}
+                onChange={(e) =>
+                  onChange({ ...draft, id_guru: e.target.value })
+                }
+                required
+                className={INPUT}
+              >
+                <option value="">-- Pilih guru --</option>
+                {options.guru.map((g) => (
+                  <option key={String(g.id_guru)} value={String(g.id_guru)}>
+                    {String(g.nama || g.id_guru)}
+                  </option>
+                ))}
+              </PilihCari>
+            </div>
+            {bentrok ? (
+              <p className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-2.5 text-[11px] text-amber-200">
+                Pasangan rombel &amp; mapel ini sudah diampu oleh{" "}
+                <strong>
+                  {String(bentrok.nama_guru ?? bentrok.id_guru ?? "guru lain")}
+                </strong>
+                .
+              </p>
+            ) : null}
+            <p className="rounded-xl border border-white/10 bg-slate-950/60 p-2.5 text-[11px] leading-4 text-slate-400">
+              Mengubah guru pengampu memperbarui hak akses nilai/TP dan
+              spesialisasi guru, tanpa mengubah slot jadwal yang sudah ada.
+            </p>
+          </>
+        );
+      }
       const mapelSet = new Set(draft.mapelIds);
       const rombelSet = new Set(draft.rombelIds);
       const kombinasi = susunKombinasiPenugasan({

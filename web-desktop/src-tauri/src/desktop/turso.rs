@@ -7863,7 +7863,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2068;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2069;",
                 vec![],
             )
             .await
@@ -24029,6 +24029,125 @@ mod tests {
             );
 
             for versi in [84_i64, -2064_i64] {
+                let ada_migrasi: i64 = connection
+                    .query_row(
+                        "SELECT COUNT(*) FROM schema_migration WHERE version = ?1;",
+                        [versi],
+                        |row| row.get(0),
+                    )
+                    .expect("cek schema_migration");
+                assert_eq!(ada_migrasi, 1, "versi migrasi {versi} tidak tercatat");
+            }
+        });
+    }
+
+    /// Database cloud yang berhenti di sentinel `-2068` (v88) wajib naik
+    /// ke v89 saat `ensure_schema_current()` dipanggil, membuat tabel
+    /// `erapor_export_profile`, menambah `app_wa_config.rapor_enabled`, dan
+    /// melebarkan CHECK `notifikasi_wa.jenis` agar menerima `'rapor'`.
+    #[test]
+    fn migrasi_v89_dari_sentinel_v88_membuat_erapor_profile_dan_wa_rapor() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let init_client = TursoClient::local_file(
+                Url::parse("https://upgrade-v89-1.sppg.invalid").expect("origin uji 1"),
+                &hub,
+                Client::new(),
+            );
+            init_client.ensure_schema().await.expect("provisioning lokal");
+
+            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            connection
+                .execute_batch(
+                    "DROP TABLE erapor_export_profile;
+                     DROP TABLE notifikasi_wa;
+                     CREATE TABLE notifikasi_wa (
+                        id_notifikasi TEXT PRIMARY KEY,
+                        dedupe_key TEXT NOT NULL,
+                        jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku')),
+                        id_siswa TEXT,
+                        tujuan_nomor TEXT NOT NULL,
+                        isi_pesan TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'Menunggu' CHECK (status IN ('Menunggu', 'Terkirim', 'Gagal', 'Dibatalkan')),
+                        attempt_count INTEGER NOT NULL DEFAULT 0,
+                        last_error TEXT,
+                        sent_at TEXT,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        klaim_oleh TEXT,
+                        klaim_sampai TEXT
+                     );
+                     DROP TABLE app_wa_config;
+                     CREATE TABLE app_wa_config (
+                        id TEXT PRIMARY KEY,
+                        provider TEXT NOT NULL DEFAULT 'fonnte' CHECK (provider IN ('fonnte', 'wablas', 'custom')),
+                        api_key TEXT NOT NULL DEFAULT '',
+                        api_url TEXT,
+                        sender_number TEXT,
+                        is_active INTEGER NOT NULL DEFAULT 0,
+                        daily_limit INTEGER NOT NULL DEFAULT 1000,
+                        scan_masuk_enabled INTEGER NOT NULL DEFAULT 0,
+                        scan_pulang_enabled INTEGER NOT NULL DEFAULT 0,
+                        bolos_enabled INTEGER NOT NULL DEFAULT 1,
+                        ambang_alfa_enabled INTEGER NOT NULL DEFAULT 1,
+                        koreksi_admin_enabled INTEGER NOT NULL DEFAULT 0,
+                        import_manual_enabled INTEGER NOT NULL DEFAULT 0,
+                        uks_enabled INTEGER NOT NULL DEFAULT 0,
+                        tagihan_enabled INTEGER NOT NULL DEFAULT 0,
+                        tutup_buku_enabled INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                     );
+                     DELETE FROM schema_migration WHERE version = 89 OR version <= -2069;",
+                )
+                .expect("siapkan database v88");
+
+            let client = TursoClient::local_file(
+                Url::parse("https://upgrade-v89-2.sppg.invalid").expect("origin uji 2"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema_current().await.expect("upgrade ke v89");
+
+            let ada_profile: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'erapor_export_profile';",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("cek tabel erapor_export_profile");
+            assert_eq!(ada_profile, 1, "tabel erapor_export_profile tidak dibuat");
+
+            let mut stmt = connection
+                .prepare("PRAGMA table_info(app_wa_config);")
+                .expect("pragma app_wa_config");
+            let wa_cols: Vec<String> = stmt
+                .query_map([], |row| row.get::<_, String>(1))
+                .expect("query kolom app_wa_config")
+                .map(|r| r.expect("nama kolom"))
+                .collect();
+            assert!(
+                wa_cols.iter().any(|c| c == "rapor_enabled"),
+                "kolom app_wa_config.rapor_enabled tidak ditambahkan"
+            );
+
+            let notif_ddl: String = connection
+                .query_row(
+                    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifikasi_wa';",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("cek ddl notifikasi_wa");
+            assert!(
+                notif_ddl.contains("'rapor'"),
+                "CHECK notifikasi_wa.jenis belum memuat 'rapor'"
+            );
+
+            for versi in [89_i64, -2069_i64] {
                 let ada_migrasi: i64 = connection
                     .query_row(
                         "SELECT COUNT(*) FROM schema_migration WHERE version = ?1;",

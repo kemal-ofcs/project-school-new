@@ -54,7 +54,7 @@ function LoginFrame({
   const hasCompany =
     Boolean(companyName) && companyName !== BRANDING.defaultCompanyName;
   return (
-    <main className="login-shell min-h-screen flex items-center justify-center p-4 sm:p-6 lg:p-10 font-sans">
+    <main className="login-shell min-h-dvh flex items-center justify-center p-4 sm:p-6 lg:p-10 font-sans">
       <div className="login-frame w-full max-w-5xl overflow-hidden rounded-3xl grid lg:grid-cols-[1.1fr_1fr]">
         <section className="login-hero overflow-hidden px-6 py-7 sm:px-10 lg:py-10 flex flex-col lg:min-h-[600px]">
           {/* Konstelasi 3D: hanya dimuat bila perangkat sanggup. */}
@@ -76,7 +76,7 @@ function LoginFrame({
             </p>
           </div>
         </section>
-        <section className="login-panel flex flex-col px-6 py-7 sm:px-10 lg:py-10">
+        <section className="login-panel relative z-10 flex flex-col px-6 py-7 sm:px-10 lg:py-10">
           {children}
         </section>
       </div>
@@ -442,8 +442,8 @@ export default function LoginPage() {
   return (
     <LoginFrame appName={appName} companyName={companyName}>
       <VisualProvider />
-      <div className="flex items-center justify-end gap-2">
-        <span className="login-chip inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <span className="login-chip inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium">
           <span
             aria-hidden="true"
             className={`size-2 rounded-full ${

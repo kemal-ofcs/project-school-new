@@ -824,7 +824,7 @@ export async function getAcademicAssignments(id_rombel?: string | null) {
     LEFT JOIN guru_data g ON g.id_guru = gm.id_guru
     LEFT JOIN master_data p ON p.id_unik = gm.id_guru
     WHERE (? IS NULL OR gm.id_rombel = ?)
-    ORDER BY r.nama_rombel ASC, m.nama_mapel ASC;
+    ORDER BY r.tingkat ASC, r.nama_rombel ASC, m.nama_mapel ASC;
   `;
   const res = await db.execute({
     sql,

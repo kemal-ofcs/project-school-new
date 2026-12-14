@@ -20,10 +20,12 @@
   <li>Kehadiran: koreksi, riwayat, dan pemantauan</li>
   <li>Personil dan kepegawaian</li>
   <li>Akademik dan KBM</li>
+  <li>Penilaian dan rapor</li>
   <li>Sarpras: inventaris dan UKS</li>
   <li>Keuangan</li>
   <li>Penggajian, shift, dan hari libur</li>
   <li>Komunikasi, situs publik, PMB, dan portal wali</li>
+  <li>Ujian online (CBT): portal guru dan siswa</li>
   <li>Sistem: pengaturan, operator, dan cadangan data</li>
   <li>Bekerja tanpa internet dan sinkronisasi</li>
   <li>Masalah yang sering ditemui</li>
@@ -32,7 +34,7 @@
 <!-- 1 -->
 <section class="bab">
 <h1>1. Mengenal aplikasi</h1>
-<p>Manajemen Sekolah adalah aplikasi untuk mengurus administrasi sekolah dari satu tempat: kehadiran siswa, guru, dan pegawai; jadwal dan presensi kelas; kepegawaian; penggajian; keuangan; inventaris; serta situs sekolah dan penerimaan murid baru.</p>
+<p>Manajemen Sekolah adalah aplikasi untuk mengurus administrasi sekolah dari satu tempat: kehadiran siswa, guru, dan pegawai; jadwal dan presensi kelas; penilaian dan rapor; kepegawaian; penggajian; keuangan; inventaris; serta situs sekolah, penerimaan murid baru, dan ujian online (CBT).</p>
 
 <h2>Tiga bentuk aplikasi</h2>
 <table>
@@ -49,7 +51,7 @@
   <tr><th style="width:25%">Peran</th><th>Pekerjaan utama</th></tr>
   <tr><td>Superadmin</td><td>Memegang seluruh sistem, membuat akun dan peran, mengubah pengaturan keamanan.</td></tr>
   <tr><td>Admin / Tata Usaha</td><td>Data siswa, guru, pegawai, akademik, dan koreksi absensi.</td></tr>
-  <tr><td>Guru</td><td>Presensi KBM, jurnal mengajar, dan input nilai.</td></tr>
+  <tr><td>Guru</td><td>Presensi KBM, jurnal mengajar, input nilai, bank soal, dan ujian online.</td></tr>
   <tr><td>Bendahara</td><td>Tagihan siswa, pembukuan, kasbon, dan penggajian.</td></tr>
   <tr><td>Petugas gerbang</td><td>QR Scanner di terminal gerbang.</td></tr>
 </table>
@@ -88,7 +90,14 @@
 </ol>
 
 <h2>Lisensi</h2>
-<p>Status lisensi terlihat di <b>Pengaturan &rarr; Lisensi</b>. Bila aplikasi meminta aktivasi, kirim kode perangkat yang tampil di layar itu ke Kemal Office Studio untuk dibuatkan berkas lisensi.</p>
+<p>Aplikasi memakai lisensi resmi dari Kemal Office Studio untuk Desktop, Android, dan Web (termasuk situs publik). Pada database baru, aktivasi lisensi juga dibutuhkan sebelum <b>Buat Superadmin pertama</b> dapat diselesaikan.</p>
+<ol>
+  <li>Salin <b>nama dan kode perangkat</b> (atau <b>kode server</b> di versi Web) yang tampil di layar aktivasi atau di <b>Pengaturan &rarr; Lisensi</b>, lalu kirim ke Kemal Office Studio.</li>
+  <li>Setelah menerima lisensi, tempel teks lisensi (<code>LIS1.&hellip;</code>) ke kolom yang tersedia atau tekan <b>Pilih berkas .lic</b>, lalu tekan <b>Aktifkan lisensi</b>.</li>
+  <li>Bila lisensi sudah diperpanjang oleh penyedia, tekan <b>Cek Pembaruan Online</b> (di layar aktivasi) atau <b>Sinkronkan Status &amp; Cek Lisensi Baru</b> (di <b>Pengaturan &rarr; Lisensi</b>) untuk menarik pembaruan otomatis tanpa menempel berkas manual.</li>
+</ol>
+<p>Rincian lengkap di <b>Pengaturan &rarr; Lisensi</b> (jenis <i>Beli Putus</i> atau <i>Sewa</i>, sisa hari sewa, masa pembaruan, daftar perangkat, dan cakupan situs Web) hanya terlihat oleh <b>Superadmin</b>. Jika muncul pita <b>Pemberitahuan Lisensi</b>, segera selesaikan tagihan/perpanjangan sebelum batas waktu.</p>
+<p class="catatan">Jika masa sewa berakhir, versi aplikasi melewati masa pembaruan, atau lisensi ditangguhkan sementara, aplikasi masuk ke <b>Mode baca-saja</b>: data tetap dapat dilihat, diekspor, dan disinkronkan, tetapi perubahan data baru ditahan (di situs publik, pendaftaran PMB baru ditolak) sampai lisensi diperbarui. Jika lisensi berstatus <b>Dicabut</b>, akses aplikasi diblokir sampai lisensi sah dipasang.</p>
 </section>
 
 <!-- 3 -->
@@ -173,8 +182,8 @@
   <tr><td>1</td><td>Pengaturan &rarr; Umum</td><td>Nama sekolah, logo, alamat, dan identitas lain yang tampil di kartu dan laporan.</td></tr>
   <tr><td>2</td><td>Shift</td><td>Jam masuk dan pulang untuk siswa, guru, dan pegawai.</td></tr>
   <tr><td>3</td><td>Hari Libur</td><td>Kalender libur tahun berjalan.</td></tr>
-  <tr><td>4</td><td>Akademik &rarr; Tahun Ajaran, Unit, Jurusan</td><td>Tahun ajaran aktif dan struktur sekolah.</td></tr>
-  <tr><td>5</td><td>Akademik &rarr; Rombel / Kelas, Mata Pelajaran</td><td>Daftar kelas dan mata pelajaran.</td></tr>
+  <tr><td>4</td><td>Akademik &rarr; Tahun Ajaran, Unit, Jurusan</td><td>Tahun ajaran aktif, struktur sekolah, serta <b>Jenjang Pendidikan</b> tiap unit (<code>PAUD</code>, <code>SD</code>, <code>SMP</code>, <code>SMA</code>, <code>SMK</code>, atau <code>UMUM</code>) agar pengaturan rapor dan e-Rapor sesuai jenjang.</td></tr>
+  <tr><td>5</td><td>Akademik &rarr; Rombel / Kelas, Mata Pelajaran</td><td>Daftar kelas beserta <b>Fase Kurikulum</b> (otomatis atau manual), daftar mata pelajaran, <b>KKTP / KKM Default</b>, kode mapel Dapodik (opsional), dan urutan cetak rapor.</td></tr>
   <tr><td>6</td><td>Guru / PTK, Karyawan</td><td>Data guru dan pegawai.</td></tr>
   <tr><td>7</td><td>Peserta Didik</td><td>Data siswa beserta rombel dan nomor WhatsApp wali.</td></tr>
   <tr><td>8</td><td>Akademik &rarr; Penugasan Guru, Jadwal Mengajar</td><td>Siapa mengajar apa, di kelas mana, jam berapa.</td></tr>
@@ -282,14 +291,14 @@
   <li><b>Ekspor DAPODIK:</b> mengunduh data dalam susunan DAPODIK dan menunjukkan isian wajib yang masih kosong.</li>
 </ul>
 
-<h2>Akun wali murid</h2>
-<p>Setiap siswa punya satu akun wali untuk masuk ke Portal Wali Murid di situs sekolah (lihat bab 13).</p>
+<h2>Akun wali murid dan kartu ujian siswa</h2>
+<p>Setiap siswa memiliki dua akun portal yang terpisah: <b>Akun Wali Murid</b> (untuk Portal Wali Murid, lihat bab 14) dan <b>Akun Ujian Siswa</b> (untuk ruang ujian online di Portal Siswa, lihat bab 15).</p>
 <ol>
-  <li>Di <b>Peserta Didik</b>, tekan <b>Akun Wali &amp; Cetak Slip</b>.</li>
-  <li>Pilih siswa, lalu terbitkan kredensial. Aplikasi membuat kata sandi sementara yang acak dan menampilkan slip untuk dicetak. Kata sandi itu hanya bisa dicetak saat itu; slip lama tidak berlaku lagi.</li>
-  <li>Bagikan slip ke wali. Wali yang sudah mengganti kata sandi sendiri tidak terkena penerbitan ulang.</li>
+  <li>Di <b>Peserta Didik</b>, tekan <b>Akun Portal &amp; Cetak Slip</b>, lalu pilih tab <b>Akun Wali Murid</b> atau <b>Akun Ujian Siswa</b>.</li>
+  <li>Untuk penerbitan massal, tekan <b>Terbitkan Belum Punya</b> atau <b>Terbitkan Ulang Semua</b>. Aplikasi membuat kata sandi acak dan menampilkan slip atau <b>Cetak Kartu Ujian (PDF / Printer)</b>. Kata sandi hanya bisa dicetak tepat saat penerbitan karena disimpan dalam bentuk terenkripsi; cetakan lama tidak berlaku lagi bila diterbitkan ulang.</li>
+  <li>Bagikan slip ke wali dan kartu peserta ujian ke siswa. Wali yang sudah mengganti kata sandi sendiri tidak terkena penerbitan ulang.</li>
 </ol>
-<p>Bila wali lupa kata sandi, buka akun wali siswa itu dan pilih reset. Kata sandi sementara yang baru tampil sekali, dan semua sesi wali yang sedang masuk langsung dikeluarkan. Kata sandi itu juga bisa dikirim lewat WhatsApp ke nomor wali.</p>
+<p>Bila wali atau siswa lupa kata sandi (misalnya saat hari ujian), buka menu kelola akun portal pada baris siswa tersebut, lalu reset kata sandi wali (dapat dikirim lewat WhatsApp ke nomor wali) atau tekan <b>Buat / Reset Sandi Ujian</b> pada tab akun ujian siswa. Semua sesi yang sedang masuk langsung dikeluarkan saat sandi direset.</p>
 
 <h2>Riwayat Identitas</h2>
 <p>Bila dua perangkat membuat data karyawan dengan ID Unik yang sama, petugas bisa memilih <b>Gunakan Versi Lokal</b> untuk menimpa data di server. Setiap penimpaan seperti itu tercatat di sini: data sebelum dan sesudah, operator, dan perangkatnya. Halaman ini hanya untuk diperiksa dan membutuhkan jaringan.</p>
@@ -324,6 +333,7 @@
 
 <h2>Akademik</h2>
 <p>Tab di halaman ini diisi berurutan: <b>Tahun Ajaran</b>, <b>Unit</b>, <b>Jurusan</b>, <b>Rombel / Kelas</b>, <b>Mata Pelajaran</b>, <b>Penugasan Guru</b>, <b>Jadwal Mengajar</b>, lalu <b>Jam Pelajaran</b>. Hanya satu tahun ajaran yang bisa aktif dalam satu waktu.</p>
+<p>Di tab <b>Unit</b>, atur <b>Jenjang Pendidikan</b> (<code>PAUD</code>, <code>SD</code>, <code>SMP</code>, <code>SMA</code>, <code>SMK</code>, atau <code>UMUM</code>). Di tab <b>Rombel / Kelas</b>, atur <b>Fase Kurikulum</b> (otomatis dari jenjang unit dan tingkat kelas, atau manual dari Fase Fondasi sampai Fase F). Di tab <b>Mata Pelajaran</b>, isi <b>KKTP / KKM Default</b>, <b>Kode Mapel Dapodik (Opsional)</b>, dan <b>Urutan Cetak Rapor</b>.</p>
 
 <h2>Jam Pelajaran dan bel sekolah</h2>
 <p>Tab <b>Jam Pelajaran</b> berisi jadwal bel. Jadwal ini dipakai juga oleh jadwal mengajar dan Presensi KBM untuk menampilkan pukul setiap jam pelajaran.</p>
@@ -345,7 +355,7 @@
 <p>Untuk kelas gabungan (beberapa rombel diajar bersama), presensi dicatat per rombel dalam satu kali simpan.</p>
 
 <h2>Jurnal Mengajar</h2>
-<p>Setelah mengajar, guru mencatat materi, capaian pembelajaran, dan catatan khusus kelas untuk jam pelajaran itu.</p>
+<p>Setelah mengajar, guru mencatat materi, capaian pembelajaran, dan catatan khusus kelas untuk jam pelajaran itu. Guru juga dapat mencentang <b>Tujuan Pembelajaran (TP) yang Dibahas (Opsional)</b> yang ditarik dari Master TP aktif mata pelajaran tersebut.</p>
 
 <h2>Jam Kosong</h2>
 <p>Menampilkan jam pelajaran guru yang cuti atau izin. Petugas kurikulum memilih guru pengganti untuk setiap jam.</p>
@@ -353,20 +363,83 @@
 <h2>Leger Kehadiran</h2>
 <p>Tab <b>Pratinjau Langsung</b> menghitung rekap kehadiran siswa per rombel dan mata pelajaran untuk periode yang dipilih. Bila sudah benar, bekukan hasilnya ke tab <b>Leger Beku</b> untuk dipakai di rapor. Leger beku tidak berubah walaupun presensi diperbaiki kemudian, sampai dibekukan ulang.</p>
 
-<h2>Penilaian</h2>
-<ul>
-  <li><b>Pengaturan Nilai:</b> jenis penilaian dan bobotnya.</li>
-  <li><b>Penilaian:</b> guru mengisi nilai siswa per mata pelajaran.</li>
-  <li><b>Rekap Nilai Akhir:</b> nilai akhir yang dihitung dari bobot.</li>
-</ul>
-
 <h2>Bimbingan Konseling</h2>
 <p>Mencatat kasus kedisiplinan, pemanggilan wali, dan sesi konseling. Data ini rahasia, hanya disimpan di database pusat, dan membutuhkan jaringan.</p>
 </section>
 
 <!-- 10 -->
 <section class="bab">
-<h1>10. Sarpras: inventaris dan UKS</h1>
+<h1>10. Penilaian dan rapor</h1>
+<p>Halaman <b>Nilai Akademik</b> memakai 5 filter atas (<b>Tahun ajaran</b>, <b>Semester</b>, <b>Rombel</b>, <b>Mata pelajaran</b>, dan <b>Jenis penilaian</b>) serta 8 tab utama. Bagi guru tanpa izin mengelola semua guru, pilihan mata pelajaran dan rombel otomatis dibatasi sesuai penugasan mengajar pada tahun ajaran terpilih.</p>
+
+<table>
+  <tr><th style="width:28%">Tab</th><th>Kegunaan</th></tr>
+  <tr><td>Penilaian</td><td>Input skor sumatif (mode daftar atau grid spreadsheet), ceklis formatif TP, serta kurasi nilai akhir dan deskripsi capaian.</td></tr>
+  <tr><td>Master TP</td><td>Daftar Tujuan Pembelajaran per mata pelajaran, salin antar periode, dan impor Excel/CSV.</td></tr>
+  <tr><td>Kokurikuler / P5</td><td>Projek Profil Pelajar Pancasila dan penilaian capaian sub-elemen siswa.</td></tr>
+  <tr><td>Ekskul &amp; Khusus Jenjang</td><td>Ekstrakurikuler, prestasi siswa, PKL (khusus SMK), serta fisik &amp; kesehatan (khusus SD atau opsional).</td></tr>
+  <tr><td>Rekap Wali &amp; Rapor Beku</td><td>Konsolidasi wali kelas, catatan &amp; keputusan semester genap, pembekuan rapor permanen, dan buka kunci (Superadmin).</td></tr>
+  <tr><td>e-Rapor &amp; Cetak</td><td>Pra-validasi rapor, ekspor e-Rapor 4 jenjang, cetak PDF rapor &amp; leger (bekerja offline), publikasi portal, dan pengumuman WhatsApp.</td></tr>
+  <tr><td>Rekap Nilai Akhir</td><td>Pratinjau nilai akhir langsung per mata pelajaran, rincian kehadiran, ekspor Excel/PDF, dan tombol cepat Ekspor e-Rapor.</td></tr>
+  <tr><td>Pengaturan Nilai</td><td>Konfigurasi rapor per unit, jenis &amp; bobot global, hari sekolah, dan kunci semester.</td></tr>
+</table>
+
+<h2>1. Pengaturan Nilai</h2>
+<ul>
+  <li><b>Konfigurasi Penilaian &amp; Rapor Per Unit:</b> pilih <b>Unit Akademik</b>, lalu pilih mode perhitungan nilai akhir: <b>Kurikulum Nasional</b> (agregasi <i>Rata-rata Murni</i> atau <i>Rasio Bobot Proporsional</i> Sumatif LM, STS, SAS, dan Kehadiran dengan total tepat 100%) atau <b>Bobot Internal Yayasan</b>. Atur ambang ketuntasan <b>KKTP</b>, batas karakter deskripsi (150&ndash;500 karakter, bawaan 300), 4 rentang predikat berurutan dari 0 sampai 100 tanpa celah, identitas cetak rapor (tempat terbit, tanggal STS &amp; akhir semester, nama serta NIP/NIY kepala sekolah), dan 3 opsi unit: tampilkan QR verifikasi pada cetakan rapor, tampilkan bagian fisik &amp; kesehatan SD, serta izinkan siswa melihat rapor terpublikasi di portal siswa.</li>
+  <li><b>Jenis penilaian &amp; bobot:</b> tambah, ubah, atau nonaktifkan jenis penilaian global sekolah. Total bobot seluruh jenis aktif ditambah Kehadiran wajib tepat 100%.</li>
+  <li><b>Hari Sekolah:</b> atur hari belajar efektif bawaan atau khusus per unit. Pengaturan ini hanya memengaruhi nilai akhir dan leger kehadiran.</li>
+  <li><b>Kunci Nilai:</b> kunci atau buka kunci per semester. Semester yang terkunci menahan perubahan atau penghapusan nilai, kecuali oleh pemegang izin semua guru.</li>
+</ul>
+
+<h2>2. Master TP (Tujuan Pembelajaran)</h2>
+<ol>
+  <li>Pilih tahun ajaran, semester, dan mata pelajaran di filter atas.</li>
+  <li>Tekan <b>+ Tambah TP</b> untuk mengisi kode TP, urutan tampil, rumusan (maks. 250 karakter), serta unit/fase/tingkat opsional. TP dapat disunting, dinonaktifkan, atau dihapus.</li>
+  <li><b>Salin Periode:</b> menyalin TP aktif dari tahun ajaran atau semester lain ke periode aktif saat ini (kode TP yang sudah ada otomatis dilewati).</li>
+  <li><b>Impor .xlsx/.csv:</b> unduh template Excel, isi daftar TP, lalu unggah hingga 300 baris sekaligus.</li>
+</ol>
+
+<h2>3. Penilaian (Sumatif, Formatif, dan Deskripsi)</h2>
+<ul>
+  <li><b>Sub-tab Sumatif &mdash; Mode Daftar:</b> bagian atas menampilkan strip kuota bobot per jenis (maksimal 100% per jenis, rombel, mapel, dan semester). Tekan <b>Penilaian Baru</b> untuk membuat penilaian ke satu atau beberapa rombel sekaligus, memilih <b>Peran Kurikulum</b> (<code>Sumatif Lingkup Materi (LM)</code>, <code>Sumatif Tengah Semester (STS)</code>, <code>Sumatif Akhir Semester (SAS)</code>, atau <code>Lainnya</code>), dan menautkan <b>Tujuan Pembelajaran (TP)</b>. KKTP dibekukan saat penilaian dibuat. Penilaian hasil CBT muncul dengan tanda <b>Ujian Online</b>. Kolom skor yang dikosongkan berarti belum dinilai, bukan nol.</li>
+  <li><b>Sub-tab Sumatif &mdash; Mode Grid Spreadsheet (Web &amp; Desktop):</b> input nilai langsung dalam tabel matriks siswa &times; penilaian. Mendukung navigasi keyboard (panah, Enter, Tab), salin-tempel langsung dari Excel atau Google Sheets, penanda kuning untuk nilai di bawah KKTP, dan tombol <b>Isi kosong = 0</b>. <i>(Di Android, input sumatif memakai tampilan kartu daftar tanpa mode grid.)</i></li>
+  <li><b>Sub-tab Formatif (TP):</b> ceklis ketercapaian non-angka per siswa &times; TP (<b>Tercapai</b> atau <b>Perlu Bimbingan</b>). Penilaian formatif tidak memengaruhi nilai angka akhir, melainkan dipakai untuk pemantauan harian dan cadangan penyusunan deskripsi.</li>
+  <li><b>Sub-tab Nilai Akhir &amp; Deskripsi:</b> sistem merakit otomatis teks <b>Capaian Tertinggi</b> dan <b>Perlu Bimbingan / Penguatan</b> (diutamakan dari skor sumatif bertaut TP, dengan cadangan dari formatif). Guru dapat menyunting bebas, memakai <b>Reset Otomatis</b>, memantau penghitung karakter agar tidak melebihi batas unit, lalu menekan <b>Simpan Deskripsi</b> atau <b>Tandai Siap Verifikasi</b>.</li>
+</ul>
+
+<h2>4. Kokurikuler / P5 serta Ekskul &amp; Khusus Jenjang</h2>
+<ul>
+  <li><b>Kokurikuler / P5:</b> tekan <b>+ Tambah Projek</b> untuk mengisi tema, judul, deskripsi, dan 1&ndash;12 sub-elemen dari 6 Dimensi Profil Pelajar Pancasila. Buka kartu projek untuk mengisi skala capaian tiap siswa (<code>MB</code>, <code>SB</code>, <code>BSH</code>, <code>SAB</code>) dan <b>Catatan Proses</b> (maks. 400 karakter, tersedia 3 tombol template cepat), lalu tekan <b>Simpan Capaian Projek</b>.</li>
+  <li><b>Ekskul &amp; Khusus Jenjang:</b>
+    <ul>
+      <li><b>Ekstrakurikuler:</b> kelola master ekskul, pilih ekskul lalu tekan <b>Daftarkan 1 Rombel</b> untuk memasukkan seluruh siswa rombel sekaligus, lalu sesuaikan predikat dan keterangan per siswa.</li>
+      <li><b>Prestasi Siswa:</b> catat kejuaraan akademik maupun non-akademik dari tingkat Sekolah hingga Internasional.</li>
+      <li><b>PKL (SMK):</b> tampil khusus unit jenjang SMK untuk mencatat mitra DUDI, lokasi, tanggal mulai&ndash;selesai (estimasi durasi bulan dihitung otomatis), nilai, dan predikat.</li>
+      <li><b>Fisik &amp; Kesehatan (SD):</b> tampil pada unit jenjang SD atau bila opsi unit diaktifkan. Tombol <b>Tarik Data Terbaru dari UKS</b> hanya mengisi kolom tinggi dan berat yang masih kosong tanpa menimpa isian manual wali kelas.</li>
+    </ul>
+  </li>
+</ul>
+
+<h2>5. Rekap Nilai Akhir, Rekap Wali, dan Rapor Beku</h2>
+<ul>
+  <li><b>Rekap Nilai Akhir:</b> menghitung nilai akhir langsung dengan satu kali pembulatan di akhir, distribusi proporsional bila ada komponen kosong, tampilan persentase kehadiran beserta penanda bolos mapel, serta <b>Ekspor Excel</b>, <b>Unduh PDF</b>, dan tombol cepat <b>Ekspor e-Rapor</b>.</li>
+  <li><b>Rekap Wali &amp; Rapor Beku:</b> berjalan melalui 5 tahap (<code>Draft</code> &rarr; <code>Siap Verifikasi</code> &rarr; <code>Terverifikasi Wali</code> &rarr; <code>Dibekukan</code> &rarr; <code>Dipublikasikan</code>). Wali kelas memantau progres tiap mapel, ringkasan non-intrakurikuler, status <b>Leger Kehadiran Beku</b> (wajib dibekukan terlebih dahulu di menu <b>Leger Kehadiran</b>), serta <b>Ref. BK (Internal)</b> (hanya jumlah kasus bila berizin, tanpa isi konseling). Wali kelas mengisi <b>Catatan Wali Kelas</b>, <b>Tanggapan Orang Tua / Wali</b>, dan khusus Semester Genap wajib mengisi <b>Keputusan Semester Genap</b> (<code>Naik Kelas</code>, <code>Tinggal Kelas</code>, <code>Lulus</code>, <code>Tidak Lulus</code>) beserta tujuan kelas, lalu menekan <b>Simpan Draf</b> atau <b>Tandai Terverifikasi Wali</b>.</li>
+  <li><b>Bekukan Rapor &amp; Buka Kunci:</b> tombol <b>Bekukan Rapor</b> (memerlukan jaringan) menyimpan arsip permanen berversi (<code>v1</code>, <code>v2</code>, dst.) lengkap dengan kode integritas <code>SHA256</code> dan mengunci seluruh perubahan nilai serta catatan. <b>Buka Kunci (Unfreeze)</b> hanya dapat dilakukan oleh <b>Superadmin</b> saat online dengan alasan wajib minimal 10 karakter dan tercatat permanen di arsip audit.</li>
+</ul>
+
+<h2>6. e-Rapor, Cetak PDF, Publikasi, dan Pengumuman WA</h2>
+<ol>
+  <li><b>Pra-Validasi (Pre-flight Check):</b> memeriksa 7 kendala pemblokir pembekuan (jenjang unit belum diatur, NISN kosong atau bukan 10 digit, nilai di luar 0&ndash;100, nilai mapel wajib kosong, deskripsi melebihi batas karakter, leger kehadiran belum beku, dan keputusan semester genap kosong) serta 4 peringatan opsional.</li>
+  <li><b>Ekspor e-Rapor 4 Jenjang:</b> pilih profil mapper bawaan (<code>SD/MI</code>, <code>SMP/MTs</code>, <code>SMA/MA</code>, <code>SMK/MAK</code>, atau Generik), lalu unduh berkas <code>.xlsx</code>, bundel semua mapel <code>.zip</code>, atau teks bertab <code>.txt</code> (NISN otomatis diformat teks agar nol di depan tidak hilang). Superadmin dapat menyesuaikan pemetaan lewat <b>Kelola Profil Mapper</b>.</li>
+  <li><b>Cetak Rapor PDF &amp; Leger (Offline di Web, Desktop, Android):</b> pilih semua siswa atau satu siswa untuk mencetak <b>PDF Rapor Akhir Semester</b>, <b>PDF Rapor STS</b>, <b>PDF Rapor Kokurikuler (P5)</b>, <b>Leger Excel</b>, dan <b>Leger PDF</b>. Sebelum dibekukan, cetakan otomatis diberi watermark <b>DRAF</b>.</li>
+  <li><b>Publikasi &amp; Pengumuman WA:</b> setelah rapor berstatus <b>Dibekukan</b>, tekan <b>Publikasikan ke Portal</b> (dapat ditarik kembali lewat <b>Tarik Publikasi</b>), lalu tekan <b>Kirim Pengumuman Terbit Rapor (WA)</b> bila sakelar pengumuman terbit rapor aktif di pengaturan WhatsApp. Pengiriman ganda untuk versi rapor yang sama dicegah otomatis.</li>
+</ol>
+</section>
+
+<!-- 11 -->
+<section class="bab">
+<h1>11. Sarpras: inventaris dan UKS</h1>
 
 <h2>Inventaris</h2>
 <table>
@@ -387,9 +460,9 @@
 <p>Catat siapa yang datang ke UKS, keluhannya, obat yang diberikan, dan tindak lanjutnya. Obat yang diberikan mengurangi stok di Inventaris.</p>
 </section>
 
-<!-- 11 -->
+<!-- 12 -->
 <section class="bab">
-<h1>11. Keuangan</h1>
+<h1>12. Keuangan</h1>
 
 <h2>Tagihan Siswa</h2>
 <ol>
@@ -416,9 +489,9 @@
 <p>Catat pinjaman karyawan beserta jumlah cicilannya. Cicilan dipotong otomatis saat penggajian. Sisa kasbon dihitung dari cicilan yang benar-benar dipotong atau dilunasi.</p>
 </section>
 
-<!-- 12 -->
+<!-- 13 -->
 <section class="bab">
-<h1>12. Penggajian, shift, dan hari libur</h1>
+<h1>13. Penggajian, shift, dan hari libur</h1>
 
 <h2>Shift</h2>
 <p>Atur jam masuk, jam pulang, jendela awal scan, toleransi terlambat, istirahat, dan jam kerja normal. Satu orang mengikuti satu shift; guru dan pegawai bisa punya shift berbeda.</p>
@@ -440,12 +513,12 @@
 <p class="catatan">Batch yang sudah dibayar tidak dihitung ulang walaupun tarif berubah. Setiap batch menyimpan tarif yang berlaku saat dibuat.</p>
 </section>
 
-<!-- 13 -->
+<!-- 14 -->
 <section class="bab">
-<h1>13. Komunikasi, situs publik, PMB, dan portal wali</h1>
+<h1>14. Komunikasi, situs publik, PMB, dan portal wali</h1>
 
 <h2>Notifikasi WA</h2>
-<p>Menampilkan antrean pesan WhatsApp otomatis untuk wali, misalnya kabar siswa sudah sampai di sekolah. Dari halaman ini Anda juga bisa mengirim pesan manual lewat WhatsApp Web dan membatalkan pesan yang belum terkirim. Nomor pengirim dan isi pesan diatur di <b>Pengaturan &rarr; Email &amp; WhatsApp</b>.</p>
+<p>Menampilkan antrean pesan WhatsApp otomatis untuk wali, misalnya kabar siswa sudah sampai di sekolah atau pengumuman terbit rapor. Dari halaman ini Anda juga bisa mengirim pesan manual lewat WhatsApp Web dan membatalkan pesan yang belum terkirim. Nomor pengirim dan isi pesan diatur di <b>Pengaturan &rarr; Email &amp; WhatsApp</b>.</p>
 
 <h2>Situs Publik</h2>
 <p>Kelola isi situs sekolah: berita, liputan kegiatan, profil, program, dan kontak. Pilih unit sekolah lebih dulu bila sekolah punya beberapa unit, lalu ubah isinya dan terbitkan.</p>
@@ -459,12 +532,18 @@
 <p class="kecil">Data PMB berada di database pusat dan membutuhkan jaringan.</p>
 
 <h2>Portal Wali Murid</h2>
-<p>Wali murid membuka situs sekolah, lalu masuk ke <b>Portal Wali Murid</b> dengan salah satu cara:</p>
+<p>Wali murid membuka situs sekolah, menekan tombol <b>Masuk</b> lalu memilih <b>Masuk sebagai Wali Murid</b>, dan masuk dengan salah satu cara:</p>
 <ul>
   <li><b>Kata Sandi:</b> isi NIS atau NISN anak dan kata sandi dari slip akun wali, lalu tekan <b>Masuk dengan Kata Sandi</b>. Saat pertama masuk, wali diminta membuat kata sandi baru.</li>
   <li><b>WhatsApp OTP:</b> isi NIS atau NISN anak, tekan <b>Kirim Kode WhatsApp</b>, lalu masukkan kode enam digit yang dikirim ke nomor WhatsApp wali yang terdaftar di sekolah.</li>
 </ul>
-<p>Di dalam portal, wali bisa melihat <b>Profil</b>, <b>Kehadiran</b>, <b>Presensi Mapel</b>, <b>Nilai</b>, <b>Rekap Rapor</b>, dan <b>Tagihan</b> anaknya.</p>
+<p>Di dalam portal, wali dapat melihat:</p>
+<ul>
+  <li><b>Profil Anak</b>, <b>Kehadiran</b>, dan <b>Presensi Mapel</b>.</li>
+  <li><b>Nilai:</b> menampilkan penilaian kelas dan nilai hasil CBT bertanda <b>Ujian Online</b>. Jika guru mengizinkan pembahasan dan ujian sudah ditutup, tersedia tautan <b>Lihat Pembahasan</b>; skor yang disembunyikan sementara oleh guru tampil sebagai <i>Disembunyikan guru</i>.</li>
+  <li><b>Rekap Rapor:</b> menampilkan <b>Rapor Resmi</b> yang sudah dibekukan dan dipublikasikan oleh sekolah beserta tombol <b>Unduh PDF Rapor</b> dan <b>Unduh PDF Kokurikuler</b>.</li>
+  <li><b>Tagihan</b> (bila diaktifkan) dan <b>Bimbingan Konseling</b> (tampil bila diaktifkan sekolah; hanya memuat ringkasan kategori, status, dan tindak lanjut, tanpa isi konseling internal).</li>
+</ul>
 <p class="catatan">Pastikan nomor WhatsApp wali di <b>Peserta Didik</b> benar. Nomor itu dipakai untuk kode masuk, reset kata sandi, dan notifikasi kehadiran.</p>
 
 <h2>Notifikasi Telegram internal</h2>
@@ -478,9 +557,39 @@
 <p class="kecil">Kejadian sebelum notifikasi dinyalakan tidak dikirim. Perbarui semua aplikasi Desktop dan Android sebelum menyalakannya.</p>
 </section>
 
-<!-- 14 -->
+<!-- 15 -->
 <section class="bab">
-<h1>14. Sistem: pengaturan, operator, dan cadangan data</h1>
+<h1>15. Ujian online (CBT): portal guru dan siswa</h1>
+<p>Situs publik sekolah menyediakan portal ujian online terpadu. Tekan tombol <b>Masuk</b> di pojok kanan atas situs sekolah (atau tautan cepat di bagian bawah halaman), lalu pilih <b>Masuk sebagai Guru</b> atau <b>Masuk sebagai Siswa</b>. Fitur ujian online membutuhkan koneksi internet dan terhubung langsung ke Buku Nilai aplikasi utama.</p>
+
+<h2>Portal Guru</h2>
+<ol>
+  <li><b>Masuk:</b> isi <b>Nama Pengguna, Kode Operator, atau Email</b> dan <b>Kata Sandi</b> akun operator yang berstatus aktif dan tertaut ke profil guru (mendukung kode 2FA bila aktif). Mata pelajaran dan rombel otomatis terkunci sesuai penugasan mengajar di menu Akademik.</li>
+  <li><b>Bank Soal:</b> buat paket soal per mata pelajaran (maksimal 300 butir per paket, dapat dipakai lintas rombel dan tahun ajaran). Sistem mendukung 4 tipe soal: <b>Pilihan Ganda</b> (4&ndash;5 opsi A&ndash;E, gambar/rumus per opsi), <b>Isian Angka</b> (format angka Indonesia, desimal, pecahan, dan toleransi pembulatan), <b>Isian Singkat</b> (hingga 20 variasi jawaban benar dan opsi peka huruf besar/kecil), serta <b>Uraian / Esai</b> (pedoman penskoran dan opsi lampiran 1 foto kertas coretan siswa). Editor menyediakan palet rumus matematika &amp; tabel, unggah/tempel gambar, unggah video (MP4/WebM maks. 10 MB), pratinjau layar HP siswa, serta <b>Duplikat &amp; Ubah Angka</b>. Guru juga dapat memakai <b>Impor Word / Tempel Massal</b> (hingga 150 butir dari tempelan teks atau berkas <code>.docx</code> maks. 15 MB) dan <b>Ekspor Word (<code>.docx</code>)</b> untuk Naskah Soal Siswa maupun Naskah Guru (+ Kunci &amp; Pembahasan).</li>
+  <li><b>Jadwal Ujian, Keamanan, dan Remedial:</b> jadwalkan ujian ke satu atau beberapa rombel sekaligus dan hubungkan ke <b>Jenis Penilaian</b>, bobot, KKTP, serta skala nilai Buku Nilai. Atur waktu mulai&ndash;selesai (WIB), durasi (1&ndash;600 menit), acak soal/opsi, <b>Token Ruang 6 karakter</b> (opsional), dan kebijakan hasil (<b>Sembunyikan skor sementara</b>, <b>Tampilkan skor saja setelah selesai</b>, atau <b>Tampilkan skor &amp; pembahasan setelah ditutup</b>). Pilih preset keamanan <b>Ketat (Ujian Terawasi)</b> (batas pelanggaran berat, sanksi peringatan / kunci layar / kumpul otomatis, wajib layar penuh &amp; deteksi split-screen, kunci 1 perangkat aktif anti-joki, blokir salin-tempel/klik kanan/cetak, dan watermark identitas) atau <b>Standar (Latihan / PR)</b>. Setelah ujian terbit dan ada peserta mulai, keamanan hanya boleh dilonggarkan. Tersedia tombol <b>Tutup Ujian</b> (otomatis mengumpulkan peserta yang masih mengerjakan) dan <b>Buat Remedial</b> khusus siswa di bawah KKTP dengan kebijakan penggabungan nilai (<code>Maksimal KKTP</code>, <code>Nilai Terbaik</code>, atau <code>Nilai Terakhir</code>).</li>
+  <li><b>Pengawasan, Koreksi, Ralat Kunci, dan Sinkron Nilai:</b>
+    <ul>
+      <li>Tab <b>Pengawasan</b> (menyegarkan otomatis tiap 10 detik): pantau progres, sisa waktu, pelanggaran, serta jalankan aksi <b>Buka Kunci</b> (reset hitungan ke 0 atau beri 1 kesempatan terakhir), <b>Reset Perangkat</b> (bila siswa perlu ganti HP/browser), <b>Log</b>, atau <b>Paksa Kumpulkan</b>.</li>
+      <li>Tab <b>Koreksi per Soal</b> &amp; <b>Koreksi per Siswa</b>: koreksi soal uraian (foto kertas coretan siswa dapat diperbesar) memakai tombol cepat <code>0</code>&ndash;<code>100%</code> atau skor manual beserta catatan guru.</li>
+      <li>Tab <b>Ralat Kunci &amp; Bonus Soal</b>: ubah kunci Pilihan Ganda atau tekan <b>Anulir Soal</b>; skor seluruh peserta dihitung ulang otomatis.</li>
+      <li><b>Sinkron ke Buku Nilai:</b> saat jadwal terbit, entri penilaian bertanda <b>Ujian Online</b> otomatis dibuat di menu <b>Penilaian</b>. Skor otomatis langsung masuk saat siswa kumpul, sedangkan skor uraian masuk setelah koreksi terakhir disimpan; tersedia pula tombol manual <b>Sinkron ke Buku Nilai</b> (ditahan bila semester sedang dikunci).</li>
+    </ul>
+  </li>
+  <li><b>Statistik &amp; Analisis:</b> menampilkan histogram sebaran nilai, rata-rata/median/simpangan baku, daftar siswa tuntas &amp; perlu remedial, analisis kesukaran dan daya pembeda butir soal (termasuk deteksi anomali &amp; pengecoh PG), serta <b>Ekspor Excel (<code>.xlsx</code>)</b>.</li>
+</ol>
+
+<h2>Portal Siswa dan Ruang Ujian</h2>
+<ol>
+  <li><b>Masuk:</b> isi <b>NIPD / NISN</b> dan <b>Kata Sandi Ujian</b> dari Kartu Peserta Ujian (terpisah dari akun wali), lalu tekan <b>Masuk Ruang Ujian</b>.</li>
+  <li><b>Mengerjakan Ujian:</b> pada halaman <b>Ujian Aktif</b>, tekan <b>Mulai Ujian</b> (masukkan Token Ruang bila diminta) dan tekan <b>Masuk Layar Penuh &amp; Kerjakan Soal</b> pada mode ketat. Timer mengikuti jam server. Jawaban tersimpan otomatis; bila koneksi terputus sementara, jawaban diamankan di perangkat dan dikirim ulang otomatis saat jaringan kembali. Siswa dapat menandai <b>Tandai Ragu</b>, berpindah lewat daftar soal, serta mengunggah 1 foto cara hitung untuk uraian yang mengizinkannya (tersedia jeda kamera 45 detik agar tidak dihitung pindah aplikasi).</li>
+  <li><b>Pelanggaran &amp; Pengumpulan:</b> pindah tab/aplikasi, keluar layar penuh, atau split-screen dicatat sebagai pelanggaran berat. Jika layar terkunci, tunggu pengawas menekan <b>Buka Kunci</b> (waktu tetap berjalan). Tekan <b>Kumpulkan Ujian</b> bila selesai; saat waktu habis, sistem otomatis mengumpulkan jawaban.</li>
+  <li><b>Riwayat, Pembahasan, dan Rapor:</b> hasil tampil di <b>Riwayat &amp; Hasil</b>. Tautan <b>Lihat Pembahasan</b> terbuka bila kebijakan guru mengizinkan pembahasan, pengerjaan berstatus Selesai, dan jendela ujian sudah ditutup. Menu <b>Rapor</b> tampil di portal siswa apabila sekolah mengaktifkannya di <b>Pengaturan Nilai</b> per unit dan rapor sudah berstatus <b>Dipublikasikan</b>.</li>
+</ol>
+</section>
+
+<!-- 16 -->
+<section class="bab">
+<h1>16. Sistem: pengaturan, operator, dan cadangan data</h1>
 
 <h2>Pengaturan</h2>
 <table>
@@ -490,7 +599,7 @@
   <tr><td>Absensi</td><td>Foto bukti, verifikasi wajah, batas alamat IP, dan lokasi scan.</td></tr>
   <tr><td>Email &amp; WhatsApp</td><td>Email pengirim untuk reset password, pengaturan WhatsApp, dan notifikasi grup Telegram.</td></tr>
   <tr><td>Data &amp; Sinkronisasi</td><td>Cadangan dan pemulihan database, perangkat terdaftar, dan status sinkronisasi.</td></tr>
-  <tr><td>Lisensi</td><td>Status dan masa berlaku lisensi (Desktop dan Android).</td></tr>
+  <tr><td>Lisensi</td><td>Status, masa berlaku, sisa sewa, perangkat terdaftar, cakupan Web, dan sinkronisasi online lisensi (khusus Superadmin).</td></tr>
   <tr><td>Gaji &amp; Pajak</td><td>NPWP sekolah atau yayasan, penandatangan bukti potong, dan nomor pendaftaran BPJS.</td></tr>
 </table>
 
@@ -515,22 +624,22 @@
 <p class="catatan">Buat cadangan minimal seminggu sekali, dan setiap kali sebelum tutup buku atau penggajian.</p>
 </section>
 
-<!-- 15 -->
+<!-- 17 -->
 <section class="bab">
-<h1>15. Bekerja tanpa internet dan sinkronisasi</h1>
+<h1>17. Bekerja tanpa internet dan sinkronisasi</h1>
 <ul>
-  <li>Aplikasi Desktop dan Android tetap bisa dipakai saat jaringan mati: scan kartu, presensi kelas, jurnal, nilai, dan sebagian besar pencatatan lain.</li>
+  <li>Aplikasi Desktop dan Android tetap bisa dipakai saat jaringan mati: scan kartu, presensi kelas, jurnal, input nilai sumatif/formatif, Master TP, deskripsi, kokurikuler, ekskul, catatan wali, cetak PDF rapor/leger, dan sebagian besar pencatatan lain.</li>
   <li>Perubahan disimpan di perangkat dan dikirim otomatis ke database pusat begitu jaringan kembali. Absensi dikirim lebih dulu daripada data lain.</li>
   <li>Data dari perangkat lain ditarik secara berkala.</li>
   <li>Status sinkronisasi dan jumlah data yang belum terkirim terlihat di <b>Pengaturan &rarr; Data &amp; Sinkronisasi</b>.</li>
-  <li>Beberapa halaman selalu butuh jaringan karena datanya hanya ada di database pusat: data pribadi kepegawaian, Bimbingan Konseling, PMB, dan perubahan keamanan akun.</li>
+  <li>Beberapa fitur selalu butuh jaringan karena datanya langsung di database pusat: data pribadi kepegawaian, Bimbingan Konseling (termasuk tampilan Ref. BK di Rekap Wali), PMB, pembekuan dan buka kunci rapor (<b>Bekukan Rapor</b> / <b>Unfreeze</b>), perubahan keamanan akun, serta ujian online (CBT) di situs sekolah.</li>
 </ul>
 <p class="catatan">Jangan mencopot aplikasi atau menghapus data perangkat saat masih ada data yang belum terkirim. Data itu akan hilang.</p>
 </section>
 
-<!-- 16 -->
+<!-- 18 -->
 <section class="bab">
-<h1>16. Masalah yang sering ditemui</h1>
+<h1>18. Masalah yang sering ditemui</h1>
 <table>
   <tr><th style="width:34%">Masalah</th><th>Yang perlu dilakukan</th></tr>
   <tr><td>Menu tertentu tidak tampil.</td><td>Peran Anda belum diberi izin. Minta Superadmin menambahkannya di <b>Operator &rarr; Role &amp; Akses</b>, lalu masuk ulang.</td></tr>
@@ -541,7 +650,11 @@
   <tr><td>Lupa password Superadmin.</td><td>Pakai salah satu kode pemulihan cetak di layar <b>Lupa Password</b>.</td></tr>
   <tr><td>Stok inventaris tidak sesuai.</td><td>Lakukan <b>Opname</b>. Selisihnya dicatat otomatis sebagai mutasi.</td></tr>
   <tr><td>Jurnal keuangan salah.</td><td>Buat jurnal pembalik, lalu catat ulang jurnal yang benar.</td></tr>
-  <tr><td>Aplikasi meminta aktivasi lisensi.</td><td>Hubungi Kemal Office Studio dengan kode perangkat dari <b>Pengaturan &rarr; Lisensi</b>.</td></tr>
+  <tr><td>Aplikasi meminta aktivasi lisensi atau masuk mode baca-saja.</td><td>Tekan <b>Sinkronkan Status &amp; Cek Lisensi Baru</b> di <b>Pengaturan &rarr; Lisensi</b> (atau <b>Cek Pembaruan Online</b>) bila sudah diperpanjang, atau kirim nama dan kode perangkat/server ke Kemal Office Studio lalu pasang teks lisensi / berkas <code>.lic</code>.</td></tr>
+  <tr><td>Rapor tidak bisa dibekukan (muncul kendala pra-validasi).</td><td>Buka tab <b>e-Rapor &amp; Cetak</b> &rarr; <b>Pra-Validasi</b> untuk melihat kendala pemblokir (misalnya jenjang unit belum diatur, NISN bukan 10 digit, leger kehadiran belum dibekukan, atau keputusan semester Genap masih kosong).</td></tr>
+  <tr><td>Layar ujian siswa terkunci atau siswa perlu ganti perangkat saat ujian.</td><td>Guru membuka <b>Portal Guru &rarr; Jadwal Ujian &rarr; Koreksi &amp; Nilai &rarr; tab Pengawasan</b>, lalu menekan <b>Buka Kunci</b> atau <b>Reset Perangkat</b>.</td></tr>
+  <tr><td>Nilai ujian online belum muncul di menu Penilaian.</td><td>Pastikan soal uraian sudah selesai dikoreksi, semester tidak sedang dikunci di <b>Pengaturan Nilai &rarr; Kunci Nilai</b>, lalu tekan <b>Sinkron ke Buku Nilai</b>.</td></tr>
+  <tr><td>Siswa tidak melihat menu Rapor atau Pembahasan ujian.</td><td>Untuk Rapor, aktifkan izin siswa melihat rapor di <b>Pengaturan Nilai</b> per unit dan pastikan rapor berstatus <b>Dipublikasikan</b>; untuk Pembahasan, pastikan kebijakan hasil jadwal mengizinkan pembahasan dan jendela ujian sudah ditutup.</td></tr>
 </table>
 </section>
 </body>

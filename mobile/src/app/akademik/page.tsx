@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -36,7 +37,6 @@ import {
   unitDariTingkat,
 } from "@/lib/constants/academic-levels";
 import { useAuth } from "@/lib/context/AuthContext";
-import { labelKelompokMapel } from "@/lib/validations/jenjang";
 import {
   aktifkanTahunAjaran,
   getDaftarJurusan,
@@ -64,6 +64,15 @@ import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { getDaftarGuru } from "@/lib/gateways/teacher";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { useHydrated } from "@/lib/hooks/useHydrated";
+import { labelKelompokMapel } from "@/lib/validations/jenjang";
+import {
+  bersihkanNip,
+  formatNamaGuruDenganGelar,
+  kelompokkanPenugasanPerGuru,
+  kelompokkanPenugasanPerRombel,
+  ringkasanPenugasan,
+  saringPenugasan,
+} from "@/lib/validations/penugasan-guru";
 import {
   buildRombelSatuanName,
   parseRombelToSatuanState,
@@ -116,6 +125,10 @@ export default function AkademikMobilePage() {
   const [selectedTa, setSelectedTa] = useState("");
   const [selectedRombel, setSelectedRombel] = useState("");
   const [selectedGuruPenugasan, setSelectedGuruPenugasan] = useState("");
+  const [searchPenugasan, setSearchPenugasan] = useState("");
+  const [viewModePenugasan, setViewModePenugasan] = useState<"rombel" | "guru">(
+    "rombel",
+  );
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error" | "warning";
@@ -436,8 +449,40 @@ export default function AkademikMobilePage() {
           : "",
         urutan_cetak_rapor: String(item.urutan_cetak_rapor ?? 0),
       });
+    } else if (kind === "penugasan") {
+      setDraft({
+        kind,
+        id: String(item.id_penugasan ?? ""),
+        id_tahun_ajaran: String(item.id_tahun_ajaran ?? selectedTa),
+        id_rombel: String(item.id_rombel ?? ""),
+        id_mapel: String(item.id_mapel ?? ""),
+        id_guru: String(item.id_guru ?? ""),
+        mapelIds: [],
+        rombelIds: [],
+      });
     }
   };
+
+  const penugasanTersaring = useMemo(
+    () =>
+      saringPenugasan(penugasan, {
+        idGuru: selectedGuruPenugasan,
+        query: searchPenugasan,
+      }),
+    [penugasan, selectedGuruPenugasan, searchPenugasan],
+  );
+  const grupPenugasanRombel = useMemo(
+    () => kelompokkanPenugasanPerRombel(penugasanTersaring),
+    [penugasanTersaring],
+  );
+  const grupPenugasanGuru = useMemo(
+    () => kelompokkanPenugasanPerGuru(penugasanTersaring),
+    [penugasanTersaring],
+  );
+  const ringkasanPenugasanMobile = useMemo(
+    () => ringkasanPenugasan(penugasanTersaring),
+    [penugasanTersaring],
+  );
 
   const submitDraft = async () => {
     if (!draft || !canManage || isSubmittingRef.current) return;
@@ -486,6 +531,8 @@ export default function AkademikMobilePage() {
         return;
       } else if (parsed.kind === "mapel") {
         await simpanMapel(parsed.input);
+      } else if (parsed.kind === "penugasan") {
+        await simpanPenugasanGuru(parsed.input);
       } else {
         const gagal: string[] = [];
         for (const item of parsed.inputs) {
@@ -827,6 +874,65 @@ export default function AkademikMobilePage() {
                   </option>
                 ))}
               </PilihCari>
+              <input
+                type="search"
+                aria-label="Cari penugasan"
+                value={searchPenugasan}
+                onChange={(e) => setSearchPenugasan(e.target.value)}
+                placeholder="Cari rombel, mapel, guru, NIP..."
+                className="min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-white placeholder-slate-400 outline-none focus:border-sky-400"
+              />
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-slate-950/60 p-1">
+                {(
+                  [
+                    ["rombel", "Per Rombel"],
+                    ["guru", "Per Guru"],
+                  ] as const
+                ).map(([mode, label]) => {
+                  const aktif = viewModePenugasan === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setViewModePenugasan(mode)}
+                      aria-pressed={aktif}
+                      className={`min-h-9 rounded-lg text-[11px] font-bold transition ${
+                        aktif
+                          ? "bg-sky-700 text-on-accent"
+                          : "bg-white/5 text-slate-300"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-white/10 bg-slate-900/60 p-2 text-center">
+                <div>
+                  <p className="text-[10px] text-slate-400">Tugas</p>
+                  <p className="font-mono text-xs font-bold text-white">
+                    {ringkasanPenugasanMobile.totalPenugasan}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-400">Rombel</p>
+                  <p className="font-mono text-xs font-bold text-sky-400">
+                    {ringkasanPenugasanMobile.totalRombel}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-400">Guru</p>
+                  <p className="font-mono text-xs font-bold text-emerald-400">
+                    {ringkasanPenugasanMobile.totalGuru}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-400">Total</p>
+                  <p className="font-mono text-xs font-bold text-amber-300">
+                    {ringkasanPenugasanMobile.totalJp} JP
+                  </p>
+                </div>
+              </div>
             </>
           ) : null}
         </div>
@@ -1058,49 +1164,156 @@ export default function AkademikMobilePage() {
               })
             : null}
 
-          {tab === "penugasan"
-            ? penugasan
-                .filter(
-                  (item) =>
-                    !selectedGuruPenugasan ||
-                    String(item.id_guru ?? "") === selectedGuruPenugasan,
-                )
-                .map((item) => {
-                  const id = String(item.id_penugasan);
-                  const label = `Penugasan ${String(item.nama_mapel)} – ${String(
-                    item.nama_guru || "-",
-                  )}`;
-                  return (
-                    <RowCard
-                      key={id}
-                      title={`${String(item.nama_mapel)} · ${String(item.nama_rombel ?? "-")}`}
-                      subtitle={`${String(item.nama_guru || "-")}${
-                        item.nip ? ` · NIP ${String(item.nip)}` : ""
-                      }`}
-                      badge={
-                        <span className="shrink-0 rounded-lg border border-white/10 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300">
-                          {String(item.beban_jam ?? "-")} JP
-                        </span>
-                      }
-                      actions={
-                        canManage ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleDelete("penugasan", id, item, label)
-                            }
-                            disabled={busy}
-                            aria-label={`Hapus ${label}`}
-                            className="grid size-9 place-items-center rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-300 active:scale-95 disabled:opacity-50"
-                          >
-                            <Icon name="trash" className="size-4" />
-                          </button>
-                        ) : null
-                      }
-                    />
-                  );
-                })
-            : null}
+          {tab === "penugasan" ? (
+            penugasanTersaring.length === 0 ? (
+              <li className="rounded-2xl border border-white/10 bg-slate-900/60 p-5 text-center text-xs text-slate-300">
+                Tidak ada penugasan yang cocok dengan filter saat ini.
+              </li>
+            ) : viewModePenugasan === "rombel" ? (
+              grupPenugasanRombel.map((grup) => (
+                <li
+                  key={`m-rombel-${grup.id_rombel}`}
+                  className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-white/[0.03] px-3.5 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-300">
+                        {formatTingkatDisplay(grup.tingkat, unit)}
+                      </span>
+                      <span className="truncate text-xs font-bold text-white">
+                        {grup.nama_rombel}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10px] font-bold text-amber-300">
+                      {grup.totalMapel} Mapel · {grup.totalJp} JP
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-white/5">
+                    {grup.items.map((item) => {
+                      const id = String(item.id_penugasan);
+                      const namaMapel = String(item.nama_mapel ?? "-");
+                      const namaGuru = formatNamaGuruDenganGelar(
+                        item.nama_guru,
+                        item.gelar,
+                      );
+                      const nip = bersihkanNip(item.nip);
+                      const label = `Penugasan ${namaMapel} – ${namaGuru}`;
+                      return (
+                        <li key={id} className="p-3.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-bold text-sky-400">
+                                {namaMapel}
+                              </p>
+                              <p className="mt-0.5 truncate text-[11px] font-medium text-slate-200">
+                                {namaGuru}
+                              </p>
+                              {nip ? (
+                                <p className="font-mono text-[10px] text-slate-400">
+                                  NIP {nip}
+                                </p>
+                              ) : null}
+                            </div>
+                            <span className="shrink-0 rounded-lg border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-300">
+                              {String(item.beban_jam ?? "-")} JP
+                            </span>
+                          </div>
+                          {canManage ? (
+                            <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                              <RowActions
+                                busy={busy}
+                                label={label}
+                                onEdit={() => openEdit("penugasan", item)}
+                                onDelete={() =>
+                                  void handleDelete(
+                                    "penugasan",
+                                    id,
+                                    item,
+                                    label,
+                                  )
+                                }
+                              />
+                            </div>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </li>
+              ))
+            ) : (
+              grupPenugasanGuru.map((grup) => {
+                const namaLengkap = formatNamaGuruDenganGelar(
+                  grup.nama_guru,
+                  grup.gelar,
+                );
+                return (
+                  <li
+                    key={`m-guru-${grup.id_guru}`}
+                    className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-white/[0.03] px-3.5 py-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-white">
+                          {namaLengkap}
+                        </p>
+                        {grup.nip ? (
+                          <p className="font-mono text-[10px] text-slate-400">
+                            NIP {grup.nip}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 font-mono text-[10px] font-bold text-amber-300">
+                        {grup.totalRombel} Rombel · {grup.totalJp} JP
+                      </span>
+                    </div>
+                    <ul className="divide-y divide-white/5">
+                      {grup.items.map((item) => {
+                        const id = String(item.id_penugasan);
+                        const namaMapel = String(item.nama_mapel ?? "-");
+                        const namaRombel = String(item.nama_rombel ?? "-");
+                        const label = `Penugasan ${namaMapel} – ${namaRombel}`;
+                        return (
+                          <li key={id} className="p-3.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span className="shrink-0 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                                  {namaRombel}
+                                </span>
+                                <span className="truncate text-xs font-semibold text-sky-400">
+                                  {namaMapel}
+                                </span>
+                              </div>
+                              <span className="shrink-0 rounded-lg border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-300">
+                                {String(item.beban_jam ?? "-")} JP
+                              </span>
+                            </div>
+                            {canManage ? (
+                              <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                                <RowActions
+                                  busy={busy}
+                                  label={label}
+                                  onEdit={() => openEdit("penugasan", item)}
+                                  onDelete={() =>
+                                    void handleDelete(
+                                      "penugasan",
+                                      id,
+                                      item,
+                                      label,
+                                    )
+                                  }
+                                />
+                              </div>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </li>
+                );
+              })
+            )
+          ) : null}
         </ul>
       )}
 
