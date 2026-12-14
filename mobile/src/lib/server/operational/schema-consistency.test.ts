@@ -73,7 +73,7 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'jejak_mutasi', 'perangkat_terdaftar',
         'app_payroll_slip_setting', 'payroll_slip_email',
         'guru_portal_session', 'siswa_kredensial', 'siswa_portal_session',
-        'ujian_gambar', 'ujian_paket', 'ujian_butir',
+        'ujian_gambar', 'ujian_video', 'ujian_video_chunk', 'ujian_paket', 'ujian_butir',
         'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban', 'ujian_pelanggaran'
       );
     `);
@@ -183,6 +183,51 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
       expect(await isDatabaseSchemaReady(dbV83)).toBe(true);
     } finally {
       dbV83.close();
+    }
+  });
+
+  test("migrasi v86 menambah id_video_soal pada ujian_butir serta tabel ujian_video dan ujian_video_chunk secara idempoten", async () => {
+    const dbV85 = createClient({ url: "file::memory:" });
+    try {
+      await initDatabaseSchema(dbV85);
+      await dbV85.executeMultiple(`
+        DROP TABLE ujian_video_chunk;
+        DROP TABLE ujian_video;
+        DROP TABLE ujian_butir;
+        CREATE TABLE ujian_butir (
+          id_butir TEXT PRIMARY KEY,
+          id_paket TEXT NOT NULL,
+          urutan INTEGER NOT NULL DEFAULT 1,
+          tipe TEXT NOT NULL CHECK (tipe IN ('pg', 'isian_angka', 'isian_singkat', 'uraian')),
+          pertanyaan_teks TEXT NOT NULL,
+          id_gambar_soal TEXT,
+          opsi_json TEXT,
+          kunci_json TEXT,
+          pembahasan_teks TEXT,
+          bobot_poin REAL NOT NULL DEFAULT 1 CHECK (bobot_poin > 0),
+          izinkan_foto_jawaban INTEGER NOT NULL DEFAULT 0 CHECK (izinkan_foto_jawaban IN (0, 1)),
+          is_anulir INTEGER NOT NULL DEFAULT 0 CHECK (is_anulir IN (0, 1)),
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        DELETE FROM schema_migration WHERE version >= 86;
+      `);
+
+      await initDatabaseSchema(dbV85);
+      await initDatabaseSchema(dbV85);
+
+      const butirCols = await dbV85.execute("PRAGMA table_info(ujian_butir);");
+      expect(butirCols.rows.map((r) => String(r.name))).toContain(
+        "id_video_soal",
+      );
+
+      const videoTables = await dbV85.execute(
+        "SELECT COUNT(*) AS total FROM sqlite_master WHERE type = 'table' AND name IN ('ujian_video', 'ujian_video_chunk');",
+      );
+      expect(Number(videoTables.rows[0]?.total ?? 0)).toBe(2);
+      expect(await isDatabaseSchemaReady(dbV85)).toBe(true);
+    } finally {
+      dbV85.close();
     }
   });
 });

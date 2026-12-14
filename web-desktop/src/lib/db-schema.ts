@@ -2,8 +2,8 @@ import type { Client } from "@libsql/client";
 import { BRANDING } from "@/lib/constants/branding";
 import { runDatabaseMigrations } from "./db-migrations";
 
-export const CURRENT_SCHEMA_VERSION = 85;
-export const REQUIRED_TABLE_COUNT = 161;
+export const CURRENT_SCHEMA_VERSION = 86;
+export const REQUIRED_TABLE_COUNT = 163;
 
 export async function isDatabaseSchemaReady(client: Client) {
   try {
@@ -59,7 +59,7 @@ export async function isDatabaseSchemaReady(client: Client) {
             'jejak_mutasi', 'perangkat_terdaftar',
             'app_payroll_slip_setting', 'payroll_slip_email',
             'guru_portal_session', 'siswa_kredensial', 'siswa_portal_session',
-            'ujian_gambar', 'ujian_paket', 'ujian_butir',
+            'ujian_gambar', 'ujian_video', 'ujian_video_chunk', 'ujian_paket', 'ujian_butir',
             'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban', 'ujian_pelanggaran'
           )
         ) AS table_count;

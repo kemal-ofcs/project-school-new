@@ -41,3 +41,36 @@ export async function bacaJsonBerbatas<T>(
     return kosong;
   }
 }
+
+/**
+ * Isi biner mentah permintaan, dibaca paling banyak `maksByte`.
+ * Mengembalikan `null` bila melebihi batas atau body kosong.
+ */
+export async function bacaBytesBerbatas(
+  request: Request,
+  maksByte: number,
+): Promise<Uint8Array | null> {
+  if (Number(request.headers.get("content-length")) > maksByte) return null;
+  if (!request.body) return null;
+
+  const reader = request.body.getReader();
+  const potongan: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maksByte) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      potongan.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (total === 0) return null;
+  return new Uint8Array(Buffer.concat(potongan));
+}

@@ -4,6 +4,8 @@ import {
   ambilDetailPaketGuru,
   BankSoalError,
   bacaGambarUjianGuru,
+  bacaMetaVideoUjianGuru,
+  batalkanUnggahVideoUjian,
   buatButirUjian,
   buatButirUjianMassal,
   buatPaketUjian,
@@ -12,7 +14,10 @@ import {
   duplikatButirUjian,
   hapusButirUjian,
   hapusPaketUjian,
+  mulaiUnggahVideoUjian,
+  selesaikanUnggahVideoUjian,
   simpanGambarUjian,
+  simpanPotonganVideoUjian,
   ubahButirUjian,
   ubahPaketUjian,
   urutkanButirUjian,
@@ -58,6 +63,22 @@ beforeAll(async () => {
       diunggah_oleh TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+    CREATE TABLE ujian_video (
+      id_video TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL,
+      ukuran_byte INTEGER NOT NULL,
+      jumlah_potongan INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'unggah',
+      diunggah_oleh TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE ujian_video_chunk (
+      id_video TEXT NOT NULL,
+      indeks INTEGER NOT NULL,
+      ukuran_byte INTEGER NOT NULL,
+      data_blob BLOB NOT NULL,
+      PRIMARY KEY (id_video, indeks)
+    );
     CREATE TABLE ujian_paket (
       id_paket TEXT PRIMARY KEY,
       id_guru TEXT NOT NULL,
@@ -76,6 +97,7 @@ beforeAll(async () => {
       tipe TEXT NOT NULL,
       pertanyaan_teks TEXT NOT NULL,
       id_gambar_soal TEXT,
+      id_video_soal TEXT,
       opsi_json TEXT,
       kunci_json TEXT,
       pembahasan_teks TEXT,
@@ -372,6 +394,117 @@ describe("Service Bank Soal Guru", () => {
     await expect(
       buatButirUjianMassal(client, "G-1", idPaket, batch150),
     ).rejects.toThrow("melebihi batas maksimal 300");
+
+    await hapusPaketUjian(client, "G-1", idPaket);
+  });
+
+  test("unggah video berpotongan (MP4), validasi kepemilikan & magic-bytes, duplikasi, dan pembatalan", async () => {
+    const { idPaket } = await buatPaketUjian(client, "G-1", {
+      idMapel: "M-MTK",
+      judul: "Paket Video Percobaan",
+    });
+
+    const potongan0 = new Uint8Array(1024 * 1024);
+    potongan0.set([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+    ]);
+    const potongan1 = new Uint8Array(512);
+    potongan1.fill(0xaa);
+    const totalByte = potongan0.byteLength + potongan1.byteLength;
+
+    const sesiVideo = await mulaiUnggahVideoUjian(client, "G-1", {
+      mimeType: "video/mp4",
+      ukuranByte: totalByte,
+      jumlahPotongan: 2,
+    });
+
+    await simpanPotonganVideoUjian(
+      client,
+      "G-1",
+      sesiVideo.idVideo,
+      0,
+      potongan0,
+    );
+    await simpanPotonganVideoUjian(
+      client,
+      "G-1",
+      sesiVideo.idVideo,
+      1,
+      potongan1,
+    );
+
+    // Sebelum selesai, video belum boleh dilampirkan ke soal
+    await expect(
+      buatButirUjian(client, "G-1", idPaket, {
+        tipe: "uraian",
+        pertanyaanTeks: "Belum selesai",
+        idVideoSoal: sesiVideo.idVideo,
+        bobotPoin: 1,
+        izinkanFotoJawaban: false,
+        kunci: { pedomanPenskoran: "" },
+      }),
+    ).rejects.toThrow("Video soal tidak ditemukan");
+
+    const selesai = await selesaikanUnggahVideoUjian(
+      client,
+      "G-1",
+      sesiVideo.idVideo,
+    );
+    expect(selesai.idVideo).toBe(sesiVideo.idVideo);
+    expect(selesai.ukuranByte).toBe(totalByte);
+    expect(
+      await bacaMetaVideoUjianGuru(client, "G-1", selesai.idVideo),
+    ).not.toBeNull();
+    expect(
+      await bacaMetaVideoUjianGuru(client, "G-2", selesai.idVideo),
+    ).toBeNull();
+
+    // Guru G-1 melampirkan video ke butir soal lalu menduplikasinya
+    const { idButir } = await buatButirUjian(client, "G-1", idPaket, {
+      tipe: "pg",
+      pertanyaanTeks: "Amati video gerak parabola berikut!",
+      idVideoSoal: selesai.idVideo,
+      bobotPoin: 2,
+      opsi: [
+        { kunci: "A", teks: "1 m/s" },
+        { kunci: "B", teks: "2 m/s" },
+        { kunci: "C", teks: "3 m/s" },
+        { kunci: "D", teks: "4 m/s" },
+      ],
+      kunci: { jawaban: "B" },
+    });
+
+    await duplikatButirUjian(client, "G-1", idButir);
+    const detail = await ambilDetailPaketGuru(client, "G-1", idPaket);
+    expect(detail.butir).toHaveLength(2);
+    expect(detail.butir[0]?.idVideoSoal).toBe(selesai.idVideo);
+    expect(detail.butir[1]?.idVideoSoal).toBe(selesai.idVideo);
+
+    // batalkanUnggahVideoUjian tidak boleh menghapus video yang sudah 'siap'
+    await batalkanUnggahVideoUjian(client, "G-1", selesai.idVideo);
+    expect(
+      await bacaMetaVideoUjianGuru(client, "G-1", selesai.idVideo),
+    ).not.toBeNull();
+
+    // Tolak magic-bytes palsu pada potongan 0
+    const sesiPalsu = await mulaiUnggahVideoUjian(client, "G-1", {
+      mimeType: "video/mp4",
+      ukuranByte: 32,
+      jumlahPotongan: 1,
+    });
+    const bukanMp4 = new Uint8Array(32);
+    bukanMp4.fill(0x50);
+    await expect(
+      simpanPotonganVideoUjian(client, "G-1", sesiPalsu.idVideo, 0, bukanMp4),
+    ).rejects.toThrow("format MP4 atau WebM");
+
+    // Pembatalan menghapus sesi 'unggah'
+    await batalkanUnggahVideoUjian(client, "G-1", sesiPalsu.idVideo);
+    const cekSisa = await client.execute({
+      sql: "SELECT COUNT(*) AS total FROM ujian_video WHERE id_video = ?;",
+      args: [sesiPalsu.idVideo],
+    });
+    expect(Number(cekSisa.rows[0]?.total ?? 0)).toBe(0);
 
     await hapusPaketUjian(client, "G-1", idPaket);
   });

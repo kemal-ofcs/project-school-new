@@ -571,6 +571,22 @@ export function bangunDokumenPaketDocx(
       );
     }
 
+    if (item.idVideoSoal) {
+      bodyBagian.push(
+        xmlParagraf(
+          xmlRunTeks(
+            "[Lampiran Video Soal — hanya dapat diputar di portal ujian]",
+            { italic: true, color: "64748B" },
+          ),
+          {
+            spaceBefore: 40,
+            spaceAfter: 80,
+            indentLeft: 360,
+          },
+        ),
+      );
+    }
+
     // Opsi PG
     if (item.tipe === "pg" && item.opsi && item.opsi.length > 0) {
       const kunciPg = (item.kunci as KunciPg)?.jawaban ?? "";

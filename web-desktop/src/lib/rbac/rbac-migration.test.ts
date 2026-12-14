@@ -230,6 +230,8 @@ describe("dynamic RBAC migration", () => {
       84,
       // v85 — persetujuan pairing perangkat (`perangkat_terdaftar`).
       85,
+      // v86 — lampiran video soal berpotongan (`ujian_video`, `ujian_video_chunk`, `ujian_butir.id_video_soal`).
+      86,
     ]);
 
     const sessionColumns = await client.execute(

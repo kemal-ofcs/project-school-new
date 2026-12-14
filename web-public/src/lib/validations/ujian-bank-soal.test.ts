@@ -6,15 +6,21 @@ import {
   hitungSkorPg,
   hitungSkorUjian,
   idGambarUjianSah,
+  idVideoUjianSah,
   MAKS_BYTE_FOTO_JAWABAN_UJIAN,
   MAKS_BYTE_GAMBAR_UJIAN,
+  MAKS_BYTE_VIDEO_UJIAN,
   MAKS_IMPOR_BUTIR_SEKALI,
+  skemaAksiVideoUjian,
   skemaButirUjianInput,
   skemaImporButirRequest,
   skemaPaketUjianBuat,
+  tandaTanganVideoUjianCocok,
   terapkanGantiAngkaSoal,
+  UKURAN_POTONGAN_VIDEO_UJIAN,
   uraiAngkaIndonesia,
   uraiGambarUjian,
+  uraiRangeByteVideo,
 } from "./ujian-bank-soal";
 
 function decodeBase64Prefix(b64: string): Uint8Array {
@@ -300,5 +306,128 @@ describe("Skema Zod Strict & Helper Ubah Angka Cepat", () => {
       idGuru: "spoof-guru",
     });
     expect(fieldAsing.success).toBe(false);
+  });
+});
+
+describe("Validasi & Range Video Soal", () => {
+  test("idVideoUjianSah hanya menerima 32 hex lowercase", () => {
+    expect(idVideoUjianSah("0123456789abcdef0123456789abcdef")).toBe(true);
+    expect(idVideoUjianSah("0123456789ABCDEF0123456789ABCDEF")).toBe(false);
+    expect(idVideoUjianSah("pendek")).toBe(false);
+    expect(idVideoUjianSah(null)).toBe(false);
+  });
+
+  test("tandaTanganVideoUjianCocok memvalidasi header MP4 (ftyp) dan WebM (EBML)", () => {
+    const mp4Valid = new Uint8Array([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+    ]);
+    const webmValid = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42]);
+    const palsu = new Uint8Array([
+      0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ]);
+
+    expect(tandaTanganVideoUjianCocok("video/mp4", mp4Valid)).toBe(true);
+    expect(tandaTanganVideoUjianCocok("video/webm", webmValid)).toBe(true);
+    expect(tandaTanganVideoUjianCocok("video/mp4", webmValid)).toBe(false);
+    expect(tandaTanganVideoUjianCocok("video/webm", mp4Valid)).toBe(false);
+    expect(tandaTanganVideoUjianCocok("video/mp4", palsu)).toBe(false);
+    expect(tandaTanganVideoUjianCocok("video/mp4", mp4Valid.slice(0, 8))).toBe(
+      false,
+    );
+  });
+
+  test("uraiRangeByteVideo menangani tanpa header, range penuh, jendela terbuka, suffix, dan range tidak sah", () => {
+    const total = 5 * 1024 * 1024;
+    expect(uraiRangeByteVideo(null, total)).toEqual({ jenis: "penuh" });
+    expect(uraiRangeByteVideo("bytes=0-1023", total)).toEqual({
+      jenis: "parsial",
+      awal: 0,
+      akhir: 1023,
+    });
+    expect(uraiRangeByteVideo("bytes=0-", total)).toEqual({
+      jenis: "parsial",
+      awal: 0,
+      akhir: 2 * UKURAN_POTONGAN_VIDEO_UJIAN - 1,
+    });
+    expect(uraiRangeByteVideo("bytes=500-", 1200, 1000)).toEqual({
+      jenis: "parsial",
+      awal: 500,
+      akhir: 1199,
+    });
+    expect(uraiRangeByteVideo("bytes=-512", 2048)).toEqual({
+      jenis: "parsial",
+      awal: 1536,
+      akhir: 2047,
+    });
+    expect(uraiRangeByteVideo("bytes=9999999-", total)).toEqual({
+      jenis: "tidak_sah",
+    });
+    expect(uraiRangeByteVideo("bytes=500-100", total)).toEqual({
+      jenis: "tidak_sah",
+    });
+    expect(uraiRangeByteVideo("bytes=0-10,20-30", total)).toEqual({
+      jenis: "tidak_sah",
+    });
+  });
+
+  test("skemaButirUjianInput dan skemaAksiVideoUjian memvalidasi idVideoSoal serta potongan", () => {
+    const idVideo = "a".repeat(32);
+    const butirValid = skemaButirUjianInput.safeParse({
+      tipe: "pg",
+      pertanyaanTeks: "Amati video percobaan berikut.",
+      idVideoSoal: idVideo,
+      bobotPoin: 2,
+      opsi: [
+        { kunci: "A", teks: "1" },
+        { kunci: "B", teks: "2" },
+        { kunci: "C", teks: "3" },
+        { kunci: "D", teks: "4" },
+      ],
+      kunci: { jawaban: "A" },
+    });
+    expect(butirValid.success).toBe(true);
+
+    const butirInvalid = skemaButirUjianInput.safeParse({
+      tipe: "isian_singkat",
+      pertanyaanTeks: "Soal",
+      idVideoSoal: "bukan-hex",
+      bobotPoin: 1,
+      kunci: { jawabanBenar: ["ya"] },
+    });
+    expect(butirInvalid.success).toBe(false);
+
+    expect(
+      skemaAksiVideoUjian.safeParse({
+        aksi: "mulai",
+        mimeType: "video/mp4",
+        ukuranByte: UKURAN_POTONGAN_VIDEO_UJIAN + 10,
+        jumlahPotongan: 2,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      skemaAksiVideoUjian.safeParse({
+        aksi: "mulai",
+        mimeType: "video/mp4",
+        ukuranByte: UKURAN_POTONGAN_VIDEO_UJIAN + 10,
+        jumlahPotongan: 1,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      skemaAksiVideoUjian.safeParse({
+        aksi: "mulai",
+        mimeType: "video/webm",
+        ukuranByte: MAKS_BYTE_VIDEO_UJIAN + 1,
+        jumlahPotongan: 10,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      skemaAksiVideoUjian.safeParse({ aksi: "selesai", idVideo }).success,
+    ).toBe(true);
+    expect(
+      skemaAksiVideoUjian.safeParse({ aksi: "batal", idVideo }).success,
+    ).toBe(true);
   });
 });

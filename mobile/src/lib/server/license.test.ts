@@ -579,7 +579,10 @@ describe("penyimpanan dan gerbang", () => {
 
     process.env.KOS_LICENSE_ENFORCED = "1";
     const { instanceCode } = await loadLicenseContext(client);
-    const lic1 = withChanges({ id: "LIS-2026-0001", instance_web: instanceCode });
+    const lic1 = withChanges({
+      id: "LIS-2026-0001",
+      instance_web: instanceCode,
+    });
     await storeLicense(client, lic1, UJI.publicKeyHex);
 
     const dirSusp = signDir({
@@ -592,16 +595,16 @@ describe("penyimpanan dan gerbang", () => {
       due_date: null,
       message: "Ditangguhkan sementara.",
     });
-    expect(await storeDirective(client, dirSusp, "LIS-2026-0001", UJI.publicKeyHex)).toBe(
-      true,
-    );
+    expect(
+      await storeDirective(client, dirSusp, "LIS-2026-0001", UJI.publicKeyHex),
+    ).toBe(true);
     // Anti-rollback: seq 1 ditolak saat seq 2 aktif
-    expect(await storeDirective(client, dirWarn, "LIS-2026-0001", UJI.publicKeyHex)).toBe(
-      false,
-    );
-    expect(shouldAcceptDirective(parsed, parseDirective(dirSusp, UJI.publicKeyHex))).toBe(
-      false,
-    );
+    expect(
+      await storeDirective(client, dirWarn, "LIS-2026-0001", UJI.publicKeyHex),
+    ).toBe(false);
+    expect(
+      shouldAcceptDirective(parsed, parseDirective(dirSusp, UJI.publicKeyHex)),
+    ).toBe(false);
 
     expect(
       await licenseRejection(client, request(), "attendance.view", UJI),
@@ -638,7 +641,10 @@ describe("penyimpanan dan gerbang", () => {
     expect(failRes.status.state).toBe("revoked");
 
     // Cek online auto-pull lisensi baru memulihkan aplikasi
-    const lic2 = withChanges({ id: "LIS-2026-0002", instance_web: instanceCode });
+    const lic2 = withChanges({
+      id: "LIS-2026-0002",
+      instance_web: instanceCode,
+    });
     const pullRes = await checkLicenseOnlineWeb(client, request(), {
       ...UJI,
       serverUrl: "https://lisensi.example.com",

@@ -120,6 +120,7 @@ const PORTAL_UJIAN_BANK_SOAL_MIGRATION_VERSION = 82;
 const PORTAL_UJIAN_PELAKSANAAN_MIGRATION_VERSION = 83;
 const PORTAL_UJIAN_KEAMANAN_MIGRATION_VERSION = 84;
 const PERANGKAT_PERSETUJUAN_MIGRATION_VERSION = 85;
+const PORTAL_UJIAN_VIDEO_MIGRATION_VERSION = 86;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -3421,6 +3422,7 @@ export async function runDatabaseMigrations(client: Client) {
       tipe TEXT NOT NULL CHECK (tipe IN ('pg', 'isian_angka', 'isian_singkat', 'uraian')),
       pertanyaan_teks TEXT NOT NULL,
       id_gambar_soal TEXT,
+      id_video_soal TEXT,
       opsi_json TEXT,
       kunci_json TEXT,
       pembahasan_teks TEXT,
@@ -3947,6 +3949,48 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'perangkat-persetujuan', ?);`,
     args: [PERANGKAT_PERSETUJUAN_MIGRATION_VERSION, now],
+  });
+
+  // v86: lampiran video soal berpotongan (khusus cloud).
+  // DDL wajib identik dengan `turso.rs`.
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS ujian_video (
+      id_video TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL CHECK (mime_type IN ('video/mp4', 'video/webm')),
+      ukuran_byte INTEGER NOT NULL CHECK (ukuran_byte > 0 AND ukuran_byte <= 10485760),
+      jumlah_potongan INTEGER NOT NULL CHECK (jumlah_potongan >= 1 AND jumlah_potongan <= 16),
+      status TEXT NOT NULL DEFAULT 'unggah' CHECK (status IN ('unggah', 'siap')),
+      diunggah_oleh TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS ujian_video_chunk (
+      id_video TEXT NOT NULL,
+      indeks INTEGER NOT NULL CHECK (indeks >= 0 AND indeks < 16),
+      ukuran_byte INTEGER NOT NULL CHECK (ukuran_byte > 0 AND ukuran_byte <= 1048576),
+      data_blob BLOB NOT NULL,
+      PRIMARY KEY (id_video, indeks)
+    );
+  `);
+  await client.execute(
+    "CREATE INDEX IF NOT EXISTS idx_ujian_video_pengunggah ON ujian_video(diunggah_oleh, status, created_at);",
+  );
+  const butirColsResult = await client.execute(
+    "PRAGMA table_info(ujian_butir);",
+  );
+  const butirCols = new Set(
+    butirColsResult.rows.map((row) => String(row.name)),
+  );
+  if (!butirCols.has("id_video_soal")) {
+    await client.execute(
+      "ALTER TABLE ujian_butir ADD COLUMN id_video_soal TEXT;",
+    );
+  }
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'portal-ujian-video', ?);`,
+    args: [PORTAL_UJIAN_VIDEO_MIGRATION_VERSION, now],
   });
 
   // v66: notifikasi grup Telegram, cloud-only seperti `app_wa_config`. DDL

@@ -46,6 +46,7 @@ const DETAIL_CONTOH: DetailPaketUjian = {
       pertanyaanTeks:
         "Perhatikan tabel nilai berikut:\n\n| Nama | Nilai |\n| --- | --- |\n| Budi | 80 |\n\nBerapakah nilai $2x$ jika $x = 4$?",
       idGambarSoal: "a".repeat(32),
+      idVideoSoal: "b".repeat(32),
       opsi: [
         { kunci: "A", teks: "6", idGambar: null },
         { kunci: "B", teks: "8", idGambar: null },
@@ -67,6 +68,7 @@ const DETAIL_CONTOH: DetailPaketUjian = {
       tipe: "isian_angka",
       pertanyaanTeks: "Luas persegi dengan sisi 5 cm adalah...",
       idGambarSoal: null,
+      idVideoSoal: null,
       opsi: null,
       kunci: {
         nilai: 25,
@@ -89,6 +91,7 @@ const DETAIL_CONTOH: DetailPaketUjian = {
       tipe: "isian_singkat",
       pertanyaanTeks: "Bangun ruang bersisi 6 persegi kongruen disebut...",
       idGambarSoal: null,
+      idVideoSoal: null,
       opsi: null,
       kunci: {
         jawabanBenar: ["Kubus", "kubus"],
@@ -108,6 +111,7 @@ const DETAIL_CONTOH: DetailPaketUjian = {
       tipe: "uraian",
       pertanyaanTeks: "Jelaskan perbedaan prisma dan limas!",
       idGambarSoal: null,
+      idVideoSoal: null,
       opsi: null,
       kunci: { pedomanPenskoran: "Prisma punya alas dan tutup kongruen." },
       pembahasanTeks: "Sebutkan bentuk alas dan tutup.",
@@ -187,5 +191,6 @@ describe("ekspor-docx", () => {
     expect(docXml).not.toContain("Karena 2 × 4 = 8.");
     expect(docXml).not.toContain("Pedoman Penskoran");
     expect(docXml).toContain("Jawab: ____");
+    expect(docXml).toContain("Lampiran Video Soal");
   });
 });

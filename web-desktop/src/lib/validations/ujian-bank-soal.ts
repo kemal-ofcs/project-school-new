@@ -45,6 +45,113 @@ export function idGambarUjianSah(nilai: unknown): nilai is string {
   return typeof nilai === "string" && POLA_ID_GAMBAR.test(nilai);
 }
 
+export const MAKS_BYTE_VIDEO_UJIAN = 10 * 1024 * 1024; // 10 MB
+export const UKURAN_POTONGAN_VIDEO_UJIAN = 1024 * 1024; // 1 MB
+export const MAKS_POTONGAN_VIDEO_UJIAN = 10;
+export const MIME_VIDEO_UJIAN = ["video/mp4", "video/webm"] as const;
+
+export type MimeVideoUjian = (typeof MIME_VIDEO_UJIAN)[number];
+
+const POLA_ID_VIDEO = /^[0-9a-f]{32}$/;
+
+export function idVideoUjianSah(nilai: unknown): nilai is string {
+  return typeof nilai === "string" && POLA_ID_VIDEO.test(nilai);
+}
+
+export function tandaTanganVideoUjianCocok(
+  mimeType: MimeVideoUjian,
+  awal: Uint8Array,
+): boolean {
+  if (mimeType === "video/mp4") {
+    if (awal.length < 12) return false;
+    const boxSize =
+      ((awal[0] ?? 0) << 24) |
+      ((awal[1] ?? 0) << 16) |
+      ((awal[2] ?? 0) << 8) |
+      (awal[3] ?? 0);
+    const ukuranU32 = boxSize >>> 0;
+    const tipe = String.fromCharCode(
+      awal[4] ?? 0,
+      awal[5] ?? 0,
+      awal[6] ?? 0,
+      awal[7] ?? 0,
+    );
+    return tipe === "ftyp" && (ukuranU32 >= 8 || ukuranU32 === 1);
+  }
+  return (
+    awal.length >= 4 &&
+    awal[0] === 0x1a &&
+    awal[1] === 0x45 &&
+    awal[2] === 0xdf &&
+    awal[3] === 0xa3
+  );
+}
+
+export type HasilRangeByteVideo =
+  | { jenis: "penuh" }
+  | { jenis: "parsial"; awal: number; akhir: number }
+  | { jenis: "tidak_sah" };
+
+export function uraiRangeByteVideo(
+  headerRange: string | null | undefined,
+  totalByte: number,
+  maksJendelaTerbuka = 2 * UKURAN_POTONGAN_VIDEO_UJIAN,
+): HasilRangeByteVideo {
+  if (!headerRange || !headerRange.trim()) {
+    return { jenis: "penuh" };
+  }
+  if (!Number.isInteger(totalByte) || totalByte <= 0) {
+    return { jenis: "tidak_sah" };
+  }
+  const rapi = headerRange.trim();
+  if (!rapi.toLowerCase().startsWith("bytes=") || rapi.includes(",")) {
+    return { jenis: "tidak_sah" };
+  }
+  const spec = rapi.slice(6).trim();
+  const cocok = /^(\d*)-(\d*)$/.exec(spec);
+  if (!cocok) {
+    return { jenis: "tidak_sah" };
+  }
+  const awalStr = cocok[1] ?? "";
+  const akhirStr = cocok[2] ?? "";
+  if (!awalStr && !akhirStr) {
+    return { jenis: "tidak_sah" };
+  }
+
+  let awal: number;
+  let akhir: number;
+  if (!awalStr) {
+    const suffix = Number(akhirStr);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) {
+      return { jenis: "tidak_sah" };
+    }
+    awal = Math.max(0, totalByte - suffix);
+    akhir = totalByte - 1;
+  } else {
+    awal = Number(awalStr);
+    if (!Number.isSafeInteger(awal) || awal < 0 || awal >= totalByte) {
+      return { jenis: "tidak_sah" };
+    }
+    if (!akhirStr) {
+      const jendela = Math.max(1, maksJendelaTerbuka);
+      akhir = Math.min(totalByte - 1, awal + jendela - 1);
+    } else {
+      akhir = Number(akhirStr);
+      if (!Number.isSafeInteger(akhir) || akhir < awal) {
+        return { jenis: "tidak_sah" };
+      }
+      if (akhir >= totalByte) {
+        akhir = totalByte - 1;
+      }
+    }
+  }
+
+  if (awal < 0 || akhir < awal || akhir >= totalByte) {
+    return { jenis: "tidak_sah" };
+  }
+  return { jenis: "parsial", awal, akhir };
+}
+
 export type HasilUraiGambarUjian =
   | {
       ok: true;
@@ -511,6 +618,12 @@ const idGambarOpsional = z
   .nullable()
   .optional();
 
+const idVideoOpsional = z
+  .string()
+  .regex(POLA_ID_VIDEO, "ID video tidak valid.")
+  .nullable()
+  .optional();
+
 export const skemaPaketUjianBuat = z
   .object({
     idMapel: z.string().trim().min(1, "Mata pelajaran wajib dipilih.").max(80),
@@ -584,6 +697,7 @@ const bidangButirUmum = {
     .min(1, "Pertanyaan wajib diisi.")
     .max(10_000, "Pertanyaan maksimal 10.000 karakter."),
   idGambarSoal: idGambarOpsional,
+  idVideoSoal: idVideoOpsional,
   pembahasanTeks: z
     .string()
     .trim()
@@ -748,3 +862,56 @@ export const skemaImporButirRequest = z
       ),
   })
   .strict();
+
+export const skemaAksiVideoUjian = z.discriminatedUnion("aksi", [
+  z
+    .object({
+      aksi: z.literal("mulai"),
+      mimeType: z.enum(MIME_VIDEO_UJIAN, {
+        message: "Video harus berformat MP4 atau WebM.",
+      }),
+      ukuranByte: z
+        .number()
+        .int("Ukuran video harus berupa bilangan bulat.")
+        .positive("Berkas video tidak boleh kosong.")
+        .max(
+          MAKS_BYTE_VIDEO_UJIAN,
+          `Ukuran video maksimal ${Math.round(MAKS_BYTE_VIDEO_UJIAN / (1024 * 1024))} MB.`,
+        ),
+      jumlahPotongan: z
+        .number()
+        .int("Jumlah potongan tidak valid.")
+        .min(1, "Minimal 1 potongan video.")
+        .max(
+          MAKS_POTONGAN_VIDEO_UJIAN,
+          `Maksimal ${MAKS_POTONGAN_VIDEO_UJIAN} potongan video.`,
+        ),
+    })
+    .strict()
+    .superRefine((data, ctx) => {
+      const diharapkan = Math.ceil(
+        data.ukuranByte / UKURAN_POTONGAN_VIDEO_UJIAN,
+      );
+      if (data.jumlahPotongan !== diharapkan) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Jumlah potongan tidak sesuai dengan ukuran video.",
+          path: ["jumlahPotongan"],
+        });
+      }
+    }),
+  z
+    .object({
+      aksi: z.literal("selesai"),
+      idVideo: z.string().regex(POLA_ID_VIDEO, "ID video tidak valid."),
+    })
+    .strict(),
+  z
+    .object({
+      aksi: z.literal("batal"),
+      idVideo: z.string().regex(POLA_ID_VIDEO, "ID video tidak valid."),
+    })
+    .strict(),
+]);
+
+export type AksiVideoUjianInput = z.infer<typeof skemaAksiVideoUjian>;

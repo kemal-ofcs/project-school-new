@@ -19,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PemutarVideoSoal } from "@/components/ujian/PemutarVideoSoal";
 import { TeksSoal } from "@/components/ujian/TeksSoal";
 import type {
   ButirKoreksiItem,
@@ -291,11 +292,34 @@ export function WorkspaceKoreksiUjian({
         </div>
 
         {modeTampil === "per_siswa" ? (
-          <div className="rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
+          <div className="space-y-2 rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
             <TeksSoal
               teks={butir.pertanyaanTeks}
               className="text-xs text-muted-foreground"
             />
+            {butir.idGambarSoal ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setFotoZoomUrl(`/api/ujian/gambar/${butir.idGambarSoal}`)
+                }
+                className="overflow-hidden rounded-lg border border-border bg-card p-1 text-left transition hover:border-primary"
+              >
+                {/* biome-ignore lint/performance/noImgElement: gambar soal dari endpoint terautentikasi */}
+                <img
+                  src={`/api/ujian/gambar/${butir.idGambarSoal}`}
+                  alt={`Gambar soal nomor ${butir.urutan}`}
+                  className="max-h-36 rounded object-contain"
+                />
+              </button>
+            ) : null}
+            {butir.idVideoSoal ? (
+              <PemutarVideoSoal
+                idVideo={butir.idVideoSoal}
+                label={`Video soal nomor ${butir.urutan}`}
+                compact
+              />
+            ) : null}
           </div>
         ) : null}
 
@@ -563,6 +587,31 @@ export function WorkspaceKoreksiUjian({
                 teks={butirTerpilih.pertanyaanTeks}
                 className="text-sm"
               />
+              {butirTerpilih.idGambarSoal ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFotoZoomUrl(
+                      `/api/ujian/gambar/${butirTerpilih.idGambarSoal}`,
+                    )
+                  }
+                  className="overflow-hidden rounded-xl border border-border bg-background p-1 text-left transition hover:border-primary"
+                >
+                  {/* biome-ignore lint/performance/noImgElement: gambar soal dari endpoint terautentikasi */}
+                  <img
+                    src={`/api/ujian/gambar/${butirTerpilih.idGambarSoal}`}
+                    alt={`Gambar soal nomor ${butirTerpilih.urutan}`}
+                    className="max-h-48 rounded-lg object-contain"
+                  />
+                </button>
+              ) : null}
+              {butirTerpilih.idVideoSoal ? (
+                <PemutarVideoSoal
+                  idVideo={butirTerpilih.idVideoSoal}
+                  label={`Video soal nomor ${butirTerpilih.urutan}`}
+                  compact
+                />
+              ) : null}
               {butirTerpilih.tipe === "uraian" ? (
                 <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-foreground">
                   <strong>Pedoman Penskoran:</strong>{" "}

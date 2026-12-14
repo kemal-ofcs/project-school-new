@@ -85,6 +85,7 @@ export interface ButirSoalSiswa {
   tipe: TipeButirUjian;
   pertanyaanTeks: string;
   idGambarSoal: string | null;
+  idVideoSoal: string | null;
   opsi: OpsiPgSiswa[] | null;
   satuan: string | null;
   izinkanFotoJawaban: boolean;
@@ -592,7 +593,7 @@ export async function muatRuangUjianSiswa(
   const [butirRes, jawabanRes] = await Promise.all([
     client.execute({
       sql: `SELECT id_butir, urutan, tipe, pertanyaan_teks, id_gambar_soal,
-                   opsi_json, kunci_json, bobot_poin, izinkan_foto_jawaban
+                   id_video_soal, opsi_json, kunci_json, bobot_poin, izinkan_foto_jawaban
               FROM ujian_butir
              WHERE id_paket = ?
                AND is_anulir = 0
@@ -659,6 +660,7 @@ export async function muatRuangUjianSiswa(
       tipe,
       pertanyaanTeks: String(b.pertanyaan_teks ?? ""),
       idGambarSoal: b.id_gambar_soal ? String(b.id_gambar_soal) : null,
+      idVideoSoal: b.id_video_soal ? String(b.id_video_soal) : null,
       opsi: opsiSiswa,
       satuan,
       izinkanFotoJawaban: Number(b.izinkan_foto_jawaban ?? 0) === 1,

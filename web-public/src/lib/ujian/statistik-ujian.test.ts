@@ -116,6 +116,7 @@ describe("statistik-ujian & ekspor excel", () => {
         tipe: "pg",
         pertanyaanTeks: "Berapakah $2 + 3$?",
         idGambarSoal: null,
+        idVideoSoal: null,
         opsi: [
           { kunci: "A", teks: "4", idGambar: null },
           { kunci: "B", teks: "5", idGambar: null },
@@ -134,6 +135,7 @@ describe("statistik-ujian & ekspor excel", () => {
         tipe: "pg",
         pertanyaanTeks: "Soal dengan pengecoh kuat & salah kunci",
         idGambarSoal: null,
+        idVideoSoal: null,
         opsi: [
           { kunci: "A", teks: "10", idGambar: null },
           { kunci: "B", teks: "20", idGambar: null },
@@ -152,6 +154,7 @@ describe("statistik-ujian & ekspor excel", () => {
         tipe: "isian_angka",
         pertanyaanTeks: "Luas segitiga alas 6 tinggi 4?",
         idGambarSoal: null,
+        idVideoSoal: null,
         opsi: null,
         kunci: {
           nilai: 12,
@@ -170,6 +173,7 @@ describe("statistik-ujian & ekspor excel", () => {
         tipe: "pg",
         pertanyaanTeks: "Soal dianulir",
         idGambarSoal: null,
+        idVideoSoal: null,
         opsi: [
           { kunci: "A", teks: "X", idGambar: null },
           { kunci: "B", teks: "Y", idGambar: null },
@@ -321,6 +325,7 @@ describe("statistik-ujian & ekspor excel", () => {
           tipe: "isian_singkat",
           pertanyaanTeks: "Tulis\x07 jawaban",
           idGambarSoal: null,
+          idVideoSoal: null,
           pembahasanTeks: null,
           bobotPoin: 1,
           izinkanFotoJawaban: false,

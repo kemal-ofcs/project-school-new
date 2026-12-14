@@ -8,6 +8,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
+import { PemutarVideoSoal } from "@/components/ujian/PemutarVideoSoal";
 import { TeksSoal } from "@/components/ujian/TeksSoal";
 import type {
   ButirPembahasanItem,
@@ -176,6 +177,16 @@ export function TampilanPembahasanUjian({
                       src={`/api/ujian/gambar/${butir.idGambarSoal}`}
                       alt={`Gambar soal nomor ${butir.urutan}`}
                       className="max-h-56 rounded-lg border border-border object-contain"
+                    />
+                  </div>
+                ) : null}
+
+                {butir.idVideoSoal ? (
+                  <div className="mt-3">
+                    <PemutarVideoSoal
+                      idVideo={butir.idVideoSoal}
+                      label={`Video soal nomor ${butir.urutan}`}
+                      compact
                     />
                   </div>
                 ) : null}

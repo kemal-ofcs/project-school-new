@@ -5508,6 +5508,7 @@ impl TursoClient {
                     tipe TEXT NOT NULL CHECK (tipe IN ('pg', 'isian_angka', 'isian_singkat', 'uraian')),
                     pertanyaan_teks TEXT NOT NULL,
                     id_gambar_soal TEXT,
+                    id_video_soal TEXT,
                     opsi_json TEXT,
                     kunci_json TEXT,
                     pembahasan_teks TEXT,
@@ -5523,6 +5524,30 @@ impl TursoClient {
             Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_paket_guru_mapel ON ujian_paket(id_guru, id_mapel, is_arsip);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_paket_updated ON ujian_paket(id_guru, updated_at);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_butir_paket_urutan ON ujian_butir(id_paket, urutan);", vec![]),
+            // ── v86: Lampiran video soal berpotongan (cloud-only) ──
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS ujian_video (
+                    id_video TEXT PRIMARY KEY,
+                    mime_type TEXT NOT NULL CHECK (mime_type IN ('video/mp4', 'video/webm')),
+                    ukuran_byte INTEGER NOT NULL CHECK (ukuran_byte > 0 AND ukuran_byte <= 10485760),
+                    jumlah_potongan INTEGER NOT NULL CHECK (jumlah_potongan >= 1 AND jumlah_potongan <= 16),
+                    status TEXT NOT NULL DEFAULT 'unggah' CHECK (status IN ('unggah', 'siap')),
+                    diunggah_oleh TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS ujian_video_chunk (
+                    id_video TEXT NOT NULL,
+                    indeks INTEGER NOT NULL CHECK (indeks >= 0 AND indeks < 16),
+                    ukuran_byte INTEGER NOT NULL CHECK (ukuran_byte > 0 AND ukuran_byte <= 1048576),
+                    data_blob BLOB NOT NULL,
+                    PRIMARY KEY (id_video, indeks)
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_ujian_video_pengunggah ON ujian_video(diunggah_oleh, status, created_at);", vec![]),
             // ── v83: Jadwal ujian, peserta ujian, dan jawaban per butir (cloud-only) ──
             Statement::new(
                 r#"CREATE TABLE IF NOT EXISTS ujian_jadwal (
@@ -6014,6 +6039,8 @@ impl TursoClient {
             ("perangkat_terdaftar", "status_persetujuan", "ALTER TABLE perangkat_terdaftar ADD COLUMN status_persetujuan TEXT NOT NULL DEFAULT 'disetujui';"),
             ("perangkat_terdaftar", "disetujui_pada", "ALTER TABLE perangkat_terdaftar ADD COLUMN disetujui_pada TEXT;"),
             ("perangkat_terdaftar", "disetujui_oleh", "ALTER TABLE perangkat_terdaftar ADD COLUMN disetujui_oleh TEXT;"),
+            // Lampiran video soal (v86, cloud-only).
+            ("ujian_butir", "id_video_soal", "ALTER TABLE ujian_butir ADD COLUMN id_video_soal TEXT;"),
         ] {
             self.ensure_column(table, column, sql).await?;
         }
@@ -6646,6 +6673,17 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // v86 / -2066: lampiran video soal berpotongan (cloud-only).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (86, 'portal-ujian-video', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2066, 'portal-ujian-video-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -7191,7 +7229,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2065;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2066;",
                 vec![],
             )
             .await

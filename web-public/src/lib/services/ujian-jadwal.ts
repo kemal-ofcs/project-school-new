@@ -16,6 +16,7 @@ import {
   hitungSkorPg,
   hitungSkorUjian,
   idGambarUjianSah,
+  idVideoUjianSah,
   type KunciIsianAngka,
   type KunciIsianSingkat,
   type KunciPg,
@@ -109,6 +110,7 @@ export interface ButirKoreksiItem {
   tipe: TipeButirUjian;
   pertanyaanTeks: string;
   idGambarSoal: string | null;
+  idVideoSoal: string | null;
   opsi: OpsiPgItem[] | null;
   kunci: KunciPg | KunciIsianAngka | KunciIsianSingkat | KunciUraian;
   pembahasanTeks: string | null;
@@ -1540,7 +1542,7 @@ export async function muatWorkspaceKoreksiGuru(
   const [butirRes, siswaRes, jawabanRes] = await Promise.all([
     client.execute({
       sql: `SELECT id_butir, urutan, tipe, pertanyaan_teks, id_gambar_soal,
-                   opsi_json, kunci_json, pembahasan_teks, bobot_poin,
+                   id_video_soal, opsi_json, kunci_json, pembahasan_teks, bobot_poin,
                    izinkan_foto_jawaban, is_anulir
               FROM ujian_butir
              WHERE id_paket = ?
@@ -1583,6 +1585,7 @@ export async function muatWorkspaceKoreksiGuru(
       tipe,
       pertanyaanTeks: String(row.pertanyaan_teks ?? ""),
       idGambarSoal: row.id_gambar_soal ? String(row.id_gambar_soal) : null,
+      idVideoSoal: row.id_video_soal ? String(row.id_video_soal) : null,
       opsi:
         tipe === "pg" ? parseJsonAman<OpsiPgItem[]>(row.opsi_json, []) : null,
       kunci: parseJsonAman<
@@ -1961,4 +1964,174 @@ export async function bacaGambarUjianTerotorisasi(
     mimeType: String(img.mime_type),
     bytes,
   };
+}
+
+export async function bacaMetaVideoUjianTerotorisasi(
+  client: Client,
+  aktor: AktorGambarUjian,
+  idVideo: string,
+): Promise<{
+  idVideo: string;
+  mimeType: string;
+  ukuranByte: number;
+  jumlahPotongan: number;
+} | null> {
+  if (!idVideoUjianSah(idVideo)) return null;
+
+  const vidRes = await client.execute({
+    sql: `SELECT id_video, mime_type, ukuran_byte, jumlah_potongan, diunggah_oleh
+            FROM ujian_video
+           WHERE id_video = ?
+             AND status = 'siap'
+           LIMIT 1;`,
+    args: [idVideo],
+  });
+  const vid = vidRes.rows[0];
+  if (!vid) return null;
+
+  const diunggahOleh = String(vid.diunggah_oleh ?? "");
+  let diizinkan = false;
+
+  if (aktor.peran === "guru") {
+    diizinkan = diunggahOleh === aktor.idGuru;
+  } else if (aktor.peran === "siswa") {
+    const cekSoal = await client.execute({
+      sql: `SELECT EXISTS(
+              SELECT 1
+                FROM ujian_butir b
+                JOIN ujian_jadwal j ON j.id_paket = b.id_paket
+                JOIN ujian_peserta ps ON ps.id_jadwal = j.id_jadwal
+               WHERE ps.id_siswa = ?
+                 AND (
+                   (j.id_rombel = ? AND ps.status_koreksi <> 'Belum_Mulai' AND COALESCE(ps.is_terkunci, 0) = 0)
+                   OR (
+                     ps.status_koreksi = 'Selesai'
+                     AND j.mode_hasil = 'skor_pembahasan'
+                     AND (j.status = 'Ditutup' OR datetime('now') >= j.selesai_at)
+                   )
+                 )
+                 AND b.id_video_soal = ?
+            ) AS boleh;`,
+      args: [aktor.idSiswa, aktor.idRombel, idVideo],
+    });
+    diizinkan = Number(cekSoal.rows[0]?.boleh ?? 0) === 1;
+  } else {
+    const cekWali = await client.execute({
+      sql: `SELECT EXISTS(
+              SELECT 1
+                FROM ujian_peserta ps
+                JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
+                JOIN ujian_butir b ON b.id_paket = j.id_paket
+               WHERE ps.id_siswa = ?
+                 AND ps.status_koreksi = 'Selesai'
+                 AND j.mode_hasil = 'skor_pembahasan'
+                 AND (j.status = 'Ditutup' OR datetime('now') >= j.selesai_at)
+                 AND b.id_video_soal = ?
+            ) AS boleh;`,
+      args: [aktor.idSiswa, idVideo],
+    });
+    diizinkan = Number(cekWali.rows[0]?.boleh ?? 0) === 1;
+  }
+
+  if (!diizinkan) return null;
+  return {
+    idVideo: String(vid.id_video),
+    mimeType: String(vid.mime_type),
+    ukuranByte: Number(vid.ukuran_byte ?? 0),
+    jumlahPotongan: Number(vid.jumlah_potongan ?? 0),
+  };
+}
+
+function normalisasiBlobPotongan(raw: unknown): Uint8Array {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (ArrayBuffer.isView(raw)) {
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  return new Uint8Array(0);
+}
+
+export async function bacaPotonganRentangVideo(
+  client: Client,
+  idVideo: string,
+  awalByte: number,
+  akhirByte: number,
+): Promise<Uint8Array | null> {
+  if (!idVideoUjianSah(idVideo) || awalByte < 0 || akhirByte < awalByte) {
+    return null;
+  }
+
+  const ukuranRes = await client.execute({
+    sql: `SELECT indeks, ukuran_byte
+            FROM ujian_video_chunk
+           WHERE id_video = ?
+        ORDER BY indeks ASC
+           LIMIT 16;`,
+    args: [idVideo],
+  });
+  if (ukuranRes.rows.length === 0) return null;
+
+  const rentangPotongan: Array<{
+    indeks: number;
+    mulai: number;
+    selesai: number;
+  }> = [];
+  let offset = 0;
+  let indeksMin: number | null = null;
+  let indeksMax: number | null = null;
+
+  for (const row of ukuranRes.rows) {
+    const indeks = Number(row.indeks ?? 0);
+    const panjang = Number(row.ukuran_byte ?? 0);
+    const mulai = offset;
+    const selesai = offset + panjang - 1;
+    offset += panjang;
+    if (selesai >= awalByte && mulai <= akhirByte) {
+      rentangPotongan.push({ indeks, mulai, selesai });
+      if (indeksMin === null || indeks < indeksMin) indeksMin = indeks;
+      if (indeksMax === null || indeks > indeksMax) indeksMax = indeks;
+    }
+  }
+
+  if (
+    indeksMin === null ||
+    indeksMax === null ||
+    akhirByte >= offset ||
+    rentangPotongan.length === 0
+  ) {
+    return null;
+  }
+
+  const blobRes = await client.execute({
+    sql: `SELECT indeks, data_blob
+            FROM ujian_video_chunk
+           WHERE id_video = ?
+             AND indeks >= ?
+             AND indeks <= ?
+        ORDER BY indeks ASC
+           LIMIT 16;`,
+    args: [idVideo, indeksMin, indeksMax],
+  });
+
+  const petaBlob = new Map<number, Uint8Array>();
+  for (const row of blobRes.rows) {
+    petaBlob.set(
+      Number(row.indeks ?? 0),
+      normalisasiBlobPotongan(row.data_blob),
+    );
+  }
+
+  const hasil = new Uint8Array(akhirByte - awalByte + 1);
+  let posHasil = 0;
+  for (const info of rentangPotongan) {
+    const blob = petaBlob.get(info.indeks);
+    if (!blob || blob.byteLength === 0) return null;
+    const potongMulai = Math.max(0, awalByte - info.mulai);
+    const potongAkhir = Math.min(blob.byteLength - 1, akhirByte - info.mulai);
+    const irisan = blob.subarray(potongMulai, potongAkhir + 1);
+    hasil.set(irisan, posHasil);
+    posHasil += irisan.byteLength;
+  }
+
+  return hasil;
 }

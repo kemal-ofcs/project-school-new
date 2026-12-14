@@ -14,6 +14,7 @@ import {
   type KunciIsianAngka,
   LABEL_TIPE_BUTIR,
 } from "@/lib/validations/ujian-bank-soal";
+import { PemutarVideoSoal } from "./PemutarVideoSoal";
 import { TeksSoal } from "./TeksSoal";
 
 export function PratinjauButirSiswa({
@@ -64,6 +65,16 @@ export function PratinjauButirSiswa({
                 src={`/api/ujian/gambar/${butir.idGambarSoal}`}
                 alt={`Gambar soal ${butir.urutan}`}
                 className="max-h-48 w-full rounded-lg object-contain"
+              />
+            </div>
+          ) : null}
+
+          {butir.idVideoSoal ? (
+            <div className="mt-3">
+              <PemutarVideoSoal
+                idVideo={butir.idVideoSoal}
+                label={`Video soal ${butir.urutan}`}
+                compact
               />
             </div>
           ) : null}

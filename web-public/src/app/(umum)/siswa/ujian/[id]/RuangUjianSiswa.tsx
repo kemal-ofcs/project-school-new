@@ -36,6 +36,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { PemutarVideoSoal } from "@/components/ujian/PemutarVideoSoal";
 import { TeksSoal } from "@/components/ujian/TeksSoal";
 import { usePengawasUjian } from "@/lib/client/pengawas-ujian";
 import { siapkanGambarUjian } from "@/lib/client/siapkan-gambar-ujian";
@@ -1322,6 +1323,13 @@ export function RuangUjianSiswa({
                   className="max-h-72 w-full rounded-lg object-contain"
                 />
               </div>
+            ) : null}
+
+            {butirAktif.idVideoSoal ? (
+              <PemutarVideoSoal
+                idVideo={butirAktif.idVideoSoal}
+                label={`Video soal nomor ${butirAktif.nomorTampil}`}
+              />
             ) : null}
 
             <div className="space-y-2.5 pt-2">

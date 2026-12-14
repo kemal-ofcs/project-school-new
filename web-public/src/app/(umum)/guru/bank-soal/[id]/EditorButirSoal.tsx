@@ -10,8 +10,13 @@ import {
 } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { PaletRumus } from "@/components/ujian/PaletRumus";
+import { PemutarVideoSoal } from "@/components/ujian/PemutarVideoSoal";
 import { TeksSoal } from "@/components/ujian/TeksSoal";
-import { UnggahGambarSoal } from "@/components/ujian/UnggahGambarSoal";
+import {
+  UnggahGambarSoal,
+  unggahSatuGambarSoal,
+} from "@/components/ujian/UnggahGambarSoal";
+import { UnggahVideoSoal } from "@/components/ujian/UnggahVideoSoal";
 import type { ButirUjianItem } from "@/lib/services/ujian-bank-soal";
 import { pecahSatuSoalPg } from "@/lib/ujian/impor-soal-parser";
 import {
@@ -80,6 +85,12 @@ export function EditorButirSoal({
   const [idGambarSoal, setIdGambarSoal] = useState<string | null>(
     asal?.idGambarSoal ?? null,
   );
+  const [idVideoSoal, setIdVideoSoal] = useState<string | null>(
+    asal?.idVideoSoal ?? null,
+  );
+  const [sedangUnggahGambar, setSedangUnggahGambar] = useState(false);
+  const [sedangUnggahVideo, setSedangUnggahVideo] = useState(false);
+  const sedangUnggahMedia = sedangUnggahGambar || sedangUnggahVideo;
   const [bobotPoin, setBobotPoin] = useState(String(asal?.bobotPoin ?? 1));
   const bobotInputAngka = Number(bobotPoin.replace(",", "."));
   const bobotInputValid =
@@ -269,6 +280,7 @@ export function EditorButirSoal({
         tipe: "pg",
         pertanyaanTeks: pertanyaanTeks.trim(),
         idGambarSoal,
+        idVideoSoal,
         pembahasanTeks: pembahasanTeks.trim() || null,
         bobotPoin: bobot,
         opsi: opsiPg.map((o) => ({
@@ -291,6 +303,7 @@ export function EditorButirSoal({
         tipe: "isian_angka",
         pertanyaanTeks: pertanyaanTeks.trim(),
         idGambarSoal,
+        idVideoSoal,
         pembahasanTeks: pembahasanTeks.trim() || null,
         bobotPoin: bobot,
         kunci: {
@@ -314,6 +327,7 @@ export function EditorButirSoal({
         tipe: "isian_singkat",
         pertanyaanTeks: pertanyaanTeks.trim(),
         idGambarSoal,
+        idVideoSoal,
         pembahasanTeks: pembahasanTeks.trim() || null,
         bobotPoin: bobot,
         kunci: {
@@ -326,6 +340,7 @@ export function EditorButirSoal({
         tipe: "uraian",
         pertanyaanTeks: pertanyaanTeks.trim(),
         idGambarSoal,
+        idVideoSoal,
         pembahasanTeks: pembahasanTeks.trim() || null,
         bobotPoin: bobot,
         izinkanFotoJawaban,
@@ -536,15 +551,42 @@ export function EditorButirSoal({
             required
             value={pertanyaanTeks}
             onChange={(e) => setPertanyaanTeks(e.target.value)}
+            onPaste={async (e) => {
+              const items = Array.from(e.clipboardData?.items ?? []);
+              const itemGambar = items.find((it) =>
+                it.type.startsWith("image/"),
+              );
+              const file = itemGambar?.getAsFile();
+              if (!file || menyimpan || sedangUnggahMedia) return;
+              e.preventDefault();
+              setSedangUnggahGambar(true);
+              setGalat(null);
+              try {
+                const hasil = await unggahSatuGambarSoal(file);
+                if (!hasil.ok) {
+                  setGalat(hasil.pesan);
+                } else {
+                  setIdGambarSoal(hasil.idGambar);
+                }
+              } catch (error) {
+                console.error(
+                  "[web-public] gagal menempel gambar dari clipboard:",
+                  error,
+                );
+                setGalat("Gagal mengunggah gambar dari clipboard.");
+              } finally {
+                setSedangUnggahGambar(false);
+              }
+            }}
             disabled={menyimpan}
-            placeholder="Tulis pertanyaan di sini... Rumus inline pakai $...$, rumus blok pakai $$...$$"
+            placeholder="Tulis pertanyaan di sini... Rumus inline pakai $...$, rumus blok pakai $$...$$ (bisa Ctrl+V gambar)"
             className="w-full rounded-xl border border-border bg-background p-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
           />
 
           {tampilPratinjau ? (
-            <div className="min-h-[132px] rounded-xl border border-border bg-muted/20 p-3">
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Pratinjau Rumus & Teks
+            <div className="min-h-[132px] space-y-2.5 rounded-xl border border-border bg-muted/20 p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Pratinjau Rumus, Teks & Media
               </p>
               {pertanyaanTeks.trim() ? (
                 <TeksSoal teks={pertanyaanTeks} className="text-sm" />
@@ -553,6 +595,23 @@ export function EditorButirSoal({
                   Pratinjau pertanyaan akan tampil di sini secara langsung...
                 </p>
               )}
+              {idGambarSoal ? (
+                <div className="overflow-hidden rounded-lg border border-border bg-card p-1.5">
+                  {/* biome-ignore lint/performance/noImgElement: pratinjau gambar soal dari endpoint terautentikasi */}
+                  <img
+                    src={`/api/ujian/gambar/${idGambarSoal}`}
+                    alt="Pratinjau gambar soal"
+                    className="max-h-40 w-auto rounded object-contain"
+                  />
+                </div>
+              ) : null}
+              {idVideoSoal ? (
+                <PemutarVideoSoal
+                  idVideo={idVideoSoal}
+                  label="Pratinjau video soal"
+                  compact
+                />
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -573,14 +632,32 @@ export function EditorButirSoal({
           </div>
         ) : null}
 
-        <UnggahGambarSoal
-          label={
-            idGambarSoal ? "Ganti Gambar Soal" : "Tambah Gambar Soal (Opsional)"
-          }
-          idGambar={idGambarSoal}
-          onChange={setIdGambarSoal}
-          disabled={menyimpan}
-        />
+        <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-foreground">
+              Media Soal (Foto / Video — Opsional)
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              Foto otomatis dipadatkan · Video MP4/WebM maks 10 MB
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <UnggahGambarSoal
+              label={idGambarSoal ? "Ganti Foto Soal" : "Unggah Foto Soal"}
+              idGambar={idGambarSoal}
+              onChange={setIdGambarSoal}
+              onStatusUnggahChange={setSedangUnggahGambar}
+              disabled={menyimpan}
+            />
+            <UnggahVideoSoal
+              label={idVideoSoal ? "Ganti Video Soal" : "Unggah Video Soal"}
+              idVideo={idVideoSoal}
+              onChange={setIdVideoSoal}
+              onStatusUnggahChange={setSedangUnggahVideo}
+              disabled={menyimpan}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Bagian Spesifik Per Tipe */}
@@ -961,16 +1038,18 @@ export function EditorButirSoal({
         </button>
         <button
           type="submit"
-          disabled={menyimpan}
+          disabled={menyimpan || sedangUnggahMedia}
           className="rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
         >
-          {menyimpan
-            ? "Menyimpan..."
-            : mode.jenis === "ubah"
-              ? "Simpan Perubahan"
-              : mode.jenis === "duplikat"
-                ? "Simpan Soal Duplikat"
-                : "Simpan Butir Soal"}
+          {sedangUnggahMedia
+            ? "Menunggu Unggahan Media..."
+            : menyimpan
+              ? "Menyimpan..."
+              : mode.jenis === "ubah"
+                ? "Simpan Perubahan"
+                : mode.jenis === "duplikat"
+                  ? "Simpan Soal Duplikat"
+                  : "Simpan Butir Soal"}
         </button>
       </div>
     </form>

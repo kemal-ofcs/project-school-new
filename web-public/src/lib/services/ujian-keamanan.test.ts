@@ -142,6 +142,7 @@ beforeAll(async () => {
       tipe TEXT NOT NULL,
       pertanyaan_teks TEXT NOT NULL,
       id_gambar_soal TEXT,
+      id_video_soal TEXT,
       opsi_json TEXT,
       kunci_json TEXT,
       pembahasan_teks TEXT,

@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PemutarVideoSoal } from "@/components/ujian/PemutarVideoSoal";
 import { PratinjauButirSiswa } from "@/components/ujian/PratinjauButirSiswa";
 import { TeksSoal } from "@/components/ujian/TeksSoal";
 import type {
@@ -640,6 +641,14 @@ export function WorkspacePaketSoal({
                         className="max-h-56 w-auto rounded-lg object-contain"
                       />
                     </div>
+                  ) : null}
+
+                  {item.idVideoSoal ? (
+                    <PemutarVideoSoal
+                      idVideo={item.idVideoSoal}
+                      label={`Video soal ${item.urutan}`}
+                      compact
+                    />
                   ) : null}
 
                   {item.tipe === "pg" && item.opsi ? (

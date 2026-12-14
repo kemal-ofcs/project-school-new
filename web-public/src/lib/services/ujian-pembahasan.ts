@@ -71,6 +71,7 @@ export interface ButirPembahasanItem {
   tipe: TipeButirUjian;
   pertanyaanTeks: string;
   idGambarSoal: string | null;
+  idVideoSoal: string | null;
   bobotPoin: number;
   isAnulir: boolean;
   opsi: OpsiPgItem[] | null;
@@ -196,7 +197,7 @@ export async function bacaPembahasanUjianSiswa(
   const [butirRes, jawabanRes] = await Promise.all([
     client.execute({
       sql: `SELECT id_butir, urutan, tipe, pertanyaan_teks, id_gambar_soal,
-                   opsi_json, kunci_json, pembahasan_teks, bobot_poin,
+                   id_video_soal, opsi_json, kunci_json, pembahasan_teks, bobot_poin,
                    izinkan_foto_jawaban, is_anulir
               FROM ujian_butir
              WHERE id_paket = ?
@@ -277,12 +278,14 @@ export async function bacaPembahasanUjianSiswa(
       statusJawaban = "salah";
     }
 
+    const idVideoSoal = row.id_video_soal ? String(row.id_video_soal) : null;
     const kunciRingkas = formatKunciRingkas({
       idButir,
       urutan: Number(row.urutan ?? 1),
       tipe,
       pertanyaanTeks: String(row.pertanyaan_teks ?? ""),
       idGambarSoal: row.id_gambar_soal ? String(row.id_gambar_soal) : null,
+      idVideoSoal,
       opsi,
       kunci,
       pembahasanTeks: row.pembahasan_teks ? String(row.pembahasan_teks) : null,
@@ -297,6 +300,7 @@ export async function bacaPembahasanUjianSiswa(
       tipe,
       pertanyaanTeks: String(row.pertanyaan_teks ?? ""),
       idGambarSoal: row.id_gambar_soal ? String(row.id_gambar_soal) : null,
+      idVideoSoal,
       bobotPoin,
       isAnulir,
       opsi,

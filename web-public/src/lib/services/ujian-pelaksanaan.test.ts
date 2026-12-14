@@ -4,10 +4,15 @@ import { MAKS_BYTE_FOTO_JAWABAN_UJIAN } from "@/lib/validations/ujian-bank-soal"
 import {
   buatButirUjian,
   buatPaketUjian,
+  mulaiUnggahVideoUjian,
+  selesaikanUnggahVideoUjian,
   simpanGambarUjian,
+  simpanPotonganVideoUjian,
 } from "./ujian-bank-soal";
 import {
   bacaGambarUjianTerotorisasi,
+  bacaMetaVideoUjianTerotorisasi,
+  bacaPotonganRentangVideo,
   buatJadwalUjianGuru,
   buatRemedialUjianGuru,
   muatWorkspaceKoreksiGuru,
@@ -117,6 +122,22 @@ beforeAll(async () => {
       diunggah_oleh TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+    CREATE TABLE ujian_video (
+      id_video TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL,
+      ukuran_byte INTEGER NOT NULL,
+      jumlah_potongan INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'unggah',
+      diunggah_oleh TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE ujian_video_chunk (
+      id_video TEXT NOT NULL,
+      indeks INTEGER NOT NULL,
+      ukuran_byte INTEGER NOT NULL,
+      data_blob BLOB NOT NULL,
+      PRIMARY KEY (id_video, indeks)
+    );
     CREATE TABLE ujian_paket (
       id_paket TEXT PRIMARY KEY,
       id_guru TEXT NOT NULL,
@@ -135,6 +156,7 @@ beforeAll(async () => {
       tipe TEXT NOT NULL,
       pertanyaan_teks TEXT NOT NULL,
       id_gambar_soal TEXT,
+      id_video_soal TEXT,
       opsi_json TEXT,
       kunci_json TEXT,
       pembahasan_teks TEXT,
@@ -649,5 +671,127 @@ describe("Pelaksanaan ujian, koreksi, remedial, & jembatan buku nilai (Fase 4)",
         kunci: { jawabanBenar: ["tidak"] },
       }),
     ).rejects.toThrow("diterbitkan");
+  });
+
+  test("otorisasi video ujian dan pembacaan rentang byte lintas potongan", async () => {
+    await client.execute("DELETE FROM setting_gex_system;");
+    const { idPaket } = await buatPaketUjian(client, "guru-1", {
+      idMapel: "map-mat",
+      judul: "Paket Video Otorisasi",
+    });
+
+    const chunk0 = new Uint8Array(1024 * 1024);
+    chunk0.set([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+    ]);
+    chunk0[1024 * 1024 - 1] = 0x5a;
+    const chunk1 = new Uint8Array([0x11, 0x22, 0x33, 0x44]);
+    const totalByte = chunk0.byteLength + chunk1.byteLength;
+
+    const sesi = await mulaiUnggahVideoUjian(client, "guru-1", {
+      mimeType: "video/mp4",
+      ukuranByte: totalByte,
+      jumlahPotongan: 2,
+    });
+    await simpanPotonganVideoUjian(client, "guru-1", sesi.idVideo, 0, chunk0);
+    await simpanPotonganVideoUjian(client, "guru-1", sesi.idVideo, 1, chunk1);
+    const { idVideo } = await selesaikanUnggahVideoUjian(
+      client,
+      "guru-1",
+      sesi.idVideo,
+    );
+
+    await buatButirUjian(client, "guru-1", idPaket, {
+      tipe: "isian_singkat",
+      pertanyaanTeks: "Sebutkan gejala dalam video!",
+      idVideoSoal: idVideo,
+      bobotPoin: 2,
+      kunci: { jawabanBenar: ["resonansi"] },
+    });
+
+    const { jadwalIds } = await buatJadwalUjianGuru(client, "guru-1", {
+      idPaket,
+      rombelIds: ["rmb-7a"],
+      idJenis: "jns-kuis",
+      namaPenilaian: "UH Video",
+      tanggalNilai: "2026-12-10",
+      bobotPenilaian: 10,
+      mulaiWib: "2020-01-01T00:00",
+      selesaiWib: "2099-12-31T23:59",
+      durasiMenit: 60,
+      nilaiMaks: 100,
+      kkm: 75,
+      acakSoal: false,
+      acakOpsi: false,
+      pakaiToken: false,
+      modeHasil: "skor_pembahasan",
+      terbitkanLangsung: true,
+    });
+    const idJadwal = jadwalIds[0] ?? "";
+
+    // Guru pemilik boleh akses; guru lain ditolak
+    expect(
+      await bacaMetaVideoUjianTerotorisasi(
+        client,
+        { peran: "guru", idGuru: "guru-1" },
+        idVideo,
+      ),
+    ).not.toBeNull();
+    expect(
+      await bacaMetaVideoUjianTerotorisasi(
+        client,
+        { peran: "guru", idGuru: "guru-2" },
+        idVideo,
+      ),
+    ).toBeNull();
+
+    // Siswa belum mulai -> ditolak; setelah mulai -> boleh
+    expect(
+      await bacaMetaVideoUjianTerotorisasi(
+        client,
+        { peran: "siswa", idSiswa: "sis-1", idRombel: "rmb-7a" },
+        idVideo,
+      ),
+    ).toBeNull();
+    await mulaiUjianSiswa(client, "sis-1", "rmb-7a", idJadwal);
+    expect(
+      await bacaMetaVideoUjianTerotorisasi(
+        client,
+        { peran: "siswa", idSiswa: "sis-1", idRombel: "rmb-7a" },
+        idVideo,
+      ),
+    ).not.toBeNull();
+
+    // Wali ditolak selama ujian masih berlangsung/belum selesai
+    expect(
+      await bacaMetaVideoUjianTerotorisasi(
+        client,
+        { peran: "wali", idSiswa: "sis-1" },
+        idVideo,
+      ),
+    ).toBeNull();
+
+    // Baca rentang byte yang melintasi batas chunk 0 dan chunk 1
+    const irisan = await bacaPotonganRentangVideo(
+      client,
+      idVideo,
+      1024 * 1024 - 1,
+      1024 * 1024 + 2,
+    );
+    expect(irisan).toEqual(new Uint8Array([0x5a, 0x11, 0x22, 0x33]));
+
+    // Setelah siswa mengumpulkan dan jadwal ditutup, wali diizinkan mengakses video
+    await kumpulUjianSiswa(client, "sis-1", "rmb-7a", idJadwal);
+    await client.execute({
+      sql: "UPDATE ujian_jadwal SET status = 'Ditutup' WHERE id_jadwal = ?;",
+      args: [idJadwal],
+    });
+    expect(
+      await bacaMetaVideoUjianTerotorisasi(
+        client,
+        { peran: "wali", idSiswa: "sis-1" },
+        idVideo,
+      ),
+    ).not.toBeNull();
   });
 });

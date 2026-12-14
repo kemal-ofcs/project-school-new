@@ -478,7 +478,11 @@ export function parseDirective(
   ) {
     throw new Error("ID lisensi directive tidak sah.");
   }
-  if (typeof obj.seq !== "number" || !Number.isInteger(obj.seq) || obj.seq < 1) {
+  if (
+    typeof obj.seq !== "number" ||
+    !Number.isInteger(obj.seq) ||
+    obj.seq < 1
+  ) {
     throw new Error("Nomor urut directive tidak sah.");
   }
   if (!isIsoUtc(obj.issued_at)) {
@@ -1094,7 +1098,12 @@ export async function checkLicenseOnlineWeb(
 
   if (typeof body.latest_license === "string" && body.latest_license.trim()) {
     try {
-      await checkInstallableLicense(client, request, body.latest_license, options);
+      await checkInstallableLicense(
+        client,
+        request,
+        body.latest_license,
+        options,
+      );
       await storeLicense(client, body.latest_license, publicKeyHex);
       updatedLicense = true;
     } catch {

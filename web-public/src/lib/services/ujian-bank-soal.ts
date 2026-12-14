@@ -3,14 +3,20 @@ import { SchemaNotReadyError } from "@/lib/server/schema-readiness";
 import {
   type ButirUjianInput,
   idGambarUjianSah,
+  idVideoUjianSah,
   type KunciIsianAngka,
   type KunciIsianSingkat,
   type KunciPg,
   type KunciUraian,
   MAKS_BUTIR_PER_PAKET,
+  MAKS_BYTE_VIDEO_UJIAN,
   MAKS_IMPOR_BUTIR_SEKALI,
+  MAKS_POTONGAN_VIDEO_UJIAN,
+  type MimeVideoUjian,
   type OpsiPgItem,
   type TipeButirUjian,
+  tandaTanganVideoUjianCocok,
+  UKURAN_POTONGAN_VIDEO_UJIAN,
   uraiGambarUjian,
 } from "@/lib/validations/ujian-bank-soal";
 
@@ -62,6 +68,7 @@ export interface ButirUjianItem {
   tipe: TipeButirUjian;
   pertanyaanTeks: string;
   idGambarSoal: string | null;
+  idVideoSoal: string | null;
   opsi: OpsiPgItem[] | null;
   kunci: KunciPg | KunciIsianAngka | KunciIsianSingkat | KunciUraian;
   pembahasanTeks: string | null;
@@ -116,6 +123,20 @@ export async function cekSkemaBankSoal(client: Client): Promise<void> {
   if (Number(hasil.rows[0]?.total ?? 0) < 3) {
     throw new SchemaNotReadyError(
       "tabel [ujian_paket, ujian_butir, ujian_gambar] belum ada",
+    );
+  }
+}
+
+export async function cekSkemaVideoUjian(client: Client): Promise<void> {
+  const hasil = await client.execute(
+    `SELECT COUNT(*) AS total
+       FROM sqlite_master
+      WHERE type = 'table'
+        AND name IN ('ujian_video', 'ujian_video_chunk');`,
+  );
+  if (Number(hasil.rows[0]?.total ?? 0) < 2) {
+    throw new SchemaNotReadyError(
+      "tabel [ujian_video, ujian_video_chunk] belum ada",
     );
   }
 }
@@ -216,6 +237,32 @@ async function verifikasiKepemilikanGambar(
       throw new BankSoalError(
         "GAMBAR_TIDAK_DITEMUKAN",
         "Gambar soal tidak ditemukan atau bukan milik akun Anda.",
+        403,
+      );
+    }
+  }
+}
+
+async function verifikasiKepemilikanVideo(
+  client: Client,
+  idGuru: string,
+  idVideoList: string[],
+): Promise<void> {
+  if (idVideoList.length === 0) return;
+  for (const idVideo of idVideoList) {
+    const res = await client.execute({
+      sql: `SELECT 1
+              FROM ujian_video
+             WHERE id_video = ?
+               AND diunggah_oleh = ?
+               AND status = 'siap'
+             LIMIT 1;`,
+      args: [idVideo, idGuru],
+    });
+    if (!res.rows[0]) {
+      throw new BankSoalError(
+        "VIDEO_TIDAK_DITEMUKAN",
+        "Video soal tidak ditemukan, belum selesai diunggah, atau bukan milik akun Anda.",
         403,
       );
     }
@@ -327,7 +374,7 @@ export async function ambilDetailPaketGuru(
 
   const butirRes = await client.execute({
     sql: `SELECT id_butir, id_paket, urutan, tipe, pertanyaan_teks,
-                 id_gambar_soal, opsi_json, kunci_json, pembahasan_teks,
+                 id_gambar_soal, id_video_soal, opsi_json, kunci_json, pembahasan_teks,
                  bobot_poin, izinkan_foto_jawaban, is_anulir,
                  created_at, updated_at
             FROM ujian_butir
@@ -354,6 +401,7 @@ export async function ambilDetailPaketGuru(
       tipe,
       pertanyaanTeks: String(baris.pertanyaan_teks ?? ""),
       idGambarSoal: baris.id_gambar_soal ? String(baris.id_gambar_soal) : null,
+      idVideoSoal: baris.id_video_soal ? String(baris.id_video_soal) : null,
       opsi,
       kunci,
       pembahasanTeks: baris.pembahasan_teks
@@ -614,6 +662,9 @@ export async function buatButirUjian(
     idGuru,
     kumpulkanIdGambarButir(input),
   );
+  if (input.idVideoSoal) {
+    await verifikasiKepemilikanVideo(client, idGuru, [input.idVideoSoal]);
+  }
 
   const maksRes = await client.execute({
     sql: "SELECT COALESCE(MAX(urutan), 0) AS maks FROM ujian_butir WHERE id_paket = ?;",
@@ -632,9 +683,9 @@ export async function buatButirUjian(
     await tx.execute({
       sql: `INSERT INTO ujian_butir (
               id_butir, id_paket, urutan, tipe, pertanyaan_teks,
-              id_gambar_soal, opsi_json, kunci_json, pembahasan_teks,
+              id_gambar_soal, id_video_soal, opsi_json, kunci_json, pembahasan_teks,
               bobot_poin, izinkan_foto_jawaban, is_anulir, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
       args: [
         idButir,
         idPaket,
@@ -642,6 +693,7 @@ export async function buatButirUjian(
         input.tipe,
         input.pertanyaanTeks,
         input.idGambarSoal ?? null,
+        input.idVideoSoal ?? null,
         opsiJson,
         kunciJson,
         input.pembahasanTeks?.trim() || null,
@@ -710,12 +762,15 @@ export async function buatButirUjianMassal(
   }
 
   const semuaGambar = new Set<string>();
+  const semuaVideo = new Set<string>();
   for (const item of butirList) {
     for (const idGambar of kumpulkanIdGambarButir(item)) {
       semuaGambar.add(idGambar);
     }
+    if (item.idVideoSoal) semuaVideo.add(item.idVideoSoal);
   }
   await verifikasiKepemilikanGambar(client, idGuru, Array.from(semuaGambar));
+  await verifikasiKepemilikanVideo(client, idGuru, Array.from(semuaVideo));
 
   const idButirList: string[] = [];
   const tx = await client.transaction("write");
@@ -733,9 +788,9 @@ export async function buatButirUjianMassal(
       await tx.execute({
         sql: `INSERT INTO ujian_butir (
                 id_butir, id_paket, urutan, tipe, pertanyaan_teks,
-                id_gambar_soal, opsi_json, kunci_json, pembahasan_teks,
+                id_gambar_soal, id_video_soal, opsi_json, kunci_json, pembahasan_teks,
                 bobot_poin, izinkan_foto_jawaban, is_anulir, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
         args: [
           idButir,
           idPaket,
@@ -743,6 +798,7 @@ export async function buatButirUjianMassal(
           item.tipe,
           item.pertanyaanTeks,
           item.idGambarSoal ?? null,
+          item.idVideoSoal ?? null,
           opsiJson,
           kunciJson,
           item.pembahasanTeks?.trim() || null,
@@ -817,6 +873,9 @@ export async function ubahButirUjian(
     idGuru,
     kumpulkanIdGambarButir(input),
   );
+  if (input.idVideoSoal) {
+    await verifikasiKepemilikanVideo(client, idGuru, [input.idVideoSoal]);
+  }
 
   const opsiJson = input.tipe === "pg" ? JSON.stringify(input.opsi) : null;
   const kunciJson = JSON.stringify(input.kunci);
@@ -830,6 +889,7 @@ export async function ubahButirUjian(
                SET tipe = ?,
                    pertanyaan_teks = ?,
                    id_gambar_soal = ?,
+                   id_video_soal = ?,
                    opsi_json = ?,
                    kunci_json = ?,
                    pembahasan_teks = ?,
@@ -841,6 +901,7 @@ export async function ubahButirUjian(
         input.tipe,
         input.pertanyaanTeks,
         input.idGambarSoal ?? null,
+        input.idVideoSoal ?? null,
         opsiJson,
         kunciJson,
         input.pembahasanTeks?.trim() || null,
@@ -942,7 +1003,7 @@ export async function duplikatButirUjian(
 ): Promise<{ idButir: string }> {
   const cek = await client.execute({
     sql: `SELECT b.id_butir, b.id_paket, b.urutan, b.tipe, b.pertanyaan_teks,
-                 b.id_gambar_soal, b.opsi_json, b.kunci_json, b.pembahasan_teks,
+                 b.id_gambar_soal, b.id_video_soal, b.opsi_json, b.kunci_json, b.pembahasan_teks,
                  b.bobot_poin, b.izinkan_foto_jawaban, p.id_mapel
             FROM ujian_butir b
             JOIN ujian_paket p ON p.id_paket = b.id_paket
@@ -971,6 +1032,9 @@ export async function duplikatButirUjian(
       idGuru,
       kumpulkanIdGambarButir(override),
     );
+    if (override.idVideoSoal) {
+      await verifikasiKepemilikanVideo(client, idGuru, [override.idVideoSoal]);
+    }
   }
 
   const idPaket = String(asal.id_paket);
@@ -985,6 +1049,11 @@ export async function duplikatButirUjian(
     ? (override.idGambarSoal ?? null)
     : asal.id_gambar_soal
       ? String(asal.id_gambar_soal)
+      : null;
+  const idVideoSoal = override
+    ? (override.idVideoSoal ?? null)
+    : asal.id_video_soal
+      ? String(asal.id_video_soal)
       : null;
   const opsiJson = override
     ? override.tipe === "pg"
@@ -1019,9 +1088,9 @@ export async function duplikatButirUjian(
     await tx.execute({
       sql: `INSERT INTO ujian_butir (
               id_butir, id_paket, urutan, tipe, pertanyaan_teks,
-              id_gambar_soal, opsi_json, kunci_json, pembahasan_teks,
+              id_gambar_soal, id_video_soal, opsi_json, kunci_json, pembahasan_teks,
               bobot_poin, izinkan_foto_jawaban, is_anulir, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'));`,
       args: [
         idBaru,
         idPaket,
@@ -1029,6 +1098,7 @@ export async function duplikatButirUjian(
         tipe,
         pertanyaanTeks,
         idGambarSoal,
+        idVideoSoal,
         opsiJson,
         kunciJson,
         pembahasanTeks,
@@ -1185,5 +1255,344 @@ export async function bacaGambarUjianGuru(
   return {
     mimeType: String(baris.mime_type),
     bytes,
+  };
+}
+
+function buatIdVideoAcak(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function normalisasiBlobBytes(raw: unknown): Uint8Array {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (ArrayBuffer.isView(raw)) {
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  return new Uint8Array(0);
+}
+
+export async function mulaiUnggahVideoUjian(
+  client: Client,
+  idGuru: string,
+  input: {
+    mimeType: MimeVideoUjian;
+    ukuranByte: number;
+    jumlahPotongan: number;
+  },
+): Promise<{ idVideo: string; ukuranPotongan: number }> {
+  if (
+    input.ukuranByte <= 0 ||
+    input.ukuranByte > MAKS_BYTE_VIDEO_UJIAN ||
+    input.jumlahPotongan < 1 ||
+    input.jumlahPotongan > MAKS_POTONGAN_VIDEO_UJIAN
+  ) {
+    throw new BankSoalError(
+      "VIDEO_TIDAK_SAH",
+      "Ukuran atau jumlah potongan video tidak sah.",
+      400,
+    );
+  }
+
+  // Bersihkan unggahan video yang terbengkalai lebih dari 2 jam.
+  await client.execute({
+    sql: `DELETE FROM ujian_video_chunk
+           WHERE id_video IN (
+             SELECT id_video FROM ujian_video
+              WHERE status = 'unggah'
+                AND created_at < datetime('now', '-2 hours')
+              LIMIT 50
+           );`,
+    args: [],
+  });
+  await client.execute({
+    sql: `DELETE FROM ujian_video
+           WHERE status = 'unggah'
+             AND created_at < datetime('now', '-2 hours');`,
+    args: [],
+  });
+
+  const idVideo = buatIdVideoAcak();
+  await client.execute({
+    sql: `INSERT INTO ujian_video (
+            id_video, mime_type, ukuran_byte, jumlah_potongan, status, diunggah_oleh, created_at
+          ) VALUES (?, ?, ?, ?, 'unggah', ?, datetime('now'));`,
+    args: [
+      idVideo,
+      input.mimeType,
+      input.ukuranByte,
+      input.jumlahPotongan,
+      idGuru,
+    ],
+  });
+
+  return { idVideo, ukuranPotongan: UKURAN_POTONGAN_VIDEO_UJIAN };
+}
+
+export async function simpanPotonganVideoUjian(
+  client: Client,
+  idGuru: string,
+  idVideo: string,
+  indeks: number,
+  bytes: Uint8Array,
+): Promise<void> {
+  if (!idVideoUjianSah(idVideo)) {
+    throw new BankSoalError("VIDEO_TIDAK_SAH", "ID video tidak valid.", 400);
+  }
+  if (
+    !Number.isInteger(indeks) ||
+    bytes.byteLength <= 0 ||
+    bytes.byteLength > UKURAN_POTONGAN_VIDEO_UJIAN
+  ) {
+    throw new BankSoalError(
+      "POTONGAN_VIDEO_TIDAK_SAH",
+      "Indeks atau ukuran potongan video tidak sah.",
+      400,
+    );
+  }
+
+  const metaRes = await client.execute({
+    sql: `SELECT mime_type, ukuran_byte, jumlah_potongan, status
+            FROM ujian_video
+           WHERE id_video = ?
+             AND diunggah_oleh = ?
+           LIMIT 1;`,
+    args: [idVideo, idGuru],
+  });
+  const meta = metaRes.rows[0];
+  if (!meta) {
+    throw new BankSoalError(
+      "VIDEO_TIDAK_DITEMUKAN",
+      "Sesi unggah video tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+  if (String(meta.status) !== "unggah") {
+    throw new BankSoalError(
+      "VIDEO_SUDAH_SELESAI",
+      "Sesi unggah video sudah selesai dan tidak dapat diubah.",
+      409,
+    );
+  }
+
+  const totalPotongan = Number(meta.jumlah_potongan ?? 0);
+  const totalByte = Number(meta.ukuran_byte ?? 0);
+  if (indeks < 0 || indeks >= totalPotongan) {
+    throw new BankSoalError(
+      "POTONGAN_VIDEO_TIDAK_SAH",
+      "Indeks potongan di luar jangkauan.",
+      400,
+    );
+  }
+
+  const sisaMaks = totalByte - indeks * UKURAN_POTONGAN_VIDEO_UJIAN;
+  const batasPotonganIni = Math.min(UKURAN_POTONGAN_VIDEO_UJIAN, sisaMaks);
+  if (bytes.byteLength > batasPotonganIni) {
+    throw new BankSoalError(
+      "POTONGAN_VIDEO_TIDAK_SAH",
+      "Ukuran potongan melebihi kapasitas video yang didaftarkan.",
+      400,
+    );
+  }
+
+  if (indeks === 0) {
+    const mimeType = String(meta.mime_type) as MimeVideoUjian;
+    if (!tandaTanganVideoUjianCocok(mimeType, bytes.subarray(0, 16))) {
+      throw new BankSoalError(
+        "VIDEO_TIDAK_SAH",
+        "Isi berkas video tidak sesuai dengan format MP4 atau WebM.",
+        400,
+      );
+    }
+  }
+
+  await client.execute({
+    sql: `INSERT OR REPLACE INTO ujian_video_chunk (
+            id_video, indeks, ukuran_byte, data_blob
+          ) VALUES (?, ?, ?, ?);`,
+    args: [idVideo, indeks, bytes.byteLength, bytes],
+  });
+}
+
+export async function selesaikanUnggahVideoUjian(
+  client: Client,
+  idGuru: string,
+  idVideo: string,
+): Promise<{
+  idVideo: string;
+  mimeType: string;
+  ukuranByte: number;
+  url: string;
+}> {
+  if (!idVideoUjianSah(idVideo)) {
+    throw new BankSoalError("VIDEO_TIDAK_SAH", "ID video tidak valid.", 400);
+  }
+
+  const metaRes = await client.execute({
+    sql: `SELECT mime_type, ukuran_byte, jumlah_potongan, status
+            FROM ujian_video
+           WHERE id_video = ?
+             AND diunggah_oleh = ?
+           LIMIT 1;`,
+    args: [idVideo, idGuru],
+  });
+  const meta = metaRes.rows[0];
+  if (!meta) {
+    throw new BankSoalError(
+      "VIDEO_TIDAK_DITEMUKAN",
+      "Video soal tidak ditemukan atau bukan milik Anda.",
+      404,
+    );
+  }
+
+  const mimeType = String(meta.mime_type) as MimeVideoUjian;
+  const totalByte = Number(meta.ukuran_byte ?? 0);
+  const totalPotongan = Number(meta.jumlah_potongan ?? 0);
+
+  if (String(meta.status) === "siap") {
+    return {
+      idVideo,
+      mimeType,
+      ukuranByte: totalByte,
+      url: `/api/ujian/video/${idVideo}`,
+    };
+  }
+
+  const chunksRes = await client.execute({
+    sql: `SELECT indeks, ukuran_byte
+            FROM ujian_video_chunk
+           WHERE id_video = ?
+        ORDER BY indeks ASC
+           LIMIT 16;`,
+    args: [idVideo],
+  });
+  if (chunksRes.rows.length !== totalPotongan) {
+    throw new BankSoalError(
+      "VIDEO_BELUM_LENGKAP",
+      "Potongan video belum lengkap. Silakan unggah ulang.",
+      400,
+    );
+  }
+
+  let jumlahByteTerkumpul = 0;
+  for (let i = 0; i < totalPotongan; i++) {
+    const baris = chunksRes.rows[i];
+    if (!baris || Number(baris.indeks) !== i) {
+      throw new BankSoalError(
+        "VIDEO_BELUM_LENGKAP",
+        "Urutan potongan video tidak lengkap.",
+        400,
+      );
+    }
+    jumlahByteTerkumpul += Number(baris.ukuran_byte ?? 0);
+  }
+  if (jumlahByteTerkumpul !== totalByte) {
+    throw new BankSoalError(
+      "VIDEO_BELUM_LENGKAP",
+      "Total ukuran potongan tidak sesuai dengan ukuran berkas video.",
+      400,
+    );
+  }
+
+  const chunk0Res = await client.execute({
+    sql: `SELECT data_blob
+            FROM ujian_video_chunk
+           WHERE id_video = ?
+             AND indeks = 0
+           LIMIT 1;`,
+    args: [idVideo],
+  });
+  const awalBytes = normalisasiBlobBytes(chunk0Res.rows[0]?.data_blob);
+  if (!tandaTanganVideoUjianCocok(mimeType, awalBytes.subarray(0, 16))) {
+    throw new BankSoalError(
+      "VIDEO_TIDAK_SAH",
+      "Isi berkas video tidak sesuai dengan format MP4 atau WebM.",
+      400,
+    );
+  }
+
+  await client.execute({
+    sql: `UPDATE ujian_video
+             SET status = 'siap'
+           WHERE id_video = ?
+             AND diunggah_oleh = ?;`,
+    args: [idVideo, idGuru],
+  });
+
+  return {
+    idVideo,
+    mimeType,
+    ukuranByte: totalByte,
+    url: `/api/ujian/video/${idVideo}`,
+  };
+}
+
+export async function batalkanUnggahVideoUjian(
+  client: Client,
+  idGuru: string,
+  idVideo: string,
+): Promise<void> {
+  if (!idVideoUjianSah(idVideo)) return;
+
+  const metaRes = await client.execute({
+    sql: `SELECT status
+            FROM ujian_video
+           WHERE id_video = ?
+             AND diunggah_oleh = ?
+           LIMIT 1;`,
+    args: [idVideo, idGuru],
+  });
+  const meta = metaRes.rows[0];
+  if (!meta || String(meta.status) !== "unggah") {
+    return;
+  }
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: "DELETE FROM ujian_video_chunk WHERE id_video = ?;",
+      args: [idVideo],
+    });
+    await tx.execute({
+      sql: "DELETE FROM ujian_video WHERE id_video = ? AND diunggah_oleh = ? AND status = 'unggah';",
+      args: [idVideo, idGuru],
+    });
+    await tx.commit();
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  }
+}
+
+export async function bacaMetaVideoUjianGuru(
+  client: Client,
+  idGuru: string,
+  idVideo: string,
+): Promise<{
+  idVideo: string;
+  mimeType: string;
+  ukuranByte: number;
+  jumlahPotongan: number;
+} | null> {
+  if (!idVideoUjianSah(idVideo)) return null;
+  const res = await client.execute({
+    sql: `SELECT id_video, mime_type, ukuran_byte, jumlah_potongan
+            FROM ujian_video
+           WHERE id_video = ?
+             AND diunggah_oleh = ?
+             AND status = 'siap'
+           LIMIT 1;`,
+    args: [idVideo, idGuru],
+  });
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    idVideo: String(row.id_video),
+    mimeType: String(row.mime_type),
+    ukuranByte: Number(row.ukuran_byte ?? 0),
+    jumlahPotongan: Number(row.jumlah_potongan ?? 0),
   };
 }
