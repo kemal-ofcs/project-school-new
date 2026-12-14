@@ -1,0 +1,210 @@
+[
+  {
+    "kode_dimensi": "D1",
+    "nama_dimensi": "Beriman, Bertakwa Kepada Tuhan Yang Maha Esa, dan Berakhlak Mulia",
+    "elemen": [
+      {
+        "kode_elemen": "D1.E1",
+        "nama_elemen": "Akhlak Beragama",
+        "sub_elemen": [
+          {
+            "kode": "D1.E1.S1",
+            "rumusan": "Mengenal dan mencintai Tuhan Yang Maha Esa serta melaksanakan ibadah secara rutin."
+          },
+          {
+            "kode": "D1.E1.S2",
+            "rumusan": "Memahami ajaran agama dan menerapkannya dalam perilaku sehari-hari."
+          }
+        ]
+      },
+      {
+        "kode_elemen": "D1.E2",
+        "nama_elemen": "Akhlak Pribadi dan Kepada Manusia",
+        "sub_elemen": [
+          {
+            "kode": "D1.E2.S1",
+            "rumusan": "Bersikap jujur, disiplin, dan bertanggung jawab dalam ucapan serta perbuatan."
+          },
+          {
+            "kode": "D1.E2.S2",
+            "rumusan": "Mengutamakan persamaan dan menghargai perbedaan dengan sesama."
+          }
+        ]
+      },
+      {
+        "kode_elemen": "D1.E3",
+        "nama_elemen": "Akhlak Kepada Alam",
+        "sub_elemen": [
+          {
+            "kode": "D1.E3.S1",
+            "rumusan": "Menjaga kebersihan dan kelestarian lingkungan sekolah serta sekitar."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kode_dimensi": "D2",
+    "nama_dimensi": "Berkebinekaan Global",
+    "elemen": [
+      {
+        "kode_elemen": "D2.E1",
+        "nama_elemen": "Mengenal dan Menghargai Budaya",
+        "sub_elemen": [
+          {
+            "kode": "D2.E1.S1",
+            "rumusan": "Mengidentifikasi dan menghormati keragaman budaya daerah maupun nasional."
+          },
+          {
+            "kode": "D2.E1.S2",
+            "rumusan": "Menumbuhkan rasa ingin tahu dan empati terhadap pengalaman budaya lain."
+          }
+        ]
+      },
+      {
+        "kode_elemen": "D2.E2",
+        "nama_elemen": "Komunikasi dan Interaksi Antar Budaya",
+        "sub_elemen": [
+          {
+            "kode": "D2.E2.S1",
+            "rumusan": "Berkomunikasi secara santun dan inklusif dengan teman dari berbagai latar belakang."
+          }
+        ]
+      },
+      {
+        "kode_elemen": "D2.E3",
+        "nama_elemen": "Berkeadilan Sosial",
+        "sub_elemen": [
+          {
+            "kode": "D2.E3.S1",
+            "rumusan": "Berpartisipasi aktif dalam musyawarah untuk keputusan bersama yang adil."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kode_dimensi": "D3",
+    "nama_dimensi": "Bergotong Royong",
+    "elemen": [
+      {
+        "kode_elemen": "D3.E1",
+        "nama_elemen": "Kolaborasi",
+        "sub_elemen": [
+          {
+            "kode": "D3.E1.S1",
+            "rumusan": "Bekerja sama secara aktif dalam kelompok untuk mencapai tujuan bersama."
+          },
+          {
+            "kode": "D3.E1.S2",
+            "rumusan": "Menyelaraskan tindakan sendiri dengan peran anggota tim lainnya."
+          }
+        ]
+      },
+      {
+        "kode_elemen": "D3.E2",
+        "nama_elemen": "Kepedulian dan Berbagi",
+        "sub_elemen": [
+          {
+            "kode": "D3.E2.S1",
+            "rumusan": "Tanggap terhadap kondisi lingkungan sosial dan bersedia membantu sesama."
+          },
+          {
+            "kode": "D3.E2.S2",
+            "rumusan": "Berbagi sumber daya, pengetahuan, dan tugas secara adil di dalam kelompok."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kode_dimensi": "D4",
+    "nama_dimensi": "Mandiri",
+    "elemen": [
+      {
+        "kode_elemen": "D4.E1",
+        "nama_elemen": "Pemahaman Diri dan Situasi",
+        "sub_elemen": [
+          {
+            "kode": "D4.E1.S1",
+            "rumusan": "Mengenali kekuatan, minat, serta area yang perlu dikembangkan pada diri sendiri."
+          }
+        ]
+      },
+      {
+        "kode_elemen": "D4.E2",
+        "nama_elemen": "Regulasi Diri",
+        "sub_elemen": [
+          {
+            "kode": "D4.E2.S1",
+            "rumusan": "Mengatur waktu dan fokus belajar untuk menyelesaikan tugas tepat waktu."
+          },
+          {
+            "kode": "D4.E2.S2",
+            "rumusan": "Tetap tekun dan mencari solusi saat menghadapi hambatan belajar."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kode_dimensi": "D5",
+    "nama_dimensi": "Bernalar Kritis",
+    "elemen": [
+      {
+        "kode_elemen": "D5.E1",
+        "nama_elemen": "Memperoleh dan Memproses Informasi",
+        "sub_elemen": [
+          {
+            "kode": "D5.E1.S1",
+            "rumusan": "Mengajukan pertanyaan relevan untuk mengklarifikasi dan memahami suatu persoalan."
+          },
+          {
+            "kode": "D5.E1.S2",
+            "rumusan": "Mengumpulkan, membandingkan, dan mengolah informasi dari beragam sumber terpercaya."
+          }
+        ]
+      },
+      {
+        "kode_elemen": "D5.E2",
+        "nama_elemen": "Menganalisis, Mengevaluasi Penalaran dan Refleksi",
+        "sub_elemen": [
+          {
+            "kode": "D5.E2.S1",
+            "rumusan": "Menjelaskan alasan yang logis dan bukti pendukung atas kesimpulan yang diambil."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kode_dimensi": "D6",
+    "nama_dimensi": "Kreatif",
+    "elemen": [
+      {
+        "kode_elemen": "D6.E1",
+        "nama_elemen": "Menghasilkan Gagasan yang Orisinal",
+        "sub_elemen": [
+          {
+            "kode": "D6.E1.S1",
+            "rumusan": "Mengemukakan ide baru dan alternatif pemecahan masalah secara orisinal."
+          }
+        ]
+      },
+      {
+        "kode_elemen": "D6.E2",
+        "nama_elemen": "Menghasilkan Karya dan Tindakan yang Orisinal",
+        "sub_elemen": [
+          {
+            "kode": "D6.E2.S1",
+            "rumusan": "Mewujudkan gagasan menjadi karya nyata yang bermanfaat dan bermakna."
+          },
+          {
+            "kode": "D6.E2.S2",
+            "rumusan": "Bereksperimen dengan beragam cara untuk menyempurnakan karya atau tindakan."
+          }
+        ]
+      }
+    ]
+  }
+]

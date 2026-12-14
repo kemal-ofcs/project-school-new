@@ -13,10 +13,14 @@ import { AppShell } from "@/components/AppShell";
 import { DeskripsiCapaianPanel } from "@/components/nilai/DeskripsiCapaianPanel";
 import { FormatifTpPanel } from "@/components/nilai/FormatifTpPanel";
 import { GridSumatifSpreadsheet } from "@/components/nilai/GridSumatifSpreadsheet";
+import { KokurikulerWorkspace } from "@/components/nilai/KokurikulerWorkspace";
 import { MasterTpWorkspace } from "@/components/nilai/MasterTpWorkspace";
+import { NonIntrakurikulerWorkspace } from "@/components/nilai/NonIntrakurikulerWorkspace";
 import { PengaturanNilai } from "@/components/nilai/PengaturanNilai";
 import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import { RekapNilai } from "@/components/nilai/RekapNilai";
+import { RekapWaliWorkspace } from "@/components/nilai/RekapWaliWorkspace";
+import { getDaftarSiswa } from "@/lib/gateways/student";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -104,8 +108,23 @@ export default function NilaiPage() {
   const [idMapel, setIdMapel] = useState("");
   const [jenis, setJenis] = useState("");
   const [daftarJenis, setDaftarJenis] = useState<JenisNilaiItem[]>([]);
+  const [unitList, setUnitList] = useState<
+    Array<{ id_unit: string; nama_unit: string; jenjang: string | null }>
+  >([]);
+  const [unitConfigs, setUnitConfigs] = useState<
+    Array<{ id_unit: string; tampil_fisik_sd: number }>
+  >([]);
+  const [siswaRombel, setSiswaRombel] = useState<
+    Array<{ id_siswa: string; nama_lengkap: string; nis?: string | null }>
+  >([]);
   const [tab, setTab] = useState<
-    "penilaian" | "master-tp" | "rekap" | "pengaturan"
+    | "penilaian"
+    | "master-tp"
+    | "kokurikuler"
+    | "non-intra"
+    | "rekap-wali"
+    | "rekap"
+    | "pengaturan"
   >("penilaian");
   const [subTabPenilaian, setSubTabPenilaian] = useState<
     "sumatif" | "formatif" | "deskripsi"
@@ -310,6 +329,8 @@ export default function NilaiPage() {
     try {
       const hasil = await getKonfigurasiNilai();
       setDaftarJenis(hasil.jenis);
+      setUnitList(hasil.unit ?? []);
+      setUnitConfigs(hasil.unit_configs ?? []);
       const aktif = hasil.jenis.filter((j) => j.is_aktif === 1);
       setDraft((d) =>
         aktif.some((j) => j.id_jenis === d.id_jenis)
@@ -333,6 +354,50 @@ export default function NilaiPage() {
   useEffect(() => {
     if (!authLoading && isAuthenticated) void muatJenis();
   }, [authLoading, isAuthenticated, muatJenis]);
+
+  useEffect(() => {
+    if (authLoading || !isAuthenticated || !idRombel) {
+      setSiswaRombel([]);
+      return;
+    }
+    getDaftarSiswa(idRombel)
+      .then((rows) => {
+        setSiswaRombel(
+          (rows as Record<string, unknown>[])
+            .filter((s) => String(s.status ?? "Aktif") === "Aktif")
+            .map((s) => ({
+              id_siswa: String(s.id_siswa ?? ""),
+              nama_lengkap: String(s.nama_lengkap ?? ""),
+              nis: s.nis == null ? null : String(s.nis),
+            })),
+        );
+      })
+      .catch((err) => {
+        setGalat(
+          err instanceof Error
+            ? err.message
+            : "Gagal memuat daftar siswa rombel.",
+        );
+      });
+  }, [authLoading, isAuthenticated, idRombel]);
+
+  const rombelDipilihMeta = useMemo(() => {
+    const row = rombelRows.find((r) => String(r.id_rombel ?? "") === idRombel);
+    const idUnit = row?.id_unit ? String(row.id_unit) : null;
+    const fase = row?.fase ? String(row.fase) : null;
+    const unitMeta = idUnit
+      ? unitList.find((u) => u.id_unit === idUnit)
+      : undefined;
+    const cfgMeta = idUnit
+      ? unitConfigs.find((c) => c.id_unit === idUnit)
+      : undefined;
+    return {
+      idUnit,
+      fase,
+      jenjang: unitMeta?.jenjang ?? null,
+      tampilFisikSd: cfgMeta?.tampil_fisik_sd === 1,
+    };
+  }, [rombelRows, idRombel, unitList, unitConfigs]);
 
   const muatPenilaian = useCallback(async () => {
     if (!idTahunAjaran) {
@@ -954,6 +1019,9 @@ export default function NilaiPage() {
           tabs={[
             { id: "penilaian", label: "Penilaian" },
             { id: "master-tp", label: "Master TP" },
+            { id: "kokurikuler", label: "Kokurikuler / P5" },
+            { id: "non-intra", label: "Ekskul & Khusus Jenjang" },
+            { id: "rekap-wali", label: "Rekap Wali & Rapor Beku" },
             { id: "rekap", label: "Rekap Nilai Akhir" },
             { id: "pengaturan", label: "Pengaturan Nilai" },
           ]}
@@ -964,7 +1032,65 @@ export default function NilaiPage() {
           id="panel-nilai"
           role="tabpanel"
         >
-          {tab === "master-tp" ? (
+          {tab === "kokurikuler" ? (
+            <KokurikulerWorkspace
+              bolehKelola={
+                hasPermission(user, "grades.cocurricular") ||
+                hasPermission(user, "grades.manage_all")
+              }
+              fase={rombelDipilihMeta.fase}
+              idRombel={idRombel}
+              idTahunAjaran={idTahunAjaran}
+              idUnit={rombelDipilihMeta.idUnit}
+              onBerubah={(pesan) => setKabar(pesan)}
+              semester={semester}
+            />
+          ) : tab === "non-intra" ? (
+            <NonIntrakurikulerWorkspace
+              bolehEkskul={
+                hasPermission(user, "grades.extracurricular") ||
+                hasPermission(user, "grades.manage_all")
+              }
+              bolehFisik={
+                hasPermission(user, "grades.homeroom") ||
+                hasPermission(user, "grades.manage_all")
+              }
+              bolehPkl={
+                hasPermission(user, "grades.pkl") ||
+                hasPermission(user, "grades.manage_all")
+              }
+              bolehPrestasi={
+                hasPermission(user, "grades.extracurricular") ||
+                hasPermission(user, "grades.homeroom") ||
+                hasPermission(user, "grades.manage_all")
+              }
+              bolehTarikUks={hasPermission(user, "uks.view")}
+              idRombel={idRombel}
+              idTahunAjaran={idTahunAjaran}
+              idUnit={rombelDipilihMeta.idUnit}
+              jenjang={rombelDipilihMeta.jenjang}
+              semester={semester}
+              siswaList={siswaRombel}
+              tampilFisikSd={rombelDipilihMeta.tampilFisikSd}
+            />
+          ) : tab === "rekap-wali" ? (
+            <RekapWaliWorkspace
+              bolehBacaBk={hasPermission(user, "counseling.view")}
+              bolehFreeze={hasPermission(user, "grades.freeze")}
+              bolehPublish={hasPermission(user, "grades.publish")}
+              bolehUnfreeze={
+                Boolean(user?.isSuperadmin) &&
+                hasPermission(user, "grades.unfreeze")
+              }
+              bolehWali={
+                hasPermission(user, "grades.homeroom") ||
+                hasPermission(user, "grades.manage_all")
+              }
+              idRombel={idRombel}
+              idTahunAjaran={idTahunAjaran}
+              semester={semester}
+            />
+          ) : tab === "master-tp" ? (
             <MasterTpWorkspace
               bolehKelola={
                 hasPermission(user, "grades.manage") ||

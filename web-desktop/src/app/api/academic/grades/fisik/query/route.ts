@@ -1,0 +1,27 @@
+import type { NextRequest } from "next/server";
+import { requireWebPermission } from "@/lib/server/auth/authorize";
+import {
+  ensureServerDatabaseInitialized,
+  getServerDatabase,
+} from "@/lib/server/db";
+import {
+  noStoreJson,
+  readJsonBody,
+  toApiErrorResponse,
+} from "@/lib/server/http/api-response";
+import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import { listFisikSd } from "@/lib/services/non-intrakurikuler";
+
+export const runtime = "nodejs";
+
+export async function POST(request: NextRequest) {
+  try {
+    assertSameOriginMutation(request);
+    await requireWebPermission(request, "grades.view");
+    await ensureServerDatabaseInitialized();
+    const body = await readJsonBody(request);
+    return noStoreJson(await listFisikSd(getServerDatabase(), body));
+  } catch (error) {
+    return toApiErrorResponse(error);
+  }
+}

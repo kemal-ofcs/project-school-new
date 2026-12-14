@@ -32,7 +32,7 @@ pub const HARI_SIMPAN_LOKAL: i64 = 30;
 pub const UNIT_UKS: &str = "UKS";
 pub const KEPERLUAN_OBAT: &str = "Kunjungan UKS";
 
-const KOLOM: &str = "id_kunjungan, id_personil, nama_personil, kelas, tanggal, jam_masuk, jam_keluar, keluhan, tindakan, tindak_lanjut, catatan, dicatat_oleh, ditutup_oleh, created_at, updated_at";
+const KOLOM: &str = "id_kunjungan, id_personil, nama_personil, kelas, tanggal, jam_masuk, jam_keluar, keluhan, tindakan, tindak_lanjut, catatan, tinggi_cm, berat_kg, dicatat_oleh, ditutup_oleh, created_at, updated_at";
 
 /// Cermin `isValidJam`: "HH:MM" 24 jam.
 pub fn is_valid_jam(value: &str) -> bool {
@@ -93,6 +93,10 @@ pub struct BukaDraft {
     #[serde(default)]
     pub catatan: Option<String>,
     #[serde(default)]
+    pub tinggi_cm: Option<f64>,
+    #[serde(default)]
+    pub berat_kg: Option<f64>,
+    #[serde(default)]
     pub obat: Vec<ObatDraft>,
 }
 
@@ -103,6 +107,8 @@ pub struct BukaValid {
     pub jam_masuk: Option<String>,
     pub keluhan: String,
     pub catatan: Option<String>,
+    pub tinggi_cm: Option<f64>,
+    pub berat_kg: Option<f64>,
 }
 
 /// Cermin `validateBuka`. Tanggal dan jam kosong diisi jam database WIB.
@@ -138,12 +144,24 @@ pub fn validate_buka(draft: &BukaDraft, hari_ini: &str) -> Result<BukaValid, Str
     if draft.obat.len() > MAKS_OBAT_PER_SIMPAN {
         return Err("Sekali simpan maksimal 20 jenis obat.".into());
     }
+    if let Some(tinggi) = draft.tinggi_cm {
+        if !(30.0..=250.0).contains(&tinggi) {
+            return Err("Tinggi badan harus antara 30 sampai 250 cm.".into());
+        }
+    }
+    if let Some(berat) = draft.berat_kg {
+        if !(5.0..=250.0).contains(&berat) {
+            return Err("Berat badan harus antara 5 sampai 250 kg.".into());
+        }
+    }
     Ok(BukaValid {
         id_personil,
         tanggal,
         jam_masuk,
         keluhan,
         catatan,
+        tinggi_cm: draft.tinggi_cm,
+        berat_kg: draft.berat_kg,
     })
 }
 
@@ -159,6 +177,10 @@ pub struct SimpanDraft {
     #[serde(default)]
     pub catatan: Option<String>,
     #[serde(default)]
+    pub tinggi_cm: Option<f64>,
+    #[serde(default)]
+    pub berat_kg: Option<f64>,
+    #[serde(default)]
     pub obat: Vec<ObatDraft>,
     /// Kotak centang "Kabari wali lewat WhatsApp" (Fase 4b). Hanya berlaku
     /// saat kunjungan ditutup, dan hanya bila sakelar `wa_notify_uks` menyala.
@@ -172,6 +194,8 @@ pub struct SimpanValid {
     pub tindakan: Option<String>,
     pub tindak_lanjut: Option<String>,
     pub catatan: Option<String>,
+    pub tinggi_cm: Option<f64>,
+    pub berat_kg: Option<f64>,
 }
 
 /// Cermin `validateSimpan`. Mengisi jam keluar berarti menutup kunjungan, dan
@@ -204,11 +228,23 @@ pub fn validate_simpan(draft: &SimpanDraft, jam_masuk: &str) -> Result<SimpanVal
     if draft.obat.len() > MAKS_OBAT_PER_SIMPAN {
         return Err("Sekali simpan maksimal 20 jenis obat.".into());
     }
+    if let Some(tinggi) = draft.tinggi_cm {
+        if !(30.0..=250.0).contains(&tinggi) {
+            return Err("Tinggi badan harus antara 30 sampai 250 cm.".into());
+        }
+    }
+    if let Some(berat) = draft.berat_kg {
+        if !(5.0..=250.0).contains(&berat) {
+            return Err("Berat badan harus antara 5 sampai 250 kg.".into());
+        }
+    }
     Ok(SimpanValid {
         jam_keluar,
         tindakan,
         tindak_lanjut,
         catatan,
+        tinggi_cm: draft.tinggi_cm,
+        berat_kg: draft.berat_kg,
     })
 }
 
@@ -282,10 +318,12 @@ fn row_to_json(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "tindakan": row.get::<_, Option<String>>(8)?,
         "tindak_lanjut": row.get::<_, Option<String>>(9)?,
         "catatan": row.get::<_, Option<String>>(10)?,
-        "dicatat_oleh": row.get::<_, String>(11)?,
-        "ditutup_oleh": row.get::<_, Option<String>>(12)?,
-        "created_at": row.get::<_, String>(13)?,
-        "updated_at": row.get::<_, String>(14)?,
+        "tinggi_cm": row.get::<_, Option<f64>>(11)?,
+        "berat_kg": row.get::<_, Option<f64>>(12)?,
+        "dicatat_oleh": row.get::<_, String>(13)?,
+        "ditutup_oleh": row.get::<_, Option<String>>(14)?,
+        "created_at": row.get::<_, String>(15)?,
+        "updated_at": row.get::<_, String>(16)?,
     }))
 }
 
@@ -373,9 +411,9 @@ pub fn open_visit(
         .execute(
             "INSERT INTO uks_kunjungan (
                 id_kunjungan, id_personil, nama_personil, kelas, tanggal, jam_masuk, keluhan,
-                catatan, dicatat_oleh, created_at, updated_at
+                catatan, tinggi_cm, berat_kg, dicatat_oleh, created_at, updated_at
              ) VALUES (?1, ?2, ?3, ?4, COALESCE(?5, date('now', '+7 hours')),
-                       COALESCE(?6, strftime('%H:%M', 'now', '+7 hours')), ?7, ?8, ?9,
+                       COALESCE(?6, strftime('%H:%M', 'now', '+7 hours')), ?7, ?8, ?9, ?10, ?11,
                        datetime('now'), datetime('now'));",
             params![
                 id,
@@ -386,6 +424,8 @@ pub fn open_visit(
                 valid.jam_masuk,
                 valid.keluhan,
                 valid.catatan,
+                valid.tinggi_cm,
+                valid.berat_kg,
                 dicatat_oleh,
             ],
         )
@@ -447,6 +487,8 @@ pub fn save_visit(
                 catatan = ?4,
                 jam_keluar = COALESCE(?5, jam_keluar),
                 ditutup_oleh = CASE WHEN ?5 IS NOT NULL THEN COALESCE(ditutup_oleh, ?6) ELSE ditutup_oleh END,
+                tinggi_cm = COALESCE(?7, tinggi_cm),
+                berat_kg = COALESCE(?8, berat_kg),
                 updated_at = datetime('now')
              WHERE id_kunjungan = ?1;",
             params![
@@ -456,6 +498,8 @@ pub fn save_visit(
                 valid.catatan,
                 valid.jam_keluar,
                 operator,
+                valid.tinggi_cm,
+                valid.berat_kg,
             ],
         )
         .map_err(|_| CommandError::internal())?;
@@ -560,7 +604,7 @@ pub async fn adopt_visit(state: &DesktopState, id_kunjungan: &str) -> Result<Val
     connection
         .execute(
             &format!(
-                "INSERT OR IGNORE INTO uks_kunjungan ({KOLOM}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')));"
+                "INSERT OR IGNORE INTO uks_kunjungan ({KOLOM}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')));"
             ),
             rusqlite::params_from_iter(params),
         )
@@ -574,6 +618,7 @@ fn json_ke_sql(value: &Value) -> rusqlite::types::Value {
         Value::Number(angka) => angka
             .as_i64()
             .map(rusqlite::types::Value::Integer)
+            .or_else(|| angka.as_f64().map(rusqlite::types::Value::Real))
             .unwrap_or(rusqlite::types::Value::Null),
         _ => rusqlite::types::Value::Null,
     }
@@ -882,6 +927,8 @@ pub fn cloud_visit_values(row: &Value, entity_key: &str) -> Option<Vec<Value>> {
         json!(payload_text(row, "tindakan")),
         json!(payload_text(row, "tindak_lanjut")),
         json!(payload_text(row, "catatan")),
+        json!(row.get("tinggi_cm").and_then(Value::as_f64)),
+        json!(row.get("berat_kg").and_then(Value::as_f64)),
         json!(dicatat_oleh),
         json!(payload_text(row, "ditutup_oleh")),
         json!(payload_text(row, "created_at")),
@@ -893,8 +940,8 @@ pub fn cloud_visit_values(row: &Value, entity_key: &str) -> Option<Vec<Value>> {
 /// kunjungan, jadi siapa terakhir menang sudah cukup (PRD §6.8).
 pub const CLOUD_UPSERT_VISIT_SQL: &str = "INSERT INTO uks_kunjungan (
         id_kunjungan, id_personil, nama_personil, kelas, tanggal, jam_masuk, jam_keluar,
-        keluhan, tindakan, tindak_lanjut, catatan, dicatat_oleh, ditutup_oleh, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))
+        keluhan, tindakan, tindak_lanjut, catatan, tinggi_cm, berat_kg, dicatat_oleh, ditutup_oleh, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))
     ON CONFLICT(id_kunjungan) DO UPDATE SET
         id_personil = excluded.id_personil,
         nama_personil = excluded.nama_personil,
@@ -906,6 +953,8 @@ pub const CLOUD_UPSERT_VISIT_SQL: &str = "INSERT INTO uks_kunjungan (
         tindakan = excluded.tindakan,
         tindak_lanjut = excluded.tindak_lanjut,
         catatan = excluded.catatan,
+        tinggi_cm = excluded.tinggi_cm,
+        berat_kg = excluded.berat_kg,
         ditutup_oleh = excluded.ditutup_oleh,
         updated_at = excluded.updated_at;";
 
@@ -1250,7 +1299,7 @@ mod tests {
     fn cloud_values_validate_shape() {
         let baik = json!({"id_kunjungan":"uks-1","id_personil":"sis-1","nama_personil":"Budi","tanggal":"2026-10-07",
                           "jam_masuk":"08:00","keluhan":"Demam","dicatat_oleh":"admin"});
-        assert_eq!(cloud_visit_values(&baik, "uks-1").unwrap().len(), 15);
+        assert_eq!(cloud_visit_values(&baik, "uks-1").unwrap().len(), 17);
         let mut rusak = baik.clone();
         rusak["jam_keluar"] = json!("25:00");
         assert!(cloud_visit_values(&rusak, "uks-1").is_none());

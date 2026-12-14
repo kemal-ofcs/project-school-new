@@ -32,10 +32,16 @@ import { WA_NOTIFY_UKS_KEY } from "@/lib/validations/wa-notification";
  */
 
 const KOLOM =
-  "id_kunjungan, id_personil, nama_personil, kelas, tanggal, jam_masuk, jam_keluar, keluhan, tindakan, tindak_lanjut, catatan, dicatat_oleh, ditutup_oleh, created_at, updated_at";
+  "id_kunjungan, id_personil, nama_personil, kelas, tanggal, jam_masuk, jam_keluar, keluhan, tindakan, tindak_lanjut, catatan, tinggi_cm, berat_kg, dicatat_oleh, ditutup_oleh, created_at, updated_at";
 
 function text(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value);
+}
+
+function real(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
 }
 
 function rowToKunjungan(row: Row): KunjunganUks {
@@ -51,6 +57,8 @@ function rowToKunjungan(row: Row): KunjunganUks {
     tindakan: text(row.tindakan),
     tindak_lanjut: text(row.tindak_lanjut),
     catatan: text(row.catatan),
+    tinggi_cm: real(row.tinggi_cm),
+    berat_kg: real(row.berat_kg),
     dicatat_oleh: String(row.dicatat_oleh),
     ditutup_oleh: text(row.ditutup_oleh),
     created_at: String(row.created_at),
@@ -199,9 +207,9 @@ export async function openVisit(
     await tx.execute({
       sql: `INSERT INTO uks_kunjungan (
               id_kunjungan, id_personil, nama_personil, kelas, tanggal, jam_masuk, keluhan,
-              catatan, dicatat_oleh, created_at, updated_at
+              catatan, tinggi_cm, berat_kg, dicatat_oleh, created_at, updated_at
             ) VALUES (?1, ?2, ?3, ?4, COALESCE(?5, date('now', '+7 hours')),
-                      COALESCE(?6, strftime('%H:%M', 'now', '+7 hours')), ?7, ?8, ?9,
+                      COALESCE(?6, strftime('%H:%M', 'now', '+7 hours')), ?7, ?8, ?9, ?10, ?11,
                       datetime('now'), datetime('now'));`,
       args: [
         id,
@@ -212,6 +220,8 @@ export async function openVisit(
         valid.jam_masuk,
         valid.keluhan,
         valid.catatan,
+        valid.tinggi_cm,
+        valid.berat_kg,
         dicatatOleh,
       ],
     });
@@ -251,6 +261,8 @@ export async function saveVisit(
               catatan = ?4,
               jam_keluar = COALESCE(?5, jam_keluar),
               ditutup_oleh = CASE WHEN ?5 IS NOT NULL THEN COALESCE(ditutup_oleh, ?6) ELSE ditutup_oleh END,
+              tinggi_cm = COALESCE(?7, tinggi_cm),
+              berat_kg = COALESCE(?8, berat_kg),
               updated_at = datetime('now')
             WHERE id_kunjungan = ?1;`,
       args: [
@@ -260,6 +272,8 @@ export async function saveVisit(
         valid.catatan,
         valid.jam_keluar,
         operator,
+        valid.tinggi_cm,
+        valid.berat_kg,
       ],
     });
     await beriObat(tx, operator, id, parsed.data.obat);

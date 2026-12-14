@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-rapor-unpublish"
+description = "Enables the desktop_grade_rapor_unpublish command without any pre-configured scope."
+commands.allow = ["desktop_grade_rapor_unpublish"]
+
+[[permission]]
+identifier = "deny-desktop-grade-rapor-unpublish"
+description = "Denies the desktop_grade_rapor_unpublish command without any pre-configured scope."
+commands.deny = ["desktop_grade_rapor_unpublish"]

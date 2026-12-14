@@ -132,6 +132,9 @@ const filesToCopy = [
   "components/nilai/MasterTpWorkspace.tsx",
   "components/nilai/FormatifTpPanel.tsx",
   "components/nilai/DeskripsiCapaianPanel.tsx",
+  "components/nilai/KokurikulerWorkspace.tsx",
+  "components/nilai/NonIntrakurikulerWorkspace.tsx",
+  "components/nilai/RekapWaliWorkspace.tsx",
   "components/nilai/RekapNilai.tsx",
   // Ekspor format e-Rapor (N3).
   "components/nilai/EksporErapor.tsx",

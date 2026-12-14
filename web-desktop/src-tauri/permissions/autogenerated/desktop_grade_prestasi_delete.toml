@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-prestasi-delete"
+description = "Enables the desktop_grade_prestasi_delete command without any pre-configured scope."
+commands.allow = ["desktop_grade_prestasi_delete"]
+
+[[permission]]
+identifier = "deny-desktop-grade-prestasi-delete"
+description = "Denies the desktop_grade_prestasi_delete command without any pre-configured scope."
+commands.deny = ["desktop_grade_prestasi_delete"]

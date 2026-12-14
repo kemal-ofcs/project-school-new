@@ -22,6 +22,7 @@ import type {
   SimpanNilaiDraft,
 } from "@/types/grades";
 import { JENIS_PENILAIAN, SEMESTER_LIST } from "@/types/grades";
+import { pastikanRombelTidakBeku } from "@/lib/services/rapor-beku";
 
 /**
  * Sisi Web modul nilai, cerminan TypeScript dari `grades.rs`.
@@ -294,6 +295,12 @@ export async function saveAssessment(
   if (!(SEMESTER_LIST as readonly string[]).includes(draft.semester)) {
     throw new GradeValidationError("Semester tidak dikenal.");
   }
+  await pastikanRombelTidakBeku(
+    client,
+    idTahunAjaran,
+    draft.semester,
+    idRombel,
+  );
   const { idJenis, jenis } = await jenisUntukSimpan(client, draft, id, baru);
 
   const bobotRaw =
@@ -504,11 +511,17 @@ export async function saveScores(
   );
 
   const kepala = await client.execute({
-    sql: "SELECT nilai_maks FROM nilai_penilaian WHERE id_penilaian = ? LIMIT 1;",
+    sql: "SELECT nilai_maks, id_tahun_ajaran, semester, id_rombel FROM nilai_penilaian WHERE id_penilaian = ? LIMIT 1;",
     args: [idPenilaian],
   });
   const barisKepala = kepala.rows[0];
   if (!barisKepala) throw new GradeNotFoundError("Penilaian tidak ditemukan.");
+  await pastikanRombelTidakBeku(
+    client,
+    String(barisKepala.id_tahun_ajaran),
+    String(barisKepala.semester),
+    String(barisKepala.id_rombel),
+  );
   const nilaiMaks = Number(barisKepala.nilai_maks ?? 100);
 
   const tersedia = await client.execute({
@@ -572,10 +585,17 @@ export async function deleteAssessment(
   idPenilaian: string,
 ): Promise<void> {
   const ada = await client.execute({
-    sql: "SELECT id_penilaian FROM nilai_penilaian WHERE id_penilaian = ? LIMIT 1;",
+    sql: "SELECT id_penilaian, id_tahun_ajaran, semester, id_rombel FROM nilai_penilaian WHERE id_penilaian = ? LIMIT 1;",
     args: [idPenilaian],
   });
-  if (!ada.rows[0]) throw new GradeNotFoundError("Penilaian tidak ditemukan.");
+  const adaRow = ada.rows[0];
+  if (!adaRow) throw new GradeNotFoundError("Penilaian tidak ditemukan.");
+  await pastikanRombelTidakBeku(
+    client,
+    String(adaRow.id_tahun_ajaran),
+    String(adaRow.semester),
+    String(adaRow.id_rombel),
+  );
 
   await client.batch(
     [

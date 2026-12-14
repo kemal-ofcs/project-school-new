@@ -76,7 +76,12 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'ujian_gambar', 'ujian_video', 'ujian_video_chunk', 'ujian_paket', 'ujian_butir',
         'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban', 'ujian_pelanggaran',
         'penilaian_config', 'master_tp', 'nilai_penilaian_tp',
-        'nilai_formatif_tp', 'nilai_deskripsi_mapel'
+        'nilai_formatif_tp', 'nilai_deskripsi_mapel',
+        'kokurikuler_projek', 'kokurikuler_nilai',
+        'ekskul_master', 'ekskul_anggota_nilai',
+        'prestasi_siswa', 'pkl_nilai_smk',
+        'fisik_kesehatan_sd', 'catatan_wali_kelas',
+        'rapor_snapshot', 'rapor_audit_log'
       );
     `);
     const tableCount = Number(tablesRes.rows[0]?.count ?? 0);
@@ -256,6 +261,48 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
       expect(await isDatabaseSchemaReady(dbV86)).toBe(true);
     } finally {
       dbV86.close();
+    }
+  });
+
+  test("migrasi v88 menambah kolom UKS serta 10 tabel komponen rapor & rapor beku secara idempoten", async () => {
+    const dbV87 = createClient({ url: "file::memory:" });
+    try {
+      await initDatabaseSchema(dbV87);
+      await dbV87.executeMultiple(`
+        DROP TABLE kokurikuler_projek;
+        DROP TABLE kokurikuler_nilai;
+        DROP TABLE ekskul_master;
+        DROP TABLE ekskul_anggota_nilai;
+        DROP TABLE prestasi_siswa;
+        DROP TABLE pkl_nilai_smk;
+        DROP TABLE fisik_kesehatan_sd;
+        DROP TABLE catatan_wali_kelas;
+        DROP TABLE rapor_snapshot;
+        DROP TABLE rapor_audit_log;
+        DELETE FROM schema_migration WHERE version >= 88;
+      `);
+
+      await initDatabaseSchema(dbV87);
+      await initDatabaseSchema(dbV87);
+
+      const uksCols = await dbV87.execute("PRAGMA table_info(uks_kunjungan);");
+      expect(uksCols.rows.map((r) => String(r.name))).toEqual(
+        expect.arrayContaining(["tinggi_cm", "berat_kg"]),
+      );
+
+      const newTables = await dbV87.execute(
+        `SELECT COUNT(*) AS total FROM sqlite_master WHERE type = 'table' AND name IN (
+          'kokurikuler_projek', 'kokurikuler_nilai',
+          'ekskul_master', 'ekskul_anggota_nilai',
+          'prestasi_siswa', 'pkl_nilai_smk',
+          'fisik_kesehatan_sd', 'catatan_wali_kelas',
+          'rapor_snapshot', 'rapor_audit_log'
+        );`,
+      );
+      expect(Number(newTables.rows[0]?.total ?? 0)).toBe(10);
+      expect(await isDatabaseSchemaReady(dbV87)).toBe(true);
+    } finally {
+      dbV87.close();
     }
   });
 });

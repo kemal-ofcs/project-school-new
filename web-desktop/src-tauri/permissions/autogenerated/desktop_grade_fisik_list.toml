@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-fisik-list"
+description = "Enables the desktop_grade_fisik_list command without any pre-configured scope."
+commands.allow = ["desktop_grade_fisik_list"]
+
+[[permission]]
+identifier = "deny-desktop-grade-fisik-list"
+description = "Denies the desktop_grade_fisik_list command without any pre-configured scope."
+commands.deny = ["desktop_grade_fisik_list"]

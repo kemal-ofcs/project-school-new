@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-cocurricular-list-projects"
+description = "Enables the desktop_grade_cocurricular_list_projects command without any pre-configured scope."
+commands.allow = ["desktop_grade_cocurricular_list_projects"]
+
+[[permission]]
+identifier = "deny-desktop-grade-cocurricular-list-projects"
+description = "Denies the desktop_grade_cocurricular_list_projects command without any pre-configured scope."
+commands.deny = ["desktop_grade_cocurricular_list_projects"]

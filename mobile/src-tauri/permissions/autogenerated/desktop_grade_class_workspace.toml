@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-class-workspace"
+description = "Enables the desktop_grade_class_workspace command without any pre-configured scope."
+commands.allow = ["desktop_grade_class_workspace"]
+
+[[permission]]
+identifier = "deny-desktop-grade-class-workspace"
+description = "Denies the desktop_grade_class_workspace command without any pre-configured scope."
+commands.deny = ["desktop_grade_class_workspace"]

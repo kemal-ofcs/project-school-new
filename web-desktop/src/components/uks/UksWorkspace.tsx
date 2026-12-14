@@ -866,6 +866,8 @@ function FormBuka({
   const [idPersonil, setIdPersonil] = useState("");
   const [keluhan, setKeluhan] = useState("");
   const [jamMasuk, setJamMasuk] = useState(jamSekarangWib());
+  const [tinggiCm, setTinggiCm] = useState("");
+  const [beratKg, setBeratKg] = useState("");
   const [catatan, setCatatan] = useState("");
   const [obat, setObat] = useState<BarisObatState[]>([]);
   const [galat, setGalat] = useState<string | null>(null);
@@ -895,6 +897,8 @@ function FormBuka({
         jam_masuk: jamMasuk,
         keluhan,
         catatan,
+        tinggi_cm: tinggiCm ? Number(tinggiCm) : null,
+        berat_kg: beratKg ? Number(beratKg) : null,
         obat: obatDariBaris(formData, obat),
       });
       const nama =
@@ -994,6 +998,38 @@ function FormBuka({
             </div>
           </div>
           <BarisObat formData={formData} baris={obat} onChange={setObat} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="uks-tinggi-buka" className={LABEL}>
+                Tinggi Badan (cm, opsional)
+              </label>
+              <input
+                id="uks-tinggi-buka"
+                type="number"
+                min={30}
+                max={250}
+                step="0.1"
+                value={tinggiCm}
+                onChange={(e) => setTinggiCm(e.target.value)}
+                className={INPUT}
+              />
+            </div>
+            <div>
+              <label htmlFor="uks-berat-buka" className={LABEL}>
+                Berat Badan (kg, opsional)
+              </label>
+              <input
+                id="uks-berat-buka"
+                type="number"
+                min={5}
+                max={250}
+                step="0.1"
+                value={beratKg}
+                onChange={(e) => setBeratKg(e.target.value)}
+                className={INPUT}
+              />
+            </div>
+          </div>
           <div>
             <label htmlFor="uks-catatan-buka" className={LABEL}>
               Catatan (opsional)
@@ -1071,6 +1107,12 @@ function FormSimpan({
   const [tindakLanjut, setTindakLanjut] = useState(
     kunjungan.tindak_lanjut ?? "",
   );
+  const [tinggiCm, setTinggiCm] = useState(
+    kunjungan.tinggi_cm != null ? String(kunjungan.tinggi_cm) : "",
+  );
+  const [beratKg, setBeratKg] = useState(
+    kunjungan.berat_kg != null ? String(kunjungan.berat_kg) : "",
+  );
   const [catatan, setCatatan] = useState(kunjungan.catatan ?? "");
   const [obat, setObat] = useState<BarisObatState[]>([]);
   const [galat, setGalat] = useState<string | null>(null);
@@ -1098,6 +1140,8 @@ function FormSimpan({
         tindakan,
         tindak_lanjut: tindakLanjut,
         catatan,
+        tinggi_cm: tinggiCm ? Number(tinggiCm) : null,
+        berat_kg: beratKg ? Number(beratKg) : null,
         obat: obatDariBaris(formData, obat),
         kabari_wali: tawarkanWa && kabariWali,
       });
@@ -1210,6 +1254,38 @@ function FormSimpan({
             />
           </div>
           <BarisObat formData={formData} baris={obat} onChange={setObat} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="uks-tinggi-simpan" className={LABEL}>
+                Tinggi Badan (cm, opsional)
+              </label>
+              <input
+                id="uks-tinggi-simpan"
+                type="number"
+                min={30}
+                max={250}
+                step="0.1"
+                value={tinggiCm}
+                onChange={(e) => setTinggiCm(e.target.value)}
+                className={INPUT}
+              />
+            </div>
+            <div>
+              <label htmlFor="uks-berat-simpan" className={LABEL}>
+                Berat Badan (kg, opsional)
+              </label>
+              <input
+                id="uks-berat-simpan"
+                type="number"
+                min={5}
+                max={250}
+                step="0.1"
+                value={beratKg}
+                onChange={(e) => setBeratKg(e.target.value)}
+                className={INPUT}
+              />
+            </div>
+          </div>
           <div>
             <label htmlFor="uks-catatan-simpan" className={LABEL}>
               Catatan (opsional)

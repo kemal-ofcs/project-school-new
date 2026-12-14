@@ -1290,7 +1290,7 @@ export async function sinkronNilaiPesertaKeBukuNilai(
 ): Promise<{ tersinkron: boolean; alasan?: string }> {
   const res = await client.execute({
     sql: `SELECT ps.id_peserta, ps.id_jadwal, ps.id_siswa, ps.status_koreksi, ps.skor_akhir,
-                 j.id_tahun_ajaran, j.semester, j.id_penilaian, j.id_jadwal_induk,
+                 j.id_tahun_ajaran, j.semester, j.id_rombel, j.id_penilaian, j.id_jadwal_induk,
                  j.kebijakan_remedial, j.kkm, j.nilai_maks
             FROM ujian_peserta ps
             JOIN ujian_jadwal j ON j.id_jadwal = ps.id_jadwal
@@ -1323,6 +1323,30 @@ export async function sinkronNilaiPesertaKeBukuNilai(
   );
   if (terkunci) {
     return { tersinkron: false, alasan: PESAN_NILAI_TERKUNCI };
+  }
+
+  const cekBeku = await client.execute({
+    sql: `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rapor_snapshot' LIMIT 1;`,
+  });
+  if (cekBeku.rows[0]) {
+    const snapBeku = await client.execute({
+      sql: `SELECT 1 FROM rapor_snapshot
+            WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+              AND status IN ('Dibekukan', 'Dipublikasikan')
+            LIMIT 1;`,
+      args: [
+        String(row.id_tahun_ajaran),
+        String(row.semester),
+        String(row.id_rombel),
+      ],
+    });
+    if (snapBeku.rows[0]) {
+      return {
+        tersinkron: false,
+        alasan:
+          "Rapor rombel ini sudah dibekukan (Rapor Beku). Sinkronisasi nilai ujian tidak diizinkan.",
+      };
+    }
   }
 
   const cekPenilaian = await client.execute({

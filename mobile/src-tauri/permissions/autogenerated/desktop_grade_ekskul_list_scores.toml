@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-ekskul-list-scores"
+description = "Enables the desktop_grade_ekskul_list_scores command without any pre-configured scope."
+commands.allow = ["desktop_grade_ekskul_list_scores"]
+
+[[permission]]
+identifier = "deny-desktop-grade-ekskul-list-scores"
+description = "Denies the desktop_grade_ekskul_list_scores command without any pre-configured scope."
+commands.deny = ["desktop_grade_ekskul_list_scores"]

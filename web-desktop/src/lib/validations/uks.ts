@@ -49,6 +49,8 @@ export const bukaDraftSchema = z
     jam_masuk: z.string().nullish(),
     keluhan: z.string().default(""),
     catatan: z.string().nullish(),
+    tinggi_cm: z.number().min(30).max(250).nullish(),
+    berat_kg: z.number().min(5).max(250).nullish(),
     obat: z.array(obatDraftSchema).default([]),
   })
   .strict();
@@ -59,6 +61,8 @@ export const simpanDraftSchema = z
     tindakan: z.string().nullish(),
     tindak_lanjut: z.string().nullish(),
     catatan: z.string().nullish(),
+    tinggi_cm: z.number().min(30).max(250).nullish(),
+    berat_kg: z.number().min(5).max(250).nullish(),
     obat: z.array(obatDraftSchema).default([]),
     /** Cermin `SimpanDraft.kabari_wali`: berlaku hanya saat kunjungan ditutup. */
     kabari_wali: z.boolean().default(false),
@@ -76,6 +80,8 @@ export interface BukaValid {
   jam_masuk: string | null;
   keluhan: string;
   catatan: string | null;
+  tinggi_cm: number | null;
+  berat_kg: number | null;
 }
 
 /** Cermin `validate_buka`. Tanggal dan jam kosong diisi jam database WIB. */
@@ -110,9 +116,25 @@ export function validateBuka(
   if (draft.obat.length > MAKS_OBAT_PER_SIMPAN) {
     return { ok: false, error: "Sekali simpan maksimal 20 jenis obat." };
   }
+  const tinggi_cm = draft.tinggi_cm ?? null;
+  if (tinggi_cm !== null && (tinggi_cm < 30 || tinggi_cm > 250)) {
+    return { ok: false, error: "Tinggi badan harus antara 30 sampai 250 cm." };
+  }
+  const berat_kg = draft.berat_kg ?? null;
+  if (berat_kg !== null && (berat_kg < 5 || berat_kg > 250)) {
+    return { ok: false, error: "Berat badan harus antara 5 sampai 250 kg." };
+  }
   return {
     ok: true,
-    value: { id_personil, tanggal, jam_masuk, keluhan, catatan },
+    value: {
+      id_personil,
+      tanggal,
+      jam_masuk,
+      keluhan,
+      catatan,
+      tinggi_cm,
+      berat_kg,
+    },
   };
 }
 
@@ -121,6 +143,8 @@ export interface SimpanValid {
   tindakan: string | null;
   tindak_lanjut: string | null;
   catatan: string | null;
+  tinggi_cm: number | null;
+  berat_kg: number | null;
 }
 
 /** Cermin `validate_simpan`. Mengisi jam keluar berarti menutup kunjungan. */
@@ -160,7 +184,25 @@ export function validateSimpan(
   if (draft.obat.length > MAKS_OBAT_PER_SIMPAN) {
     return { ok: false, error: "Sekali simpan maksimal 20 jenis obat." };
   }
-  return { ok: true, value: { jam_keluar, tindakan, tindak_lanjut, catatan } };
+  const tinggi_cm = draft.tinggi_cm ?? null;
+  if (tinggi_cm !== null && (tinggi_cm < 30 || tinggi_cm > 250)) {
+    return { ok: false, error: "Tinggi badan harus antara 30 sampai 250 cm." };
+  }
+  const berat_kg = draft.berat_kg ?? null;
+  if (berat_kg !== null && (berat_kg < 5 || berat_kg > 250)) {
+    return { ok: false, error: "Berat badan harus antara 5 sampai 250 kg." };
+  }
+  return {
+    ok: true,
+    value: {
+      jam_keluar,
+      tindakan,
+      tindak_lanjut,
+      catatan,
+      tinggi_cm,
+      berat_kg,
+    },
+  };
 }
 
 /**
@@ -211,6 +253,8 @@ export interface KunjunganUks {
   tindakan: string | null;
   tindak_lanjut: string | null;
   catatan: string | null;
+  tinggi_cm?: number | null;
+  berat_kg?: number | null;
   dicatat_oleh: string;
   ditutup_oleh: string | null;
   created_at: string;

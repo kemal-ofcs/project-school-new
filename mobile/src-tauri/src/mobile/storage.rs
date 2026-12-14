@@ -1294,6 +1294,8 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         catatan TEXT,
         dicatat_oleh TEXT NOT NULL,
         ditutup_oleh TEXT,
+        tinggi_cm REAL CHECK (tinggi_cm IS NULL OR (tinggi_cm >= 30 AND tinggi_cm <= 250)),
+        berat_kg REAL CHECK (berat_kg IS NULL OR (berat_kg >= 5 AND berat_kg <= 250)),
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
@@ -2031,6 +2033,139 @@ pub fn initialize(path: &Path) -> Result<(), String> {
       );
       CREATE INDEX IF NOT EXISTS idx_local_nilai_deskripsi_kelas
         ON nilai_deskripsi_mapel(id_tahun_ajaran, semester, id_rombel, id_mapel);
+      CREATE TABLE IF NOT EXISTS kokurikuler_projek (
+        id_projek TEXT PRIMARY KEY,
+        id_tahun_ajaran TEXT NOT NULL,
+        semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+        id_unit TEXT,
+        id_rombel TEXT NOT NULL,
+        fase TEXT CHECK (fase IS NULL OR fase IN ('Fondasi', 'A', 'B', 'C', 'D', 'E', 'F')),
+        tema TEXT NOT NULL,
+        judul TEXT NOT NULL,
+        deskripsi TEXT,
+        id_koordinator TEXT,
+        sub_elemen_json TEXT NOT NULL,
+        urutan INTEGER NOT NULL DEFAULT 0,
+        is_aktif INTEGER NOT NULL DEFAULT 1 CHECK (is_aktif IN (0, 1)),
+        created_by TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_local_kokurikuler_projek_scope
+        ON kokurikuler_projek(id_tahun_ajaran, semester, id_rombel, is_aktif);
+      CREATE TABLE IF NOT EXISTS kokurikuler_nilai (
+        id_nilai_projek TEXT PRIMARY KEY,
+        id_projek TEXT NOT NULL,
+        id_siswa TEXT NOT NULL,
+        capaian_json TEXT NOT NULL,
+        catatan_proses TEXT,
+        updated_by TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_local_kokurikuler_nilai_projek
+        ON kokurikuler_nilai(id_projek, id_siswa);
+      CREATE TABLE IF NOT EXISTS ekskul_master (
+        id_ekskul TEXT PRIMARY KEY,
+        id_unit TEXT,
+        nama_ekskul TEXT NOT NULL,
+        id_pembina TEXT,
+        is_aktif INTEGER NOT NULL DEFAULT 1 CHECK (is_aktif IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_local_ekskul_master_unit
+        ON ekskul_master(id_unit, is_aktif);
+      CREATE TABLE IF NOT EXISTS ekskul_anggota_nilai (
+        id_anggota TEXT PRIMARY KEY,
+        id_tahun_ajaran TEXT NOT NULL,
+        semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+        id_ekskul TEXT NOT NULL,
+        id_rombel TEXT NOT NULL,
+        id_siswa TEXT NOT NULL,
+        predikat TEXT CHECK (predikat IS NULL OR predikat IN ('Sangat Baik', 'Baik', 'Cukup', 'Kurang')),
+        keterangan TEXT,
+        updated_by TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_local_ekskul_anggota_scope
+        ON ekskul_anggota_nilai(id_tahun_ajaran, semester, id_rombel, id_ekskul);
+      CREATE TABLE IF NOT EXISTS prestasi_siswa (
+        id_prestasi TEXT PRIMARY KEY,
+        id_tahun_ajaran TEXT NOT NULL,
+        semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+        id_rombel TEXT NOT NULL,
+        id_siswa TEXT NOT NULL,
+        kategori TEXT NOT NULL CHECK (kategori IN ('Akademik', 'Non-Akademik')),
+        tingkat TEXT NOT NULL CHECK (tingkat IN ('Sekolah', 'Kecamatan', 'Kabupaten/Kota', 'Provinsi', 'Nasional', 'Internasional')),
+        nama_prestasi TEXT NOT NULL,
+        penyelenggara TEXT,
+        tanggal TEXT,
+        keterangan TEXT,
+        updated_by TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_local_prestasi_siswa_scope
+        ON prestasi_siswa(id_tahun_ajaran, semester, id_rombel, id_siswa);
+      CREATE TABLE IF NOT EXISTS pkl_nilai_smk (
+        id_pkl TEXT PRIMARY KEY,
+        id_tahun_ajaran TEXT NOT NULL,
+        semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+        id_rombel TEXT NOT NULL,
+        id_siswa TEXT NOT NULL,
+        id_pembimbing TEXT,
+        mitra_dudi TEXT NOT NULL,
+        lokasi TEXT,
+        tanggal_mulai TEXT NOT NULL,
+        tanggal_selesai TEXT NOT NULL,
+        durasi_bulan REAL NOT NULL CHECK (durasi_bulan > 0),
+        nilai_angka REAL CHECK (nilai_angka IS NULL OR (nilai_angka >= 0 AND nilai_angka <= 100)),
+        predikat TEXT CHECK (predikat IS NULL OR predikat IN ('Sangat Baik', 'Baik', 'Cukup', 'Kurang')),
+        keterangan TEXT,
+        updated_by TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_local_pkl_nilai_scope
+        ON pkl_nilai_smk(id_tahun_ajaran, semester, id_rombel, id_siswa);
+      CREATE TABLE IF NOT EXISTS fisik_kesehatan_sd (
+        id_fisik TEXT PRIMARY KEY,
+        id_tahun_ajaran TEXT NOT NULL,
+        semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+        id_rombel TEXT NOT NULL,
+        id_siswa TEXT NOT NULL,
+        tinggi_cm REAL CHECK (tinggi_cm IS NULL OR (tinggi_cm >= 30 AND tinggi_cm <= 250)),
+        berat_kg REAL CHECK (berat_kg IS NULL OR (berat_kg >= 5 AND berat_kg <= 250)),
+        pendengaran TEXT,
+        penglihatan TEXT,
+        gigi TEXT,
+        catatan TEXT,
+        sumber_uks_at TEXT,
+        updated_by TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_local_fisik_sd_scope
+        ON fisik_kesehatan_sd(id_tahun_ajaran, semester, id_rombel, id_siswa);
+      CREATE TABLE IF NOT EXISTS catatan_wali_kelas (
+        id_catatan TEXT PRIMARY KEY,
+        id_tahun_ajaran TEXT NOT NULL,
+        semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+        id_rombel TEXT NOT NULL,
+        id_siswa TEXT NOT NULL,
+        catatan_wali TEXT,
+        tanggapan_ortu TEXT,
+        keputusan TEXT CHECK (keputusan IS NULL OR keputusan IN ('Naik Kelas', 'Tinggal Kelas', 'Lulus', 'Tidak Lulus')),
+        tujuan_kelas TEXT,
+        status_verifikasi TEXT NOT NULL DEFAULT 'draft' CHECK (status_verifikasi IN ('draft', 'terverifikasi_wali')),
+        updated_by TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_local_catatan_wali_scope
+        ON catatan_wali_kelas(id_tahun_ajaran, semester, id_rombel, id_siswa);
       CREATE INDEX IF NOT EXISTS idx_local_jurnal_presensi
         ON jurnal_mengajar(id_presensi_mapel);
       CREATE TABLE IF NOT EXISTS leger_kehadiran (
@@ -2495,6 +2630,16 @@ pub fn initialize(path: &Path) -> Result<(), String> {
             "tp_ids",
             "ALTER TABLE jurnal_mengajar ADD COLUMN tp_ids TEXT;",
         ),
+        (
+            "uks_kunjungan",
+            "tinggi_cm",
+            "ALTER TABLE uks_kunjungan ADD COLUMN tinggi_cm REAL CHECK (tinggi_cm IS NULL OR (tinggi_cm >= 30 AND tinggi_cm <= 250));",
+        ),
+        (
+            "uks_kunjungan",
+            "berat_kg",
+            "ALTER TABLE uks_kunjungan ADD COLUMN berat_kg REAL CHECK (berat_kg IS NULL OR (berat_kg >= 5 AND berat_kg <= 250));",
+        ),
     ] {
         ensure_column(&connection, table, column, sql)?;
     }
@@ -2785,6 +2930,14 @@ pub(crate) const CLOUD_MIRRORED_TABLES: &[&str] = &[
     "nilai_penilaian_tp",
     "nilai_formatif_tp",
     "nilai_deskripsi_mapel",
+    "kokurikuler_projek",
+    "kokurikuler_nilai",
+    "ekskul_master",
+    "ekskul_anggota_nilai",
+    "prestasi_siswa",
+    "pkl_nilai_smk",
+    "fisik_kesehatan_sd",
+    "catatan_wali_kelas",
     // Di luar snapshot tetapi tetap milik database asalnya: foto didorong ke
     // cloud lewat outbox dan antrean WA berisi nomor wali siswa database lama.
     "absensi_foto",

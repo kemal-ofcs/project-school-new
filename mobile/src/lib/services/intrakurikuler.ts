@@ -5,6 +5,7 @@ import type { OperatorUser } from "@/lib/auth/operator-user";
 import { AuthorizationError } from "@/lib/auth/permission-assertion";
 import { ApiRequestError } from "@/lib/server/http/api-response";
 import { JENIS_EFEKTIF_SQL } from "@/lib/services/nilai-akhir";
+import { pastikanRombelTidakBeku } from "@/lib/services/rapor-beku";
 import {
   IZIN_NILAI_SEMUA_GURU,
   IZIN_WALI_KELAS,
@@ -104,6 +105,7 @@ async function cakupkanTulisKelasDanKunci(
   idRombel: string,
   idMapel: string,
 ): Promise<string> {
+  await pastikanRombelTidakBeku(client, idTahunAjaran, semester, idRombel);
   if (!punya(actor, IZIN_NILAI_SEMUA_GURU)) {
     const kunciRes = await client.execute({
       sql: "SELECT value FROM setting_gex_system WHERE key = ? LIMIT 1;",

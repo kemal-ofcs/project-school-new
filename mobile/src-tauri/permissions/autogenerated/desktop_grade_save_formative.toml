@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-save-formative"
+description = "Enables the desktop_grade_save_formative command without any pre-configured scope."
+commands.allow = ["desktop_grade_save_formative"]
+
+[[permission]]
+identifier = "deny-desktop-grade-save-formative"
+description = "Denies the desktop_grade_save_formative command without any pre-configured scope."
+commands.deny = ["desktop_grade_save_formative"]
