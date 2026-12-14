@@ -22,12 +22,12 @@ function crc32(buf: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-interface ZipFileEntry {
+export interface ZipFileEntry {
   name: string;
   data: Uint8Array;
 }
 
-function createZipArchive(files: ZipFileEntry[]): Uint8Array {
+export function createZipArchive(files: readonly ZipFileEntry[]): Uint8Array {
   const textEncoder = new TextEncoder();
   const fileRecords: {
     nameBytes: Uint8Array;
@@ -196,6 +196,12 @@ export interface LembarXlsx {
   nama: string;
   headers: readonly string[];
   rows: readonly (readonly unknown[])[];
+  /** Baris pengantar/metadata sebelum baris header (1-based dari baris 1). */
+  prefixRows?: readonly (readonly unknown[])[];
+  /** Nomor baris 1-based untuk header; default `prefixRows.length + 1`. */
+  barisHeader?: number;
+  /** Nomor baris 1-based untuk baris data pertama; default `barisHeader + 1` (atau `prefixRows.length + 1` bila `tanpaJudul`). */
+  barisMulaiData?: number;
   /** Lebar kolom dalam satuan karakter Excel, sejajar `headers`. */
   lebar?: readonly number[];
   /** Baris judul dan N kolom pertama tetap terlihat saat digulir. */
@@ -207,18 +213,32 @@ export interface LembarXlsx {
   tanpaJudul?: boolean;
 }
 
+function tulisSelXml(cellRef: string, rawVal: unknown): string {
+  if (rawVal instanceof AngkaExcel && Number.isFinite(rawVal.nilai)) {
+    return `<c r="${cellRef}"><v>${rawVal.nilai}</v></c>`;
+  }
+  const val = rawVal === null || rawVal === undefined ? "" : String(rawVal);
+  return `<c r="${cellRef}" t="inlineStr"><is><t>${escapeXml(val)}</t></is></c>`;
+}
+
 function lembarXml(lembar: LembarXlsx): string {
-  const { headers, rows, lebar, tanpaJudul } = lembar;
+  const { headers, rows, lebar, tanpaJudul, prefixRows } = lembar;
+  const prefix = prefixRows ?? [];
+  const barisHeader = Math.max(1, lembar.barisHeader ?? prefix.length + 1);
+  const awal = Math.max(
+    1,
+    lembar.barisMulaiData ?? (tanpaJudul ? prefix.length + 1 : barisHeader + 1),
+  );
   const kolomBeku = tanpaJudul ? undefined : lembar.kolomBeku;
-  const awal = tanpaJudul ? 1 : 2;
   let xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`;
 
   if (kolomBeku !== undefined) {
-    const sel = `${columnLetter(kolomBeku)}2`;
+    const barisBeku = barisHeader + 1;
+    const sel = `${columnLetter(kolomBeku)}${barisBeku}`;
     const xSplit = kolomBeku > 0 ? ` xSplit="${kolomBeku}"` : "";
     const panel = kolomBeku > 0 ? "bottomRight" : "bottomLeft";
-    xml += `<sheetViews><sheetView workbookViewId="0"><pane${xSplit} ySplit="1" topLeftCell="${sel}" activePane="${panel}" state="frozen"/><selection pane="${panel}" activeCell="${sel}" sqref="${sel}"/></sheetView></sheetViews>`;
+    xml += `<sheetViews><sheetView workbookViewId="0"><pane${xSplit} ySplit="${barisHeader}" topLeftCell="${sel}" activePane="${panel}" state="frozen"/><selection pane="${panel}" activeCell="${sel}" sqref="${sel}"/></sheetView></sheetViews>`;
   }
   if (lebar?.length) {
     xml += `<cols>${lebar
@@ -230,10 +250,19 @@ function lembarXml(lembar: LembarXlsx): string {
   }
 
   xml += `<sheetData>`;
+  prefix.forEach((pRow, idx) => {
+    const rowNum = idx + 1;
+    xml += `<row r="${rowNum}">`;
+    pRow.forEach((rawVal, colIdx) => {
+      xml += tulisSelXml(`${columnLetter(colIdx)}${rowNum}`, rawVal);
+    });
+    xml += `</row>`;
+  });
+
   if (!tanpaJudul) {
-    xml += `<row r="1">`;
+    xml += `<row r="${barisHeader}">`;
     headers.forEach((header, colIdx) => {
-      const cellRef = `${columnLetter(colIdx)}1`;
+      const cellRef = `${columnLetter(colIdx)}${barisHeader}`;
       xml += `<c r="${cellRef}" t="inlineStr"><is><t>${escapeXml(header)}</t></is></c>`;
     });
     xml += `</row>`;
@@ -243,14 +272,7 @@ function lembarXml(lembar: LembarXlsx): string {
     const rowNum = rowIdx + awal;
     xml += `<row r="${rowNum}">`;
     headers.forEach((_, colIdx) => {
-      const cellRef = `${columnLetter(colIdx)}${rowNum}`;
-      const rawVal = row[colIdx];
-      if (rawVal instanceof AngkaExcel && Number.isFinite(rawVal.nilai)) {
-        xml += `<c r="${cellRef}"><v>${rawVal.nilai}</v></c>`;
-        return;
-      }
-      const val = rawVal === null || rawVal === undefined ? "" : String(rawVal);
-      xml += `<c r="${cellRef}" t="inlineStr"><is><t>${escapeXml(val)}</t></is></c>`;
+      xml += tulisSelXml(`${columnLetter(colIdx)}${rowNum}`, row[colIdx]);
     });
     xml += `</row>`;
   });

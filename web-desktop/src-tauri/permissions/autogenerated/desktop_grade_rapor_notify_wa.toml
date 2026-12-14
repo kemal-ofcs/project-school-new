@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-rapor-notify-wa"
+description = "Enables the desktop_grade_rapor_notify_wa command without any pre-configured scope."
+commands.allow = ["desktop_grade_rapor_notify_wa"]
+
+[[permission]]
+identifier = "deny-desktop-grade-rapor-notify-wa"
+description = "Denies the desktop_grade_rapor_notify_wa command without any pre-configured scope."
+commands.deny = ["desktop_grade_rapor_notify_wa"]

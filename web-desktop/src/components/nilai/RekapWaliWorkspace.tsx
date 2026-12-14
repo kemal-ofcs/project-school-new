@@ -7,6 +7,7 @@ import {
   freezeRaporGateway,
   getBkSummaryGateway,
   getHomeroomWorkspaceGateway,
+  getPreflightRaporGateway,
   publishRaporGateway,
   simpanCatatanWaliGateway,
   unfreezeRaporGateway,
@@ -17,6 +18,7 @@ import {
   KEPUTUSAN_SEMESTER_GENAP,
   type KeputusanSemesterGenap,
 } from "@/lib/validations/rapor-beku";
+import type { HasilPreflightRapor } from "@/lib/validations/rapor-preflight";
 import type { Semester } from "@/types/grades";
 import type {
   BkSummarySiswaItem,
@@ -50,6 +52,7 @@ export function RekapWaliWorkspace({
   const isSubmittingRef = useRef(false);
 
   const [data, setData] = useState<HomeroomWorkspaceData | null>(null);
+  const [preflight, setPreflight] = useState<HasilPreflightRapor | null>(null);
   const [catatanEdit, setCatatanEdit] = useState<CatatanWaliItem[]>([]);
   const [bkMap, setBkMap] = useState<Record<string, BkSummarySiswaItem>>({});
   const [memuat, setMemuat] = useState(false);
@@ -69,12 +72,20 @@ export function RekapWaliWorkspace({
     setMemuat(true);
     setGalat(null);
     try {
-      const ws = await getHomeroomWorkspaceGateway({
-        id_tahun_ajaran: idTahunAjaran,
-        semester,
-        id_rombel: idRombel,
-      });
+      const [ws, pf] = await Promise.all([
+        getHomeroomWorkspaceGateway({
+          id_tahun_ajaran: idTahunAjaran,
+          semester,
+          id_rombel: idRombel,
+        }),
+        getPreflightRaporGateway({
+          id_tahun_ajaran: idTahunAjaran,
+          semester,
+          id_rombel: idRombel,
+        }).catch(() => null),
+      ]);
       setData(ws);
+      setPreflight(pf);
       setCatatanEdit(ws.catatan_wali);
       if (bolehBacaBk && !ws.cloud_offline) {
         try {
@@ -280,10 +291,7 @@ export function RekapWaliWorkspace({
         </div>
       )}
       {kabar && (
-        <div
-          className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-950/60 px-4 py-3 text-sm text-emerald-100"
-          role="status"
-        >
+        <output className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-950/60 px-4 py-3 text-sm text-emerald-100">
           <span>{kabar}</span>
           <button
             className="text-xs underline"
@@ -292,7 +300,7 @@ export function RekapWaliWorkspace({
           >
             Tutup
           </button>
-        </div>
+        </output>
       )}
       {bkInfo && (
         <div className="rounded-xl border border-amber-400/30 bg-amber-950/50 px-4 py-2 text-xs text-amber-200">
@@ -369,6 +377,14 @@ export function RekapWaliWorkspace({
             )}
           </div>
         </div>
+        {preflight && !terkunciBeku && preflight.errors.length > 0 && (
+          <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-100">
+            <strong>
+              Pra-validasi pembekuan ({preflight.errors.length} kendala):
+            </strong>{" "}
+            {preflight.errors.map((e) => e.pesan).join(" · ")}
+          </div>
+        )}
       </div>
 
       {/* Progres Mapel & Non-Intra */}

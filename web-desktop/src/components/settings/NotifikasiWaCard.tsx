@@ -50,6 +50,7 @@ export function NotifikasiWaCard({
   const [importManual, setImportManual] = useState(false);
   const [uks, setUks] = useState(false);
   const [tagihan, setTagihan] = useState(false);
+  const [rapor, setRapor] = useState(false);
   const [pengingatOtomatis, setPengingatOtomatis] = useState(false);
   const [hariSebelum, setHariSebelum] = useState(3);
   const [hariLewat, setHariLewat] = useState(1);
@@ -67,6 +68,7 @@ export function NotifikasiWaCard({
       setImportManual(config.importManualEnabled);
       setUks(config.uksEnabled);
       setTagihan(config.tagihanEnabled);
+      setRapor(config.raporEnabled);
       setPengingatOtomatis(config.pengingatOtomatis ?? false);
       setHariSebelum(config.pengingatHariSebelum ?? 3);
       setHariLewat(config.pengingatHariLewat ?? 1);
@@ -93,6 +95,7 @@ export function NotifikasiWaCard({
       importManualEnabled: importManual,
       uksEnabled: uks,
       tagihanEnabled: tagihan,
+      raporEnabled: rapor,
       pengingatOtomatis,
       pengingatHariSebelum: hariSebelum,
       pengingatHariLewat: hariLewat,
@@ -432,6 +435,33 @@ export function NotifikasiWaCard({
           ) : (
             <span className="text-xs font-semibold text-slate-400">
               {tagihan ? "Aktif" : "Nonaktif"}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-3">
+          <div>
+            <p className="text-sm font-medium text-white">
+              Pengumuman Terbit Rapor
+            </p>
+            <p className="text-xs text-slate-400">
+              Izinkan antrean pengumuman saat rapor dipublikasikan ke Portal
+              Wali.
+            </p>
+          </div>
+          {canManage ? (
+            <Sakelar
+              id="toggle-wa-rapor"
+              checked={rapor}
+              disabled={busy}
+              label="Pengumuman Terbit Rapor"
+              onChange={(nilai) => {
+                setRapor(nilai);
+                setIsDirty(true);
+              }}
+            />
+          ) : (
+            <span className="text-xs font-semibold text-slate-400">
+              {rapor ? "Aktif" : "Nonaktif"}
             </span>
           )}
         </div>

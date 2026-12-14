@@ -34,6 +34,7 @@ import {
   WA_NOTIFY_BOLOS_KEY,
   WA_NOTIFY_IMPORT_MANUAL_KEY,
   WA_NOTIFY_KOREKSI_ADMIN_KEY,
+  WA_NOTIFY_RAPOR_KEY,
   WA_NOTIFY_SCAN_MASUK_KEY,
   WA_NOTIFY_SCAN_PULANG_KEY,
   WA_NOTIFY_TAGIHAN_KEY,
@@ -324,7 +325,7 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
       SELECT id, provider, api_key, api_url, sender_number, is_active, daily_limit,
              scan_masuk_enabled, scan_pulang_enabled, bolos_enabled, ambang_alfa_enabled,
       koreksi_admin_enabled, import_manual_enabled, uks_enabled, tagihan_enabled,
-             created_at, updated_at
+      rapor_enabled, created_at, updated_at
       FROM app_wa_config
       WHERE id = 'default'
       LIMIT 1;
@@ -373,6 +374,7 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
       importManualEnabled: false,
       uksEnabled: false,
       tagihanEnabled: false,
+      raporEnabled: false,
       ambangAlfaLimit,
       ambangAlfaDays,
       autoSendEnabled: settingEnabled(settingsMap.get(WA_AUTO_SEND_KEY)),
@@ -426,6 +428,7 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
     importManualEnabled: Number(row.import_manual_enabled ?? 0) === 1,
     uksEnabled: Number(row.uks_enabled ?? 0) === 1,
     tagihanEnabled: Number(row.tagihan_enabled ?? 0) === 1,
+    raporEnabled: Number(row.rapor_enabled ?? 0) === 1,
     ambangAlfaLimit,
     ambangAlfaDays,
     autoSendEnabled: settingEnabled(settingsMap.get(WA_AUTO_SEND_KEY)),
@@ -475,8 +478,8 @@ export async function saveWaConfig(
         id, provider, api_key, api_url, sender_number, is_active, daily_limit,
         scan_masuk_enabled, scan_pulang_enabled, bolos_enabled, ambang_alfa_enabled,
         koreksi_admin_enabled, import_manual_enabled, uks_enabled, tagihan_enabled,
-        tutup_buku_enabled, created_at, updated_at
-      ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+        tutup_buku_enabled, rapor_enabled, created_at, updated_at
+      ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
       ON CONFLICT(id) DO UPDATE SET
         provider = excluded.provider,
         api_key = excluded.api_key,
@@ -493,6 +496,7 @@ export async function saveWaConfig(
         uks_enabled = excluded.uks_enabled,
         tagihan_enabled = excluded.tagihan_enabled,
         tutup_buku_enabled = excluded.tutup_buku_enabled,
+        rapor_enabled = excluded.rapor_enabled,
         updated_at = datetime('now');
     `,
     args: [
@@ -513,6 +517,7 @@ export async function saveWaConfig(
       // `tutup_buku_enabled`: pindah ke Telegram. Selalu 0 supaya pengirim
       // versi lama ikut berhenti mengirim jenis ini.
       0,
+      draft.raporEnabled ? 1 : 0,
     ],
   };
 
@@ -535,6 +540,7 @@ export async function saveWaConfig(
       [WA_NOTIFY_TAGIHAN_KEY, draft.tagihanEnabled ? "true" : "false"],
       // Pindah ke Telegram; "false" mematikan antrean di perangkat versi lama.
       [WA_NOTIFY_TUTUP_BUKU_KEY, "false"],
+      [WA_NOTIFY_RAPOR_KEY, draft.raporEnabled ? "true" : "false"],
       [
         WA_NOTIFY_AMBANG_ALFA_LIMIT_KEY,
         String(parseAmbangAlfaLimit(draft.ambangAlfaLimit)),

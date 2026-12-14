@@ -371,7 +371,7 @@ fn ensure_wa_notification_kind_values(connection: &Connection) -> Result<(), Str
     let Some(existing) = existing else {
         return Ok(());
     };
-    if existing.contains("'tutup_buku'") {
+    if existing.contains("'rapor'") {
         return Ok(());
     }
 
@@ -412,7 +412,7 @@ fn ensure_wa_notification_kind_values(connection: &Connection) -> Result<(), Str
         CREATE TABLE notifikasi_wa__rebuild (
           id_notifikasi TEXT PRIMARY KEY,
           dedupe_key TEXT NOT NULL,
-          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku')),
+          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
           id_siswa TEXT,
           tujuan_nomor TEXT NOT NULL,
           isi_pesan TEXT NOT NULL,
@@ -2203,6 +2203,21 @@ pub fn initialize(path: &Path) -> Result<(), String> {
       );
       CREATE INDEX IF NOT EXISTS idx_local_catatan_wali_scope
         ON catatan_wali_kelas(id_tahun_ajaran, semester, id_rombel, id_siswa);
+      CREATE TABLE IF NOT EXISTS erapor_export_profile (
+        id_profile TEXT PRIMARY KEY,
+        kode_profile TEXT NOT NULL,
+        nama_profile TEXT NOT NULL,
+        jenjang TEXT NOT NULL CHECK (jenjang IN ('SD', 'SMP', 'SMA', 'SMK', 'UMUM')),
+        versi_template TEXT NOT NULL DEFAULT '2026',
+        config_json TEXT NOT NULL,
+        is_bawaan INTEGER NOT NULL DEFAULT 0,
+        is_aktif INTEGER NOT NULL DEFAULT 1,
+        updated_by TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_local_erapor_profile_jenjang
+        ON erapor_export_profile(jenjang, is_aktif);
       CREATE INDEX IF NOT EXISTS idx_local_jurnal_presensi
         ON jurnal_mengajar(id_presensi_mapel);
       CREATE TABLE IF NOT EXISTS leger_kehadiran (
@@ -2248,7 +2263,7 @@ pub fn initialize(path: &Path) -> Result<(), String> {
       CREATE TABLE IF NOT EXISTS notifikasi_wa (
         id_notifikasi TEXT PRIMARY KEY,
         dedupe_key TEXT NOT NULL,
-        jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku')),
+        jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
         id_siswa TEXT,
         tujuan_nomor TEXT NOT NULL,
         isi_pesan TEXT NOT NULL,
@@ -3001,6 +3016,7 @@ pub(crate) const CLOUD_MIRRORED_TABLES: &[&str] = &[
     "pkl_nilai_smk",
     "fisik_kesehatan_sd",
     "catatan_wali_kelas",
+    "erapor_export_profile",
     // Di luar snapshot tetapi tetap milik database asalnya: foto didorong ke
     // cloud lewat outbox dan antrean WA berisi nomor wali siswa database lama.
     "absensi_foto",

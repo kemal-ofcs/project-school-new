@@ -4,11 +4,26 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Client } from "@libsql/client";
 import type { OperatorUser } from "@/lib/auth/operator-user";
 import { AuthorizationError } from "@/lib/auth/permission-assertion";
+import {
+  isValidOperatorPhone,
+  normalizeOperatorPhone,
+} from "@/lib/operators/contact";
+import {
+  ekstrakBundleSatuSiswa,
+  normalisasiPayloadRapor,
+  type RaporBundleData,
+} from "@/lib/rapor/rapor-bundle";
 import { ApiRequestError } from "@/lib/server/http/api-response";
+import { erapor } from "@/lib/services/nilai-akhir";
 import {
   IZIN_NILAI_SEMUA_GURU,
   PESAN_GURU_BELUM_TERTAUT,
 } from "@/lib/validations/cakupan-guru";
+import {
+  defaultPenilaianConfig,
+  parseKktpIntervals,
+  predikatKktp,
+} from "@/lib/validations/penilaian-config";
 import {
   bkSummaryQuerySchema,
   freezeRaporSchema,
@@ -26,6 +41,15 @@ import {
   validasiAlasanUnfreeze,
   validasiKeputusanSemester,
 } from "@/lib/validations/rapor-beku";
+import {
+  type HasilPreflightRapor,
+  type PreflightMode,
+  validasiPreflightRapor,
+} from "@/lib/validations/rapor-preflight";
+import {
+  composeWaMessage,
+  WA_TEMPLATE_KEY_PREFIX,
+} from "@/lib/validations/wa-notification";
 import type { Semester } from "@/types/grades";
 import type {
   BkSummarySiswaItem,
@@ -34,6 +58,7 @@ import type {
   RaporAuditLogItem,
   RaporSnapshotSummary,
 } from "@/types/rapor";
+import { generateWaNotificationId } from "./wa-notification";
 
 /**
  * Layanan Web Konsolidasi Wali Kelas, Referensi BK & Rapor Beku
@@ -537,6 +562,394 @@ export async function getBkReferenceSummary(
   return { items: [...map.values()] };
 }
 
+async function kumpulkanBahanBundleDanPreflight(
+  client: Client,
+  ta: string,
+  sem: "Ganjil" | "Genap",
+  rombel: string,
+  mode: PreflightMode,
+) {
+  const rombelRes = await client.execute({
+    sql: `SELECT r.id_rombel, r.nama_rombel, r.tingkat, r.fase, r.id_unit,
+                 u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas
+          FROM akademik_rombel r
+          LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
+          LEFT JOIN master_data m ON m.id_unik = r.id_wali_kelas
+          WHERE r.id_rombel = ?1 LIMIT 1;`,
+    args: [rombel],
+  });
+  const rombelRow = rombelRes.rows[0];
+  if (!rombelRow) galat("Rombel tidak ditemukan.", 404);
+
+  const idUnit = rombelRow.id_unit ? String(rombelRow.id_unit) : null;
+  const jenjang = rombelRow.jenjang ? String(rombelRow.jenjang).trim() : "";
+
+  const [
+    taRes,
+    companyRes,
+    cfgRes,
+    siswaRes,
+    mapelAssignedRes,
+    legerRes,
+    catatanRes,
+    desRes,
+    kkRes,
+    eksRes,
+    presRes,
+    pklRes,
+    fisikRes,
+    tpCountRes,
+    tpFmtRes,
+  ] = await Promise.all([
+    client.execute({
+      sql: "SELECT nama_tahun FROM akademik_tahun_ajaran WHERE id_tahun_ajaran = ?1 LIMIT 1;",
+      args: [ta],
+    }),
+    client.execute(
+      "SELECT company_name, address, leader_name, leader_nip FROM company_profile LIMIT 1;",
+    ),
+    idUnit
+      ? client.execute({
+          sql: "SELECT * FROM penilaian_config WHERE id_unit = ?1 LIMIT 1;",
+          args: [idUnit],
+        })
+      : Promise.resolve({ rows: [] }),
+    client.execute({
+      sql: `SELECT id_siswa, nis, nisn, nama_lengkap, jenis_kelamin
+            FROM siswa_data
+            WHERE id_rombel = ?1 AND status = 'Aktif'
+            ORDER BY nama_lengkap ASC
+            LIMIT 200;`,
+      args: [rombel],
+    }),
+    client.execute({
+      sql: `SELECT DISTINCT m.id_mapel, COALESCE(m.kelompok, 'Wajib') AS kelompok,
+                   m.kode_mapel, m.kode_mapel_dapodik,
+                   COALESCE(m.urutan_cetak_rapor, 0) AS urutan_cetak_rapor,
+                   m.nama_mapel
+            FROM akademik_mapel m
+            WHERE m.id_mapel IN (
+              SELECT id_mapel FROM akademik_guru_mapel WHERE id_tahun_ajaran = ?1 AND id_rombel = ?2
+              UNION
+              SELECT id_mapel FROM nilai_penilaian WHERE id_tahun_ajaran = ?1 AND semester = ?3 AND id_rombel = ?2
+            )
+            ORDER BY COALESCE(m.urutan_cetak_rapor, 0) ASC, m.nama_mapel ASC
+            LIMIT 100;`,
+      args: [ta, rombel, sem],
+    }),
+    client.execute({
+      sql: `SELECT id_siswa, total_hari_efektif, hadir, sakit, izin, alfa, dispensasi, dibekukan_at
+            FROM leger_kehadiran
+            WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+            LIMIT 250;`,
+      args: [ta, sem, rombel],
+    }),
+    client.execute({
+      sql: `SELECT id_siswa, catatan_wali, tanggapan_ortu, keputusan, tujuan_kelas
+            FROM catatan_wali_kelas
+            WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+            LIMIT 250;`,
+      args: [ta, sem, rombel],
+    }),
+    client.execute({
+      sql: `SELECT id_mapel, id_siswa, deskripsi_tertinggi, deskripsi_terendah
+            FROM nilai_deskripsi_mapel
+            WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+            LIMIT 5000;`,
+      args: [ta, sem, rombel],
+    }),
+    client.execute({
+      sql: `SELECT kp.id_projek, kp.tema, kp.judul, kp.deskripsi, kn.id_siswa, kn.capaian_json, kn.catatan_proses
+            FROM kokurikuler_projek kp
+            LEFT JOIN kokurikuler_nilai kn ON kn.id_projek = kp.id_projek
+            WHERE kp.id_tahun_ajaran = ?1 AND kp.semester = ?2 AND kp.id_rombel = ?3
+            LIMIT 2000;`,
+      args: [ta, sem, rombel],
+    }),
+    client.execute({
+      sql: `SELECT e.nama_ekskul, a.id_siswa, a.predikat, a.keterangan
+            FROM ekskul_anggota_nilai a
+            LEFT JOIN ekskul_master e ON e.id_ekskul = a.id_ekskul
+            WHERE a.id_tahun_ajaran = ?1 AND a.semester = ?2 AND a.id_rombel = ?3
+            LIMIT 1000;`,
+      args: [ta, sem, rombel],
+    }),
+    client.execute({
+      sql: `SELECT id_siswa, kategori, tingkat, nama_prestasi, penyelenggara, tanggal, keterangan
+            FROM prestasi_siswa
+            WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+            LIMIT 500;`,
+      args: [ta, sem, rombel],
+    }),
+    jenjang === "SMK"
+      ? client.execute({
+          sql: `SELECT id_siswa, mitra_dudi, lokasi, tanggal_mulai, tanggal_selesai, durasi_bulan, nilai_angka, predikat, keterangan
+                FROM pkl_nilai_smk
+                WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+                LIMIT 500;`,
+          args: [ta, sem, rombel],
+        })
+      : Promise.resolve({ rows: [] }),
+    client.execute({
+      sql: `SELECT id_siswa, tinggi_cm, berat_kg, pendengaran, penglihatan, gigi, catatan
+            FROM fisik_kesehatan_sd
+            WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+            LIMIT 300;`,
+      args: [ta, sem, rombel],
+    }),
+    client.execute({
+      sql: `SELECT COUNT(*) AS c FROM master_tp
+            WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND is_aktif = 1
+              AND (?3 IS NULL OR id_unit IS NULL OR id_unit = ?3);`,
+      args: [ta, sem, idUnit],
+    }),
+    client.execute({
+      sql: `SELECT COUNT(DISTINCT id_tp) AS c FROM nilai_formatif_tp
+            WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+              AND status IS NOT NULL;`,
+      args: [ta, sem, rombel],
+    }),
+  ]);
+
+  const baseCfg = defaultPenilaianConfig(idUnit ?? "default");
+  const cfgRow = cfgRes.rows[0];
+  const kktpIntervals = cfgRow
+    ? parseKktpIntervals(String(cfgRow.kktp_interval_json ?? ""))
+    : baseCfg.kktp_intervals;
+  const maksKarakter = Number(
+    cfgRow?.maks_karakter_deskripsi ?? baseCfg.maks_karakter_deskripsi,
+  );
+  const kktpAmbang = Number(cfgRow?.kktp_ambang ?? baseCfg.kktp_ambang);
+
+  const bahanErapor = await erapor(client, ta, sem, rombel);
+  const eraporMap = new Map(bahanErapor.mapel.map((m) => [m.id_mapel, m]));
+
+  const desMap = new Map<string, { dt: string; dr: string }>();
+  for (const d of desRes.rows) {
+    desMap.set(`${String(d.id_mapel)}|${String(d.id_siswa)}`, {
+      dt: String(d.deskripsi_tertinggi ?? ""),
+      dr: String(d.deskripsi_terendah ?? ""),
+    });
+  }
+
+  const mapelList = mapelAssignedRes.rows.map((m) => {
+    const idMapel = String(m.id_mapel);
+    const em = eraporMap.get(idMapel);
+    return {
+      id_mapel: idMapel,
+      kode_mapel: m.kode_mapel == null ? null : String(m.kode_mapel),
+      kode_mapel_dapodik:
+        m.kode_mapel_dapodik == null ? null : String(m.kode_mapel_dapodik),
+      kelompok: String(m.kelompok ?? "Wajib"),
+      urutan_cetak_rapor: Number(m.urutan_cetak_rapor ?? 0),
+      nama_mapel: String(m.nama_mapel),
+      guru: em?.guru ?? "",
+    };
+  });
+
+  const nilaiMapel: Array<{
+    id_mapel: string;
+    id_siswa: string;
+    nilai_akhir: number | null;
+    predikat: string;
+    rata_lm: number | null;
+    sts: number | null;
+    sas: number | null;
+    kode_tp_max: string;
+    kode_tp_min: string;
+    deskripsi_tertinggi: string;
+    deskripsi_terendah: string;
+  }> = [];
+
+  const mapelTanpaStsSas: string[] = [];
+  for (const m of mapelList) {
+    const em = eraporMap.get(m.id_mapel);
+    const hasSts = em?.penilaian.some((p) => p.id_jenis === "jns-uts") ?? false;
+    const hasSas = em?.penilaian.some((p) => p.id_jenis === "jns-uas") ?? false;
+    if (!hasSts || !hasSas) {
+      mapelTanpaStsSas.push(m.nama_mapel);
+    }
+    for (const s of siswaRes.rows) {
+      const idSiswa = String(s.id_siswa);
+      const rk = em?.rekap.find((r) => r.id_siswa === idSiswa);
+      const nilaiAkhir = rk?.nilai_akhir ?? null;
+      const dSaved = desMap.get(`${m.id_mapel}|${idSiswa}`);
+      const dErapor = em?.deskripsi?.find((d) => d.id_siswa === idSiswa);
+      nilaiMapel.push({
+        id_mapel: m.id_mapel,
+        id_siswa: idSiswa,
+        nilai_akhir: nilaiAkhir,
+        predikat:
+          nilaiAkhir === null ? "" : predikatKktp(nilaiAkhir, kktpIntervals),
+        rata_lm: rk?.rata["jns-uh"] ?? null,
+        sts: rk?.rata["jns-uts"] ?? null,
+        sas: rk?.rata["jns-uas"] ?? null,
+        kode_tp_max: dErapor?.kode_tp_max ?? "",
+        kode_tp_min: dErapor?.kode_tp_min ?? "",
+        deskripsi_tertinggi:
+          dSaved?.dt.trim() || dErapor?.deskripsi_tertinggi || "",
+        deskripsi_terendah:
+          dSaved?.dr.trim() || dErapor?.deskripsi_terendah || "",
+      });
+    }
+  }
+
+  const preflight = validasiPreflightRapor({
+    mode,
+    jenjang,
+    semester: sem,
+    maks_karakter_deskripsi: maksKarakter,
+    siswa: siswaRes.rows.map((s) => ({
+      id_siswa: String(s.id_siswa),
+      nama_lengkap: String(s.nama_lengkap),
+      nisn: s.nisn == null ? null : String(s.nisn),
+    })),
+    mapel_wajib_ids: mapelList
+      .filter((m) => m.kelompok === "Wajib")
+      .map((m) => m.id_mapel),
+    nilai_siswa: nilaiMapel.map((n) => ({
+      id_mapel: n.id_mapel,
+      id_siswa: n.id_siswa,
+      nilai_akhir: n.nilai_akhir,
+    })),
+    deskripsi: nilaiMapel.map((n) => ({
+      id_mapel: n.id_mapel,
+      id_siswa: n.id_siswa,
+      deskripsi_tertinggi: n.deskripsi_tertinggi,
+      deskripsi_terendah: n.deskripsi_terendah,
+    })),
+    leger_kehadiran_tersedia: legerRes.rows.length > 0,
+    keputusan_siswa_ids: catatanRes.rows
+      .filter((c) => c.keputusan != null && String(c.keputusan).trim() !== "")
+      .map((c) => String(c.id_siswa)),
+    ekskul_siswa_ids: eksRes.rows.map((e) => String(e.id_siswa)),
+    catatan_wali_terisi_ids: catatanRes.rows
+      .filter(
+        (c) => c.catatan_wali != null && String(c.catatan_wali).trim() !== "",
+      )
+      .map((c) => String(c.id_siswa)),
+    total_tp_aktif: Number(tpCountRes.rows[0]?.c ?? 0),
+    total_tp_formatif_terisi: Number(tpFmtRes.rows[0]?.c ?? 0),
+    mapel_tanpa_sts_sas: mapelTanpaStsSas,
+  });
+
+  const namaTahun = String(taRes.rows[0]?.nama_tahun ?? ta);
+  const company = companyRes.rows[0] ?? {};
+  const payload = {
+    payload_version: 2,
+    id_tahun_ajaran: ta,
+    nama_tahun: namaTahun,
+    semester: sem,
+    jenjang,
+    sekolah: company,
+    config: {
+      tempat_terbit: String(cfgRow?.tempat_terbit ?? ""),
+      tanggal_rapor_sts: String(cfgRow?.tanggal_rapor_sts ?? ""),
+      tanggal_rapor_akhir: String(cfgRow?.tanggal_rapor_akhir ?? ""),
+      nama_kepsek: String(cfgRow?.nama_kepsek ?? company.leader_name ?? ""),
+      nip_kepsek: String(cfgRow?.nip_kepsek ?? company.leader_nip ?? ""),
+      tampil_qr_verifikasi: Number(cfgRow?.tampil_qr_verifikasi ?? 1),
+      tampil_fisik_sd: Number(cfgRow?.tampil_fisik_sd ?? 0),
+      kktp_ambang: kktpAmbang,
+      kktp_intervals: kktpIntervals,
+    },
+    rombel: rombelRow,
+    siswa: siswaRes.rows,
+    mapel: mapelList,
+    nilai_mapel: nilaiMapel,
+    deskripsi_mapel: desRes.rows,
+    kokurikuler: kkRes.rows,
+    ekskul: eksRes.rows,
+    prestasi: presRes.rows,
+    pkl: pklRes.rows,
+    fisik_sd: fisikRes.rows,
+    kehadiran: legerRes.rows,
+    catatan_wali: catatanRes.rows,
+  };
+
+  return { preflight, payload, siswaCount: siswaRes.rows.length };
+}
+
+export async function getPreflightRapor(
+  client: Client,
+  actor: OperatorUser,
+  rawQuery: unknown,
+): Promise<HasilPreflightRapor> {
+  const parsed = homeroomWorkspaceQuerySchema.safeParse(rawQuery);
+  if (!parsed.success) galat("Parameter pra-validasi rapor tidak valid.");
+  const { id_tahun_ajaran: ta, semester: sem, id_rombel: rombel } = parsed.data;
+  if (
+    !punya(actor, IZIN_NILAI_SEMUA_GURU) &&
+    punya(actor, "grades.homeroom") &&
+    !punya(actor, "grades.view")
+  ) {
+    await cekWaliAtauSemua(client, actor, rombel);
+  }
+  const { preflight } = await kumpulkanBahanBundleDanPreflight(
+    client,
+    ta,
+    sem,
+    rombel,
+    "pembekuan",
+  );
+  return preflight;
+}
+
+export async function getRaporBundle(
+  client: Client,
+  actor: OperatorUser,
+  rawQuery: unknown,
+): Promise<RaporBundleData> {
+  const parsed = homeroomWorkspaceQuerySchema.safeParse(rawQuery);
+  if (!parsed.success) galat("Parameter bundle rapor tidak valid.");
+  const { id_tahun_ajaran: ta, semester: sem, id_rombel: rombel } = parsed.data;
+  if (
+    !punya(actor, IZIN_NILAI_SEMUA_GURU) &&
+    punya(actor, "grades.homeroom") &&
+    !punya(actor, "grades.view")
+  ) {
+    await cekWaliAtauSemua(client, actor, rombel);
+  }
+
+  const snapRes = await client.execute({
+    sql: `SELECT versi, status, payload_json, sha256_hash, dibekukan_at, dipublikasikan_at
+          FROM rapor_snapshot
+          WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+            AND status IN ('Dibekukan', 'Dipublikasikan')
+          ORDER BY versi DESC LIMIT 1;`,
+    args: [ta, sem, rombel],
+  });
+  const snap = snapRes.rows[0];
+  if (snap) {
+    const parsedJson = JSON.parse(String(snap.payload_json));
+    return normalisasiPayloadRapor(parsedJson, {
+      is_beku: true,
+      versi: Number(snap.versi ?? 1),
+      status: String(snap.status),
+      sha256_hash: String(snap.sha256_hash),
+      dibekukan_at: String(snap.dibekukan_at),
+      dipublikasikan_at:
+        snap.dipublikasikan_at == null ? null : String(snap.dipublikasikan_at),
+    });
+  }
+
+  const { payload } = await kumpulkanBahanBundleDanPreflight(
+    client,
+    ta,
+    sem,
+    rombel,
+    "ekspor",
+  );
+  return normalisasiPayloadRapor(payload, {
+    is_beku: false,
+    versi: null,
+    status: "Draft",
+    sha256_hash: null,
+    dibekukan_at: null,
+    dipublikasikan_at: null,
+  });
+}
+
 export async function freezeRaporRombel(
   client: Client,
   actor: OperatorUser,
@@ -553,153 +966,28 @@ export async function freezeRaporRombel(
 
   await pastikanRombelTidakBeku(client, ta, sem, rombel);
 
-  const rombelRes = await client.execute({
-    sql: `SELECT r.id_rombel, r.nama_rombel, r.tingkat, r.fase, r.id_unit,
-                 u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas
-          FROM akademik_rombel r
-          LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
-          LEFT JOIN master_data m ON m.id_unik = r.id_wali_kelas
-          WHERE r.id_rombel = ?1 LIMIT 1;`,
-    args: [rombel],
-  });
-  const rombelRow = rombelRes.rows[0];
-  if (!rombelRow) galat("Rombel tidak ditemukan.", 404);
-  const jenjang = rombelRow.jenjang ? String(rombelRow.jenjang).trim() : "";
-  if (!jenjang) {
-    galat(
-      "Jenjang unit pendidikan belum diatur. Lengkapi jenjang unit di menu Akademik sebelum membekukan rapor.",
+  const { preflight, payload, siswaCount } =
+    await kumpulkanBahanBundleDanPreflight(
+      client,
+      ta,
+      sem,
+      rombel,
+      "pembekuan",
     );
-  }
-
-  const legerRes = await client.execute({
-    sql: `SELECT id_siswa, total_hari_efektif, hadir, sakit, izin, alfa, dispensasi, dibekukan_at
-          FROM leger_kehadiran
-          WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
-          LIMIT 250;`,
-    args: [ta, sem, rombel],
-  });
-  if (legerRes.rows.length === 0) {
-    galat(
-      "Leger Kehadiran beku belum tersedia untuk rombel dan semester ini. Bekukan di /leger-kehadiran terlebih dahulu.",
-    );
-  }
-
-  const siswaRes = await client.execute({
-    sql: `SELECT id_siswa, nis, nisn, nama_lengkap, jenis_kelamin
-          FROM siswa_data
-          WHERE id_rombel = ?1 AND status = 'Aktif'
-          ORDER BY nama_lengkap ASC
-          LIMIT 200;`,
-    args: [rombel],
-  });
-  if (siswaRes.rows.length === 0) {
+  if (siswaCount === 0) {
     galat("Rombel tidak memiliki siswa aktif.");
   }
-
-  const catatanRes = await client.execute({
-    sql: `SELECT id_siswa, catatan_wali, tanggapan_ortu, keputusan, tujuan_kelas
-          FROM catatan_wali_kelas
-          WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
-          LIMIT 250;`,
-    args: [ta, sem, rombel],
-  });
-  if (sem === "Genap") {
-    const kepMap = new Set(
-      catatanRes.rows
-        .filter((c) => c.keputusan != null && String(c.keputusan).trim() !== "")
-        .map((c) => String(c.id_siswa)),
-    );
-    const belum = siswaRes.rows.some((s) => !kepMap.has(String(s.id_siswa)));
-    if (belum) {
-      galat(
-        "Pada semester Genap, keputusan kenaikan kelas/kelulusan wajib diisi untuk seluruh siswa sebelum membekukan rapor.",
-      );
-    }
+  if (!preflight.lolos) {
+    const ringkas = preflight.errors.map((e) => e.pesan).join(" ");
+    galat(`Pembekuan rapor diblokir oleh pra-validasi: ${ringkas}`);
   }
 
-  const [
-    companyRes,
-    desRes,
-    kkRes,
-    eksRes,
-    presRes,
-    pklRes,
-    fisikRes,
-    maxVRes,
-  ] = await Promise.all([
-    client.execute(
-      "SELECT company_name, address, leader_name, leader_nip FROM company_profile LIMIT 1;",
-    ),
-    client.execute({
-      sql: `SELECT id_mapel, id_siswa, deskripsi_tertinggi, deskripsi_terendah
-              FROM nilai_deskripsi_mapel
-              WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
-              LIMIT 5000;`,
-      args: [ta, sem, rombel],
-    }),
-    client.execute({
-      sql: `SELECT kp.id_projek, kp.tema, kp.judul, kn.id_siswa, kn.capaian_json, kn.catatan_proses
-              FROM kokurikuler_projek kp
-              LEFT JOIN kokurikuler_nilai kn ON kn.id_projek = kp.id_projek
-              WHERE kp.id_tahun_ajaran = ?1 AND kp.semester = ?2 AND kp.id_rombel = ?3
-              LIMIT 2000;`,
-      args: [ta, sem, rombel],
-    }),
-    client.execute({
-      sql: `SELECT e.nama_ekskul, a.id_siswa, a.predikat, a.keterangan
-              FROM ekskul_anggota_nilai a
-              LEFT JOIN ekskul_master e ON e.id_ekskul = a.id_ekskul
-              WHERE a.id_tahun_ajaran = ?1 AND a.semester = ?2 AND a.id_rombel = ?3
-              LIMIT 1000;`,
-      args: [ta, sem, rombel],
-    }),
-    client.execute({
-      sql: `SELECT id_siswa, kategori, tingkat, nama_prestasi, penyelenggara, tanggal, keterangan
-              FROM prestasi_siswa
-              WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
-              LIMIT 500;`,
-      args: [ta, sem, rombel],
-    }),
-    jenjang === "SMK"
-      ? client.execute({
-          sql: `SELECT id_siswa, mitra_dudi, lokasi, tanggal_mulai, tanggal_selesai, durasi_bulan, nilai_angka, predikat, keterangan
-                  FROM pkl_nilai_smk
-                  WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
-                  LIMIT 500;`,
-          args: [ta, sem, rombel],
-        })
-      : Promise.resolve({ rows: [] }),
-    client.execute({
-      sql: `SELECT id_siswa, tinggi_cm, berat_kg, pendengaran, penglihatan, gigi, catatan
-              FROM fisik_kesehatan_sd
-              WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
-              LIMIT 300;`,
-      args: [ta, sem, rombel],
-    }),
-    client.execute({
-      sql: `SELECT COALESCE(MAX(versi), 0) AS max_v FROM rapor_snapshot
-              WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3;`,
-      args: [ta, sem, rombel],
-    }),
-  ]);
+  const maxVRes = await client.execute({
+    sql: `SELECT COALESCE(MAX(versi), 0) AS max_v FROM rapor_snapshot
+          WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3;`,
+    args: [ta, sem, rombel],
+  });
 
-  const payload = {
-    payload_version: 1,
-    id_tahun_ajaran: ta,
-    semester: sem,
-    jenjang,
-    sekolah: companyRes.rows[0] ?? {},
-    rombel: rombelRow,
-    siswa: siswaRes.rows,
-    deskripsi_mapel: desRes.rows,
-    kokurikuler: kkRes.rows,
-    ekskul: eksRes.rows,
-    prestasi: presRes.rows,
-    pkl: pklRes.rows,
-    fisik_sd: fisikRes.rows,
-    kehadiran: legerRes.rows,
-    catatan_wali: catatanRes.rows,
-  };
   const payloadJson = JSON.stringify(payload);
   const sha256Hash = createHash("sha256").update(payloadJson).digest("hex");
   const versi = Number(maxVRes.rows[0]?.max_v ?? 0) + 1;
@@ -713,7 +1001,7 @@ export async function freezeRaporRombel(
               id_snapshot, id_tahun_ajaran, semester, id_rombel, versi, status,
               payload_version, payload_json, sha256_hash, dibekukan_oleh, dibekukan_at,
               created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, 'Dibekukan', 1, ?6, ?7, ?8, datetime('now', '+7 hours'), datetime('now', '+7 hours'), datetime('now', '+7 hours'));`,
+            ) VALUES (?1, ?2, ?3, ?4, ?5, 'Dibekukan', 2, ?6, ?7, ?8, datetime('now', '+7 hours'), datetime('now', '+7 hours'), datetime('now', '+7 hours'));`,
       args: [
         idSnapshot,
         ta,
@@ -747,6 +1035,139 @@ export async function freezeRaporRombel(
     sha256_hash: sha256Hash,
   };
 }
+
+export async function notifyWaRaporRombel(
+  client: Client,
+  rawBody: unknown,
+): Promise<{
+  sukses: true;
+  diantrekan: number;
+  dilewati_duplikat: number;
+  dilewati_tanpa_nomor: number;
+}> {
+  const parsed = publishRaporSchema.safeParse(rawBody);
+  if (!parsed.success) galat("Parameter pengumuman WA rapor tidak valid.");
+  const { id_tahun_ajaran: ta, semester: sem, id_rombel: rombel } = parsed.data;
+
+  const snapRes = await client.execute({
+    sql: `SELECT id_snapshot, versi
+          FROM rapor_snapshot
+          WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+            AND status = 'Dipublikasikan'
+          ORDER BY versi DESC LIMIT 1;`,
+    args: [ta, sem, rombel],
+  });
+  const snap = snapRes.rows[0];
+  if (!snap) {
+    galat(
+      "Rapor harus berstatus Dipublikasikan terlebih dahulu sebelum mengirim pengumuman WA.",
+    );
+  }
+  const versi = Number(snap.versi ?? 1);
+
+  const cfgRes = await client.execute(
+    "SELECT rapor_enabled FROM app_wa_config WHERE id = 'default' LIMIT 1;",
+  );
+  if (Number(cfgRes.rows[0]?.rapor_enabled ?? 0) !== 1) {
+    galat(
+      "Sakelar 'Pengumuman Terbit Rapor' di Pengaturan Notifikasi WhatsApp masih nonaktif.",
+    );
+  }
+
+  const [rombelRes, taRes, tplRes, siswaRes] = await Promise.all([
+    client.execute({
+      sql: "SELECT nama_rombel FROM akademik_rombel WHERE id_rombel = ?1 LIMIT 1;",
+      args: [rombel],
+    }),
+    client.execute({
+      sql: "SELECT nama_tahun FROM akademik_tahun_ajaran WHERE id_tahun_ajaran = ?1 LIMIT 1;",
+      args: [ta],
+    }),
+    client.execute({
+      sql: "SELECT value FROM setting_gex_system WHERE key = ?1 LIMIT 1;",
+      args: [`${WA_TEMPLATE_KEY_PREFIX}rapor`],
+    }),
+    client.execute({
+      sql: `SELECT s.id_siswa, s.nama_lengkap,
+                   COALESCE(NULLIF(TRIM(s.no_whatsapp_wali), ''), TRIM(m.no_hp), '') AS no_wa
+            FROM siswa_data s
+            LEFT JOIN master_data m ON m.id_unik = s.id_siswa
+            WHERE s.id_rombel = ?1 AND s.status = 'Aktif'
+            LIMIT 200;`,
+      args: [rombel],
+    }),
+  ]);
+
+  const namaRombel = String(rombelRes.rows[0]?.nama_rombel ?? rombel);
+  const namaTahun = String(taRes.rows[0]?.nama_tahun ?? ta);
+  const template =
+    tplRes.rows[0]?.value == null ? null : String(tplRes.rows[0].value);
+
+  const dedupeList = siswaRes.rows.map(
+    (s) => `rapor:${String(s.id_siswa)}:${ta}:${sem}:v${versi}`,
+  );
+  const existingSet = new Set<string>();
+  if (dedupeList.length > 0) {
+    const placeholders = dedupeList.map(() => "?").join(", ");
+    const existRes = await client.execute({
+      sql: `SELECT dedupe_key FROM notifikasi_wa WHERE dedupe_key IN (${placeholders}) LIMIT 200;`,
+      args: dedupeList,
+    });
+    for (const r of existRes.rows) {
+      existingSet.add(String(r.dedupe_key));
+    }
+  }
+
+  let diantrekan = 0;
+  let dilewati_duplikat = 0;
+  let dilewati_tanpa_nomor = 0;
+
+  const tx = await client.transaction("write");
+  try {
+    for (const s of siswaRes.rows) {
+      const idSiswa = String(s.id_siswa);
+      const dedupe = `rapor:${idSiswa}:${ta}:${sem}:v${versi}`;
+      if (existingSet.has(dedupe)) {
+        dilewati_duplikat += 1;
+        continue;
+      }
+      const nomor = normalizeOperatorPhone(String(s.no_wa ?? ""));
+      if (!isValidOperatorPhone(nomor)) {
+        dilewati_tanpa_nomor += 1;
+        continue;
+      }
+      const pesan = composeWaMessage("rapor", template, {
+        nama: String(s.nama_lengkap),
+        rombel: namaRombel,
+        semester: sem,
+        tahun_ajaran: namaTahun,
+      });
+      await tx.execute({
+        sql: `INSERT INTO notifikasi_wa (
+                id_notifikasi, dedupe_key, jenis, id_siswa, tujuan_nomor,
+                isi_pesan, status, attempt_count, created_at, updated_at
+              ) VALUES (?1, ?2, 'rapor', ?3, ?4, ?5, 'Menunggu', 0, datetime('now'), datetime('now'));`,
+        args: [generateWaNotificationId(), dedupe, idSiswa, nomor, pesan],
+      });
+      diantrekan += 1;
+    }
+    await tx.commit();
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  } finally {
+    tx.close();
+  }
+
+  return {
+    sukses: true,
+    diantrekan,
+    dilewati_duplikat,
+    dilewati_tanpa_nomor,
+  };
+}
+
+export { ekstrakBundleSatuSiswa };
 
 export async function publishRaporRombel(
   client: Client,

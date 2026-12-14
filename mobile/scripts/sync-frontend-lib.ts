@@ -135,6 +135,7 @@ const filesToCopy = [
   "components/nilai/KokurikulerWorkspace.tsx",
   "components/nilai/NonIntrakurikulerWorkspace.tsx",
   "components/nilai/RekapWaliWorkspace.tsx",
+  "components/nilai/JembatanEraporWorkspace.tsx",
   "components/nilai/RekapNilai.tsx",
   // Ekspor format e-Rapor (N3).
   "components/nilai/EksporErapor.tsx",
@@ -220,6 +221,7 @@ const dirsToCopy = [
   // karena Web menghitung ulang vonis liveness dengan modul yang sama.
   "lib/mail",
   "lib/operators",
+  "lib/rapor",
   "lib/rbac",
   "lib/runtime",
   "lib/security",

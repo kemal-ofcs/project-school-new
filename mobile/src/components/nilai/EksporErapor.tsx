@@ -4,15 +4,21 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
 import { saveFileWithPicker } from "@/lib/client/download";
-import { saveWorkbook } from "@/lib/client/xlsx";
 import { type BahanErapor, getBahanErapor } from "@/lib/gateways/grades";
+import { listEraporProfilesGateway } from "@/lib/gateways/rapor";
 import {
   adaPeringatan,
+  buatBufferXlsxProfil,
+  buatBundelZipErapor,
   PEMETAAN_BAWAAN,
   type PemetaanErapor,
   susunErapor,
   teksBertab,
 } from "@/lib/validations/erapor";
+import {
+  type EraporExportProfileItem,
+  pilihProfilUntukJenjang,
+} from "@/lib/validations/erapor-profile";
 
 /**
  * Ekspor nilai satu rombel × semester ke format e-Rapor (Fase N3): semua mapel
@@ -136,19 +142,27 @@ function DialogErapor({
   onClose: () => void;
 }) {
   const [bahan, setBahan] = useState<BahanErapor | null>(null);
+  const [profiles, setProfiles] = useState<EraporExportProfileItem[]>([]);
+  const [kodeProfile, setKodeProfile] = useState("");
   const [galat, setGalat] = useState<string | null>(null);
   const [pemetaan, setPemetaan] = useState<PemetaanErapor>(bacaPemetaan);
   const [idMapel, setIdMapel] = useState("");
-  const [format, setFormat] = useState<"xlsx" | "txt">("xlsx");
+  const [format, setFormat] = useState<"xlsx" | "zip" | "txt">("xlsx");
   const [sibuk, setSibuk] = useState(false);
   const [kabar, setKabar] = useState<{ teks: string; galat: boolean } | null>(
     null,
   );
 
   useEffect(() => {
-    getBahanErapor(idTahunAjaran, semester, idRombel)
-      .then((hasil) => {
+    Promise.all([
+      getBahanErapor(idTahunAjaran, semester, idRombel),
+      listEraporProfilesGateway(),
+    ])
+      .then(([hasil, prf]) => {
         setBahan(hasil);
+        setProfiles(prf.items);
+        const cocok = pilihProfilUntukJenjang(prf.items, hasil.jenjang);
+        if (cocok) setKodeProfile(cocok.kode_profile);
         setPemetaan((lama) =>
           pemetaanSah(
             lama,
@@ -164,6 +178,13 @@ function DialogErapor({
         ),
       );
   }, [idTahunAjaran, semester, idRombel]);
+
+  const profilDipilih = useMemo(
+    () =>
+      profiles.find((p) => p.kode_profile === kodeProfile) ??
+      pilihProfilUntukJenjang(profiles, bahan?.jenjang),
+    [profiles, kodeProfile, bahan?.jenjang],
+  );
 
   const berkas = useMemo(
     () => (bahan ? susunErapor(bahan, pemetaan, idMapel || null) : null),
@@ -181,26 +202,57 @@ function DialogErapor({
     setSibuk(true);
     setKabar(null);
     try {
-      const hasil =
-        format === "xlsx"
-          ? await saveWorkbook({
-              headers: berkas.kolom,
-              rows: berkas.baris.map((baris) =>
-                Object.fromEntries(berkas.kolom.map((k, i) => [k, baris[i]])),
-              ),
-              filename: namaBerkas(bahan, "xlsx"),
-              sheetName: "Nilai e-Rapor",
-            })
-          : await saveFileWithPicker(
-              new Blob([teksBertab(berkas)], {
-                type: "text/plain;charset=utf-8",
-              }),
-              namaBerkas(bahan, "txt"),
-              {
-                description: "Teks bertab (*.txt)",
-                accept: { "text/plain": [".txt"] },
-              },
-            );
+      let hasil: Awaited<ReturnType<typeof saveFileWithPicker>>;
+      if (format === "xlsx" && profilDipilih) {
+        const bytes = buatBufferXlsxProfil(
+          bahan,
+          profilDipilih,
+          pemetaan,
+          idMapel || null,
+        );
+        const ab = bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength,
+        ) as ArrayBuffer;
+        hasil = await saveFileWithPicker(
+          new Blob([ab], {
+            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          }),
+          namaBerkas(bahan, "xlsx"),
+          {
+            description: "Excel e-Rapor (*.xlsx)",
+            accept: {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+                [".xlsx"],
+            },
+          },
+        );
+      } else if (format === "zip" && profilDipilih) {
+        const bytes = buatBundelZipErapor(bahan, profilDipilih, pemetaan);
+        const ab = bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength,
+        ) as ArrayBuffer;
+        hasil = await saveFileWithPicker(
+          new Blob([ab], { type: "application/zip" }),
+          namaBerkas(bahan, "zip"),
+          {
+            description: "Bundel e-Rapor (*.zip)",
+            accept: { "application/zip": [".zip"] },
+          },
+        );
+      } else {
+        hasil = await saveFileWithPicker(
+          new Blob([teksBertab(berkas)], {
+            type: "text/plain;charset=utf-8",
+          }),
+          namaBerkas(bahan, "txt"),
+          {
+            description: "Teks bertab (*.txt)",
+            accept: { "text/plain": [".txt"] },
+          },
+        );
+      }
       setKabar(
         hasil.sukses
           ? { teks: "Berkas e-Rapor tersimpan.", galat: false }
@@ -267,7 +319,24 @@ function DialogErapor({
                 </div>
               ))}
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className={LABEL} htmlFor="erapor-profil">
+                  Profil Mapper Jenjang
+                </label>
+                <select
+                  id="erapor-profil"
+                  className={ISIAN}
+                  value={profilDipilih?.kode_profile ?? ""}
+                  onChange={(e) => setKodeProfile(e.target.value)}
+                >
+                  {profiles.map((pr) => (
+                    <option key={pr.kode_profile} value={pr.kode_profile}>
+                      [{pr.jenjang}] {pr.nama_profile}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className={LABEL} htmlFor="erapor-mapel">
                   Mata pelajaran
@@ -294,18 +363,20 @@ function DialogErapor({
                   id="erapor-format"
                   className={ISIAN}
                   value={format}
-                  onChange={(e) => setFormat(e.target.value as "xlsx" | "txt")}
+                  onChange={(e) =>
+                    setFormat(e.target.value as "xlsx" | "zip" | "txt")
+                  }
                 >
                   <option value="xlsx">Excel (.xlsx)</option>
+                  <option value="zip">Bundel per Mapel (.zip)</option>
                   <option value="txt">Teks bertab (.txt)</option>
                 </select>
               </div>
             </div>
             <p className="text-slate-300">
-              {berkas.baris.length} baris. Kolom Kode TP dikosongkan karena
-              aplikasi belum menyimpan Tujuan Pembelajaran. Deskripsi capaian
-              disusun dari nama penilaian Sumatif LM dengan skor tertinggi dan
-              terendah, dan bisa disunting di berkasnya.
+              {berkas.baris.length} baris. Kode TP dan deskripsi capaian
+              otomatis diambil dari Master TP serta kurasi guru di tab
+              Penilaian.
             </p>
             {p && adaPeringatan(p) ? (
               <div

@@ -1,6 +1,15 @@
 import { requestWebApi } from "@/lib/client/api-client";
+import {
+  normalisasiPayloadRapor,
+  type RaporBundleData,
+} from "@/lib/rapor/rapor-bundle";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import { invokeDesktop } from "@/lib/runtime/desktop-commands";
+import type {
+  EraporExportProfileItem,
+  EraporProfileConfig,
+  JenjangProfileErapor,
+} from "@/lib/validations/erapor-profile";
 import type {
   DimensiKokurikuler,
   SkalaKokurikuler,
@@ -10,6 +19,7 @@ import type {
   PredikatNonIntra,
   TingkatPrestasi,
 } from "@/lib/validations/non-intrakurikuler";
+import type { HasilPreflightRapor } from "@/lib/validations/rapor-preflight";
 import type { Semester } from "@/types/grades";
 import type {
   BkSummarySiswaItem,
@@ -466,4 +476,105 @@ export function listRaporSnapshotsGateway(query: {
     return invokeDesktop("desktop_grade_rapor_snapshots", { query });
   }
   return requestWebApi("/api/academic/grades/rapor/snapshots", "POST", query);
+}
+
+// ── Fase 3: Pre-flight, Bundle Cetak, Profil e-Rapor & Pengumuman WA ────────
+
+export function getPreflightRaporGateway(query: {
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_rombel: string;
+}): Promise<HasilPreflightRapor> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_rapor_preflight", { query });
+  }
+  return requestWebApi("/api/academic/grades/rapor/preflight", "POST", query);
+}
+
+export async function getRaporBundleGateway(query: {
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_rombel: string;
+}): Promise<RaporBundleData> {
+  if (isDesktopRuntime()) {
+    const res = await invokeDesktop<{
+      from_snapshot: boolean;
+      versi: number | null;
+      status: string;
+      sha256_hash: string | null;
+      dibekukan_at: string | null;
+      dipublikasikan_at: string | null;
+      payload: unknown;
+    }>("desktop_grade_rapor_bundle", { query });
+    return normalisasiPayloadRapor(res.payload, {
+      is_beku: res.from_snapshot,
+      versi: res.versi,
+      status: res.status,
+      sha256_hash: res.sha256_hash,
+      dibekukan_at: res.dibekukan_at,
+      dipublikasikan_at: res.dipublikasikan_at,
+    });
+  }
+  return requestWebApi("/api/academic/grades/rapor/bundle", "POST", query);
+}
+
+export function notifyWaRaporGateway(body: {
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_rombel: string;
+}): Promise<{
+  sukses: true;
+  diantrekan: number;
+  dilewati_duplikat: number;
+  dilewati_tanpa_nomor: number;
+}> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_rapor_notify_wa", { body });
+  }
+  return requestWebApi("/api/academic/grades/rapor/notify-wa", "POST", body);
+}
+
+export function listEraporProfilesGateway(): Promise<{
+  items: EraporExportProfileItem[];
+}> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_erapor_list_profiles", {});
+  }
+  return requestWebApi(
+    "/api/academic/grades/erapor/profiles/query",
+    "POST",
+    {},
+  );
+}
+
+export function saveEraporProfileGateway(draft: {
+  id_profile?: string | null;
+  kode_profile: string;
+  nama_profile: string;
+  jenjang: JenjangProfileErapor;
+  versi_template?: string;
+  is_aktif?: boolean | number;
+  config: EraporProfileConfig;
+}): Promise<{ sukses: true; id_profile: string }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_erapor_save_profile", { draft });
+  }
+  return requestWebApi(
+    "/api/academic/grades/erapor/profiles/save",
+    "POST",
+    draft,
+  );
+}
+
+export function deleteEraporProfileGateway(
+  idProfile: string,
+): Promise<{ sukses: true }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_erapor_delete_profile", {
+      body: { id_profile: idProfile },
+    });
+  }
+  return requestWebApi("/api/academic/grades/erapor/profiles/delete", "POST", {
+    id_profile: idProfile,
+  });
 }

@@ -5,6 +5,7 @@ import {
   createXlsxWorkbook,
   readWorkbookRows,
 } from "./xlsx";
+import { createZipArchive } from "./xlsx-writer";
 
 describe("readWorkbookRows CSV", () => {
   test("sel berkutip yang memuat baris baru tetap satu sel", async () => {
@@ -70,5 +71,43 @@ describe("createXlsxWorkbook", () => {
     expect(xml).toContain(
       '<row r="1"><c r="A1" t="inlineStr"><is><t>0012</t></is></c><c r="B1"><v>5000</v></c></row>',
     );
+  });
+
+  test("prefixRows, barisHeader, barisMulaiData, dan createZipArchive", () => {
+    const xml = new TextDecoder().decode(
+      createXlsxWorkbook([
+        {
+          nama: "eRapor",
+          prefixRows: [["Unit: SD Kemal", "2026/2027"]],
+          barisHeader: 3,
+          barisMulaiData: 4,
+          headers: ["NISN", "Nilai"],
+          rows: [["0012345678", new AngkaExcel(88)]],
+          kolomBeku: 1,
+        },
+      ]),
+    );
+    expect(xml).toContain(
+      '<row r="1"><c r="A1" t="inlineStr"><is><t>Unit: SD Kemal</t></is></c>',
+    );
+    expect(xml).toContain(
+      '<row r="3"><c r="A3" t="inlineStr"><is><t>NISN</t></is></c>',
+    );
+    expect(xml).toContain(
+      '<row r="4"><c r="A4" t="inlineStr"><is><t>0012345678</t></is></c><c r="B4"><v>88</v></c></row>',
+    );
+    expect(xml).toContain('<pane xSplit="1" ySplit="3" topLeftCell="B4"');
+
+    const zip = createZipArchive([
+      { name: "a.txt", data: new TextEncoder().encode("halo") },
+      { name: "b.txt", data: new TextEncoder().encode("dunia") },
+    ]);
+    expect(zip[0]).toBe(0x50);
+    expect(zip[1]).toBe(0x4b);
+    expect(zip[2]).toBe(0x03);
+    expect(zip[3]).toBe(0x04);
+    const decodedZip = new TextDecoder().decode(zip);
+    expect(decodedZip).toContain("a.txt");
+    expect(decodedZip).toContain("b.txt");
   });
 });

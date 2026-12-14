@@ -123,6 +123,7 @@ const PERANGKAT_PERSETUJUAN_MIGRATION_VERSION = 85;
 const PORTAL_UJIAN_VIDEO_MIGRATION_VERSION = 86;
 const PENILAIAN_ERAPOR_FASE1_MIGRATION_VERSION = 87;
 const PENILAIAN_ERAPOR_FASE2_MIGRATION_VERSION = 88;
+const PENILAIAN_ERAPOR_FASE3_MIGRATION_VERSION = 89;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -668,6 +669,11 @@ export async function runDatabaseMigrations(client: Client) {
       "tutup_buku_enabled",
       "ALTER TABLE app_wa_config ADD COLUMN tutup_buku_enabled INTEGER NOT NULL DEFAULT 0;",
     ],
+    [
+      "app_wa_config",
+      "rapor_enabled",
+      "ALTER TABLE app_wa_config ADD COLUMN rapor_enabled INTEGER NOT NULL DEFAULT 0;",
+    ],
     // Vonis verifikasi wajah pada foto bukti (v38). Cerminan `ensure_column`
     // di `turso.rs` dan `storage.rs`.
     [
@@ -929,7 +935,7 @@ export async function runDatabaseMigrations(client: Client) {
     sql: "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifikasi_wa';",
   });
   const ddlNotif = String(notifDdl.rows[0]?.sql ?? "");
-  if (ddlNotif && !ddlNotif.includes("'tutup_buku'")) {
+  if (ddlNotif && !ddlNotif.includes("'rapor'")) {
     // Irisan kolom, bukan daftar tetap (cermin `storage.rs`/`turso.rs`): tabel
     // lama bisa belum punya `klaim_oleh`/`klaim_sampai`, dan tabel yang sudah
     // punya tidak boleh kehilangan klaim pengiriman yang sedang berjalan.
@@ -958,7 +964,7 @@ export async function runDatabaseMigrations(client: Client) {
         `CREATE TABLE notifikasi_wa__rebuild (
           id_notifikasi TEXT PRIMARY KEY,
           dedupe_key TEXT NOT NULL,
-          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku')),
+          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
           id_siswa TEXT,
           tujuan_nomor TEXT NOT NULL,
           isi_pesan TEXT NOT NULL,
@@ -2390,7 +2396,7 @@ export async function runDatabaseMigrations(client: Client) {
     CREATE TABLE IF NOT EXISTS notifikasi_wa (
       id_notifikasi TEXT PRIMARY KEY,
       dedupe_key TEXT NOT NULL,
-      jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku')),
+      jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
       id_siswa TEXT,
       tujuan_nomor TEXT NOT NULL,
       isi_pesan TEXT NOT NULL,
@@ -2423,6 +2429,7 @@ export async function runDatabaseMigrations(client: Client) {
       uks_enabled INTEGER NOT NULL DEFAULT 0,
       tagihan_enabled INTEGER NOT NULL DEFAULT 0,
       tutup_buku_enabled INTEGER NOT NULL DEFAULT 0,
+      rapor_enabled INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -5349,6 +5356,31 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'penilaian-erapor-fase2', ?);`,
     args: [PENILAIAN_ERAPOR_FASE2_MIGRATION_VERSION, now],
+  });
+
+  // ── v89: Jembatan e-Rapor 4 Jenjang, PDF, & WA Rapor (Fase 3) ─────────────
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS erapor_export_profile (
+      id_profile TEXT PRIMARY KEY,
+      kode_profile TEXT NOT NULL,
+      nama_profile TEXT NOT NULL,
+      jenjang TEXT NOT NULL CHECK (jenjang IN ('SD', 'SMP', 'SMA', 'SMK', 'UMUM')),
+      versi_template TEXT NOT NULL DEFAULT '2026',
+      config_json TEXT NOT NULL,
+      is_bawaan INTEGER NOT NULL DEFAULT 0,
+      is_aktif INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(
+    "CREATE INDEX IF NOT EXISTS idx_erapor_profile_jenjang ON erapor_export_profile(jenjang, is_aktif);",
+  );
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'penilaian-erapor-fase3', ?);`,
+    args: [PENILAIAN_ERAPOR_FASE3_MIGRATION_VERSION, now],
   });
 
   // A2-19: pastikan role non-Superadmin tidak lagi memegang izin khusus

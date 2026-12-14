@@ -43,6 +43,8 @@ pub const WA_NOTIFY_UKS_KEY: &str = "wa_notify_uks";
 pub const WA_NOTIFY_TAGIHAN_KEY: &str = "wa_notify_tagihan";
 /// Pemberitahuan tutup buku ke pemegang izin Tutup Buku. Bawaannya MATI.
 pub const WA_NOTIFY_TUTUP_BUKU_KEY: &str = "wa_notify_tutup_buku";
+/// Pengumuman terbit rapor ke Portal Wali (Fase 3D). Bawaannya MATI.
+pub const WA_NOTIFY_RAPOR_KEY: &str = "wa_notify_rapor";
 
 /// Sakelar "Kirim otomatis": runner di aplikasi menguras antrean sendiri tanpa
 /// tombol. BAWAANNYA MATI — pemasangan berjalan tidak boleh mulai mengirim
@@ -162,6 +164,7 @@ pub struct WaSwitches {
     pub uks: i64,
     pub tagihan: i64,
     pub tutup_buku: i64,
+    pub rapor: i64,
     pub pengingat_otomatis: i64,
     pub pengingat_hari_sebelum: i64,
     pub pengingat_hari_lewat: i64,
@@ -216,6 +219,7 @@ pub fn parse_wa_switches(draft: &Value) -> WaSwitches {
         // Pindah ke Telegram. Selalu 0 (kolom cloud dan cerminannya) supaya
         // perangkat versi lama ikut berhenti mengantre dan mengirim jenis ini.
         tutup_buku: 0,
+        rapor: flag(draft, "raporEnabled"),
         pengingat_otomatis: flag(draft, "pengingatOtomatis"),
         pengingat_hari_sebelum: clamp_pengingat_hari_sebelum(
             draft
@@ -246,7 +250,7 @@ pub fn parse_wa_switches(draft: &Value) -> WaSwitches {
 }
 
 /// Pasangan kunci/nilai `setting_gex_system` yang mencerminkan sakelar di atas.
-pub fn wa_setting_mirror(switches: &WaSwitches) -> [(&'static str, String); 15] {
+pub fn wa_setting_mirror(switches: &WaSwitches) -> [(&'static str, String); 16] {
     let boolean = |v: i64| (if v != 0 { "true" } else { "false" }).to_owned();
     [
         (WA_NOTIFY_SCAN_MASUK_KEY, boolean(switches.scan_masuk)),
@@ -264,6 +268,7 @@ pub fn wa_setting_mirror(switches: &WaSwitches) -> [(&'static str, String); 15] 
         (WA_NOTIFY_UKS_KEY, boolean(switches.uks)),
         (WA_NOTIFY_TAGIHAN_KEY, boolean(switches.tagihan)),
         (WA_NOTIFY_TUTUP_BUKU_KEY, boolean(switches.tutup_buku)),
+        (WA_NOTIFY_RAPOR_KEY, boolean(switches.rapor)),
         (PENGINGAT_OTOMATIS_KEY, boolean(switches.pengingat_otomatis)),
         (
             PENGINGAT_HARI_SEBELUM_KEY,
@@ -322,6 +327,7 @@ pub fn wa_notify_setting_key(jenis: &str) -> Option<&'static str> {
         "uks" => Some(WA_NOTIFY_UKS_KEY),
         "tagihan" => Some(WA_NOTIFY_TAGIHAN_KEY),
         "tutup_buku" => Some(WA_NOTIFY_TUTUP_BUKU_KEY),
+        "rapor" => Some(WA_NOTIFY_RAPOR_KEY),
         _ => None,
     }
 }
@@ -351,7 +357,7 @@ pub const MAX_WA_TEMPLATE_CHARS: usize = 1000;
 /// Keenam jenis antrean ditambah dua pesan manual tombol "Hubungi Wali" di
 /// Rekonsiliasi KBM. Dua yang terakhir tidak pernah diantre, jadi tidak punya
 /// sakelar `wa_notify_*` dan tidak ada di CHECK `notifikasi_wa.jenis`.
-pub const WA_TEMPLATE_KINDS: [&str; 11] = [
+pub const WA_TEMPLATE_KINDS: [&str; 12] = [
     "scan_masuk",
     "scan_pulang",
     "bolos",
@@ -361,6 +367,7 @@ pub const WA_TEMPLATE_KINDS: [&str; 11] = [
     "uks",
     "tagihan",
     "tutup_buku",
+    "rapor",
     "rekonsiliasi_bolos",
     "rekonsiliasi_tanpa_scan",
 ];
@@ -382,6 +389,7 @@ pub fn wa_template_label(jenis: &str) -> &'static str {
         "uks" => "Kunjungan UKS",
         "tagihan" => "Pengingat tagihan",
         "tutup_buku" => "Pemberitahuan tutup buku",
+        "rapor" => "Pengumuman terbit rapor",
         "rekonsiliasi_bolos" => "Rekonsiliasi: siswa bolos",
         "rekonsiliasi_tanpa_scan" => "Rekonsiliasi: tanpa scan gerbang",
         _ => "Pesan",
@@ -400,6 +408,7 @@ pub fn default_wa_template(jenis: &str) -> Option<&'static str> {
         "uks" => "Yth. Wali Murid dari {nama} ({rombel}). Kami informasikan bahwa ananda mendapat penanganan di UKS sekolah pada {tanggal} pukul {jam_masuk}. Tindak lanjut: {tindak_lanjut}.",
         "tagihan" => "Yth. Wali Murid dari {nama} ({rombel}). Kami informasikan bahwa ananda memiliki {jumlah} tagihan sekolah yang belum lunas dengan total {total}:\n{rincian}\nJatuh tempo paling awal: {jatuh_tempo}. Mohon abaikan pesan ini bila sudah membayar. Terima kasih.",
         "tutup_buku" => "Yth. {nama}. Tutup buku sampai {tanggal} perlu ditinjau karena {kejadian}. {rincian} Buka halaman Keuangan, tab Tutup Buku, untuk memutuskan.",
+        "rapor" => "Yth. Wali Murid dari {nama} ({rombel}). Kami informasikan bahwa rapor {semester} Tahun Ajaran {tahun_ajaran} telah diterbitkan dan dapat dilihat melalui Portal Wali.",
         "rekonsiliasi_bolos" => "Yth. Bapak/Ibu Wali dari {nama}, diberitahukan bahwa ananda tercatat hadir di gerbang sekolah (pukul {jam_gerbang}), namun TIDAK HADIR (Alfa) pada {mapel} jam ke-{jam_ke} ({guru}). Mohon konfirmasi kehadiran siswa. Terima kasih.",
         "rekonsiliasi_tanpa_scan" => "Yth. Bapak/Ibu Wali dari {nama}, ananda tercatat HADIR pada {mapel} jam ke-{jam_ke} ({guru}), namun tidak ditemukan catatan scan di gerbang sekolah hari ini. Mohon dipastikan ananda membawa kartu pelajarnya dan memindai di gerbang saat tiba. Terima kasih.",
         _ => return None,
@@ -417,6 +426,7 @@ pub fn wa_template_placeholders(jenis: &str) -> &'static [&'static str] {
         "uks" => &["nama", "rombel", "tanggal", "jam_masuk", "jam_keluar", "tindak_lanjut", "keluhan"],
         "tagihan" => &["nama", "rombel", "total", "jumlah", "rincian", "jatuh_tempo"],
         "tutup_buku" => &["nama", "tanggal", "kejadian", "rincian"],
+        "rapor" => &["nama", "rombel", "semester", "tahun_ajaran"],
         "rekonsiliasi_bolos" => &["nama", "rombel", "mapel", "jam_ke", "guru", "jam_gerbang", "tanggal"],
         "rekonsiliasi_tanpa_scan" => &["nama", "rombel", "mapel", "jam_ke", "guru", "tanggal"],
         _ => &[],
@@ -844,10 +854,11 @@ pub fn queue_wa_notification_tx(
             | "uks"
             | "tagihan"
             | "tutup_buku"
+            | "rapor"
     ) {
         return Err(CommandError::new(
             "VALIDATION_ERROR",
-            "Jenis notifikasi tidak valid. Pilihan: scan_masuk, scan_pulang, bolos, ambang_alfa, koreksi_admin, import_manual, uks, tagihan, tutup_buku.",
+            "Jenis notifikasi tidak valid. Pilihan: scan_masuk, scan_pulang, bolos, ambang_alfa, koreksi_admin, import_manual, uks, tagihan, tutup_buku, rapor.",
         ));
     }
 

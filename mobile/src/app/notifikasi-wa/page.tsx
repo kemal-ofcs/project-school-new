@@ -68,6 +68,7 @@ const JENIS_LABEL: Record<string, string> = {
   uks: "Kunjungan UKS",
   tagihan: "Pengingat Tagihan",
   tutup_buku: "Tutup Buku",
+  rapor: "Pengumuman Rapor",
 };
 
 const NAMA_HARI_PENGINGAT = [
@@ -97,6 +98,7 @@ const SAKELAR_JENIS: ReadonlyArray<
       | "importManualEnabled"
       | "uksEnabled"
       | "tagihanEnabled"
+      | "raporEnabled"
     ),
     string,
   ]
@@ -109,6 +111,7 @@ const SAKELAR_JENIS: ReadonlyArray<
   ["importManualEnabled", "Input manual"],
   ["uksEnabled", "Kunjungan UKS"],
   ["tagihanEnabled", "Pengingat tagihan siswa"],
+  ["raporEnabled", "Pengumuman terbit rapor"],
 ];
 
 function warnaStatus(status: string) {

@@ -17,7 +17,16 @@ use sha2::{Digest, Sha256};
 
 use super::class_attendance::PESAN_GURU_BELUM_TERTAUT;
 use super::grades::semua_guru;
+use super::nilai_akhir::{erapor, parse_kktp_intervals, predikat_kktp};
+use super::rapor_preflight::{
+    validasi_preflight_rapor, HasilPreflightRapor, PreflightDeskripsi, PreflightMode,
+    PreflightNilaiSiswa, PreflightRaporInput, PreflightSiswa,
+};
 use super::turso::{Statement, TursoClient};
+use super::wa_notification::{
+    default_wa_template, is_valid_phone, new_wa_notification_id, normalize_phone_canonical,
+    render_wa_template, validate_wa_template, WA_TEMPLATE_KEY_PREFIX,
+};
 use super::{
     config::MobileState,
     models::{CommandError, OperatorUser},
@@ -823,7 +832,913 @@ pub async fn get_bk_reference_summary(
     Ok(json!({ "items": items }))
 }
 
-// ── Rapor Beku (Wajib Online) ───────────────────────────────────────────────
+fn kumpulkan_lokal_bundle_dan_preflight(
+    state: &MobileState,
+    ta: &str,
+    sem: &str,
+    rombel: &str,
+    mode: PreflightMode,
+) -> Result<(HasilPreflightRapor, Value, usize), CommandError> {
+    let connection = storage::database(&state.data_dir)?;
+    let rombel_row: Value = {
+        let mut stmt = connection
+            .prepare(
+                "SELECT r.id_rombel, r.nama_rombel, r.tingkat, r.fase, r.id_unit,
+                        u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas
+                 FROM akademik_rombel r
+                 LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
+                 LEFT JOIN master_data m ON m.id_unik = r.id_wali_kelas
+                 WHERE r.id_rombel = ?1 LIMIT 1;",
+            )
+            .map_err(db_error)?;
+        stmt.query_row(params![rombel], |r| {
+            Ok(json!({
+                "id_rombel": r.get::<_, String>(0)?,
+                "nama_rombel": r.get::<_, String>(1)?,
+                "tingkat": r.get::<_, i64>(2)?,
+                "fase": r.get::<_, Option<String>>(3)?,
+                "id_unit": r.get::<_, Option<String>>(4)?,
+                "nama_unit": r.get::<_, Option<String>>(5)?,
+                "jenjang": r.get::<_, Option<String>>(6)?,
+                "id_wali_kelas": r.get::<_, Option<String>>(7)?,
+                "nama_wali_kelas": r.get::<_, Option<String>>(8)?,
+            }))
+        })
+        .optional()
+        .map_err(db_error)?
+        .ok_or_else(|| CommandError::new("NOT_FOUND", "Rombel tidak ditemukan."))?
+    };
+
+    let id_unit = rombel_row["id_unit"].as_str().map(str::to_owned);
+    let jenjang = rombel_row["jenjang"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let nama_tahun: String = connection
+        .query_row(
+            "SELECT nama_tahun FROM akademik_tahun_ajaran WHERE id_tahun_ajaran = ?1 LIMIT 1;",
+            params![ta],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_error)?
+        .unwrap_or_else(|| ta.to_owned());
+
+    let company: Value = connection
+        .query_row(
+            "SELECT company_name, address, leader_name, leader_nip FROM company_profile LIMIT 1;",
+            [],
+            |r| {
+                Ok(json!({
+                    "company_name": r.get::<_, String>(0)?,
+                    "address": r.get::<_, Option<String>>(1)?,
+                    "leader_name": r.get::<_, Option<String>>(2)?,
+                    "leader_nip": r.get::<_, Option<String>>(3)?,
+                }))
+            },
+        )
+        .optional()
+        .map_err(db_error)?
+        .unwrap_or_else(|| json!({}));
+
+    let cfg_row: Option<(String, i64, i64, String, String, String, String, String, i64, i64)> =
+        if let Some(ref uid) = id_unit {
+            connection
+                .query_row(
+                    "SELECT kktp_interval_json, maks_karakter_deskripsi, kktp_ambang,
+                            tempat_terbit, tanggal_rapor_sts, tanggal_rapor_akhir,
+                            nama_kepsek, nip_kepsek, tampil_qr_verifikasi, tampil_fisik_sd
+                     FROM penilaian_config WHERE id_unit = ?1 LIMIT 1;",
+                    params![uid],
+                    |r| {
+                        Ok((
+                            r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                            r.get::<_, i64>(1)?,
+                            r.get::<_, i64>(2)?,
+                            r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                            r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                            r.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                            r.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                            r.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                            r.get::<_, i64>(8)?,
+                            r.get::<_, i64>(9)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(db_error)?
+        } else {
+            None
+        };
+
+    let (
+        kktp_intervals,
+        maks_karakter,
+        kktp_ambang,
+        tempat_terbit,
+        tanggal_rapor_sts,
+        tanggal_rapor_akhir,
+        nama_kepsek,
+        nip_kepsek,
+        tampil_qr_verifikasi,
+        tampil_fisik_sd,
+    ) = match cfg_row {
+        Some((kj, mk, ka, tt, ts, ta_tgl, nk, np, qr, fsd)) => (
+            parse_kktp_intervals(Some(&kj)),
+            mk.max(1) as usize,
+            ka,
+            tt,
+            ts,
+            ta_tgl,
+            nk,
+            np,
+            qr,
+            fsd,
+        ),
+        None => (
+            parse_kktp_intervals(None),
+            300usize,
+            75i64,
+            String::new(),
+            String::new(),
+            String::new(),
+            company["leader_name"].as_str().unwrap_or("").to_owned(),
+            company["leader_nip"].as_str().unwrap_or("").to_owned(),
+            1i64,
+            0i64,
+        ),
+    };
+
+    let mut siswa_rows = Vec::new();
+    {
+        let mut stmt = connection
+            .prepare(
+                "SELECT id_siswa, nis, nisn, nama_lengkap, jenis_kelamin
+                 FROM siswa_data WHERE id_rombel = ?1 AND status = 'Aktif'
+                 ORDER BY nama_lengkap ASC LIMIT 200;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![rombel], |r| {
+                Ok(json!({
+                    "id_siswa": r.get::<_, String>(0)?,
+                    "nis": r.get::<_, Option<String>>(1)?,
+                    "nisn": r.get::<_, Option<String>>(2)?,
+                    "nama_lengkap": r.get::<_, String>(3)?,
+                    "jenis_kelamin": r.get::<_, Option<String>>(4)?,
+                }))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            siswa_rows.push(row.map_err(db_error)?);
+        }
+    }
+
+    let mut mapel_assigned = Vec::new();
+    {
+        let mut stmt = connection
+            .prepare(
+                "SELECT DISTINCT m.id_mapel, COALESCE(m.kelompok, 'Wajib') AS kelompok,
+                        m.kode_mapel, m.kode_mapel_dapodik,
+                        COALESCE(m.urutan_cetak_rapor, 0) AS urutan_cetak_rapor,
+                        m.nama_mapel
+                 FROM akademik_mapel m
+                 WHERE m.id_mapel IN (
+                   SELECT id_mapel FROM akademik_guru_mapel WHERE id_tahun_ajaran = ?1 AND id_rombel = ?2
+                   UNION
+                   SELECT id_mapel FROM nilai_penilaian WHERE id_tahun_ajaran = ?1 AND semester = ?3 AND id_rombel = ?2
+                 )
+                 ORDER BY COALESCE(m.urutan_cetak_rapor, 0) ASC, m.nama_mapel ASC
+                 LIMIT 100;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ta, rombel, sem], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            mapel_assigned.push(row.map_err(db_error)?);
+        }
+    }
+
+    let erapor_val = erapor(state, ta, sem, rombel).unwrap_or_else(|_| json!({ "mapel": [] }));
+    let mut erapor_map: HashMap<String, Value> = HashMap::new();
+    if let Some(arr) = erapor_val["mapel"].as_array() {
+        for item in arr {
+            if let Some(id_m) = item["id_mapel"].as_str() {
+                erapor_map.insert(id_m.to_owned(), item.clone());
+            }
+        }
+    }
+
+    let mut des_map: HashMap<(String, String), (String, String)> = HashMap::new();
+    let mut des_rows = Vec::new();
+    {
+        let mut stmt = connection
+            .prepare(
+                "SELECT id_mapel, id_siswa, deskripsi_tertinggi, deskripsi_terendah
+                 FROM nilai_deskripsi_mapel
+                 WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 LIMIT 5000;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ta, sem, rombel], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                ))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            let (im, is, dt, dr) = row.map_err(db_error)?;
+            des_map.insert((im.clone(), is.clone()), (dt.clone(), dr.clone()));
+            des_rows.push(json!({
+                "id_mapel": im,
+                "id_siswa": is,
+                "deskripsi_tertinggi": dt,
+                "deskripsi_terendah": dr,
+            }));
+        }
+    }
+
+    let mut mapel_list = Vec::new();
+    let mut mapel_wajib_ids = Vec::new();
+    let mut nilai_mapel = Vec::new();
+    let mut pf_nilai = Vec::new();
+    let mut pf_deskripsi = Vec::new();
+    let mut mapel_tanpa_sts_sas = Vec::new();
+
+    for (id_mapel, kelompok, kode_mapel, kode_dapodik, urutan, nama_mapel) in mapel_assigned {
+        if kelompok == "Wajib" {
+            mapel_wajib_ids.push(id_mapel.clone());
+        }
+        let em = erapor_map.get(&id_mapel);
+        let guru = em
+            .and_then(|v| v["guru"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        let has_sts = em
+            .and_then(|v| v["penilaian"].as_array())
+            .map(|a| a.iter().any(|p| p["id_jenis"].as_str() == Some("jns-uts")))
+            .unwrap_or(false);
+        let has_sas = em
+            .and_then(|v| v["penilaian"].as_array())
+            .map(|a| a.iter().any(|p| p["id_jenis"].as_str() == Some("jns-uas")))
+            .unwrap_or(false);
+        if !has_sts || !has_sas {
+            mapel_tanpa_sts_sas.push(nama_mapel.clone());
+        }
+        mapel_list.push(json!({
+            "id_mapel": id_mapel,
+            "kode_mapel": kode_mapel,
+            "kode_mapel_dapodik": kode_dapodik,
+            "kelompok": kelompok,
+            "urutan_cetak_rapor": urutan,
+            "nama_mapel": nama_mapel,
+            "guru": guru,
+        }));
+
+        for s in &siswa_rows {
+            let id_siswa = s["id_siswa"].as_str().unwrap_or("").to_owned();
+            let rk = em
+                .and_then(|v| v["rekap"].as_array())
+                .and_then(|a| a.iter().find(|r| r["id_siswa"].as_str() == Some(id_siswa.as_str())));
+            let nilai_akhir = rk.and_then(|r| r["nilai_akhir"].as_f64());
+            let predikat = nilai_akhir
+                .map(|v| predikat_kktp(v.round() as i64, &kktp_intervals))
+                .unwrap_or_default();
+            let de = em
+                .and_then(|v| v["deskripsi"].as_array())
+                .and_then(|a| a.iter().find(|d| d["id_siswa"].as_str() == Some(id_siswa.as_str())));
+            let saved = des_map.get(&(id_mapel.clone(), id_siswa.clone()));
+            let dt = saved
+                .map(|x| x.0.trim().to_owned())
+                .filter(|x| !x.is_empty())
+                .unwrap_or_else(|| {
+                    de.and_then(|d| d["deskripsi_tertinggi"].as_str())
+                        .unwrap_or("")
+                        .to_owned()
+                });
+            let dr = saved
+                .map(|x| x.1.trim().to_owned())
+                .filter(|x| !x.is_empty())
+                .unwrap_or_else(|| {
+                    de.and_then(|d| d["deskripsi_terendah"].as_str())
+                        .unwrap_or("")
+                        .to_owned()
+                });
+            let kode_tp_max = de
+                .and_then(|d| d["kode_tp_max"].as_str())
+                .unwrap_or("")
+                .to_owned();
+            let kode_tp_min = de
+                .and_then(|d| d["kode_tp_min"].as_str())
+                .unwrap_or("")
+                .to_owned();
+
+            pf_nilai.push(PreflightNilaiSiswa {
+                id_mapel: id_mapel.clone(),
+                id_siswa: id_siswa.clone(),
+                nilai_akhir,
+            });
+            pf_deskripsi.push(PreflightDeskripsi {
+                id_mapel: id_mapel.clone(),
+                id_siswa: id_siswa.clone(),
+                deskripsi_tertinggi: Some(dt.clone()),
+                deskripsi_terendah: Some(dr.clone()),
+            });
+            nilai_mapel.push(json!({
+                "id_mapel": id_mapel,
+                "id_siswa": id_siswa,
+                "nilai_akhir": nilai_akhir,
+                "predikat": predikat,
+                "rata_lm": rk.and_then(|r| r["rata"]["jns-uh"].as_f64()),
+                "sts": rk.and_then(|r| r["rata"]["jns-uts"].as_f64()),
+                "sas": rk.and_then(|r| r["rata"]["jns-uas"].as_f64()),
+                "kode_tp_max": kode_tp_max,
+                "kode_tp_min": kode_tp_min,
+                "deskripsi_tertinggi": dt,
+                "deskripsi_terendah": dr,
+            }));
+        }
+    }
+
+    let mut leger_rows = Vec::new();
+    {
+        let mut stmt = connection
+            .prepare(
+                "SELECT id_siswa, total_hari_efektif, hadir, sakit, izin, alfa, dispensasi, dibekukan_at
+                 FROM leger_kehadiran WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 LIMIT 250;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ta, sem, rombel], |r| {
+                Ok(json!({
+                    "id_siswa": r.get::<_, String>(0)?,
+                    "total_hari_efektif": r.get::<_, i64>(1)?,
+                    "hadir": r.get::<_, i64>(2)?,
+                    "sakit": r.get::<_, i64>(3)?,
+                    "izin": r.get::<_, i64>(4)?,
+                    "alfa": r.get::<_, i64>(5)?,
+                    "dispensasi": r.get::<_, i64>(6)?,
+                    "dibekukan_at": r.get::<_, String>(7)?,
+                }))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            leger_rows.push(row.map_err(db_error)?);
+        }
+    }
+
+    let mut catatan_rows = Vec::new();
+    let mut keputusan_ids = Vec::new();
+    let mut catatan_terisi_ids = Vec::new();
+    {
+        let mut stmt = connection
+            .prepare(
+                "SELECT id_siswa, catatan_wali, tanggapan_ortu, keputusan, tujuan_kelas
+                 FROM catatan_wali_kelas WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 LIMIT 250;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ta, sem, rombel], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                ))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            let (id_s, cw, to, kep, tuj) = row.map_err(db_error)?;
+            if kep.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false) {
+                keputusan_ids.push(id_s.clone());
+            }
+            if cw.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false) {
+                catatan_terisi_ids.push(id_s.clone());
+            }
+            catatan_rows.push(json!({
+                "id_siswa": id_s,
+                "catatan_wali": cw,
+                "tanggapan_ortu": to,
+                "keputusan": kep,
+                "tujuan_kelas": tuj,
+            }));
+        }
+    }
+
+    let mut kk_rows = Vec::new();
+    {
+        let mut stmt = connection
+            .prepare(
+                "SELECT kp.id_projek, kp.tema, kp.judul, kp.deskripsi, kn.id_siswa, kn.capaian_json, kn.catatan_proses
+                 FROM kokurikuler_projek kp
+                 LEFT JOIN kokurikuler_nilai kn ON kn.id_projek = kp.id_projek
+                 WHERE kp.id_tahun_ajaran = ?1 AND kp.semester = ?2 AND kp.id_rombel = ?3 LIMIT 2000;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ta, sem, rombel], |r| {
+                Ok(json!({
+                    "id_projek": r.get::<_, String>(0)?,
+                    "tema": r.get::<_, String>(1)?,
+                    "judul": r.get::<_, String>(2)?,
+                    "deskripsi": r.get::<_, Option<String>>(3)?,
+                    "id_siswa": r.get::<_, Option<String>>(4)?,
+                    "capaian_json": r.get::<_, Option<String>>(5)?,
+                    "catatan_proses": r.get::<_, Option<String>>(6)?,
+                }))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            kk_rows.push(row.map_err(db_error)?);
+        }
+    }
+
+    let mut eks_rows = Vec::new();
+    let mut eks_siswa_ids = Vec::new();
+    {
+        let mut stmt = connection
+            .prepare(
+                "SELECT e.nama_ekskul, a.id_siswa, a.predikat, a.keterangan
+                 FROM ekskul_anggota_nilai a
+                 LEFT JOIN ekskul_master e ON e.id_ekskul = a.id_ekskul
+                 WHERE a.id_tahun_ajaran = ?1 AND a.semester = ?2 AND a.id_rombel = ?3 LIMIT 1000;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ta, sem, rombel], |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            let (ne, id_s, pr, kt) = row.map_err(db_error)?;
+            eks_siswa_ids.push(id_s.clone());
+            eks_rows.push(json!({
+                "nama_ekskul": ne,
+                "id_siswa": id_s,
+                "predikat": pr,
+                "keterangan": kt,
+            }));
+        }
+    }
+
+    let mut pres_rows = Vec::new();
+    {
+        let mut stmt = connection
+            .prepare(
+                "SELECT id_siswa, kategori, tingkat, nama_prestasi, penyelenggara, tanggal, keterangan
+                 FROM prestasi_siswa WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 LIMIT 500;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ta, sem, rombel], |r| {
+                Ok(json!({
+                    "id_siswa": r.get::<_, String>(0)?,
+                    "kategori": r.get::<_, String>(1)?,
+                    "tingkat": r.get::<_, String>(2)?,
+                    "nama_prestasi": r.get::<_, String>(3)?,
+                    "penyelenggara": r.get::<_, Option<String>>(4)?,
+                    "tanggal": r.get::<_, Option<String>>(5)?,
+                    "keterangan": r.get::<_, Option<String>>(6)?,
+                }))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            pres_rows.push(row.map_err(db_error)?);
+        }
+    }
+
+    let mut pkl_rows = Vec::new();
+    if jenjang == "SMK" {
+        let mut stmt = connection
+            .prepare(
+                "SELECT id_siswa, mitra_dudi, lokasi, tanggal_mulai, tanggal_selesai, durasi_bulan, nilai_angka, predikat, keterangan
+                 FROM pkl_nilai_smk WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 LIMIT 500;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ta, sem, rombel], |r| {
+                Ok(json!({
+                    "id_siswa": r.get::<_, String>(0)?,
+                    "mitra_dudi": r.get::<_, String>(1)?,
+                    "lokasi": r.get::<_, Option<String>>(2)?,
+                    "tanggal_mulai": r.get::<_, String>(3)?,
+                    "tanggal_selesai": r.get::<_, String>(4)?,
+                    "durasi_bulan": r.get::<_, i64>(5)?,
+                    "nilai_angka": r.get::<_, Option<f64>>(6)?,
+                    "predikat": r.get::<_, Option<String>>(7)?,
+                    "keterangan": r.get::<_, Option<String>>(8)?,
+                }))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            pkl_rows.push(row.map_err(db_error)?);
+        }
+    }
+
+    let mut fisik_rows = Vec::new();
+    {
+        let mut stmt = connection
+            .prepare(
+                "SELECT id_siswa, tinggi_cm, berat_kg, pendengaran, penglihatan, gigi, catatan
+                 FROM fisik_kesehatan_sd WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 LIMIT 300;",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ta, sem, rombel], |r| {
+                Ok(json!({
+                    "id_siswa": r.get::<_, String>(0)?,
+                    "tinggi_cm": r.get::<_, Option<f64>>(1)?,
+                    "berat_kg": r.get::<_, Option<f64>>(2)?,
+                    "pendengaran": r.get::<_, Option<String>>(3)?,
+                    "penglihatan": r.get::<_, Option<String>>(4)?,
+                    "gigi": r.get::<_, Option<String>>(5)?,
+                    "catatan": r.get::<_, Option<String>>(6)?,
+                }))
+            })
+            .map_err(db_error)?;
+        for row in rows {
+            fisik_rows.push(row.map_err(db_error)?);
+        }
+    }
+
+    let total_tp_aktif: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM master_tp
+             WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND is_aktif = 1
+               AND (?3 IS NULL OR id_unit IS NULL OR id_unit = ?3);",
+            params![ta, sem, id_unit],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let total_tp_formatif: i64 = connection
+        .query_row(
+            "SELECT COUNT(DISTINCT id_tp) FROM nilai_formatif_tp
+             WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 AND status IS NOT NULL;",
+            params![ta, sem, rombel],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    let pf_siswa: Vec<PreflightSiswa> = siswa_rows
+        .iter()
+        .map(|s| PreflightSiswa {
+            id_siswa: s["id_siswa"].as_str().unwrap_or("").to_owned(),
+            nama_lengkap: s["nama_lengkap"].as_str().unwrap_or("").to_owned(),
+            nisn: s["nisn"].as_str().map(str::to_owned),
+        })
+        .collect();
+
+    let preflight = validasi_preflight_rapor(&PreflightRaporInput {
+        mode,
+        jenjang: Some(jenjang.clone()),
+        semester: sem.to_owned(),
+        maks_karakter_deskripsi: maks_karakter,
+        siswa: pf_siswa,
+        mapel_wajib_ids,
+        nilai_siswa: pf_nilai,
+        deskripsi: pf_deskripsi,
+        leger_kehadiran_tersedia: !leger_rows.is_empty(),
+        keputusan_siswa_ids: keputusan_ids,
+        ekskul_siswa_ids: eks_siswa_ids,
+        catatan_wali_terisi_ids: catatan_terisi_ids,
+        total_tp_aktif: total_tp_aktif.max(0) as usize,
+        total_tp_formatif_terisi: total_tp_formatif.max(0) as usize,
+        mapel_tanpa_sts_sas,
+    });
+
+    let siswa_count = siswa_rows.len();
+    let payload = json!({
+        "payload_version": 2,
+        "id_tahun_ajaran": ta,
+        "nama_tahun": nama_tahun,
+        "semester": sem,
+        "jenjang": jenjang,
+        "sekolah": company,
+        "config": {
+            "tempat_terbit": tempat_terbit,
+            "tanggal_rapor_sts": tanggal_rapor_sts,
+            "tanggal_rapor_akhir": tanggal_rapor_akhir,
+            "nama_kepsek": if nama_kepsek.is_empty() { company["leader_name"].as_str().unwrap_or("").to_owned() } else { nama_kepsek },
+            "nip_kepsek": if nip_kepsek.is_empty() { company["leader_nip"].as_str().unwrap_or("").to_owned() } else { nip_kepsek },
+            "tampil_qr_verifikasi": tampil_qr_verifikasi,
+            "tampil_fisik_sd": tampil_fisik_sd,
+            "kktp_ambang": kktp_ambang,
+            "kktp_intervals": kktp_intervals,
+        },
+        "rombel": rombel_row,
+        "siswa": siswa_rows,
+        "mapel": mapel_list,
+        "nilai_mapel": nilai_mapel,
+        "deskripsi_mapel": des_rows,
+        "kokurikuler": kk_rows,
+        "ekskul": eks_rows,
+        "prestasi": pres_rows,
+        "pkl": pkl_rows,
+        "fisik_sd": fisik_rows,
+        "kehadiran": leger_rows,
+        "catatan_wali": catatan_rows,
+    });
+
+    Ok((preflight, payload, siswa_count))
+}
+
+pub fn get_preflight_rapor(
+    state: &MobileState,
+    operator: &OperatorUser,
+    raw_query: Value,
+) -> Result<Value, CommandError> {
+    let query: RombelPeriodeQuery = serde_json::from_value(raw_query)
+        .map_err(|_| invalid("Parameter pra-validasi rapor tidak valid."))?;
+    let ta = query.id_tahun_ajaran.trim().to_owned();
+    let sem = query.semester.trim().to_owned();
+    let rombel = query.id_rombel.trim().to_owned();
+    if ta.is_empty() || !matches!(sem.as_str(), "Ganjil" | "Genap") || rombel.is_empty() {
+        return Err(invalid("Tahun ajaran, semester, dan rombel wajib diisi."));
+    }
+    {
+        let connection = storage::database(&state.data_dir)?;
+        if !semua_guru(operator)
+            && operator.permissions.iter().any(|p| p == "grades.homeroom")
+            && !operator.permissions.iter().any(|p| p == "grades.view")
+        {
+            cek_wali_atau_semua(&connection, operator, &rombel)?;
+        }
+    }
+    let (preflight, _, _) =
+        kumpulkan_lokal_bundle_dan_preflight(state, &ta, &sem, &rombel, PreflightMode::Pembekuan)?;
+    serde_json::to_value(preflight).map_err(|_| CommandError::internal())
+}
+
+pub async fn get_rapor_bundle(
+    state: &MobileState,
+    operator: &OperatorUser,
+    raw_query: Value,
+) -> Result<Value, CommandError> {
+    let query: RombelPeriodeQuery = serde_json::from_value(raw_query)
+        .map_err(|_| invalid("Parameter bundle rapor tidak valid."))?;
+    let ta = query.id_tahun_ajaran.trim().to_owned();
+    let sem = query.semester.trim().to_owned();
+    let rombel = query.id_rombel.trim().to_owned();
+    if ta.is_empty() || !matches!(sem.as_str(), "Ganjil" | "Genap") || rombel.is_empty() {
+        return Err(invalid("Tahun ajaran, semester, dan rombel wajib diisi."));
+    }
+    {
+        let connection = storage::database(&state.data_dir)?;
+        if !semua_guru(operator)
+            && operator.permissions.iter().any(|p| p == "grades.homeroom")
+            && !operator.permissions.iter().any(|p| p == "grades.view")
+        {
+            cek_wali_atau_semua(&connection, operator, &rombel)?;
+        }
+    }
+
+    if let Ok(turso) = state.get_turso_client() {
+        if let Ok(res) = turso
+            .query_one(
+                "SELECT versi, status, payload_json, sha256_hash, dibekukan_at, dipublikasikan_at
+                 FROM rapor_snapshot
+                 WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+                   AND status IN ('Dibekukan', 'Dipublikasikan')
+                 ORDER BY versi DESC LIMIT 1;",
+                vec![json!(ta), json!(sem), json!(rombel)],
+            )
+            .await
+        {
+            if let Some(snap) = res.to_objects().into_iter().next() {
+                if let Some(pj) = snap.get("payload_json").and_then(Value::as_str) {
+                    if let Ok(parsed) = serde_json::from_str::<Value>(pj) {
+                        return Ok(json!({
+                            "from_snapshot": true,
+                            "versi": snap.get("versi").cloned().unwrap_or(json!(1)),
+                            "status": snap.get("status").cloned().unwrap_or(json!("Dibekukan")),
+                            "sha256_hash": snap.get("sha256_hash").cloned().unwrap_or(Value::Null),
+                            "dibekukan_at": snap.get("dibekukan_at").cloned().unwrap_or(Value::Null),
+                            "dipublikasikan_at": snap.get("dipublikasikan_at").cloned().unwrap_or(Value::Null),
+                            "payload": parsed,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+
+    let (_, payload, _) =
+        kumpulkan_lokal_bundle_dan_preflight(state, &ta, &sem, &rombel, PreflightMode::Ekspor)?;
+    Ok(json!({
+        "from_snapshot": false,
+        "versi": Value::Null,
+        "status": "Draft",
+        "sha256_hash": Value::Null,
+        "dibekukan_at": Value::Null,
+        "dipublikasikan_at": Value::Null,
+        "payload": payload,
+    }))
+}
+
+pub async fn notify_wa_rapor_rombel(
+    state: &MobileState,
+    raw_body: Value,
+) -> Result<Value, CommandError> {
+    let body: RombelPeriodeQuery = serde_json::from_value(raw_body)
+        .map_err(|_| invalid("Parameter pengumuman WA rapor tidak valid."))?;
+    let ta = body.id_tahun_ajaran.trim().to_owned();
+    let sem = body.semester.trim().to_owned();
+    let rombel = body.id_rombel.trim().to_owned();
+    if ta.is_empty() || !matches!(sem.as_str(), "Ganjil" | "Genap") || rombel.is_empty() {
+        return Err(invalid("Tahun ajaran, semester, dan rombel wajib diisi."));
+    }
+
+    let turso = state.get_turso_client().map_err(|_| {
+        offline_error("Pengiriman pengumuman WA rapor wajib terhubung ke server.")
+    })?;
+
+    let snap = turso
+        .query_one(
+            "SELECT id_snapshot, versi FROM rapor_snapshot
+             WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3
+               AND status = 'Dipublikasikan'
+             ORDER BY versi DESC LIMIT 1;",
+            vec![json!(ta), json!(sem), json!(rombel)],
+        )
+        .await?
+        .to_objects()
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            invalid("Rapor harus berstatus Dipublikasikan terlebih dahulu sebelum mengirim pengumuman WA.")
+        })?;
+    let versi = snap.get("versi").and_then(Value::as_i64).unwrap_or(1);
+
+    let cfg = turso
+        .query_one(
+            "SELECT rapor_enabled FROM app_wa_config WHERE id = 'default' LIMIT 1;",
+            vec![],
+        )
+        .await?
+        .to_objects()
+        .into_iter()
+        .next();
+    let rapor_enabled = cfg
+        .and_then(|r| r.get("rapor_enabled").and_then(Value::as_i64))
+        .unwrap_or(0);
+    if rapor_enabled != 1 {
+        return Err(invalid(
+            "Sakelar 'Pengumuman Terbit Rapor' di Pengaturan Notifikasi WhatsApp masih nonaktif.",
+        ));
+    }
+
+    let nama_rombel = turso
+        .query_one(
+            "SELECT nama_rombel FROM akademik_rombel WHERE id_rombel = ?1 LIMIT 1;",
+            vec![json!(rombel)],
+        )
+        .await?
+        .to_objects()
+        .into_iter()
+        .next()
+        .and_then(|r| r.get("nama_rombel").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| rombel.clone());
+
+    let nama_tahun = turso
+        .query_one(
+            "SELECT nama_tahun FROM akademik_tahun_ajaran WHERE id_tahun_ajaran = ?1 LIMIT 1;",
+            vec![json!(ta)],
+        )
+        .await?
+        .to_objects()
+        .into_iter()
+        .next()
+        .and_then(|r| r.get("nama_tahun").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| ta.clone());
+
+    let tpl_key = format!("{WA_TEMPLATE_KEY_PREFIX}rapor");
+    let stored_tpl = turso
+        .query_one(
+            "SELECT value FROM setting_gex_system WHERE key = ?1 LIMIT 1;",
+            vec![json!(tpl_key)],
+        )
+        .await?
+        .to_objects()
+        .into_iter()
+        .next()
+        .and_then(|r| r.get("value").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default();
+    let template = match validate_wa_template("rapor", &stored_tpl) {
+        Ok(v) if !v.is_empty() => v,
+        _ => default_wa_template("rapor").unwrap_or("").to_owned(),
+    };
+
+    let siswa_rows = turso
+        .query_one(
+            "SELECT s.id_siswa, s.nama_lengkap,
+                    COALESCE(NULLIF(TRIM(s.no_whatsapp_wali), ''), TRIM(m.no_hp), '') AS no_wa
+             FROM siswa_data s
+             LEFT JOIN master_data m ON m.id_unik = s.id_siswa
+             WHERE s.id_rombel = ?1 AND s.status = 'Aktif' LIMIT 200;",
+            vec![json!(rombel)],
+        )
+        .await?
+        .to_objects();
+
+    let mut dedupes = Vec::with_capacity(siswa_rows.len());
+    for s in &siswa_rows {
+        if let Some(id_s) = s.get("id_siswa").and_then(Value::as_str) {
+            dedupes.push(format!("rapor:{id_s}:{ta}:{sem}:v{versi}"));
+        }
+    }
+    let mut existing_dedupes = std::collections::HashSet::new();
+    if !dedupes.is_empty() {
+        let ph = vec!["?"; dedupes.len()].join(", ");
+        let sql = format!("SELECT dedupe_key FROM notifikasi_wa WHERE dedupe_key IN ({ph}) LIMIT 200;");
+        let args: Vec<Value> = dedupes.iter().map(|d| json!(d)).collect();
+        for row in turso.query_one(&sql, args).await?.to_objects() {
+            if let Some(dk) = row.get("dedupe_key").and_then(Value::as_str) {
+                existing_dedupes.insert(dk.to_owned());
+            }
+        }
+    }
+
+    let mut statements = Vec::new();
+    let mut diantrekan = 0i64;
+    let mut dilewati_duplikat = 0i64;
+    let mut dilewati_tanpa_nomor = 0i64;
+
+    for s in siswa_rows {
+        let Some(id_s) = s.get("id_siswa").and_then(Value::as_str) else {
+            continue;
+        };
+        let nama = s
+            .get("nama_lengkap")
+            .and_then(Value::as_str)
+            .unwrap_or("Siswa")
+            .to_owned();
+        let dedupe = format!("rapor:{id_s}:{ta}:{sem}:v{versi}");
+        if existing_dedupes.contains(&dedupe) {
+            dilewati_duplikat += 1;
+            continue;
+        }
+        let no_raw = s.get("no_wa").and_then(Value::as_str).unwrap_or("");
+        let nomor = normalize_phone_canonical(no_raw);
+        if !is_valid_phone(&nomor) {
+            dilewati_tanpa_nomor += 1;
+            continue;
+        }
+        let pesan = render_wa_template(
+            &template,
+            &[
+                ("nama", nama),
+                ("rombel", nama_rombel.clone()),
+                ("semester", sem.clone()),
+                ("tahun_ajaran", nama_tahun.clone()),
+            ],
+        );
+        statements.push(Statement::new(
+            "INSERT INTO notifikasi_wa (
+                id_notifikasi, dedupe_key, jenis, id_siswa, tujuan_nomor,
+                isi_pesan, status, attempt_count, created_at, updated_at
+             ) VALUES (?1, ?2, 'rapor', ?3, ?4, ?5, 'Menunggu', 0, datetime('now'), datetime('now'));",
+            vec![
+                json!(new_wa_notification_id()),
+                json!(dedupe),
+                json!(id_s),
+                json!(nomor),
+                json!(pesan),
+            ],
+        ));
+        diantrekan += 1;
+    }
+
+    if !statements.is_empty() {
+        turso.execute_atomic(statements).await?;
+    }
+
+    Ok(json!({
+        "sukses": true,
+        "diantrekan": diantrekan,
+        "dilewati_duplikat": dilewati_duplikat,
+        "dilewati_tanpa_nomor": dilewati_tanpa_nomor,
+    }))
+}
 
 pub async fn freeze_rapor_rombel(
     state: &MobileState,
@@ -1032,23 +1947,29 @@ pub async fn freeze_rapor_rombel(
         .await?
         .to_objects();
 
-    let payload = json!({
-        "payload_version": 1,
-        "id_tahun_ajaran": ta,
-        "semester": sem,
-        "jenjang": jenjang,
-        "sekolah": company,
-        "rombel": rombel_row,
-        "siswa": siswa_rows,
-        "deskripsi_mapel": deskripsi_rows,
-        "kokurikuler": kokurikuler_rows,
-        "ekskul": ekskul_rows,
-        "prestasi": prestasi_rows,
-        "pkl": pkl_rows,
-        "fisik_sd": fisik_rows,
-        "kehadiran": leger_rows,
-        "catatan_wali": catatan_rows,
-    });
+    let (preflight, mut payload, siswa_count) =
+        kumpulkan_lokal_bundle_dan_preflight(state, &ta, &sem, &rombel, PreflightMode::Pembekuan)?;
+    if siswa_count == 0 {
+        return Err(invalid("Rombel tidak memiliki siswa aktif."));
+    }
+    if !preflight.lolos {
+        let ringkas: Vec<String> = preflight.errors.iter().map(|e| e.pesan.clone()).collect();
+        return Err(invalid(format!(
+            "Pembekuan rapor diblokir oleh pra-validasi: {}",
+            ringkas.join(" ")
+        )));
+    }
+    payload["sekolah"] = json!(company);
+    payload["rombel"] = json!(rombel_row);
+    payload["siswa"] = json!(siswa_rows);
+    payload["deskripsi_mapel"] = json!(deskripsi_rows);
+    payload["kokurikuler"] = json!(kokurikuler_rows);
+    payload["ekskul"] = json!(ekskul_rows);
+    payload["prestasi"] = json!(prestasi_rows);
+    payload["pkl"] = json!(pkl_rows);
+    payload["fisik_sd"] = json!(fisik_rows);
+    payload["kehadiran"] = json!(leger_rows);
+    payload["catatan_wali"] = json!(catatan_rows);
     let payload_json = serde_json::to_string(&payload).map_err(|_| CommandError::internal())?;
     let sha256_hash = hex::encode(Sha256::digest(payload_json.as_bytes()));
 
@@ -1075,7 +1996,7 @@ pub async fn freeze_rapor_rombel(
                     id_snapshot, id_tahun_ajaran, semester, id_rombel, versi, status,
                     payload_version, payload_json, sha256_hash, dibekukan_oleh, dibekukan_at,
                     created_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, 'Dibekukan', 1, ?, ?, ?, datetime('now', '+7 hours'), datetime('now', '+7 hours'), datetime('now', '+7 hours'));",
+                 ) VALUES (?, ?, ?, ?, ?, 'Dibekukan', 2, ?, ?, ?, datetime('now', '+7 hours'), datetime('now', '+7 hours'), datetime('now', '+7 hours'));",
                 vec![
                     json!(id_snapshot),
                     json!(ta),

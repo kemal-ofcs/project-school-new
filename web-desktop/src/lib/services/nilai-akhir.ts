@@ -893,27 +893,47 @@ export async function erapor(
       args: [idTahunAjaran],
     }),
     client.execute({
-      sql: "SELECT nama_rombel, tingkat FROM akademik_rombel WHERE id_rombel = ?;",
+      sql: `SELECT r.nama_rombel, r.tingkat, r.fase, r.id_unit, u.nama_unit, u.jenjang
+            FROM akademik_rombel r
+            LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
+            WHERE r.id_rombel = ?;`,
       args: [idRombel],
     }),
     client.execute({
       sql: `SELECT p.id_mapel, COALESCE(m.kode_mapel, '') AS kode_mapel,
+                   COALESCE(m.kode_mapel_dapodik, '') AS kode_mapel_dapodik,
+                   COALESCE(m.kelompok, 'Wajib') AS kelompok,
+                   COALESCE(m.urutan_cetak_rapor, 0) AS urutan_cetak_rapor,
                    COALESCE(m.nama_mapel, p.id_mapel) AS nama_mapel
             FROM (SELECT DISTINCT id_mapel FROM nilai_penilaian
                   WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3) p
             LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
-            ORDER BY COALESCE(m.kode_mapel, ''), COALESCE(m.nama_mapel, p.id_mapel), p.id_mapel
+            ORDER BY COALESCE(m.urutan_cetak_rapor, 0) ASC, COALESCE(m.kode_mapel, ''), COALESCE(m.nama_mapel, p.id_mapel), p.id_mapel
             LIMIT 100;`,
       args: [idTahunAjaran, semester, idRombel],
     }),
   ]);
   const barisRombel = rombel.rows[0];
   if (!barisRombel) throw new Error("Rombel tidak ditemukan.");
+  const idUnit =
+    barisRombel.id_unit == null ? null : String(barisRombel.id_unit);
+  let maksKarakter = 300;
+  let kktpAmbang = 75;
+  if (idUnit) {
+    const cfgRes = await client.execute({
+      sql: "SELECT maks_karakter_deskripsi, kktp_ambang FROM penilaian_config WHERE id_unit = ?1 LIMIT 1;",
+      args: [idUnit],
+    });
+    if (cfgRes.rows[0]) {
+      maksKarakter = Number(cfgRes.rows[0].maks_karakter_deskripsi ?? 300);
+      kktpAmbang = Number(cfgRes.rows[0].kktp_ambang ?? 75);
+    }
+  }
   const daftar: BahanErapor["mapel"] = [];
   for (const item of mapel.rows) {
     const idMapel = String(item.id_mapel);
     const args = [idTahunAjaran, semester, idRombel, idMapel];
-    const [guru, penilaian, skor] = await Promise.all([
+    const [guru, penilaian, skor, desRows, tpSkorRows] = await Promise.all([
       client.execute({
         sql: `SELECT DISTINCT TRIM(COALESCE(m.nama, p.id_guru)
                      || CASE WHEN TRIM(COALESCE(g.gelar, '')) <> '' THEN ', ' || TRIM(g.gelar) ELSE '' END) AS nama
@@ -943,6 +963,26 @@ export async function erapor(
               LIMIT 100000;`,
         args,
       }),
+      client.execute({
+        sql: `SELECT id_siswa, deskripsi_tertinggi, deskripsi_terendah
+              FROM nilai_deskripsi_mapel
+              WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 AND id_mapel = ?4
+              LIMIT 500;`,
+        args,
+      }),
+      client.execute({
+        sql: `SELECT ns.id_siswa, mt.kode_tp, mt.urutan,
+                     AVG((ns.skor * 100.0) / CASE WHEN np.nilai_maks > 0 THEN np.nilai_maks ELSE 100 END) AS skor_tp
+              FROM nilai_siswa ns
+              JOIN nilai_penilaian np ON np.id_penilaian = ns.id_penilaian
+              JOIN nilai_penilaian_tp npt ON npt.id_penilaian = np.id_penilaian
+              JOIN master_tp mt ON mt.id_tp = npt.id_tp
+              WHERE np.id_tahun_ajaran = ?1 AND np.semester = ?2 AND np.id_rombel = ?3 AND np.id_mapel = ?4
+                AND ns.skor IS NOT NULL
+              GROUP BY ns.id_siswa, mt.id_tp
+              LIMIT 10000;`,
+        args,
+      }),
     ]);
     const rekap = await recap(
       client,
@@ -951,9 +991,64 @@ export async function erapor(
       idRombel,
       idMapel,
     );
+    const desBySiswa = new Map<
+      string,
+      { tertinggi: string; terendah: string }
+    >();
+    for (const d of desRows.rows) {
+      desBySiswa.set(String(d.id_siswa), {
+        tertinggi: String(d.deskripsi_tertinggi ?? ""),
+        terendah: String(d.deskripsi_terendah ?? ""),
+      });
+    }
+    const tpBySiswa = new Map<
+      string,
+      Array<{ kode_tp: string; urutan: number; skor: number }>
+    >();
+    for (const t of tpSkorRows.rows) {
+      const idS = String(t.id_siswa);
+      const list = tpBySiswa.get(idS) ?? [];
+      list.push({
+        kode_tp: String(t.kode_tp ?? ""),
+        urutan: Number(t.urutan ?? 0),
+        skor: Number(t.skor_tp ?? 0),
+      });
+      tpBySiswa.set(idS, list);
+    }
+    const deskripsiList = rekap.siswa.map((s) => {
+      const tps = tpBySiswa.get(s.id_siswa) ?? [];
+      const sortedDesc = [...tps].sort(
+        (a, b) =>
+          b.skor - a.skor ||
+          a.urutan - b.urutan ||
+          a.kode_tp.localeCompare(b.kode_tp),
+      );
+      const sortedAsc = [...tps].sort(
+        (a, b) =>
+          a.skor - b.skor ||
+          a.urutan - b.urutan ||
+          a.kode_tp.localeCompare(b.kode_tp),
+      );
+      const kodeMax = sortedDesc[0]?.kode_tp ?? "";
+      const kodeMin =
+        sortedAsc.length > 1
+          ? (sortedAsc.find((x) => x.kode_tp !== kodeMax)?.kode_tp ?? "")
+          : "";
+      const saved = desBySiswa.get(s.id_siswa);
+      return {
+        id_siswa: s.id_siswa,
+        deskripsi_tertinggi: saved?.tertinggi ?? "",
+        deskripsi_terendah: saved?.terendah ?? "",
+        kode_tp_max: kodeMax,
+        kode_tp_min: kodeMin,
+      };
+    });
     daftar.push({
       id_mapel: idMapel,
       kode_mapel: String(item.kode_mapel ?? ""),
+      kode_mapel_dapodik: String(item.kode_mapel_dapodik ?? ""),
+      kelompok: String(item.kelompok ?? "Wajib"),
+      urutan_cetak_rapor: Number(item.urutan_cetak_rapor ?? 0),
       nama_mapel: String(item.nama_mapel ?? idMapel),
       guru: guru.rows.map((row) => String(row.nama)).join("; "),
       penilaian: penilaian.rows.map((row) => ({
@@ -974,6 +1069,7 @@ export async function erapor(
         nilai_akhir: s.nilai_akhir,
         rata: Object.fromEntries(s.komponen.map((k) => [k.id_jenis, k.rata])),
       })),
+      deskripsi: deskripsiList,
     });
   }
   const [siswa, jenis, dicetak] = await Promise.all([
@@ -986,6 +1082,13 @@ export async function erapor(
     semester,
     rombel: String(barisRombel.nama_rombel),
     tingkat: Number(barisRombel.tingkat),
+    fase: barisRombel.fase == null ? null : String(barisRombel.fase),
+    id_unit: idUnit,
+    nama_unit:
+      barisRombel.nama_unit == null ? null : String(barisRombel.nama_unit),
+    jenjang: barisRombel.jenjang == null ? null : String(barisRombel.jenjang),
+    maks_karakter_deskripsi: maksKarakter,
+    kktp_ambang: kktpAmbang,
     dicetak: String(dicetak.rows[0]?.waktu ?? ""),
     jenis: jenis.map((j) => ({
       id_jenis: j.id_jenis,

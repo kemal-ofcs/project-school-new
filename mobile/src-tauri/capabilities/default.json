@@ -546,6 +546,12 @@
     "allow-desktop-grade-rapor-publish",
     "allow-desktop-grade-rapor-unpublish",
     "allow-desktop-grade-rapor-unfreeze",
-    "allow-desktop-grade-rapor-snapshots"
+    "allow-desktop-grade-rapor-snapshots",
+    "allow-desktop-grade-rapor-preflight",
+    "allow-desktop-grade-rapor-bundle",
+    "allow-desktop-grade-rapor-notify-wa",
+    "allow-desktop-grade-erapor-list-profiles",
+    "allow-desktop-grade-erapor-save-profile",
+    "allow-desktop-grade-erapor-delete-profile"
   ]
 }

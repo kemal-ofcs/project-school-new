@@ -112,6 +112,12 @@ const filesToCopy = [
   "lib/validations/ujian-pelaksanaan.test.ts",
   // Utilitas penulis Excel tanpa dependensi (Fase 5: ekspor statistik & analisis butir).
   "lib/client/xlsx-writer.ts",
+  // Modul Rapor Bersama (Fase 3D: arsip & cetak PDF identik di Portal Wali & Siswa).
+  "lib/validations/akun-bawaan.json",
+  "lib/validations/accounting.ts",
+  "lib/validations/jenjang.ts",
+  "lib/rapor/rapor-bundle.ts",
+  "lib/rapor/rapor-pdf.ts",
 ];
 
 const desktopSrc = join(import.meta.dir, "../../web-desktop/src");

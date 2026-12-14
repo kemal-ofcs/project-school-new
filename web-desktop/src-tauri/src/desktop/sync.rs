@@ -20,7 +20,7 @@ use super::{
 /// `CURRENT_SCHEMA_VERSION` di `web-desktop/src/lib/db-schema.ts` setiap kali
 /// migrasi baru ditambahkan, karena keduanya membaca tabel `schema_migration`
 /// yang sama di Turso.
-pub const CLIENT_SCHEMA_VERSION: i64 = 88;
+pub const CLIENT_SCHEMA_VERSION: i64 = 89;
 
 /// Hanya `cloud > client` yang berbahaya; `cloud <= client` adalah kondisi normal.
 fn is_client_schema_outdated(cloud_version: i64) -> bool {
@@ -1270,6 +1270,27 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
         entity_column: "id_catatan",
         delete_missing: false,
     },
+    SnapshotTable {
+        payload_key: "eraporExportProfiles",
+        domain: "erapor-profile",
+        table: "erapor_export_profile",
+        columns: &[
+            "id_profile",
+            "kode_profile",
+            "nama_profile",
+            "jenjang",
+            "versi_template",
+            "config_json",
+            "is_bawaan",
+            "is_aktif",
+            "updated_by",
+            "created_at",
+            "updated_at",
+        ],
+        conflict_column: "id_profile",
+        entity_column: "id_profile",
+        delete_missing: false,
+    },
     // ── v35: Inventaris ──
     //
     // Keduanya `delete_missing: false`: barang yang dihapus tetap ada barisnya
@@ -2174,6 +2195,8 @@ pub(crate) const CANONICAL_SYNC_ROUTES: &[(&str, &str)] = &[
     ("physical-health", "delete"),
     ("physical-health", "save"),
     ("homeroom-note", "save"),
+    ("erapor-profile", "delete"),
+    ("erapor-profile", "save"),
     ("grade-detail", "delete"),
     ("grade-detail", "save"),
     ("academic-assignment", "create"),

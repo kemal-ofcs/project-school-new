@@ -236,6 +236,8 @@ describe("dynamic RBAC migration", () => {
       87,
       // v88 — komponen rapor lengkap, konsolidasi wali & rapor beku (Fase 2).
       88,
+      // v89 — jembatan e-Rapor 4 jenjang, PDF & WA rapor (Fase 3).
+      89,
     ]);
 
     const sessionColumns = await client.execute(

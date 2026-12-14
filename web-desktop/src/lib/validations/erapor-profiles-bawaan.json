@@ -1,0 +1,438 @@
+[
+  {
+    "kode_profile": "erapor_sd_2026",
+    "nama_profile": "e-Rapor SD / MI (Kurikulum Nasional 2026)",
+    "jenjang": "SD",
+    "versi_template": "2026",
+    "nama_sheet": "Nilai Rapor SD",
+    "baris_header": 4,
+    "baris_mulai_data": 5,
+    "maks_karakter_deskripsi": 300,
+    "prefix_rows": [
+      [
+        "FORMAT IMPOR NILAI e-RAPOR SD / MI",
+        "",
+        "Tahun Ajaran:",
+        "{tahun_ajaran}"
+      ],
+      ["Unit:", "{nama_unit}", "Rombel / Fase:", "{rombel} ({fase})"],
+      ["Mata Pelajaran:", "{nama_mapel}", "Semester:", "{semester}"]
+    ],
+    "kolom": [
+      { "judul": "No", "sumber": "no", "tipe": "angka", "lebar": 5 },
+      { "judul": "NISN", "sumber": "nisn", "tipe": "teks", "lebar": 14 },
+      { "judul": "NIS / NIPD", "sumber": "nis", "tipe": "teks", "lebar": 14 },
+      {
+        "judul": "Nama Peserta Didik",
+        "sumber": "nama_siswa",
+        "tipe": "teks",
+        "lebar": 30
+      },
+      {
+        "judul": "Kode Mapel Dapodik",
+        "sumber": "kode_mapel_dapodik",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Mata Pelajaran",
+        "sumber": "nama_mapel",
+        "tipe": "teks",
+        "lebar": 26
+      },
+      {
+        "judul": "Nilai Rapor",
+        "sumber": "nilai_akhir",
+        "tipe": "angka",
+        "lebar": 12
+      },
+      {
+        "judul": "Kode TP Tercapai",
+        "sumber": "kode_tp_max",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Deskripsi Kompetensi yang Dikuasai",
+        "sumber": "deskripsi_tertinggi",
+        "tipe": "teks",
+        "lebar": 45
+      },
+      {
+        "judul": "Kode TP Perlu Bimbingan",
+        "sumber": "kode_tp_min",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Deskripsi Kompetensi yang Perlu Bimbingan",
+        "sumber": "deskripsi_terendah",
+        "tipe": "teks",
+        "lebar": 45
+      }
+    ]
+  },
+  {
+    "kode_profile": "erapor_smp_2026",
+    "nama_profile": "e-Rapor SMP / MTs (Kurikulum Nasional 2026)",
+    "jenjang": "SMP",
+    "versi_template": "2026",
+    "nama_sheet": "Nilai Rapor SMP",
+    "baris_header": 4,
+    "baris_mulai_data": 5,
+    "maks_karakter_deskripsi": 300,
+    "prefix_rows": [
+      [
+        "FORMAT IMPOR NILAI e-RAPOR SMP / MTs",
+        "",
+        "Tahun Ajaran:",
+        "{tahun_ajaran}"
+      ],
+      ["Unit:", "{nama_unit}", "Rombel / Fase:", "{rombel} ({fase})"],
+      ["Mata Pelajaran:", "{nama_mapel}", "Semester:", "{semester}"]
+    ],
+    "kolom": [
+      { "judul": "No", "sumber": "no", "tipe": "angka", "lebar": 5 },
+      { "judul": "NISN", "sumber": "nisn", "tipe": "teks", "lebar": 14 },
+      { "judul": "NIPD", "sumber": "nis", "tipe": "teks", "lebar": 14 },
+      {
+        "judul": "Nama Peserta Didik",
+        "sumber": "nama_siswa",
+        "tipe": "teks",
+        "lebar": 30
+      },
+      {
+        "judul": "Kelompok",
+        "sumber": "kelompok_mapel",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Kode Mapel",
+        "sumber": "kode_mapel_dapodik",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Mata Pelajaran",
+        "sumber": "nama_mapel",
+        "tipe": "teks",
+        "lebar": 26
+      },
+      {
+        "judul": "Rata Sumatif LM",
+        "sumber": "rata_lm",
+        "tipe": "angka",
+        "lebar": 14
+      },
+      { "judul": "STS", "sumber": "sts", "tipe": "angka", "lebar": 10 },
+      { "judul": "SAS", "sumber": "sas", "tipe": "angka", "lebar": 10 },
+      {
+        "judul": "Nilai Akhir",
+        "sumber": "nilai_akhir",
+        "tipe": "angka",
+        "lebar": 12
+      },
+      {
+        "judul": "Kode TP Tercapai",
+        "sumber": "kode_tp_max",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Capaian Tertinggi",
+        "sumber": "deskripsi_tertinggi",
+        "tipe": "teks",
+        "lebar": 45
+      },
+      {
+        "judul": "Kode TP Perlu Bimbingan",
+        "sumber": "kode_tp_min",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Capaian Perlu Bimbingan",
+        "sumber": "deskripsi_terendah",
+        "tipe": "teks",
+        "lebar": 45
+      }
+    ]
+  },
+  {
+    "kode_profile": "erapor_sma_2026",
+    "nama_profile": "e-Rapor SMA / MA (Kurikulum Nasional 2026)",
+    "jenjang": "SMA",
+    "versi_template": "2026",
+    "nama_sheet": "Nilai Rapor SMA",
+    "baris_header": 4,
+    "baris_mulai_data": 5,
+    "maks_karakter_deskripsi": 300,
+    "prefix_rows": [
+      [
+        "FORMAT IMPOR NILAI e-RAPOR SMA / MA",
+        "",
+        "Tahun Ajaran:",
+        "{tahun_ajaran}"
+      ],
+      ["Unit:", "{nama_unit}", "Rombel / Fase:", "{rombel} ({fase})"],
+      ["Mata Pelajaran:", "{nama_mapel}", "Semester:", "{semester}"]
+    ],
+    "kolom": [
+      { "judul": "No", "sumber": "no", "tipe": "angka", "lebar": 5 },
+      { "judul": "NISN", "sumber": "nisn", "tipe": "teks", "lebar": 14 },
+      { "judul": "NIS", "sumber": "nis", "tipe": "teks", "lebar": 14 },
+      {
+        "judul": "Nama Siswa",
+        "sumber": "nama_siswa",
+        "tipe": "teks",
+        "lebar": 30
+      },
+      {
+        "judul": "Kelompok Mapel",
+        "sumber": "kelompok_mapel",
+        "tipe": "teks",
+        "lebar": 22
+      },
+      {
+        "judul": "Kode Dapodik",
+        "sumber": "kode_mapel_dapodik",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Mata Pelajaran",
+        "sumber": "nama_mapel",
+        "tipe": "teks",
+        "lebar": 26
+      },
+      {
+        "judul": "Guru Pengampu",
+        "sumber": "guru",
+        "tipe": "teks",
+        "lebar": 24
+      },
+      {
+        "judul": "Nilai Akhir",
+        "sumber": "nilai_akhir",
+        "tipe": "angka",
+        "lebar": 12
+      },
+      {
+        "judul": "TP Tercapai",
+        "sumber": "kode_tp_max",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Deskripsi Tertinggi",
+        "sumber": "deskripsi_tertinggi",
+        "tipe": "teks",
+        "lebar": 45
+      },
+      {
+        "judul": "TP Perlu Bimbingan",
+        "sumber": "kode_tp_min",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Deskripsi Perlu Bimbingan",
+        "sumber": "deskripsi_terendah",
+        "tipe": "teks",
+        "lebar": 45
+      }
+    ]
+  },
+  {
+    "kode_profile": "erapor_smk_2026",
+    "nama_profile": "e-Rapor SMK / MAK (Kurikulum Nasional 2026)",
+    "jenjang": "SMK",
+    "versi_template": "2026",
+    "nama_sheet": "Nilai Rapor SMK",
+    "baris_header": 4,
+    "baris_mulai_data": 5,
+    "maks_karakter_deskripsi": 300,
+    "prefix_rows": [
+      [
+        "FORMAT IMPOR NILAI e-RAPOR SMK / MAK",
+        "",
+        "Tahun Ajaran:",
+        "{tahun_ajaran}"
+      ],
+      ["Unit:", "{nama_unit}", "Rombel / Fase:", "{rombel} ({fase})"],
+      ["Mata Pelajaran:", "{nama_mapel}", "Semester:", "{semester}"]
+    ],
+    "kolom": [
+      { "judul": "No", "sumber": "no", "tipe": "angka", "lebar": 5 },
+      { "judul": "NISN", "sumber": "nisn", "tipe": "teks", "lebar": 14 },
+      { "judul": "NIS", "sumber": "nis", "tipe": "teks", "lebar": 14 },
+      {
+        "judul": "Nama Peserta Didik",
+        "sumber": "nama_siswa",
+        "tipe": "teks",
+        "lebar": 30
+      },
+      {
+        "judul": "Kelompok Konsentrasi",
+        "sumber": "kelompok_mapel",
+        "tipe": "teks",
+        "lebar": 28
+      },
+      {
+        "judul": "Kode Mapel Dapodik",
+        "sumber": "kode_mapel_dapodik",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Mata Pelajaran",
+        "sumber": "nama_mapel",
+        "tipe": "teks",
+        "lebar": 26
+      },
+      {
+        "judul": "Nilai Akhir",
+        "sumber": "nilai_akhir",
+        "tipe": "angka",
+        "lebar": 12
+      },
+      {
+        "judul": "Kode TP Tercapai",
+        "sumber": "kode_tp_max",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Capaian Kompetensi Tertinggi",
+        "sumber": "deskripsi_tertinggi",
+        "tipe": "teks",
+        "lebar": 45
+      },
+      {
+        "judul": "Kode TP Perlu Bimbingan",
+        "sumber": "kode_tp_min",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Capaian Kompetensi Perlu Bimbingan",
+        "sumber": "deskripsi_terendah",
+        "tipe": "teks",
+        "lebar": 45
+      }
+    ]
+  },
+  {
+    "kode_profile": "erapor_generik_v1",
+    "nama_profile": "Template Generik e-Rapor (Kompatibilitas N3)",
+    "jenjang": "UMUM",
+    "versi_template": "1.0",
+    "nama_sheet": "Nilai e-Rapor",
+    "baris_header": 1,
+    "baris_mulai_data": 2,
+    "maks_karakter_deskripsi": 300,
+    "prefix_rows": [],
+    "kolom": [
+      {
+        "judul": "ID_Nilai",
+        "sumber": "id_nilai",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Tahun_Ajaran",
+        "sumber": "tahun_ajaran",
+        "tipe": "teks",
+        "lebar": 14
+      },
+      {
+        "judul": "Semester",
+        "sumber": "semester",
+        "tipe": "teks",
+        "lebar": 14
+      },
+      {
+        "judul": "Tingkat_Kelas",
+        "sumber": "tingkat",
+        "tipe": "teks",
+        "lebar": 14
+      },
+      { "judul": "Rombel", "sumber": "rombel", "tipe": "teks", "lebar": 16 },
+      { "judul": "NISN", "sumber": "nisn", "tipe": "teks", "lebar": 14 },
+      { "judul": "NIPD / NIS", "sumber": "nis", "tipe": "teks", "lebar": 14 },
+      {
+        "judul": "Nama_Peserta_Didik",
+        "sumber": "nama_siswa",
+        "tipe": "teks",
+        "lebar": 30
+      },
+      {
+        "judul": "Kode_Mapel",
+        "sumber": "kode_mapel",
+        "tipe": "teks",
+        "lebar": 14
+      },
+      {
+        "judul": "Nama_Mata_Pelajaran",
+        "sumber": "nama_mapel",
+        "tipe": "teks",
+        "lebar": 26
+      },
+      {
+        "judul": "Nama_Guru_Pengampu",
+        "sumber": "guru",
+        "tipe": "teks",
+        "lebar": 24
+      },
+      {
+        "judul": "Rata_Sumatif_LM (Auto)",
+        "sumber": "rata_lm",
+        "tipe": "angka",
+        "lebar": 14
+      },
+      {
+        "judul": "Sumatif_Tengah_Semester (STS)",
+        "sumber": "sts",
+        "tipe": "angka",
+        "lebar": 14
+      },
+      {
+        "judul": "Sumatif_Akhir_Semester (SAS)",
+        "sumber": "sas",
+        "tipe": "angka",
+        "lebar": 14
+      },
+      {
+        "judul": "Nilai_Akhir_Rapor (Auto)",
+        "sumber": "nilai_akhir",
+        "tipe": "angka",
+        "lebar": 14
+      },
+      {
+        "judul": "Kode_TP_Tercapai (Max)",
+        "sumber": "kode_tp_max",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Kode_TP_Perlu_Bimbingan (Min)",
+        "sumber": "kode_tp_min",
+        "tipe": "teks",
+        "lebar": 16
+      },
+      {
+        "judul": "Capaian_Kompetensi_Tertinggi",
+        "sumber": "deskripsi_tertinggi",
+        "tipe": "teks",
+        "lebar": 45
+      },
+      {
+        "judul": "Capaian_Kompetensi_Terendah",
+        "sumber": "deskripsi_terendah",
+        "tipe": "teks",
+        "lebar": 45
+      }
+    ]
+  }
+]

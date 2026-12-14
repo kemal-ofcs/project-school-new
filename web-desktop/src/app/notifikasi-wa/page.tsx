@@ -254,6 +254,7 @@ export default function NotifikasiWaPage() {
       importManualEnabled: config.importManualEnabled,
       uksEnabled: config.uksEnabled,
       tagihanEnabled: config.tagihanEnabled,
+      raporEnabled: config.raporEnabled,
       // Ikut dibawa walau formulir ini tidak menampilkannya: draft yang
       // menghilangkannya menyimpan ulang ambang alfa ke bawaan 3/30.
       ambangAlfaLimit: config.ambangAlfaLimit,
@@ -382,6 +383,12 @@ export default function NotifikasiWaPage() {
         return (
           <span className="inline-flex items-center rounded-md bg-sky-500/10 px-2 py-0.5 text-xs font-semibold text-sky-400 ring-1 ring-inset ring-sky-500/20">
             Tutup Buku
+          </span>
+        );
+      case "rapor":
+        return (
+          <span className="inline-flex items-center rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-400 ring-1 ring-inset ring-emerald-500/20">
+            Pengumuman Rapor
           </span>
         );
     }
@@ -618,6 +625,7 @@ export default function NotifikasiWaPage() {
                 <option value="uks">Kunjungan UKS</option>
                 <option value="tagihan">Pengingat Tagihan</option>
                 <option value="tutup_buku">Tutup Buku</option>
+                <option value="rapor">Pengumuman Rapor</option>
               </select>
             </div>
 

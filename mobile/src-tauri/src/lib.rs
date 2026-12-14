@@ -596,6 +596,12 @@ pub fn run() {
             mobile::commands::desktop_grade_rapor_unpublish,
             mobile::commands::desktop_grade_rapor_unfreeze,
             mobile::commands::desktop_grade_rapor_snapshots,
+            mobile::commands::desktop_grade_rapor_preflight,
+            mobile::commands::desktop_grade_rapor_bundle,
+            mobile::commands::desktop_grade_rapor_notify_wa,
+            mobile::commands::desktop_grade_erapor_list_profiles,
+            mobile::commands::desktop_grade_erapor_save_profile,
+            mobile::commands::desktop_grade_erapor_delete_profile,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|error| {

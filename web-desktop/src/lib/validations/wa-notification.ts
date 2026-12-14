@@ -28,6 +28,8 @@ export const WA_NOTIFY_UKS_KEY = "wa_notify_uks";
 export const WA_NOTIFY_TAGIHAN_KEY = "wa_notify_tagihan";
 /** Pemberitahuan tutup buku, cermin `WA_NOTIFY_TUTUP_BUKU_KEY`. Bawaannya MATI. */
 export const WA_NOTIFY_TUTUP_BUKU_KEY = "wa_notify_tutup_buku";
+/** Pengumuman terbit rapor (Fase 3D), cermin `WA_NOTIFY_RAPOR_KEY`. Bawaannya MATI. */
+export const WA_NOTIFY_RAPOR_KEY = "wa_notify_rapor";
 
 /**
  * Sakelar "Kirim otomatis" — cerminan `WA_AUTO_SEND_KEY` di Rust. Bawaannya
@@ -90,6 +92,7 @@ export const WA_NOTIFICATION_KINDS = [
   "uks",
   "tagihan",
   "tutup_buku",
+  "rapor",
 ] as const;
 
 export type WaNotificationKind = (typeof WA_NOTIFICATION_KINDS)[number];
@@ -151,6 +154,8 @@ export function waNotifySettingKey(jenis: string): string | null {
       return WA_NOTIFY_TAGIHAN_KEY;
     case "tutup_buku":
       return WA_NOTIFY_TUTUP_BUKU_KEY;
+    case "rapor":
+      return WA_NOTIFY_RAPOR_KEY;
     default:
       return null;
   }
@@ -286,6 +291,7 @@ export const WA_TEMPLATE_LABELS: Record<WaTemplateKind, string> = {
   uks: "Kunjungan UKS",
   tagihan: "Pengingat tagihan",
   tutup_buku: "Pemberitahuan tutup buku",
+  rapor: "Pengumuman terbit rapor",
   rekonsiliasi_bolos: "Rekonsiliasi: siswa bolos",
   rekonsiliasi_tanpa_scan: "Rekonsiliasi: tanpa scan gerbang",
 };
@@ -311,6 +317,8 @@ export const DEFAULT_WA_TEMPLATES: WaTemplateMap = {
     "Yth. Wali Murid dari {nama} ({rombel}). Kami informasikan bahwa ananda memiliki {jumlah} tagihan sekolah yang belum lunas dengan total {total}:\n{rincian}\nJatuh tempo paling awal: {jatuh_tempo}. Mohon abaikan pesan ini bila sudah membayar. Terima kasih.",
   tutup_buku:
     "Yth. {nama}. Tutup buku sampai {tanggal} perlu ditinjau karena {kejadian}. {rincian} Buka halaman Keuangan, tab Tutup Buku, untuk memutuskan.",
+  rapor:
+    "Yth. Wali Murid dari {nama} ({rombel}). Kami informasikan bahwa rapor {semester} Tahun Ajaran {tahun_ajaran} telah diterbitkan dan dapat dilihat melalui Portal Wali.",
   rekonsiliasi_bolos:
     "Yth. Bapak/Ibu Wali dari {nama}, diberitahukan bahwa ananda tercatat hadir di gerbang sekolah (pukul {jam_gerbang}), namun TIDAK HADIR (Alfa) pada {mapel} jam ke-{jam_ke} ({guru}). Mohon konfirmasi kehadiran siswa. Terima kasih.",
   rekonsiliasi_tanpa_scan:
@@ -339,6 +347,7 @@ export const WA_TEMPLATE_PLACEHOLDERS: Record<
   ],
   tagihan: ["nama", "rombel", "total", "jumlah", "rincian", "jatuh_tempo"],
   tutup_buku: ["nama", "tanggal", "kejadian", "rincian"],
+  rapor: ["nama", "rombel", "semester", "tahun_ajaran"],
   rekonsiliasi_bolos: [
     "nama",
     "rombel",

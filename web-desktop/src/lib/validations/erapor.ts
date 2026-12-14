@@ -1,4 +1,16 @@
+import {
+  AngkaExcel,
+  createXlsxWorkbook,
+  createZipArchive,
+  type LembarXlsx,
+} from "@/lib/client/xlsx-writer";
 import type { BahanErapor } from "@/types/grades";
+import type {
+  EraporExportProfileItem,
+  SumberKolomErapor,
+} from "./erapor-profile";
+import { potongUnicode } from "./intrakurikuler";
+import { labelKelompokMapel } from "./jenjang";
 import { bulatAkhir } from "./nilai-akhir";
 
 /**
@@ -224,7 +236,13 @@ export function susunErapor(
         return nilai;
       });
       while (selLm.length < nLm) selLm.push("");
-      const [tertinggi, terendah] = deskripsiCapaian(lmBernilai);
+      const [autoTertinggi, autoTerendah] = deskripsiCapaian(lmBernilai);
+      const tersimpanDes = m.deskripsi?.find((d) => d.id_siswa === s.id_siswa);
+      const tertinggi =
+        tersimpanDes?.deskripsi_tertinggi.trim() || autoTertinggi;
+      const terendah = tersimpanDes?.deskripsi_terendah.trim() || autoTerendah;
+      const kodeTpMax = tersimpanDes?.kode_tp_max ?? "";
+      const kodeTpMin = tersimpanDes?.kode_tp_min ?? "";
       urut += 1;
       baris.push([
         `NMP-${tahunAwal}${noSemester}-${String(urut).padStart(3, "0")}`,
@@ -243,8 +261,8 @@ export function susunErapor(
         rata(pemetaan.sts, sts),
         rata(pemetaan.sas, sas),
         r?.nilai_akhir ?? "",
-        "",
-        "",
+        kodeTpMax,
+        kodeTpMin,
         tertinggi,
         terendah,
       ]);
@@ -259,4 +277,227 @@ export function teksBertab(berkas: BerkasErapor): string {
   return [berkas.kolom, ...berkas.baris]
     .map((baris) => baris.map(sel).join("\t"))
     .join("\n");
+}
+
+function isiTokenPrefix(
+  teks: string,
+  bahan: BahanErapor,
+  mapelDipilih: BahanErapor["mapel"][number] | null,
+): string {
+  return teks
+    .replaceAll("{nama_unit}", bahan.nama_unit?.trim() || "-")
+    .replaceAll("{tahun_ajaran}", bahan.tahun_ajaran)
+    .replaceAll("{semester}", bahan.semester)
+    .replaceAll("{rombel}", bahan.rombel)
+    .replaceAll("{fase}", bahan.fase?.trim() || "-")
+    .replaceAll(
+      "{nama_mapel}",
+      mapelDipilih ? mapelDipilih.nama_mapel : "Semua Mata Pelajaran",
+    )
+    .replaceAll(
+      "{kode_mapel_dapodik}",
+      mapelDipilih?.kode_mapel_dapodik?.trim() ||
+        mapelDipilih?.kode_mapel ||
+        "-",
+    );
+}
+
+/**
+ * Menyusun `LembarXlsx` sesuai profil mapper 4 jenjang (`FR-26`).
+ * Kolom `teks` menjaga NISN/NIS tetap string (nol depan tidak hilang).
+ */
+export function susunLembarEraporProfil(
+  bahan: BahanErapor,
+  profil: EraporExportProfileItem,
+  pemetaan: PemetaanErapor,
+  idMapel: string | null = null,
+): LembarXlsx {
+  const mapel = bahan.mapel.filter((m) => !idMapel || m.id_mapel === idMapel);
+  const mapelTunggal = mapel.length === 1 ? (mapel[0] ?? null) : null;
+  const tahunAwal = (/^\d{4}/.exec(bahan.tahun_ajaran) ?? [""])[0];
+  const noSemester = bahan.semester === "Genap" ? 2 : 1;
+  const maksKarakter =
+    profil.maks_karakter_deskripsi || bahan.maks_karakter_deskripsi || 300;
+
+  const prefixRows = profil.prefix_rows.map((baris) =>
+    baris.map((sel) => isiTokenPrefix(sel, bahan, mapelTunggal)),
+  );
+  const headers = profil.kolom.map((k) => k.judul);
+  const lebar = profil.kolom.map((k) => k.lebar);
+  const rows: unknown[][] = [];
+
+  let urut = 0;
+  for (const m of mapel) {
+    const lm = m.penilaian.filter((p) => p.id_jenis === pemetaan.lm);
+    const sts = m.penilaian.filter((p) => p.id_jenis === pemetaan.sts);
+    const sas = m.penilaian.filter((p) => p.id_jenis === pemetaan.sas);
+    const skor = new Map(
+      m.skor.map((s) => [`${s.id_penilaian}|${s.id_siswa}`, s.skor]),
+    );
+    const rekap = new Map(m.rekap.map((r) => [r.id_siswa, r]));
+    const kelompokLabel = labelKelompokMapel(
+      m.kelompok ?? "Wajib",
+      bahan.jenjang,
+    );
+
+    for (const s of bahan.siswa) {
+      urut += 1;
+      const nilaiDari = (id: string) => skor.get(`${id}|${s.id_siswa}`);
+      const terisi = (daftar: typeof lm) =>
+        daftar.some((p) => nilaiDari(p.id_penilaian) !== undefined);
+      const r = rekap.get(s.id_siswa);
+      const rataAngka = (jenis: string, daftar: typeof lm): number | null => {
+        const nilai = r?.rata[jenis];
+        return terisi(daftar) && nilai !== null && nilai !== undefined
+          ? bulatAkhir(nilai)
+          : null;
+      };
+      const lmBernilai: NilaiLm[] = [];
+      for (const p of lm) {
+        const mentah = nilaiDari(p.id_penilaian);
+        if (mentah === undefined) continue;
+        lmBernilai.push({
+          nama: p.nama_penilaian,
+          nilai: skalaSeratus(mentah, p.nilai_maks),
+          kkm: p.kkm,
+        });
+      }
+      const [autoTertinggi, autoTerendah] = deskripsiCapaian(lmBernilai);
+      const tersimpanDes = m.deskripsi?.find((d) => d.id_siswa === s.id_siswa);
+      const tertinggi = potongUnicode(
+        tersimpanDes?.deskripsi_tertinggi.trim() || autoTertinggi,
+        maksKarakter,
+      );
+      const terendah = potongUnicode(
+        tersimpanDes?.deskripsi_terendah.trim() || autoTerendah,
+        maksKarakter,
+      );
+
+      const nilaiSumber = (
+        sumber: SumberKolomErapor,
+      ): string | number | null => {
+        switch (sumber) {
+          case "no":
+            return urut;
+          case "id_nilai":
+            return `NMP-${tahunAwal}${noSemester}-${String(urut).padStart(3, "0")}`;
+          case "tahun_ajaran":
+            return bahan.tahun_ajaran;
+          case "semester":
+            return labelSemester(bahan.semester);
+          case "tingkat":
+            return labelTingkat(bahan.tingkat);
+          case "fase":
+            return bahan.fase ?? "";
+          case "rombel":
+            return bahan.rombel;
+          case "nisn":
+            return s.nisn;
+          case "nis":
+            return s.nis;
+          case "nama_siswa":
+            return s.nama;
+          case "kelompok_mapel":
+            return kelompokLabel;
+          case "kode_mapel":
+            return m.kode_mapel;
+          case "kode_mapel_dapodik":
+            return m.kode_mapel_dapodik?.trim() || m.kode_mapel;
+          case "nama_mapel":
+            return m.nama_mapel;
+          case "guru":
+            return m.guru;
+          case "rata_lm":
+            return rataAngka(pemetaan.lm, lm);
+          case "sts":
+            return rataAngka(pemetaan.sts, sts);
+          case "sas":
+            return rataAngka(pemetaan.sas, sas);
+          case "nilai_akhir":
+            return r?.nilai_akhir ?? null;
+          case "kode_tp_max":
+            return tersimpanDes?.kode_tp_max ?? "";
+          case "kode_tp_min":
+            return tersimpanDes?.kode_tp_min ?? "";
+          case "deskripsi_tertinggi":
+            return tertinggi;
+          case "deskripsi_terendah":
+            return terendah;
+        }
+      };
+
+      rows.push(
+        profil.kolom.map((k) => {
+          const val = nilaiSumber(k.sumber);
+          if (val === null || val === undefined || val === "") return "";
+          if (k.tipe === "angka" && typeof val === "number") {
+            return new AngkaExcel(val);
+          }
+          return String(val);
+        }),
+      );
+    }
+  }
+
+  return {
+    nama: profil.nama_sheet,
+    prefixRows,
+    barisHeader: profil.baris_header,
+    barisMulaiData: profil.baris_mulai_data,
+    headers,
+    rows,
+    lebar,
+    kolomBeku: Math.min(3, Math.max(0, headers.length - 1)),
+  };
+}
+
+export function buatBufferXlsxProfil(
+  bahan: BahanErapor,
+  profil: EraporExportProfileItem,
+  pemetaan: PemetaanErapor,
+  idMapel: string | null = null,
+): Uint8Array {
+  return createXlsxWorkbook([
+    susunLembarEraporProfil(bahan, profil, pemetaan, idMapel),
+  ]);
+}
+
+function slugNamaBerkas(teks: string): string {
+  return teks
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+/**
+ * Bundel `.zip` satu rombel: 1 berkas `.xlsx` per mata pelajaran + ringkasan.txt.
+ */
+export function buatBundelZipErapor(
+  bahan: BahanErapor,
+  profil: EraporExportProfileItem,
+  pemetaan: PemetaanErapor,
+): Uint8Array {
+  const encoder = new TextEncoder();
+  const zipEntries = bahan.mapel.map((m, idx) => {
+    const nomor = String(idx + 1).padStart(2, "0");
+    const namaSlug = slugNamaBerkas(m.nama_mapel) || m.id_mapel;
+    const xlsx = buatBufferXlsxProfil(bahan, profil, pemetaan, m.id_mapel);
+    return {
+      name: `${nomor}-${namaSlug}.xlsx`,
+      data: xlsx,
+    };
+  });
+  const ringkasan = [
+    `Bundel Ekspor e-Rapor`,
+    `Profil: ${profil.nama_profile} (${profil.kode_profile})`,
+    `Jenjang: ${bahan.jenjang ?? "-"} | Rombel: ${bahan.rombel} | Fase: ${bahan.fase ?? "-"}`,
+    `Tahun Ajaran: ${bahan.tahun_ajaran} | Semester: ${bahan.semester}`,
+    `Jumlah Mapel: ${bahan.mapel.length} | Jumlah Siswa: ${bahan.siswa.length}`,
+    `Dicetak: ${bahan.dicetak} WIB`,
+  ].join("\n");
+  zipEntries.push({
+    name: "ringkasan-ekspor.txt",
+    data: encoder.encode(ringkasan),
+  });
+  return createZipArchive(zipEntries);
 }

@@ -3,8 +3,10 @@ import {
   type ItemMenuPortal,
   PortalShell,
 } from "@/components/portal/PortalShell";
+import { getReadyPublicDatabase } from "@/lib/server/db";
 import { muatProfilSekolah } from "@/lib/server/school-data";
 import { ambilSesiSiswa } from "@/lib/server/siswa-session";
+import { cekIzinSiswaLihatRapor } from "@/lib/services/portal-rapor";
 import { namaTampil, profilKosong } from "@/lib/services/school-profile";
 import { TombolKeluarSiswa } from "./TombolKeluarSiswa";
 
@@ -44,6 +46,29 @@ export default async function SiswaLayout({
     return <>{children}</>;
   }
 
+  let bolehLihatRapor = false;
+  try {
+    bolehLihatRapor = await cekIzinSiswaLihatRapor(
+      await getReadyPublicDatabase(),
+      sesi.idSiswa,
+    );
+  } catch {
+    bolehLihatRapor = false;
+  }
+
+  const menuSiswa: ItemMenuPortal[] = bolehLihatRapor
+    ? [
+        ...MENU_SISWA,
+        {
+          href: "/siswa/rapor",
+          label: "Rapor",
+          labelSingkat: "Rapor",
+          ikon: "rapor",
+          cocokPersis: false,
+        },
+      ]
+    : MENU_SISWA;
+
   const profil =
     hasilProfil.status === "ok" ? hasilProfil.data : profilKosong();
   const subjudul = [
@@ -62,7 +87,7 @@ export default async function SiswaLayout({
       logoUrl={profil.logoUrl}
       namaPengguna={sesi.namaSiswa}
       subjudulPengguna={subjudul}
-      menu={MENU_SISWA}
+      menu={menuSiswa}
       tombolKeluar={<TombolKeluarSiswa />}
       cekFokusUjianSiswa={true}
     >

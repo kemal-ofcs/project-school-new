@@ -1330,23 +1330,58 @@ pub fn erapor(
         .optional()
         .map_err(db_error)?
         .unwrap_or_else(|| id_tahun_ajaran.to_owned());
-    let (nama_rombel, tingkat): (String, i64) = connection
+    let (nama_rombel, tingkat, fase, id_unit, nama_unit, jenjang): (
+        String,
+        i64,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = connection
         .query_row(
-            "SELECT nama_rombel, tingkat FROM akademik_rombel WHERE id_rombel = ?;",
+            "SELECT r.nama_rombel, r.tingkat, r.fase, r.id_unit, u.nama_unit, u.jenjang
+             FROM akademik_rombel r
+             LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
+             WHERE r.id_rombel = ?;",
             params![id_rombel],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
         )
         .optional()
         .map_err(db_error)?
         .ok_or_else(|| invalid("Rombel tidak ditemukan."))?;
+    let (maks_karakter_deskripsi, kktp_ambang): (i64, i64) = if let Some(ref unit_id) = id_unit {
+        connection
+            .query_row(
+                "SELECT maks_karakter_deskripsi, kktp_ambang FROM penilaian_config WHERE id_unit = ?1 LIMIT 1;",
+                params![unit_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(db_error)?
+            .unwrap_or((300, 75))
+    } else {
+        (300, 75)
+    };
     let mapel = query_json(
         &connection,
         "SELECT m.id_mapel, COALESCE(m.kode_mapel, '') AS kode_mapel,
+                COALESCE(m.kode_mapel_dapodik, '') AS kode_mapel_dapodik,
+                COALESCE(m.kelompok, 'Wajib') AS kelompok,
+                COALESCE(m.urutan_cetak_rapor, 0) AS urutan_cetak_rapor,
                 COALESCE(m.nama_mapel, p.id_mapel) AS nama_mapel
          FROM (SELECT DISTINCT id_mapel FROM nilai_penilaian
                WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3) p
          LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
-         ORDER BY COALESCE(m.kode_mapel, ''), COALESCE(m.nama_mapel, p.id_mapel), p.id_mapel
+         ORDER BY COALESCE(m.urutan_cetak_rapor, 0) ASC, COALESCE(m.kode_mapel, ''), COALESCE(m.nama_mapel, p.id_mapel), p.id_mapel
          LIMIT 100;",
         &[&id_tahun_ajaran, &semester, &id_rombel],
     )?;
@@ -1413,14 +1448,106 @@ pub fn erapor(
                     .collect()
             })
             .unwrap_or_default();
+        let des_rows = query_json(
+            &connection,
+            "SELECT id_siswa, COALESCE(deskripsi_tertinggi, '') AS deskripsi_tertinggi,
+                    COALESCE(deskripsi_terendah, '') AS deskripsi_terendah
+             FROM nilai_deskripsi_mapel
+             WHERE id_tahun_ajaran = ?1 AND semester = ?2 AND id_rombel = ?3 AND id_mapel = ?4
+             LIMIT 500;",
+            &args,
+        )?;
+        let mut des_map: std::collections::HashMap<String, (String, String)> =
+            std::collections::HashMap::new();
+        for d in des_rows {
+            if let Some(id_s) = d["id_siswa"].as_str() {
+                des_map.insert(
+                    id_s.to_owned(),
+                    (
+                        d["deskripsi_tertinggi"].as_str().unwrap_or("").to_owned(),
+                        d["deskripsi_terendah"].as_str().unwrap_or("").to_owned(),
+                    ),
+                );
+            }
+        }
+        let tp_rows = query_json(
+            &connection,
+            "SELECT ns.id_siswa, mt.kode_tp, mt.urutan,
+                    AVG((ns.skor * 100.0) / CASE WHEN np.nilai_maks > 0 THEN np.nilai_maks ELSE 100 END) AS skor_tp
+             FROM nilai_siswa ns
+             JOIN nilai_penilaian np ON np.id_penilaian = ns.id_penilaian
+             JOIN nilai_penilaian_tp npt ON npt.id_penilaian = np.id_penilaian
+             JOIN master_tp mt ON mt.id_tp = npt.id_tp
+             WHERE np.id_tahun_ajaran = ?1 AND np.semester = ?2 AND np.id_rombel = ?3 AND np.id_mapel = ?4
+               AND ns.skor IS NOT NULL
+             GROUP BY ns.id_siswa, mt.id_tp
+             LIMIT 10000;",
+            &args,
+        )?;
+        let mut tp_map: std::collections::HashMap<String, Vec<(String, i64, f64)>> =
+            std::collections::HashMap::new();
+        for t in tp_rows {
+            if let Some(id_s) = t["id_siswa"].as_str() {
+                tp_map.entry(id_s.to_owned()).or_default().push((
+                    t["kode_tp"].as_str().unwrap_or("").to_owned(),
+                    t["urutan"].as_i64().unwrap_or(0),
+                    t["skor_tp"].as_f64().unwrap_or(0.0),
+                ));
+            }
+        }
+        let deskripsi_list: Vec<Value> = rekap["siswa"]
+            .as_array()
+            .map(|baris| {
+                baris
+                    .iter()
+                    .map(|b| {
+                        let id_s = b["id_siswa"].as_str().unwrap_or("");
+                        let mut tps = tp_map.get(id_s).cloned().unwrap_or_default();
+                        tps.sort_by(|a, b| {
+                            b.2.partial_cmp(&a.2)
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                                .then_with(|| a.1.cmp(&b.1))
+                                .then_with(|| a.0.cmp(&b.0))
+                        });
+                        let kode_max = tps.first().map(|x| x.0.clone()).unwrap_or_default();
+                        tps.sort_by(|a, b| {
+                            a.2.partial_cmp(&b.2)
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                                .then_with(|| a.1.cmp(&b.1))
+                                .then_with(|| a.0.cmp(&b.0))
+                        });
+                        let kode_min = if tps.len() > 1 {
+                            tps.iter()
+                                .find(|x| x.0 != kode_max)
+                                .map(|x| x.0.clone())
+                                .unwrap_or_default()
+                        } else {
+                            String::new()
+                        };
+                        let (dt, dr) = des_map.get(id_s).cloned().unwrap_or_default();
+                        json!({
+                            "id_siswa": id_s,
+                            "deskripsi_tertinggi": dt,
+                            "deskripsi_terendah": dr,
+                            "kode_tp_max": kode_max,
+                            "kode_tp_min": kode_min,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         daftar.push(json!({
             "id_mapel": id_mapel,
             "kode_mapel": item["kode_mapel"],
+            "kode_mapel_dapodik": item["kode_mapel_dapodik"],
+            "kelompok": item["kelompok"],
+            "urutan_cetak_rapor": item["urutan_cetak_rapor"],
             "nama_mapel": item["nama_mapel"],
             "guru": guru.join("; "),
             "penilaian": penilaian,
             "skor": skor,
             "rekap": ringkas,
+            "deskripsi": deskripsi_list,
         }));
     }
     let siswa: Vec<Value> = siswa_berunit(&connection, Some(id_rombel))?
@@ -1446,6 +1573,12 @@ pub fn erapor(
         "semester": semester,
         "rombel": nama_rombel,
         "tingkat": tingkat,
+        "fase": fase,
+        "id_unit": id_unit,
+        "nama_unit": nama_unit,
+        "jenjang": jenjang,
+        "maks_karakter_deskripsi": maks_karakter_deskripsi,
+        "kktp_ambang": kktp_ambang,
         "dicetak": dicetak,
         "jenis": jenis,
         "siswa": siswa,

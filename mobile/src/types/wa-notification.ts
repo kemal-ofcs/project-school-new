@@ -6,6 +6,7 @@ export type WaNotificationJenis =
   | "uks"
   | "tagihan"
   | "tutup_buku"
+  | "rapor"
   | "bolos"
   | "ambang_alfa";
 
@@ -70,6 +71,7 @@ export interface WaConfig {
   importManualEnabled: boolean;
   uksEnabled: boolean;
   tagihanEnabled: boolean;
+  raporEnabled: boolean;
   ambangAlfaLimit?: number;
   ambangAlfaDays?: number;
   /** Runner di aplikasi menguras antrean sendiri. Bawaannya mati. */
@@ -98,6 +100,7 @@ export interface WaConfigDraft {
   importManualEnabled: boolean;
   uksEnabled: boolean;
   tagihanEnabled: boolean;
+  raporEnabled: boolean;
   ambangAlfaLimit?: number;
   ambangAlfaDays?: number;
   autoSendEnabled: boolean;

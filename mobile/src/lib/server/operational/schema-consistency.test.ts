@@ -81,7 +81,8 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'ekskul_master', 'ekskul_anggota_nilai',
         'prestasi_siswa', 'pkl_nilai_smk',
         'fisik_kesehatan_sd', 'catatan_wali_kelas',
-        'rapor_snapshot', 'rapor_audit_log'
+        'rapor_snapshot', 'rapor_audit_log',
+        'erapor_export_profile'
       );
     `);
     const tableCount = Number(tablesRes.rows[0]?.count ?? 0);
@@ -279,6 +280,7 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         DROP TABLE catatan_wali_kelas;
         DROP TABLE rapor_snapshot;
         DROP TABLE rapor_audit_log;
+        DROP TABLE erapor_export_profile;
         DELETE FROM schema_migration WHERE version >= 88;
       `);
 
@@ -296,10 +298,11 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
           'ekskul_master', 'ekskul_anggota_nilai',
           'prestasi_siswa', 'pkl_nilai_smk',
           'fisik_kesehatan_sd', 'catatan_wali_kelas',
-          'rapor_snapshot', 'rapor_audit_log'
+          'rapor_snapshot', 'rapor_audit_log',
+          'erapor_export_profile'
         );`,
       );
-      expect(Number(newTables.rows[0]?.total ?? 0)).toBe(10);
+      expect(Number(newTables.rows[0]?.total ?? 0)).toBe(11);
       expect(await isDatabaseSchemaReady(dbV87)).toBe(true);
     } finally {
       dbV87.close();

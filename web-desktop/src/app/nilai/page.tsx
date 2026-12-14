@@ -13,6 +13,7 @@ import { AppShell } from "@/components/AppShell";
 import { DeskripsiCapaianPanel } from "@/components/nilai/DeskripsiCapaianPanel";
 import { FormatifTpPanel } from "@/components/nilai/FormatifTpPanel";
 import { GridSumatifSpreadsheet } from "@/components/nilai/GridSumatifSpreadsheet";
+import { JembatanEraporWorkspace } from "@/components/nilai/JembatanEraporWorkspace";
 import { KokurikulerWorkspace } from "@/components/nilai/KokurikulerWorkspace";
 import { MasterTpWorkspace } from "@/components/nilai/MasterTpWorkspace";
 import { NonIntrakurikulerWorkspace } from "@/components/nilai/NonIntrakurikulerWorkspace";
@@ -20,7 +21,6 @@ import { PengaturanNilai } from "@/components/nilai/PengaturanNilai";
 import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import { RekapNilai } from "@/components/nilai/RekapNilai";
 import { RekapWaliWorkspace } from "@/components/nilai/RekapWaliWorkspace";
-import { getDaftarSiswa } from "@/lib/gateways/student";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -49,6 +49,7 @@ import {
   simpanNilai,
   simpanPenilaian,
 } from "@/lib/gateways/grades";
+import { getDaftarSiswa } from "@/lib/gateways/student";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { turunkanPeranKurikulum } from "@/lib/validations/intrakurikuler";
 import { idJenisEfektif } from "@/lib/validations/nilai-akhir";
@@ -123,6 +124,7 @@ export default function NilaiPage() {
     | "kokurikuler"
     | "non-intra"
     | "rekap-wali"
+    | "jembatan-erapor"
     | "rekap"
     | "pengaturan"
   >("penilaian");
@@ -1022,6 +1024,7 @@ export default function NilaiPage() {
             { id: "kokurikuler", label: "Kokurikuler / P5" },
             { id: "non-intra", label: "Ekskul & Khusus Jenjang" },
             { id: "rekap-wali", label: "Rekap Wali & Rapor Beku" },
+            { id: "jembatan-erapor", label: "e-Rapor & Cetak" },
             { id: "rekap", label: "Rekap Nilai Akhir" },
             { id: "pengaturan", label: "Pengaturan Nilai" },
           ]}
@@ -1086,6 +1089,17 @@ export default function NilaiPage() {
                 hasPermission(user, "grades.homeroom") ||
                 hasPermission(user, "grades.manage_all")
               }
+              idRombel={idRombel}
+              idTahunAjaran={idTahunAjaran}
+              semester={semester}
+            />
+          ) : tab === "jembatan-erapor" ? (
+            <JembatanEraporWorkspace
+              bolehAturMapper={
+                Boolean(user?.isSuperadmin) &&
+                hasPermission(user, "grades.erapor_mapper")
+              }
+              bolehPublish={hasPermission(user, "grades.publish")}
               idRombel={idRombel}
               idTahunAjaran={idTahunAjaran}
               semester={semester}

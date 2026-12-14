@@ -8049,6 +8049,65 @@ pub async fn desktop_grade_rapor_snapshots(
     super::rapor_beku::list_rapor_snapshots(&state, query).await
 }
 
+/// Pra-validasi (Pre-flight Check) sebelum pembekuan atau ekspor e-Rapor.
+#[tauri::command]
+pub fn desktop_grade_rapor_preflight(
+    state: State<'_, MobileState>,
+    query: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_any_permission(&state, &["grades.view", "grades.homeroom", "grades.manage_all"])?;
+    super::rapor_beku::get_preflight_rapor(&state, &operator, query)
+}
+
+/// Mengambil bundle lengkap rapor (dari Rapor Beku jika ada, atau pratinjau lokal).
+#[tauri::command]
+pub async fn desktop_grade_rapor_bundle(
+    state: State<'_, MobileState>,
+    query: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_any_permission(&state, &["grades.view", "grades.homeroom", "grades.manage_all"])?;
+    super::rapor_beku::get_rapor_bundle(&state, &operator, query).await
+}
+
+/// Mengantrekan pengumuman WA terbit rapor ke cloud untuk siswa rombel (wajib online).
+#[tauri::command]
+pub async fn desktop_grade_rapor_notify_wa(
+    state: State<'_, MobileState>,
+    body: Value,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "grades.publish")?;
+    super::rapor_beku::notify_wa_rapor_rombel(&state, body).await
+}
+
+/// Mengambil daftar profil mapper ekspor e-Rapor (bawaan + kustom).
+#[tauri::command]
+pub fn desktop_grade_erapor_list_profiles(
+    state: State<'_, MobileState>,
+) -> Result<Value, CommandError> {
+    require_any_permission(&state, &["grades.view", "grades.manage", "grades.erapor_mapper"])?;
+    super::erapor_profile::list_erapor_profiles(&state)
+}
+
+/// Menyimpan/memperbarui profil mapper ekspor e-Rapor (khusus Superadmin).
+#[tauri::command]
+pub async fn desktop_grade_erapor_save_profile(
+    state: State<'_, MobileState>,
+    draft: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "grades.erapor_mapper")?;
+    super::erapor_profile::save_erapor_profile(&state, &operator, draft).await
+}
+
+/// Menghapus profil mapper ekspor e-Rapor kustom (khusus Superadmin).
+#[tauri::command]
+pub fn desktop_grade_erapor_delete_profile(
+    state: State<'_, MobileState>,
+    body: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "grades.erapor_mapper")?;
+    super::erapor_profile::delete_erapor_profile(&state, &operator, body)
+}
+
 /// Rekap nilai akhir satu rombel × mapel × semester, dihitung saat diminta.
 #[tauri::command]
 pub fn desktop_grade_recap(

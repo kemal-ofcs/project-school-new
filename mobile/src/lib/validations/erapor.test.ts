@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { BahanErapor } from "@/types/grades";
 import {
   adaPeringatan,
+  buatBufferXlsxProfil,
+  buatBundelZipErapor,
   capaianTerendah,
   capaianTertinggi,
   deskripsiCapaian,
@@ -9,8 +11,13 @@ import {
   labelTingkat,
   PEMETAAN_BAWAAN,
   susunErapor,
+  susunLembarEraporProfil,
   teksBertab,
 } from "./erapor";
+import {
+  defaultEraporProfiles,
+  pilihProfilUntukJenjang,
+} from "./erapor-profile";
 
 function bahan(lmTambahan = 0): BahanErapor {
   const lm = [
@@ -181,5 +188,47 @@ describe("ekspor e-Rapor", () => {
     expect(baris.length).toBe(3);
     expect(baris[0]?.split("\t")[0]).toBe("ID_Nilai");
     expect(baris[1]?.split("\t")[11]).toBe("88");
+  });
+
+  test("profil mapper 4 jenjang menjaga nol depan NISN dan bundel ZIP valid", () => {
+    const profiles = defaultEraporProfiles();
+    const b = bahan();
+    b.jenjang = "SD";
+    b.fase = "B";
+    b.nama_unit = "SD Kemal";
+    if (b.mapel[0]) {
+      b.mapel[0].kode_mapel_dapodik = "INF-001";
+      b.mapel[0].deskripsi = [
+        {
+          id_siswa: "S1",
+          deskripsi_tertinggi: "Menguasai algoritma dasar.",
+          deskripsi_terendah: "Perlu penguatan arsitektur.",
+          kode_tp_max: "TP-02",
+          kode_tp_min: "TP-03",
+        },
+      ];
+    }
+
+    const profilSd = pilihProfilUntukJenjang(profiles, "SD");
+    expect(profilSd).toBeDefined();
+    if (!profilSd) return;
+
+    const lembar = susunLembarEraporProfil(b, profilSd, PEMETAAN_BAWAAN);
+    expect(lembar.barisHeader).toBe(4);
+    expect(lembar.barisMulaiData).toBe(5);
+    expect(lembar.prefixRows?.[1]).toContain("SD Kemal");
+
+    const xlsxBytes = buatBufferXlsxProfil(b, profilSd, PEMETAAN_BAWAAN);
+    const xml = new TextDecoder().decode(xlsxBytes);
+    expect(xml).toContain("<t>0123456789</t>");
+    expect(xml).toContain("<t>TP-02</t>");
+    expect(xml).toContain("<v>83</v>");
+
+    const zipBytes = buatBundelZipErapor(b, profilSd, PEMETAAN_BAWAAN);
+    expect(zipBytes[0]).toBe(0x50);
+    expect(zipBytes[1]).toBe(0x4b);
+    const zipText = new TextDecoder().decode(zipBytes);
+    expect(zipText).toContain("01-informatika.xlsx");
+    expect(zipText).toContain("ringkasan-ekspor.txt");
   });
 });

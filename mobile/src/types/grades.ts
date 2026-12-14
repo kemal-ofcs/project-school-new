@@ -214,12 +214,21 @@ export interface BahanErapor {
   semester: "Ganjil" | "Genap";
   rombel: string;
   tingkat: number;
+  fase?: string | null;
+  id_unit?: string | null;
+  nama_unit?: string | null;
+  jenjang?: string | null;
+  maks_karakter_deskripsi?: number;
+  kktp_ambang?: number;
   dicetak: string;
   jenis: Array<{ id_jenis: string; nama: string; is_aktif: number }>;
   siswa: Array<{ id_siswa: string; nama: string; nis: string; nisn: string }>;
   mapel: Array<{
     id_mapel: string;
     kode_mapel: string;
+    kode_mapel_dapodik?: string;
+    kelompok?: string;
+    urutan_cetak_rapor?: number;
     nama_mapel: string;
     /** Guru yang memberi penilaian, dipisah "; ". */
     guru: string;
@@ -238,6 +247,14 @@ export interface BahanErapor {
       id_siswa: string;
       nilai_akhir: number | null;
       rata: Record<string, number | null>;
+    }>;
+    /** Deskripsi capaian & kode TP max/min per siswa (Fase 3B). */
+    deskripsi?: Array<{
+      id_siswa: string;
+      deskripsi_tertinggi: string;
+      deskripsi_terendah: string;
+      kode_tp_max: string;
+      kode_tp_min: string;
     }>;
   }>;
 }

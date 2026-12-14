@@ -12,6 +12,7 @@ import {
 import { MobileAppShell } from "@/components/MobileAppShell";
 import { DeskripsiCapaianPanel } from "@/components/nilai/DeskripsiCapaianPanel";
 import { FormatifTpPanel } from "@/components/nilai/FormatifTpPanel";
+import { JembatanEraporWorkspace } from "@/components/nilai/JembatanEraporWorkspace";
 import { KokurikulerWorkspace } from "@/components/nilai/KokurikulerWorkspace";
 import { MasterTpWorkspace } from "@/components/nilai/MasterTpWorkspace";
 import { NonIntrakurikulerWorkspace } from "@/components/nilai/NonIntrakurikulerWorkspace";
@@ -19,7 +20,6 @@ import { PengaturanNilai } from "@/components/nilai/PengaturanNilai";
 import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import { RekapNilai } from "@/components/nilai/RekapNilai";
 import { RekapWaliWorkspace } from "@/components/nilai/RekapWaliWorkspace";
-import { getDaftarSiswa } from "@/lib/gateways/student";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
@@ -46,6 +46,7 @@ import {
   simpanNilai,
   simpanPenilaian,
 } from "@/lib/gateways/grades";
+import { getDaftarSiswa } from "@/lib/gateways/student";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 import { turunkanPeranKurikulum } from "@/lib/validations/intrakurikuler";
@@ -126,6 +127,7 @@ export default function NilaiMobilePage() {
     | "kokurikuler"
     | "non-intra"
     | "rekap-wali"
+    | "jembatan-erapor"
     | "rekap"
     | "pengaturan"
   >("penilaian");
@@ -1034,6 +1036,7 @@ export default function NilaiMobilePage() {
               ["kokurikuler", "Kokurikuler / P5"],
               ["non-intra", "Ekskul & Khusus Jenjang"],
               ["rekap-wali", "Rekap Wali & Rapor Beku"],
+              ["jembatan-erapor", "e-Rapor & Cetak"],
               ["rekap", "Rekap Nilai Akhir"],
               ["pengaturan", "Pengaturan Nilai"],
             ] as const
@@ -1116,6 +1119,17 @@ export default function NilaiMobilePage() {
                 hasPermission(user, "grades.homeroom") ||
                 hasPermission(user, "grades.manage_all")
               }
+              idRombel={idRombel}
+              idTahunAjaran={idTahunAjaran}
+              semester={semester}
+            />
+          ) : tab === "jembatan-erapor" ? (
+            <JembatanEraporWorkspace
+              bolehAturMapper={
+                Boolean(user?.isSuperadmin) &&
+                hasPermission(user, "grades.erapor_mapper")
+              }
+              bolehPublish={hasPermission(user, "grades.publish")}
               idRombel={idRombel}
               idTahunAjaran={idTahunAjaran}
               semester={semester}

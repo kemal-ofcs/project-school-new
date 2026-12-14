@@ -1376,6 +1376,11 @@ const SNAPSHOT_SOURCES: &[SnapshotSource] = &[
         table: "catatan_wali_kelas",
         sql: "SELECT * FROM catatan_wali_kelas ORDER BY id_tahun_ajaran, semester, id_rombel, id_siswa\n-- sengaja-utuh: catatan wali kelas dan keputusan kenaikan kelas\n;",
     },
+    SnapshotSource {
+        payload_key: "eraporExportProfiles",
+        table: "erapor_export_profile",
+        sql: "SELECT * FROM erapor_export_profile ORDER BY jenjang, kode_profile\n-- sengaja-utuh: profil mapper ekspor e-Rapor per jenjang\n;",
+    },
     // ── v35: Inventaris ──
     SnapshotSource {
         payload_key: "inventoryItems",
@@ -2179,7 +2184,7 @@ impl TursoClient {
         let Some(existing) = existing else {
             return Ok(());
         };
-        if existing.contains("'tutup_buku'") {
+        if existing.contains("'rapor'") {
             return Ok(());
         }
 
@@ -2219,7 +2224,7 @@ impl TursoClient {
                 r#"CREATE TABLE notifikasi_wa__rebuild (
                     id_notifikasi TEXT PRIMARY KEY,
                     dedupe_key TEXT NOT NULL,
-                    jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku')),
+                    jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
                     id_siswa TEXT,
                     tujuan_nomor TEXT NOT NULL,
                     isi_pesan TEXT NOT NULL,
@@ -4326,7 +4331,7 @@ impl TursoClient {
                 r#"CREATE TABLE IF NOT EXISTS notifikasi_wa (
                     id_notifikasi TEXT PRIMARY KEY,
                     dedupe_key TEXT NOT NULL,
-                    jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku')),
+                    jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
                     id_siswa TEXT,
                     tujuan_nomor TEXT NOT NULL,
                     isi_pesan TEXT NOT NULL,
@@ -4359,6 +4364,7 @@ impl TursoClient {
                     uks_enabled INTEGER NOT NULL DEFAULT 0,
                     tagihan_enabled INTEGER NOT NULL DEFAULT 0,
                     tutup_buku_enabled INTEGER NOT NULL DEFAULT 0,
+                    rapor_enabled INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );"#,
@@ -4953,6 +4959,23 @@ impl TursoClient {
                 vec![],
             ),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_rapor_audit_scope ON rapor_audit_log(id_tahun_ajaran, semester, id_rombel, waktu_wib);", vec![]),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS erapor_export_profile (
+                    id_profile TEXT PRIMARY KEY,
+                    kode_profile TEXT NOT NULL,
+                    nama_profile TEXT NOT NULL,
+                    jenjang TEXT NOT NULL CHECK (jenjang IN ('SD', 'SMP', 'SMA', 'SMK', 'UMUM')),
+                    versi_template TEXT NOT NULL DEFAULT '2026',
+                    config_json TEXT NOT NULL,
+                    is_bawaan INTEGER NOT NULL DEFAULT 0,
+                    is_aktif INTEGER NOT NULL DEFAULT 1,
+                    updated_by TEXT,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_erapor_profile_jenjang ON erapor_export_profile(jenjang, is_aktif);", vec![]),
             // ── v31: CMS Landing Page (Berita & Konten Publik) ──
             Statement::new(
                 r#"CREATE TABLE IF NOT EXISTS berita (
@@ -6368,6 +6391,7 @@ impl TursoClient {
             ("app_wa_config", "uks_enabled", "ALTER TABLE app_wa_config ADD COLUMN uks_enabled INTEGER NOT NULL DEFAULT 0;"),
             ("app_wa_config", "tagihan_enabled", "ALTER TABLE app_wa_config ADD COLUMN tagihan_enabled INTEGER NOT NULL DEFAULT 0;"),
             ("app_wa_config", "tutup_buku_enabled", "ALTER TABLE app_wa_config ADD COLUMN tutup_buku_enabled INTEGER NOT NULL DEFAULT 0;"),
+            ("app_wa_config", "rapor_enabled", "ALTER TABLE app_wa_config ADD COLUMN rapor_enabled INTEGER NOT NULL DEFAULT 0;"),
             // Vonis verifikasi wajah pada foto bukti (v38).
             ("absensi_foto", "wajah_vonis", "ALTER TABLE absensi_foto ADD COLUMN wajah_vonis TEXT;"),
             ("absensi_foto", "wajah_skor", "ALTER TABLE absensi_foto ADD COLUMN wajah_skor REAL;"),
@@ -7131,6 +7155,17 @@ impl TursoClient {
         .await?;
         self.query_one(
             "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2068, 'penilaian-erapor-fase2-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        // v89 / -2069: jembatan e-Rapor 4 jenjang, PDF & WA rapor (Fase 3).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (89, 'penilaian-erapor-fase3', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2069, 'penilaian-erapor-fase3-v1', datetime('now'));",
             vec![],
         )
         .await?;
@@ -10884,7 +10919,7 @@ impl TursoClient {
         self.ensure_schema_current().await?;
         let res = self
             .query_one(
-                "SELECT id, provider, api_key, api_url, sender_number, is_active, daily_limit, scan_masuk_enabled, scan_pulang_enabled, bolos_enabled, ambang_alfa_enabled, koreksi_admin_enabled, import_manual_enabled, uks_enabled, tagihan_enabled, created_at, updated_at FROM app_wa_config WHERE id = 'default' LIMIT 1;",
+                "SELECT id, provider, api_key, api_url, sender_number, is_active, daily_limit, scan_masuk_enabled, scan_pulang_enabled, bolos_enabled, ambang_alfa_enabled, koreksi_admin_enabled, import_manual_enabled, uks_enabled, tagihan_enabled, rapor_enabled, created_at, updated_at FROM app_wa_config WHERE id = 'default' LIMIT 1;",
                 vec![],
             )
             .await?;
@@ -10918,6 +10953,7 @@ impl TursoClient {
                 "importManualEnabled": on("import_manual_enabled"),
                 "uksEnabled": on("uks_enabled"),
                 "tagihanEnabled": on("tagihan_enabled"),
+                "raporEnabled": on("rapor_enabled"),
                 "createdAt": text("created_at"),
                 "updatedAt": text("updated_at"),
             });
@@ -11012,6 +11048,7 @@ impl TursoClient {
                 "importManualEnabled": false,
                 "uksEnabled": false,
                 "tagihanEnabled": false,
+                "raporEnabled": false,
                 "ambangAlfaLimit": super::wa_notification::DEFAULT_AMBANG_ALFA_LIMIT,
                 "ambangAlfaDays": super::wa_notification::DEFAULT_AMBANG_ALFA_DAYS,
                 "autoSendEnabled": false,
@@ -11075,6 +11112,7 @@ impl TursoClient {
         let uks_enabled = switches.uks;
         let tagihan_enabled = switches.tagihan;
         let tutup_buku_enabled = switches.tutup_buku;
+        let rapor_enabled = switches.rapor;
 
         let new_key = draft
             .get("apiKey")
@@ -11113,8 +11151,8 @@ impl TursoClient {
                 id, provider, api_key, api_url, sender_number, is_active, daily_limit,
                 scan_masuk_enabled, scan_pulang_enabled, bolos_enabled, ambang_alfa_enabled,
                 koreksi_admin_enabled, import_manual_enabled, uks_enabled, tagihan_enabled,
-                tutup_buku_enabled, created_at, updated_at
-            ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+                tutup_buku_enabled, rapor_enabled, created_at, updated_at
+            ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
             ON CONFLICT(id) DO UPDATE SET
                 provider = excluded.provider,
                 api_key = excluded.api_key,
@@ -11131,6 +11169,7 @@ impl TursoClient {
                 uks_enabled = excluded.uks_enabled,
                 tagihan_enabled = excluded.tagihan_enabled,
                 tutup_buku_enabled = excluded.tutup_buku_enabled,
+                rapor_enabled = excluded.rapor_enabled,
                 updated_at = datetime('now');"#,
             vec![
                 json!(provider),
@@ -11154,6 +11193,7 @@ impl TursoClient {
                 json!(uks_enabled),
                 json!(tagihan_enabled),
                 json!(tutup_buku_enabled),
+                json!(rapor_enabled),
             ],
         )];
 
@@ -13468,6 +13508,8 @@ fn canonical_sync_route(domain: &str, operation: &str) -> Option<(&'static str, 
         ("physical-health", "save") => ("physical-health", "save"),
         ("physical-health", "delete") => ("physical-health", "delete"),
         ("homeroom-note", "save") => ("homeroom-note", "save"),
+        ("erapor-profile", "save") => ("erapor-profile", "save"),
+        ("erapor-profile", "delete") => ("erapor-profile", "delete"),
         _ => return None,
     };
     sync::is_canonical_sync_route(route.0, route.1).then_some(route)
@@ -17223,6 +17265,85 @@ async fn apply_event_to_turso(
             if let Some(values) = rapor_beku::cloud_catatan_wali_values(payload, entity_key) {
                 turso
                     .query_one(rapor_beku::CLOUD_UPSERT_CATATAN_WALI_SQL, values)
+                    .await?;
+            }
+        }
+        ("erapor-profile", "save") => {
+            let id_profile = payload
+                .get("id_profile")
+                .and_then(Value::as_str)
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or(entity_key);
+            if let (Some(kode), Some(nama), Some(jenjang), Some(config_json)) = (
+                payload.get("kode_profile").and_then(Value::as_str),
+                payload.get("nama_profile").and_then(Value::as_str),
+                payload.get("jenjang").and_then(Value::as_str),
+                payload.get("config_json").and_then(Value::as_str),
+            ) {
+                let versi = payload
+                    .get("versi_template")
+                    .and_then(Value::as_str)
+                    .unwrap_or("2026");
+                let is_bawaan = payload.get("is_bawaan").and_then(Value::as_i64).unwrap_or(0);
+                let is_aktif = payload.get("is_aktif").and_then(Value::as_i64).unwrap_or(1);
+                let updated_by = payload.get("updated_by").cloned().unwrap_or(Value::Null);
+                let created_at = payload
+                    .get("created_at")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let updated_at = payload
+                    .get("updated_at")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                turso
+                    .query_one(
+                        "INSERT INTO erapor_export_profile (
+                            id_profile, kode_profile, nama_profile, jenjang, versi_template,
+                            config_json, is_bawaan, is_aktif, updated_by, created_at, updated_at
+                         ) VALUES (
+                            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                            COALESCE(NULLIF(?10, ''), datetime('now')),
+                            COALESCE(NULLIF(?11, ''), datetime('now'))
+                         )
+                         ON CONFLICT(id_profile) DO UPDATE SET
+                            kode_profile = excluded.kode_profile,
+                            nama_profile = excluded.nama_profile,
+                            jenjang = excluded.jenjang,
+                            versi_template = excluded.versi_template,
+                            config_json = excluded.config_json,
+                            is_bawaan = excluded.is_bawaan,
+                            is_aktif = excluded.is_aktif,
+                            updated_by = excluded.updated_by,
+                            updated_at = excluded.updated_at;",
+                        vec![
+                            json!(id_profile),
+                            json!(kode),
+                            json!(nama),
+                            json!(jenjang),
+                            json!(versi),
+                            json!(config_json),
+                            json!(is_bawaan),
+                            json!(is_aktif),
+                            updated_by,
+                            json!(created_at),
+                            json!(updated_at),
+                        ],
+                    )
+                    .await?;
+            }
+        }
+        ("erapor-profile", "delete") => {
+            let id = payload
+                .get("id_profile")
+                .and_then(Value::as_str)
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or(entity_key);
+            if !id.trim().is_empty() {
+                turso
+                    .query_one(
+                        "DELETE FROM erapor_export_profile WHERE id_profile = ?;",
+                        vec![json!(id)],
+                    )
                     .await?;
             }
         }

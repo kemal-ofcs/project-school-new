@@ -80,7 +80,7 @@ export const PRIVACY_POLICY: PrivacyPolicyDocument = {
     {
       kategori: "Data Akademik & KBM",
       rincian:
-        "Rombongan belajar, jadwal mengajar, presensi gerbang dan presensi kelas/KBM, jurnal mengajar, nilai tugas/ujian daring, serta rekap rapor.",
+        "Rombongan belajar, jadwal mengajar, presensi gerbang dan presensi kelas/KBM, jurnal mengajar, nilai tugas/ujian daring, capaian kompetensi, serta arsip rapor resmi terpublikasi (yang dapat diakses wali murid dan opsional siswa sesuai pengaturan sekolah).",
       tujuan:
         "Penyelenggaraan kegiatan belajar mengajar, evaluasi hasil belajar, dan pelaporan kehadiran akademik.",
     },
