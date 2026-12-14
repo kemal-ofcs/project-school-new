@@ -212,6 +212,16 @@ pub async fn desktop_install_license(
     license::install(&state, &license).await
 }
 
+/// Sinkronkan status lisensi dan tarik pembaruan dari Portal Lisensi secara
+/// online (fail-open saat offline).
+#[tauri::command]
+pub async fn desktop_check_license_online(
+    state: State<'_, MobileState>,
+) -> Result<license::LicenseOnlineCheckResult, CommandError> {
+    akses_publik("sinkronisasi status atau menarik perpanjangan lisensi baru");
+    license::check_online(&state).await
+}
+
 #[tauri::command]
 pub async fn desktop_get_bootstrap_status(
     state: State<'_, MobileState>,

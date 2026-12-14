@@ -3,7 +3,10 @@ import "server-only";
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import type { Client } from "@libsql/client";
 import type {
+  LicenseDirective,
+  LicenseDirectiveAction,
   LicenseKind,
+  LicenseOnlineCheckResult,
   LicensePayload,
   LicenseReadOnlyReason,
   LicenseState,
@@ -38,6 +41,7 @@ import type {
 
 export const LICENSE_PRODUCT = "kos-absensi";
 export const LICENSE_SETTING_KEY = "app_license";
+export const LICENSE_DIRECTIVE_SETTING_KEY = "app_license_directive";
 /** Id acak pemasangan ini. Kode instance diturunkan darinya, tidak disimpan. */
 export const WEB_INSTANCE_SETTING_KEY = "web_instance_id";
 export const LICENSE_ISSUER = "Kemal Office Studio";
@@ -47,7 +51,29 @@ const PRODUCT_PUBLIC_KEY_HEX =
   "213db2e48a0fb72b5776206f83d84b71ea005e7a1c41b6291b07ec3dcbabad97";
 
 const LICENSE_PREFIX = "LIS1";
+const DIRECTIVE_PREFIX = "LDIR1";
 const MAX_LICENSE_TEXT = 16_384;
+const MAX_DIRECTIVE_TEXT = 4_096;
+const MAX_DIRECTIVE_MESSAGE_CHARS = 300;
+const DIRECTIVE_ACTIONS: readonly LicenseDirectiveAction[] = [
+  "ok",
+  "warning",
+  "suspended",
+  "revoked",
+];
+const DIRECTIVE_KEYS: readonly string[] = [
+  "v",
+  "produk",
+  "license_id",
+  "seq",
+  "issued_at",
+  "action",
+  "due_date",
+  "message",
+];
+const LICENSE_ID_PATTERN = /^[A-Za-z0-9-]{1,40}$/;
+const ISO_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+const HEARTBEAT_THROTTLE_MS = 6 * 3_600_000;
 const MAX_DEVICES = 200;
 const MAX_HOLDER_CHARS = 120;
 const MAX_WEBSITES = 10;
@@ -94,11 +120,30 @@ export function licenseBuildDate() {
   return process.env.KOS_BUILD_DATE ?? "";
 }
 
+/** URL Portal Lisensi (ditanam saat build), kosong bila offline-only. */
+export function licenseServerUrl(): string | null {
+  const raw = (process.env.KOS_LICENSE_SERVER_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (!raw) return null;
+  if (
+    raw.startsWith("https://") ||
+    raw.startsWith("http://localhost") ||
+    raw.startsWith("http://127.0.0.1")
+  ) {
+    return raw;
+  }
+  return null;
+}
+
 export interface LicenseEvaluation {
   state: LicenseState;
   readOnlyReason: LicenseReadOnlyReason | null;
   message: string | null;
   license: LicensePayload | null;
+  directiveAction: LicenseDirectiveAction | null;
+  directiveMessage: string | null;
+  directiveDueDate: string | null;
 }
 
 /** `YYYY-MM-DD` persis dan tanggal yang benar-benar ada. */
@@ -344,6 +389,160 @@ function versionMessage(updatesUntil: string, buildDate: string) {
   return `Versi aplikasi ini (build ${buildDate}) lebih baru dari masa pembaruan lisensi (sampai ${updatesUntil}). Aplikasi berjalan dalam mode baca-saja. Perpanjang paket pembaruan, atau pasang kembali versi yang dirilis sebelum tanggal itu.`;
 }
 
+function suspendedMessage(custom: string | null) {
+  return (
+    custom ??
+    `Akses aplikasi ditangguhkan sementara ke mode baca-saja oleh ${LICENSE_ISSUER}. Data tetap bisa dilihat, diekspor, dan disinkronkan.`
+  );
+}
+
+function revokedMessage(custom: string | null) {
+  return (
+    custom ??
+    `Lisensi ini telah dicabut oleh ${LICENSE_ISSUER}. Pasang lisensi baru yang sah untuk melanjutkan.`
+  );
+}
+
+function isIsoUtc(value: unknown): value is string {
+  if (typeof value !== "string" || !ISO_UTC_PATTERN.test(value)) return false;
+  if (!isCalendarDate(value.slice(0, 10))) return false;
+  const hh = Number(value.slice(11, 13));
+  const mm = Number(value.slice(14, 16));
+  const ss = Number(value.slice(17, 19));
+  return hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59;
+}
+
+export function parseDirective(
+  rawText: string,
+  publicKeyHex = PRODUCT_PUBLIC_KEY_HEX,
+  expectedProduct = LICENSE_PRODUCT,
+): LicenseDirective {
+  if (rawText.length > MAX_DIRECTIVE_TEXT * 2) {
+    throw new Error("Teks directive terlalu panjang.");
+  }
+  const text = compactLicenseText(rawText);
+  if (text.length > MAX_DIRECTIVE_TEXT) {
+    throw new Error("Teks directive terlalu panjang.");
+  }
+  const parts = text.split(".");
+  if (parts.length !== 3 || parts[0] !== DIRECTIVE_PREFIX) {
+    throw new Error("Teks bukan directive LDIR1.");
+  }
+  const [prefix, body, signature] = parts as [string, string, string];
+  if (!BASE64URL_PATTERN.test(signature)) {
+    throw new Error("Tanda tangan directive rusak.");
+  }
+  const publicKey = createPublicKey({
+    key: Buffer.concat([
+      Buffer.from("302a300506032b6570032100", "hex"),
+      Buffer.from(publicKeyHex, "hex"),
+    ]),
+    format: "der",
+    type: "spki",
+  });
+  let verified = false;
+  try {
+    verified = verify(
+      null,
+      Buffer.from(`${prefix}.${body}`, "utf8"),
+      publicKey,
+      Buffer.from(signature, "base64url"),
+    );
+  } catch {
+    verified = false;
+  }
+  if (!verified) throw new Error("Tanda tangan directive tidak cocok.");
+  let value: unknown;
+  try {
+    if (!BASE64URL_PATTERN.test(body)) throw new Error("rusak");
+    value = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+  } catch {
+    throw new Error("Isi directive rusak.");
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Isi directive harus berupa objek JSON.");
+  }
+  const obj = value as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!DIRECTIVE_KEYS.includes(key)) {
+      throw new Error(`Kolom directive tidak dikenal: ${key}.`);
+    }
+  }
+  if (obj.v !== 1) throw new Error("Versi directive tidak didukung.");
+  if (typeof obj.produk !== "string" || obj.produk !== expectedProduct) {
+    throw new Error("Kode produk directive tidak cocok.");
+  }
+  if (
+    typeof obj.license_id !== "string" ||
+    !LICENSE_ID_PATTERN.test(obj.license_id)
+  ) {
+    throw new Error("ID lisensi directive tidak sah.");
+  }
+  if (
+    typeof obj.seq !== "number" ||
+    !Number.isInteger(obj.seq) ||
+    obj.seq < 1
+  ) {
+    throw new Error("Nomor urut directive tidak sah.");
+  }
+  if (!isIsoUtc(obj.issued_at)) {
+    throw new Error("Timestamp directive tidak sah.");
+  }
+  if (
+    typeof obj.action !== "string" ||
+    !(DIRECTIVE_ACTIONS as readonly string[]).includes(obj.action)
+  ) {
+    throw new Error("Aksi directive tidak dikenal.");
+  }
+  if (obj.due_date !== null && !isCalendarDate(obj.due_date)) {
+    throw new Error("Tanggal batas waktu directive tidak sah.");
+  }
+  if (obj.message !== null) {
+    if (
+      typeof obj.message !== "string" ||
+      obj.message.trim() !== obj.message ||
+      obj.message.length === 0 ||
+      [...obj.message].length > MAX_DIRECTIVE_MESSAGE_CHARS ||
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control chars are rejected
+      /[\u0000-\u001f\u007f]/.test(obj.message)
+    ) {
+      throw new Error("Pesan directive tidak sah.");
+    }
+  }
+  return {
+    produk: obj.produk,
+    licenseId: obj.license_id,
+    seq: obj.seq,
+    issuedAt: obj.issued_at,
+    action: obj.action as LicenseDirectiveAction,
+    dueDate: obj.due_date,
+    message: obj.message,
+  };
+}
+
+export function isSignedDirectiveText(
+  text: string,
+  publicKeyHex = PRODUCT_PUBLIC_KEY_HEX,
+): boolean {
+  try {
+    parseDirective(text, publicKeyHex);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function shouldAcceptDirective(
+  incoming: LicenseDirective,
+  current: LicenseDirective | null,
+): boolean {
+  if (!current) return true;
+  if (current.licenseId === incoming.licenseId && incoming.seq < current.seq) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Nilai sebuah lisensi untuk server ini. Padanan `evaluate` di Rust, dengan
  * kode instance dan alamat sebagai pengganti kode perangkat.
@@ -360,12 +559,21 @@ export function evaluateWebLicense(input: {
   host: string | null;
   buildDate: string;
   today: string;
+  directiveText?: string | null;
 }): LicenseEvaluation {
   const blocked = (
     state: LicenseState,
     message: string,
     license: LicensePayload | null = null,
-  ): LicenseEvaluation => ({ state, readOnlyReason: null, message, license });
+  ): LicenseEvaluation => ({
+    state,
+    readOnlyReason: null,
+    message,
+    license,
+    directiveAction: null,
+    directiveMessage: null,
+    directiveDueDate: null,
+  });
 
   const text = input.text?.trim() ?? "";
   if (!text) {
@@ -405,12 +613,41 @@ export function evaluateWebLicense(input: {
       license,
     );
   }
+
+  let directive: LicenseDirective | null = null;
+  const rawDirective = input.directiveText?.trim() ?? "";
+  if (rawDirective) {
+    try {
+      const parsed = parseDirective(rawDirective, input.publicKeyHex);
+      if (parsed.licenseId === license.id) {
+        directive = parsed;
+      }
+    } catch {
+      // Directive rusak atau tanda tangan tidak cocok diabaikan (fail-open).
+    }
+  }
+
+  if (directive?.action === "revoked") {
+    return {
+      state: "revoked",
+      readOnlyReason: null,
+      message: revokedMessage(directive.message),
+      license,
+      directiveAction: "revoked",
+      directiveMessage: directive.message,
+      directiveDueDate: directive.dueDate,
+    };
+  }
+
   if (license.validUntil !== null && input.today > license.validUntil) {
     return {
       state: "read_only",
       readOnlyReason: "expired",
       message: expiredMessage(license.validUntil),
       license,
+      directiveAction: directive?.action ?? null,
+      directiveMessage: directive?.message ?? null,
+      directiveDueDate: directive?.dueDate ?? null,
     };
   }
   if (input.buildDate > license.updatesUntil) {
@@ -419,9 +656,31 @@ export function evaluateWebLicense(input: {
       readOnlyReason: "version_not_covered",
       message: versionMessage(license.updatesUntil, input.buildDate),
       license,
+      directiveAction: directive?.action ?? null,
+      directiveMessage: directive?.message ?? null,
+      directiveDueDate: directive?.dueDate ?? null,
     };
   }
-  return { state: "active", readOnlyReason: null, message: null, license };
+  if (directive?.action === "suspended") {
+    return {
+      state: "read_only",
+      readOnlyReason: "suspended",
+      message: suspendedMessage(directive.message),
+      license,
+      directiveAction: "suspended",
+      directiveMessage: directive.message,
+      directiveDueDate: directive.dueDate,
+    };
+  }
+  return {
+    state: "active",
+    readOnlyReason: null,
+    message: null,
+    license,
+    directiveAction: directive?.action ?? null,
+    directiveMessage: directive?.message ?? null,
+    directiveDueDate: directive?.dueDate ?? null,
+  };
 }
 
 /** Cermin `read_only_allows`. */
@@ -475,6 +734,7 @@ export function requestHost(request: Request): string | null {
 
 interface LicenseContext {
   text: string | null;
+  directiveText: string | null;
   /** Kosong bila id instance belum ada dan pemanggil tidak boleh membuatnya. */
   instanceCode: string;
   today: string;
@@ -512,13 +772,20 @@ async function readContextRow(client: Client) {
     // operasional aplikasi; jam proses server bisa berbeda zona.
     sql: `SELECT
         (SELECT value FROM setting_gex_system WHERE key = ?) AS license_text,
+        (SELECT value FROM setting_gex_system WHERE key = ?) AS directive_text,
         (SELECT value FROM setting_gex_system WHERE key = ?) AS instance_id,
         date('now', '+7 hours') AS today;`,
-    args: [LICENSE_SETTING_KEY, WEB_INSTANCE_SETTING_KEY],
+    args: [
+      LICENSE_SETTING_KEY,
+      LICENSE_DIRECTIVE_SETTING_KEY,
+      WEB_INSTANCE_SETTING_KEY,
+    ],
   });
   const row = result.rows[0];
   return {
     text: row?.license_text == null ? null : String(row.license_text),
+    directiveText:
+      row?.directive_text == null ? null : String(row.directive_text),
     instanceId: row?.instance_id == null ? "" : String(row.instance_id).trim(),
     today: String(row?.today ?? ""),
   };
@@ -553,6 +820,7 @@ export async function loadLicenseContext(
   }
   const value = {
     text: row.text,
+    directiveText: row.directiveText,
     instanceCode: row.instanceId ? instanceCodeFromId(row.instanceId) : "",
     today: row.today,
   };
@@ -581,6 +849,10 @@ export function toLicenseStatus(
     deviceCode: context.instanceCode,
     deviceBound: true,
     buildDate: licenseBuildDate(),
+    directiveAction: evaluation.directiveAction,
+    directiveMessage: evaluation.directiveMessage,
+    directiveDueDate: evaluation.directiveDueDate,
+    onlineCheckEnabled: Boolean(licenseServerUrl()),
   };
 }
 
@@ -597,6 +869,7 @@ export async function resolveWebLicense(
     host: requestHost(request),
     buildDate: licenseBuildDate(),
     today: context.today,
+    directiveText: context.directiveText,
   });
   return { evaluation, context };
 }
@@ -655,10 +928,206 @@ export async function checkInstallableLicense(
   return evaluation;
 }
 
-export async function storeLicense(client: Client, text: string) {
+export async function storeLicense(
+  client: Client,
+  text: string,
+  publicKeyHex = PRODUCT_PUBLIC_KEY_HEX,
+) {
+  const compact = compactLicenseText(text);
   await client.execute({
     sql: "INSERT INTO setting_gex_system (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
-    args: [LICENSE_SETTING_KEY, compactLicenseText(text)],
+    args: [LICENSE_SETTING_KEY, compact],
+  });
+  // Pemulihan offline: jika directive tersimpan bukan untuk lisensi baru ini, hapus.
+  try {
+    const newLic = parseLicense(compact, publicKeyHex);
+    const dirRes = await client.execute({
+      sql: "SELECT value FROM setting_gex_system WHERE key = ? LIMIT 1;",
+      args: [LICENSE_DIRECTIVE_SETTING_KEY],
+    });
+    const rawDir = dirRes.rows[0]?.value
+      ? String(dirRes.rows[0].value).trim()
+      : "";
+    if (rawDir) {
+      let shouldClear = false;
+      try {
+        const parsedDir = parseDirective(rawDir, publicKeyHex);
+        if (parsedDir.licenseId !== newLic.id) shouldClear = true;
+      } catch {
+        shouldClear = true;
+      }
+      if (shouldClear) {
+        await client.execute({
+          sql: "DELETE FROM setting_gex_system WHERE key = ?;",
+          args: [LICENSE_DIRECTIVE_SETTING_KEY],
+        });
+      }
+    }
+  } catch {
+    // Abaikan bila storeLicense dipanggil dengan teks non-standar dalam tes.
+  }
+  invalidateLicenseCache();
+}
+
+export async function storeDirective(
+  client: Client,
+  rawDirective: string,
+  expectedLicenseId: string,
+  publicKeyHex = PRODUCT_PUBLIC_KEY_HEX,
+): Promise<boolean> {
+  const incoming = parseDirective(rawDirective, publicKeyHex);
+  if (incoming.licenseId !== expectedLicenseId) return false;
+  const existingRes = await client.execute({
+    sql: "SELECT value FROM setting_gex_system WHERE key = ? LIMIT 1;",
+    args: [LICENSE_DIRECTIVE_SETTING_KEY],
+  });
+  const rawExisting = existingRes.rows[0]?.value
+    ? String(existingRes.rows[0].value).trim()
+    : "";
+  let current: LicenseDirective | null = null;
+  if (rawExisting) {
+    try {
+      current = parseDirective(rawExisting, publicKeyHex);
+    } catch {
+      current = null;
+    }
+  }
+  if (!shouldAcceptDirective(incoming, current)) {
+    return false;
+  }
+  await client.execute({
+    sql: "INSERT INTO setting_gex_system (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+    args: [LICENSE_DIRECTIVE_SETTING_KEY, compactLicenseText(rawDirective)],
   });
   invalidateLicenseCache();
+  return true;
+}
+
+let lastWebHeartbeatAttemptMs = 0;
+
+export async function checkLicenseOnlineWeb(
+  client: Client,
+  request: Request,
+  options: LicenseReadOptions & {
+    fetchFn?: typeof fetch;
+    serverUrl?: string | null;
+  } = {},
+): Promise<LicenseOnlineCheckResult> {
+  const current = await resolveWebLicense(client, request, options);
+  const currentStatus = toLicenseStatus(current.evaluation, current.context);
+  const serverUrl =
+    options.serverUrl !== undefined ? options.serverUrl : licenseServerUrl();
+  if (!serverUrl) {
+    return {
+      status: currentStatus,
+      synced: false,
+      updatedLicense: false,
+      message: "Server pembaruan lisensi tidak dikonfigurasi pada build ini.",
+    };
+  }
+  const license = current.evaluation.license;
+  const licenseText = current.context.text
+    ? compactLicenseText(current.context.text)
+    : "";
+  if (!license || !licenseText) {
+    return {
+      status: currentStatus,
+      synced: false,
+      updatedLicense: false,
+      message:
+        "Belum ada lisensi terpasang untuk disinkronkan dengan server lisensi.",
+    };
+  }
+
+  const fetchImpl = options.fetchFn ?? fetch;
+  const licenseHash = createHash("sha256")
+    .update(licenseText, "utf8")
+    .digest("hex");
+  const publicKeyHex = options.publicKeyHex ?? PRODUCT_PUBLIC_KEY_HEX;
+
+  let body: {
+    ok?: boolean;
+    directive?: string | null;
+    latest_license?: string | null;
+  };
+  try {
+    const resp = await fetchImpl(`${serverUrl}/api/v1/heartbeat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        v: 1,
+        produk: LICENSE_PRODUCT,
+        license_id: license.id,
+        license_hash: licenseHash,
+        runtime: "web",
+        device_code: current.context.instanceCode,
+        website_host: requestHost(request),
+        build_date: licenseBuildDate() || null,
+        license_state: current.evaluation.state,
+        client_date: current.context.today || null,
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) {
+      return {
+        status: currentStatus,
+        synced: false,
+        updatedLicense: false,
+        message: `Server lisensi merespons status ${resp.status}. Status lokal tetap dipakai.`,
+      };
+    }
+    body = (await resp.json()) as typeof body;
+  } catch {
+    return {
+      status: currentStatus,
+      synced: false,
+      updatedLicense: false,
+      message:
+        "Server lisensi tidak dapat dijangkau (mode offline). Status lokal tetap dipakai.",
+    };
+  }
+
+  let updatedLicense = false;
+  if (typeof body.directive === "string" && body.directive.trim()) {
+    try {
+      await storeDirective(client, body.directive, license.id, publicKeyHex);
+    } catch {
+      // Abaikan directive yang tidak valid.
+    }
+  }
+
+  if (typeof body.latest_license === "string" && body.latest_license.trim()) {
+    try {
+      await checkInstallableLicense(
+        client,
+        request,
+        body.latest_license,
+        options,
+      );
+      await storeLicense(client, body.latest_license, publicKeyHex);
+      updatedLicense = true;
+    } catch {
+      // Lisensi baru tidak cocok / belum memenuhi syarat untuk server ini.
+    }
+  }
+
+  const next = await resolveWebLicense(client, request, options);
+  return {
+    status: toLicenseStatus(next.evaluation, next.context),
+    synced: true,
+    updatedLicense,
+    message: updatedLicense
+      ? "Lisensi baru berhasil diperbarui otomatis dari server."
+      : "Status lisensi berhasil disinkronkan dengan server.",
+  };
+}
+
+export function maybeTriggerWebHeartbeat(client: Client, request: Request) {
+  if (!isLicenseEnforced() || !licenseServerUrl()) return;
+  const now = Date.now();
+  if (now - lastWebHeartbeatAttemptMs < HEARTBEAT_THROTTLE_MS) return;
+  lastWebHeartbeatAttemptMs = now;
+  void checkLicenseOnlineWeb(client, request).catch(() => {
+    // Fail-open: heartbeat latar belakang tidak pernah mengganggu aplikasi.
+  });
 }

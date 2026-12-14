@@ -11,9 +11,32 @@ export type LicenseState =
   | "read_only"
   | "missing"
   | "invalid"
-  | "device_not_listed";
+  | "device_not_listed"
+  | "revoked";
 
-export type LicenseReadOnlyReason = "expired" | "version_not_covered";
+export type LicenseReadOnlyReason =
+  | "expired"
+  | "version_not_covered"
+  | "suspended";
+
+export type LicenseDirectiveAction = "ok" | "warning" | "suspended" | "revoked";
+
+export type LicenseDirective = {
+  produk: string;
+  licenseId: string;
+  seq: number;
+  issuedAt: string;
+  action: LicenseDirectiveAction;
+  dueDate: string | null;
+  message: string | null;
+};
+
+export type LicenseOnlineCheckResult = {
+  status: LicenseStatus;
+  synced: boolean;
+  updatedLicense: boolean;
+  message: string;
+};
 
 export type LicenseKind = "beli_putus" | "sewa";
 
@@ -48,4 +71,8 @@ export type LicenseStatus = {
   deviceName?: string | null;
   deviceBound: boolean;
   buildDate: string;
+  directiveAction?: LicenseDirectiveAction | null;
+  directiveMessage?: string | null;
+  directiveDueDate?: string | null;
+  onlineCheckEnabled?: boolean;
 };

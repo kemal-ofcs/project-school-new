@@ -14770,6 +14770,15 @@ async fn apply_event_to_turso(
                         "Lisensi pada sinkronisasi outbox tidak memiliki tanda tangan yang sah.",
                     ));
                 }
+                if key == super::license::LICENSE_DIRECTIVE_SETTING_KEY
+                    && !value.is_empty()
+                    && !super::license::is_signed_directive_text(&value)
+                {
+                    return Err(CommandError::new(
+                        "TURSO_SETTING_PROTECTED",
+                        "Directive lisensi pada sinkronisasi outbox tidak memiliki tanda tangan yang sah.",
+                    ));
+                }
                 let sql = "INSERT INTO setting_gex_system (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;";
                 turso.query_one(sql, vec![json!(key), json!(value)]).await?;
             }

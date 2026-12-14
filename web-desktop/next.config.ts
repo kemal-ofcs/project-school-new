@@ -62,6 +62,9 @@ const SECURITY_HEADERS = [
  * Bawaannya MATI, jadi deployment milik pemilik aplikasi tidak terpengaruh.
  */
 const licenseEnforced = process.env.KOS_LICENSE_ENFORCED === "1" ? "1" : "0";
+const licenseServerUrl = (process.env.KOS_LICENSE_SERVER_URL ?? "")
+  .trim()
+  .replace(/\/+$/, "");
 const buildDateWib = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Jakarta",
 }).format(new Date());
@@ -73,6 +76,7 @@ const nextConfig: NextConfig = {
   env: {
     KOS_LICENSE_ENFORCED: licenseEnforced,
     KOS_BUILD_DATE: buildDateWib,
+    KOS_LICENSE_SERVER_URL: licenseServerUrl,
   },
   // Static export Desktop tidak melayani header; di sana CSP Tauri yang berlaku.
   ...(isDesktopBuild

@@ -127,6 +127,48 @@ describe("vonis lisensi situs publik", () => {
     expect(await vonis()).toBe("baca-saja");
   });
 
+  test("directive suspended -> baca-saja dan directive revoked -> terblokir", async () => {
+    const signDir = (payload: Record<string, unknown>) => {
+      const input = `LDIR1.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
+      const sig = crypto
+        .sign(null, Buffer.from(input, "utf8"), KUNCI_UJI)
+        .toString("base64url");
+      return `${input}.${sig}`;
+    };
+    await setel("web_instance_id", ID_INSTANCE);
+    await setel("app_license", lisensi({ id: "LIS-PUB-1" }));
+
+    await setel(
+      "app_license_directive",
+      signDir({
+        v: 1,
+        produk: "kos-absensi",
+        license_id: "LIS-PUB-1",
+        seq: 1,
+        issued_at: "2026-10-16T08:00:00Z",
+        action: "suspended",
+        due_date: null,
+        message: "Ditangguhkan.",
+      }),
+    );
+    expect(await vonis()).toBe("baca-saja");
+
+    await setel(
+      "app_license_directive",
+      signDir({
+        v: 1,
+        produk: "kos-absensi",
+        license_id: "LIS-PUB-1",
+        seq: 2,
+        issued_at: "2026-10-20T08:00:00Z",
+        action: "revoked",
+        due_date: null,
+        message: "Dicabut.",
+      }),
+    );
+    expect(await vonis()).toBe("terblokir");
+  });
+
   test("lisensi untuk database lain: terblokir", async () => {
     await setel("web_instance_id", "id-database-lain");
     await setel("app_license", lisensi());

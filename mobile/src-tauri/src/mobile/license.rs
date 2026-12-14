@@ -41,6 +41,7 @@ use super::{config::MobileState, models::CommandError, storage, sync, time_polic
 /// di aplikasi lain.
 pub const LICENSE_PRODUCT: &str = "kos-absensi";
 pub const LICENSE_SETTING_KEY: &str = "app_license";
+pub const LICENSE_DIRECTIVE_SETTING_KEY: &str = "app_license_directive";
 /// Penerbit lisensi yang disebut di pesan untuk klien. Padanannya di UI:
 /// `LICENSE_ISSUER` di `lib/gateways/license.ts`.
 pub const LICENSE_ISSUER: &str = "Kemal Office Studio";
@@ -57,7 +58,20 @@ const PRODUCT_PUBLIC_KEY_HEX: &str =
 pub const BUILD_DATE: &str = env!("SPPG_BUILD_DATE");
 
 const LICENSE_PREFIX: &str = "LIS1";
+const DIRECTIVE_PREFIX: &str = "LDIR1";
 const MAX_LICENSE_TEXT: usize = 16_384;
+const MAX_DIRECTIVE_TEXT: usize = 4_096;
+const MAX_DIRECTIVE_MESSAGE_CHARS: usize = 300;
+const DIRECTIVE_KEYS: [&str; 8] = [
+    "v",
+    "produk",
+    "license_id",
+    "seq",
+    "issued_at",
+    "action",
+    "due_date",
+    "message",
+];
 const MAX_DEVICES: usize = 200;
 const MAX_HOLDER_CHARS: usize = 120;
 const MAX_WEBSITES: usize = 10;
@@ -109,6 +123,7 @@ pub enum LicenseState {
     Missing,
     Invalid,
     DeviceNotListed,
+    Revoked,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -116,6 +131,27 @@ pub enum LicenseState {
 pub enum ReadOnlyReason {
     Expired,
     VersionNotCovered,
+    Suspended,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectiveAction {
+    Ok,
+    Warning,
+    Suspended,
+    Revoked,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirectivePayload {
+    pub produk: String,
+    pub license_id: String,
+    pub seq: i64,
+    pub issued_at: String,
+    pub action: DirectiveAction,
+    pub due_date: Option<String>,
+    pub message: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +160,9 @@ pub struct Evaluation {
     pub read_only_reason: Option<ReadOnlyReason>,
     pub message: Option<String>,
     pub payload: Option<LicensePayload>,
+    pub directive_action: Option<DirectiveAction>,
+    pub directive_message: Option<String>,
+    pub directive_due_date: Option<String>,
 }
 
 /// Hak yang dibawa sesi login. `read_only` dihitung saat login; `valid_until`
@@ -134,6 +173,7 @@ pub struct LicenseGrant {
     pub read_only: Option<ReadOnlyReason>,
     pub valid_until: Option<String>,
     pub updates_until: String,
+    pub suspended_message: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -151,6 +191,19 @@ pub struct LicenseStatus {
     pub device_name: Option<String>,
     pub device_bound: bool,
     pub build_date: String,
+    pub directive_action: Option<DirectiveAction>,
+    pub directive_message: Option<String>,
+    pub directive_due_date: Option<String>,
+    pub online_check_enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LicenseOnlineCheckResult {
+    pub status: LicenseStatus,
+    pub synced: bool,
+    pub updated_license: bool,
+    pub message: String,
 }
 
 fn is_product_code(value: &str) -> bool {
@@ -411,12 +464,35 @@ pub fn evaluate(
     build_date: &str,
     today: &str,
 ) -> Evaluation {
+    evaluate_with_directive(
+        text,
+        public_key,
+        device_code,
+        is_mobile,
+        build_date,
+        today,
+        None,
+    )
+}
+
+pub fn evaluate_with_directive(
+    text: Option<&str>,
+    public_key: &[u8],
+    device_code: &str,
+    is_mobile: bool,
+    build_date: &str,
+    today: &str,
+    directive_text: Option<&str>,
+) -> Evaluation {
     let blocked =
         |state: LicenseState, message: String, payload: Option<LicensePayload>| Evaluation {
             state,
             read_only_reason: None,
             message: Some(message),
             payload,
+            directive_action: None,
+            directive_message: None,
+            directive_due_date: None,
         };
     let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
         return blocked(
@@ -453,28 +529,187 @@ pub fn evaluate(
         );
         return blocked(LicenseState::DeviceNotListed, message, Some(license));
     }
-    let read_only = |reason: ReadOnlyReason, message: String, license: LicensePayload| Evaluation {
+
+    let directive = directive_text
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .and_then(|d| parse_directive(d, public_key).ok())
+        .filter(|d| d.license_id == license.id);
+
+    if let Some(ref d) = directive {
+        if d.action == DirectiveAction::Revoked {
+            return Evaluation {
+                state: LicenseState::Revoked,
+                read_only_reason: None,
+                message: Some(revoked_message(d.message.as_deref())),
+                payload: Some(license),
+                directive_action: Some(d.action),
+                directive_message: d.message.clone(),
+                directive_due_date: d.due_date.clone(),
+            };
+        }
+    }
+
+    let read_only = |reason: ReadOnlyReason,
+                     message: String,
+                     license: LicensePayload,
+                     dir: &Option<DirectivePayload>| Evaluation {
         state: LicenseState::ReadOnly,
         read_only_reason: Some(reason),
         message: Some(message),
         payload: Some(license),
+        directive_action: dir.as_ref().map(|d| d.action),
+        directive_message: dir.as_ref().and_then(|d| d.message.clone()),
+        directive_due_date: dir.as_ref().and_then(|d| d.due_date.clone()),
     };
     if let Some(until) = license.valid_until.as_deref() {
         if today > until {
             let message = expired_message(until);
-            return read_only(ReadOnlyReason::Expired, message, license);
+            return read_only(ReadOnlyReason::Expired, message, license, &directive);
         }
     }
     if build_date > license.updates_until.as_str() {
         let message = version_message(&license.updates_until, build_date);
-        return read_only(ReadOnlyReason::VersionNotCovered, message, license);
+        return read_only(ReadOnlyReason::VersionNotCovered, message, license, &directive);
+    }
+    if let Some(ref d) = directive {
+        if d.action == DirectiveAction::Suspended {
+            let msg = suspended_message(d.message.as_deref());
+            return read_only(ReadOnlyReason::Suspended, msg, license, &directive);
+        }
     }
     Evaluation {
         state: LicenseState::Active,
         read_only_reason: None,
         message: None,
         payload: Some(license),
+        directive_action: directive.as_ref().map(|d| d.action),
+        directive_message: directive.as_ref().and_then(|d| d.message.clone()),
+        directive_due_date: directive.as_ref().and_then(|d| d.due_date.clone()),
     }
+}
+
+fn is_iso_utc(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 20
+        && bytes[10] == b'T'
+        && bytes[19] == b'Z'
+        && time_policy::is_calendar_date(&value[0..10])
+        && bytes[13] == b':'
+        && bytes[16] == b':'
+        && value[11..13].parse::<u8>().is_ok_and(|h| h <= 23)
+        && value[14..16].parse::<u8>().is_ok_and(|m| m <= 59)
+        && value[17..19].parse::<u8>().is_ok_and(|s| s <= 59)
+}
+
+pub fn parse_directive(raw_text: &str, public_key: &[u8]) -> Result<DirectivePayload, String> {
+    if raw_text.len() > MAX_DIRECTIVE_TEXT * 2 {
+        return Err("Teks directive terlalu panjang.".into());
+    }
+    let text = compact_license_text(raw_text);
+    if text.len() > MAX_DIRECTIVE_TEXT {
+        return Err("Teks directive terlalu panjang.".into());
+    }
+    let parts: Vec<&str> = text.split('.').collect();
+    if parts.len() != 3 || parts[0] != DIRECTIVE_PREFIX {
+        return Err("Teks bukan directive LDIR1.".into());
+    }
+    let signed_input = format!("{}.{}", parts[0], parts[1]);
+    let signature = BASE64_URL_SAFE_NO_PAD
+        .decode(parts[2])
+        .map_err(|_| "Tanda tangan directive rusak.".to_owned())?;
+    UnparsedPublicKey::new(&ED25519, public_key)
+        .verify(signed_input.as_bytes(), &signature)
+        .map_err(|_| "Tanda tangan directive tidak cocok.".to_owned())?;
+    let payload_bytes = BASE64_URL_SAFE_NO_PAD
+        .decode(parts[1])
+        .map_err(|_| "Isi directive rusak.".to_owned())?;
+    let value: Value =
+        serde_json::from_slice(&payload_bytes).map_err(|_| "Isi directive rusak.".to_owned())?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| "Isi directive harus berupa objek JSON.".to_owned())?;
+    for key in object.keys() {
+        if !DIRECTIVE_KEYS.contains(&key.as_str()) {
+            return Err(format!("Kolom directive tidak dikenal: {key}."));
+        }
+    }
+    if object.get("v").and_then(Value::as_i64) != Some(1) {
+        return Err("Versi directive tidak didukung.".into());
+    }
+    let produk = string_field(object, "produk")
+        .filter(|p| *p == LICENSE_PRODUCT)
+        .ok_or_else(|| "Kode produk directive tidak cocok.".to_owned())?;
+    let license_id = string_field(object, "license_id")
+        .filter(|id| is_license_id(id))
+        .ok_or_else(|| "ID lisensi directive tidak sah.".to_owned())?;
+    let seq = object
+        .get("seq")
+        .and_then(Value::as_i64)
+        .filter(|s| *s >= 1)
+        .ok_or_else(|| "Nomor urut directive tidak sah.".to_owned())?;
+    let issued_at = string_field(object, "issued_at")
+        .filter(|s| is_iso_utc(s))
+        .ok_or_else(|| "Timestamp directive tidak sah.".to_owned())?;
+    let action = match string_field(object, "action") {
+        Some("ok") => DirectiveAction::Ok,
+        Some("warning") => DirectiveAction::Warning,
+        Some("suspended") => DirectiveAction::Suspended,
+        Some("revoked") => DirectiveAction::Revoked,
+        _ => return Err("Aksi directive tidak dikenal.".to_owned()),
+    };
+    let due_date = match object.get("due_date") {
+        Some(Value::Null) => None,
+        Some(Value::String(s)) if time_policy::is_calendar_date(s) => Some(s.clone()),
+        _ => return Err("Tanggal batas waktu directive tidak sah.".to_owned()),
+    };
+    let message = match object.get("message") {
+        Some(Value::Null) => None,
+        Some(Value::String(s))
+            if !s.is_empty()
+                && s.trim() == s
+                && s.chars().count() <= MAX_DIRECTIVE_MESSAGE_CHARS
+                && !s.chars().any(char::is_control) =>
+        {
+            Some(s.clone())
+        }
+        _ => return Err("Pesan directive tidak sah.".to_owned()),
+    };
+    Ok(DirectivePayload {
+        produk: produk.to_owned(),
+        license_id: license_id.to_owned(),
+        seq,
+        issued_at: issued_at.to_owned(),
+        action,
+        due_date,
+        message,
+    })
+}
+
+pub fn should_accept_directive(
+    incoming: &DirectivePayload,
+    current: Option<&DirectivePayload>,
+) -> bool {
+    let Some(cur) = current else {
+        return true;
+    };
+    !(cur.license_id == incoming.license_id && incoming.seq < cur.seq)
+}
+
+fn suspended_message(custom: Option<&str>) -> String {
+    custom.map(str::to_owned).unwrap_or_else(|| {
+        format!(
+            "Akses aplikasi ditangguhkan sementara ke mode baca-saja oleh {LICENSE_ISSUER}. Data tetap bisa dilihat, diekspor, dan disinkronkan."
+        )
+    })
+}
+
+fn revoked_message(custom: Option<&str>) -> String {
+    custom.map(str::to_owned).unwrap_or_else(|| {
+        format!(
+            "Lisensi ini telah dicabut oleh {LICENSE_ISSUER}. Pasang lisensi baru yang sah untuk melanjutkan."
+        )
+    })
 }
 
 fn expired_message(until: &str) -> String {
@@ -502,6 +737,11 @@ pub fn grant_from(evaluation: &Evaluation) -> Option<LicenseGrant> {
         read_only: evaluation.read_only_reason,
         valid_until: license.valid_until.clone(),
         updates_until: license.updates_until.clone(),
+        suspended_message: if evaluation.read_only_reason == Some(ReadOnlyReason::Suspended) {
+            evaluation.directive_message.clone()
+        } else {
+            None
+        },
     })
 }
 
@@ -522,6 +762,9 @@ pub fn grant_allows(grant: &LicenseGrant, permission: &str, today: &str) -> bool
 
 fn read_only_error(grant: &LicenseGrant) -> CommandError {
     let message = match (grant.read_only, grant.valid_until.as_deref()) {
+        (Some(ReadOnlyReason::Suspended), _) => {
+            suspended_message(grant.suspended_message.as_deref())
+        }
         (Some(ReadOnlyReason::VersionNotCovered), _) => {
             version_message(&grant.updates_until, BUILD_DATE)
         }
@@ -752,18 +995,41 @@ pub fn is_signed_license_text(text: &str) -> bool {
     parse_license(text, &product_public_key()).is_ok()
 }
 
+pub fn is_signed_directive_text(text: &str) -> bool {
+    parse_directive(text, &product_public_key()).is_ok()
+}
+
+fn license_server_url() -> Option<&'static str> {
+    option_env!("KOS_LICENSE_SERVER_URL")
+        .map(str::trim)
+        .filter(|url| {
+            url.starts_with("https://")
+                || url.starts_with("http://localhost")
+                || url.starts_with("http://127.0.0.1")
+        })
+}
+
 fn stored_license(state: &MobileState) -> Result<Option<String>, CommandError> {
     storage::get_system_setting(&state.data_dir, LICENSE_SETTING_KEY)
 }
 
-fn evaluate_text(text: Option<&str>, device_code: &str) -> Evaluation {
-    evaluate(
+fn stored_directive(state: &MobileState) -> Result<Option<String>, CommandError> {
+    storage::get_system_setting(&state.data_dir, LICENSE_DIRECTIVE_SETTING_KEY)
+}
+
+fn evaluate_text(
+    text: Option<&str>,
+    directive: Option<&str>,
+    device_code: &str,
+) -> Evaluation {
+    evaluate_with_directive(
         text,
         &product_public_key(),
         device_code,
         IS_MOBILE,
         BUILD_DATE,
         &today_wib(),
+        directive,
     )
 }
 
@@ -799,6 +1065,35 @@ async fn refresh_from_cloud(state: &MobileState) -> Result<(), CommandError> {
     if let Some(value) = cloud {
         storage::set_system_setting(&state.data_dir, LICENSE_SETTING_KEY, &value)?;
     }
+    let cloud_dir = client
+        .query_one(
+            "SELECT value FROM setting_gex_system WHERE key = ? LIMIT 1;",
+            vec![json!(LICENSE_DIRECTIVE_SETTING_KEY)],
+        )
+        .await
+        .ok()
+        .and_then(|res| {
+            res.to_objects()
+                .into_iter()
+                .next()
+                .and_then(|row| row.get("value").and_then(Value::as_str).map(str::to_owned))
+                .filter(|value| !value.trim().is_empty())
+        });
+    if let Some(value) = cloud_dir {
+        if let Ok(incoming) = parse_directive(&value, &product_public_key()) {
+            let current = stored_directive(state)
+                .ok()
+                .flatten()
+                .and_then(|raw| parse_directive(&raw, &product_public_key()).ok());
+            if should_accept_directive(&incoming, current.as_ref()) {
+                let _ = storage::set_system_setting(
+                    &state.data_dir,
+                    LICENSE_DIRECTIVE_SETTING_KEY,
+                    &value,
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -807,8 +1102,12 @@ async fn refresh_from_cloud(state: &MobileState) -> Result<(), CommandError> {
 /// sehat tidak pernah menunggu jaringan.
 pub async fn resolve(state: &MobileState) -> Result<(Evaluation, String), CommandError> {
     let code = current_device_code(state)?;
-    let local = evaluate_text(stored_license(state)?.as_deref(), &code);
-    if local.state == LicenseState::Active {
+    let local = evaluate_text(
+        stored_license(state)?.as_deref(),
+        stored_directive(state)?.as_deref(),
+        &code,
+    );
+    if local.state == LicenseState::Active && local.directive_action.is_none() {
         return Ok((local, code));
     }
     if let Err(error) = refresh_from_cloud(state).await {
@@ -816,7 +1115,11 @@ pub async fn resolve(state: &MobileState) -> Result<(Evaluation, String), Comman
         return Ok((local, code));
     }
     Ok((
-        evaluate_text(stored_license(state)?.as_deref(), &code),
+        evaluate_text(
+            stored_license(state)?.as_deref(),
+            stored_directive(state)?.as_deref(),
+            &code,
+        ),
         code,
     ))
 }
@@ -850,6 +1153,10 @@ fn to_status(evaluation: Evaluation, device_code: String) -> LicenseStatus {
         device_name: device_name(),
         device_bound,
         build_date: BUILD_DATE.to_owned(),
+        directive_action: evaluation.directive_action,
+        directive_message: evaluation.directive_message,
+        directive_due_date: evaluation.directive_due_date,
+        online_check_enabled: license_server_url().is_some(),
     }
 }
 
@@ -899,7 +1206,7 @@ pub async fn gate_login(state: &MobileState) -> Result<LicenseGrant, CommandErro
 /// perangkat ini yang diterima, supaya tidak ada yang bisa mengunci dirinya
 /// sendiri keluar dengan memasang lisensi yang tidak mencantumkan perangkatnya.
 pub fn check_installable(text: &str, device_code: &str) -> Result<LicensePayload, CommandError> {
-    let evaluation = evaluate_text(Some(text), device_code);
+    let evaluation = evaluate_text(Some(text), None, device_code);
     match (evaluation.state, evaluation.payload) {
         (LicenseState::Active, Some(license)) => Ok(license),
         (_, _) => Err(CommandError::new(
@@ -942,7 +1249,214 @@ fn store_local_and_enqueue(state: &MobileState, text: &str) -> Result<(), Comman
         &json!({ "key": LICENSE_SETTING_KEY, "value": text }),
         None,
     )?;
+    // Pemulihan offline: hapus directive lama jika lisensi baru ber-ID beda.
+    if let Ok(new_lic) = parse_license(text, &product_public_key()) {
+        let old_dir: Option<String> = transaction
+            .query_row(
+                "SELECT value FROM setting_gex_system WHERE key = ? LIMIT 1;",
+                params![LICENSE_DIRECTIVE_SETTING_KEY],
+                |row| row.get(0),
+            )
+            .ok();
+        let should_clear = old_dir
+            .as_deref()
+            .filter(|raw| !raw.trim().is_empty())
+            .is_some_and(|raw| {
+                parse_directive(raw, &product_public_key())
+                    .map_or(true, |d| d.license_id != new_lic.id)
+            });
+        if should_clear {
+            let _ = transaction.execute(
+                "DELETE FROM setting_gex_system WHERE key = ?;",
+                params![LICENSE_DIRECTIVE_SETTING_KEY],
+            );
+            let _ = sync::enqueue(
+                &transaction,
+                &client_id,
+                "setting",
+                "update",
+                LICENSE_DIRECTIVE_SETTING_KEY,
+                &json!({ "key": LICENSE_DIRECTIVE_SETTING_KEY, "value": "" }),
+                None,
+            );
+        }
+    }
     transaction.commit().map_err(|_| CommandError::internal())
+}
+
+fn store_directive_local_and_enqueue(
+    state: &MobileState,
+    directive_text: &str,
+) -> Result<(), CommandError> {
+    if state.turso_config().is_none() {
+        return storage::set_system_setting(
+            &state.data_dir,
+            LICENSE_DIRECTIVE_SETTING_KEY,
+            directive_text,
+        );
+    }
+    let client_id = sync::ensure_client_id(state)?;
+    let mut connection = storage::database(&state.data_dir)?;
+    let transaction = connection
+        .transaction()
+        .map_err(|_| CommandError::internal())?;
+    transaction
+        .execute(
+            "INSERT INTO setting_gex_system (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+            params![LICENSE_DIRECTIVE_SETTING_KEY, directive_text],
+        )
+        .map_err(|_| CommandError::internal())?;
+    sync::enqueue(
+        &transaction,
+        &client_id,
+        "setting",
+        "update",
+        LICENSE_DIRECTIVE_SETTING_KEY,
+        &json!({ "key": LICENSE_DIRECTIVE_SETTING_KEY, "value": directive_text }),
+        None,
+    )?;
+    transaction.commit().map_err(|_| CommandError::internal())
+}
+
+pub async fn check_online(state: &MobileState) -> Result<LicenseOnlineCheckResult, CommandError> {
+    let (evaluation, code) = resolve(state).await?;
+    let current_status = to_status(evaluation.clone(), code.clone());
+    let Some(server_url) = license_server_url() else {
+        return Ok(LicenseOnlineCheckResult {
+            status: current_status,
+            synced: false,
+            updated_license: false,
+            message: "Server pembaruan lisensi tidak dikonfigurasi pada build ini.".into(),
+        });
+    };
+    let Some(ref license) = evaluation.payload else {
+        return Ok(LicenseOnlineCheckResult {
+            status: current_status,
+            synced: false,
+            updated_license: false,
+            message: "Belum ada lisensi terpasang untuk disinkronkan.".into(),
+        });
+    };
+    let Some(raw_text) = stored_license(state)? else {
+        return Ok(LicenseOnlineCheckResult {
+            status: current_status,
+            synced: false,
+            updated_license: false,
+            message: "Belum ada lisensi terpasang untuk disinkronkan.".into(),
+        });
+    };
+    let compact = compact_license_text(&raw_text);
+    let mut hasher = Sha256::new();
+    hasher.update(compact.as_bytes());
+    let license_hash = hex::encode(hasher.finalize());
+
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => {
+            return Ok(LicenseOnlineCheckResult {
+                status: current_status,
+                synced: false,
+                updated_license: false,
+                message: "Gagal menyiapkan koneksi ke server lisensi.".into(),
+            })
+        }
+    };
+
+    let state_label = match evaluation.state {
+        LicenseState::Active => "active",
+        LicenseState::ReadOnly => "read_only",
+        LicenseState::Missing => "missing",
+        LicenseState::Invalid => "invalid",
+        LicenseState::DeviceNotListed => "device_not_listed",
+        LicenseState::Revoked => "revoked",
+    };
+
+    let resp = match client
+        .post(format!("{}/api/v1/heartbeat", server_url.trim_end_matches('/')))
+        .json(&json!({
+            "v": 1,
+            "produk": LICENSE_PRODUCT,
+            "license_id": license.id,
+            "license_hash": license_hash,
+            "runtime": if IS_MOBILE { "mobile" } else { "desktop" },
+            "device_code": code,
+            "device_name": device_name(),
+            "build_date": BUILD_DATE,
+            "license_state": state_label,
+            "client_date": today_wib(),
+        }))
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r,
+        _ => {
+            return Ok(LicenseOnlineCheckResult {
+                status: current_status,
+                synced: false,
+                updated_license: false,
+                message: "Server lisensi tidak dapat dijangkau (mode offline). Status lokal tetap dipakai.".into(),
+            })
+        }
+    };
+
+    let Ok(body) = resp.json::<Value>().await else {
+        return Ok(LicenseOnlineCheckResult {
+            status: current_status,
+            synced: false,
+            updated_license: false,
+            message: "Respons server lisensi tidak valid.".into(),
+        });
+    };
+
+    if let Some(dir_text) = body.get("directive").and_then(Value::as_str) {
+        let dir_compact = compact_license_text(dir_text);
+        if let Ok(incoming) = parse_directive(&dir_compact, &product_public_key()) {
+            if incoming.license_id == license.id {
+                let current_dir = stored_directive(state)?
+                    .and_then(|raw| parse_directive(&raw, &product_public_key()).ok());
+                if should_accept_directive(&incoming, current_dir.as_ref()) {
+                    let _ = store_directive_local_and_enqueue(state, &dir_compact);
+                }
+            }
+        }
+    }
+
+    let mut updated_license = false;
+    if let Some(latest) = body.get("latest_license").and_then(Value::as_str) {
+        let latest_compact = compact_license_text(latest);
+        if check_installable(&latest_compact, &code).is_ok() {
+            if state.turso_config().is_none() {
+                let _ = storage::set_system_setting(
+                    &state.data_dir,
+                    LICENSE_SETTING_KEY,
+                    &latest_compact,
+                );
+                let _ = storage::set_system_setting(
+                    &state.data_dir,
+                    LICENSE_DIRECTIVE_SETTING_KEY,
+                    "",
+                );
+            } else {
+                let _ = store_local_and_enqueue(state, &latest_compact);
+            }
+            updated_license = true;
+        }
+    }
+
+    let (next_eval, next_code) = resolve(state).await?;
+    Ok(LicenseOnlineCheckResult {
+        status: to_status(next_eval, next_code),
+        synced: true,
+        updated_license,
+        message: if updated_license {
+            "Lisensi baru berhasil diperbarui otomatis dari server.".into()
+        } else {
+            "Status lisensi berhasil disinkronkan dengan server.".into()
+        },
+    })
 }
 
 /// Pasang lisensi di perangkat ini dan antrekan ke cloud lewat rute kanonik
@@ -1065,7 +1579,13 @@ pub async fn publish_local_if_cloud_missing(
         return Ok(());
     };
     let code = current_device_code(state)?;
-    if grant_from(&evaluate_text(Some(&local), &code)).is_none() {
+    if grant_from(&evaluate_text(
+        Some(&local),
+        stored_directive(state)?.as_deref(),
+        &code,
+    ))
+    .is_none()
+    {
         return Ok(());
     }
     client
@@ -1095,7 +1615,8 @@ pub fn enforce_any(
     }
     let fresh = current_device_code(state).ok().and_then(|code| {
         let text = stored_license(state).ok().flatten();
-        grant_from(&evaluate_text(text.as_deref(), &code))
+        let dir = stored_directive(state).ok().flatten();
+        grant_from(&evaluate_text(text.as_deref(), dir.as_deref(), &code))
     });
     if let Some(fresh) = fresh {
         *grant = fresh;
@@ -1478,6 +1999,7 @@ mod tests {
             read_only: None,
             valid_until: Some("2026-10-31".into()),
             updates_until: "2027-01-01".into(),
+            suspended_message: None,
         };
         assert!(grant_allows(&active, "scanner.use", "2026-10-31"));
         // Langganan yang habis saat sesi masih berjalan.
@@ -1500,6 +2022,7 @@ mod tests {
                 read_only: None,
                 valid_until: None,
                 updates_until: "2027-09-23".into(),
+                suspended_message: None,
             })
         );
         let missing = evaluate(
@@ -1613,5 +2136,87 @@ mod tests {
             time_policy::wib_date_from_epoch(1_790_182_800),
             "2026-09-24"
         );
+    }
+
+    #[test]
+    fn directive_ldir1_twin_vector_and_enforcement() {
+        let dir_warn = "LDIR1.eyJ2IjoxLCJwcm9kdWsiOiJrb3MtYWJzZW5zaSIsImxpY2Vuc2VfaWQiOiJMSVMtMjAyNi0wMDAxIiwic2VxIjoxLCJpc3N1ZWRfYXQiOiIyMDI2LTEwLTAxVDA4OjAwOjAwWiIsImFjdGlvbiI6Indhcm5pbmciLCJkdWVfZGF0ZSI6IjIwMjYtMTAtMTUiLCJtZXNzYWdlIjoiVGFnaWhhbiBwZXJpb2RlIGJlcmlrdXRueWEgbWVudW5nZ3UgcGVsdW5hc2FuLiJ9.2VQ7BiZR-XR3csYVrvXxLF_faZqxPBRZKMH5z6bbymMGx9tl1z_Uu-inw4XvBhbWvuaMi6h1xh9vO1JxvqBWDA";
+        let parsed = parse_directive(dir_warn, &public_key()).expect("vektor kembar LDIR1 sah");
+        assert_eq!(parsed.license_id, "LIS-2026-0001");
+        assert_eq!(parsed.seq, 1);
+        assert_eq!(parsed.action, DirectiveAction::Warning);
+        assert_eq!(parsed.due_date.as_deref(), Some("2026-10-15"));
+
+        let ev_warn = evaluate_with_directive(
+            Some(VECTOR_V1),
+            &public_key(),
+            DEVICE,
+            false,
+            "2026-09-30",
+            "2026-10-01",
+            Some(dir_warn),
+        );
+        assert_eq!(ev_warn.state, LicenseState::Active);
+        assert_eq!(ev_warn.directive_action, Some(DirectiveAction::Warning));
+
+        let sign_dir = |payload: Value| -> String {
+            let body = BASE64_URL_SAFE_NO_PAD.encode(payload.to_string());
+            let input = format!("LDIR1.{body}");
+            let sig = test_key().sign(input.as_bytes());
+            format!("{input}.{}", BASE64_URL_SAFE_NO_PAD.encode(sig.as_ref()))
+        };
+
+        let dir_susp = sign_dir(json!({
+            "v": 1, "produk": "kos-absensi", "license_id": "LIS-2026-0001",
+            "seq": 2, "issued_at": "2026-10-16T08:00:00Z", "action": "suspended",
+            "due_date": null, "message": "Ditangguhkan sementara."
+        }));
+        let ev_susp = evaluate_with_directive(
+            Some(VECTOR_V1),
+            &public_key(),
+            DEVICE,
+            false,
+            "2026-09-30",
+            "2026-10-01",
+            Some(&dir_susp),
+        );
+        assert_eq!(ev_susp.state, LicenseState::ReadOnly);
+        assert_eq!(ev_susp.read_only_reason, Some(ReadOnlyReason::Suspended));
+        let grant_susp = grant_from(&ev_susp).expect("suspended tetap bisa login baca-saja");
+        assert!(grant_allows(&grant_susp, "attendance.view", "2026-10-01"));
+        assert!(!grant_allows(&grant_susp, "employee.create", "2026-10-01"));
+
+        let dir_rev = sign_dir(json!({
+            "v": 1, "produk": "kos-absensi", "license_id": "LIS-2026-0001",
+            "seq": 3, "issued_at": "2026-10-20T08:00:00Z", "action": "revoked",
+            "due_date": null, "message": "Dicabut."
+        }));
+        let ev_rev = evaluate_with_directive(
+            Some(VECTOR_V1),
+            &public_key(),
+            DEVICE,
+            false,
+            "2026-09-30",
+            "2026-10-01",
+            Some(&dir_rev),
+        );
+        assert_eq!(ev_rev.state, LicenseState::Revoked);
+        assert!(grant_from(&ev_rev).is_none());
+
+        let p_susp = parse_directive(&dir_susp, &public_key()).unwrap();
+        let p_rev = parse_directive(&dir_rev, &public_key()).unwrap();
+        assert!(!should_accept_directive(&p_susp, Some(&p_rev)));
+        assert!(should_accept_directive(&p_rev, Some(&p_susp)));
+
+        let ev_other = evaluate_with_directive(
+            Some(VECTOR_V2),
+            &public_key(),
+            DEVICE,
+            false,
+            "2026-09-30",
+            "2026-10-01",
+            Some(&dir_rev),
+        );
+        assert_eq!(ev_other.state, LicenseState::Active);
     }
 }

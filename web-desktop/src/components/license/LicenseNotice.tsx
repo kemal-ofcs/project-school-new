@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
+import { useAuth } from "@/lib/context/AuthContext";
 import { useLicenseStatus } from "@/lib/hooks/useLicenseStatus";
 import { LicenseActivationPanel } from "./LicenseActivationPanel";
 
@@ -33,27 +34,61 @@ function rememberDismissed() {
  * merender apa pun di Web maupun saat lisensinya aktif.
  */
 export function LicenseNotice() {
+  const { user } = useAuth();
   const { status, setStatus } = useLicenseStatus();
   const [open, setOpen] = useState(false);
+  const [warningDismissed, setWarningDismissed] = useState(false);
   const readOnly = status?.state === "read_only";
+  const showWarningBanner =
+    status?.state === "active" &&
+    status.directiveAction === "warning" &&
+    Boolean(user?.isSuperadmin) &&
+    !warningDismissed;
 
   useEffect(() => {
     if (readOnly && !wasDismissed()) setOpen(true);
   }, [readOnly]);
 
-  if (!status || !readOnly) return null;
+  if (!status || (!readOnly && !showWarningBanner)) return null;
 
   const close = () => {
     rememberDismissed();
     setOpen(false);
   };
 
+  if (showWarningBanner) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-950/40 px-4 py-2 text-xs text-amber-100">
+        <span>
+          <span className="font-bold text-amber-300">
+            Pemberitahuan Lisensi:
+          </span>{" "}
+          {status.directiveMessage ??
+            "Ada tagihan atau pembaruan langganan yang perlu diperhatikan."}
+          {status.directiveDueDate
+            ? ` (Batas waktu: ${status.directiveDueDate})`
+            : ""}
+        </span>
+        <button
+          type="button"
+          onClick={() => setWarningDismissed(true)}
+          className="min-h-8 rounded-lg border border-white/10 bg-slate-900/80 px-2.5 text-xs font-bold text-amber-200 transition hover:bg-slate-800"
+        >
+          Tutup
+        </button>
+      </div>
+    );
+  }
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-amber-950/50 px-4 py-2 text-xs text-amber-100">
         <span>
-          <span className="font-bold text-amber-300">Mode baca-saja.</span> Data
-          tetap bisa dilihat, diekspor, dan disinkronkan.
+          <span className="font-bold text-amber-300">Mode baca-saja.</span>{" "}
+          {status.readOnlyReason === "suspended"
+            ? (status.message ??
+              "Akses ditangguhkan sementara oleh penyedia. Data tetap bisa dilihat, diekspor, dan disinkronkan.")
+            : "Data tetap bisa dilihat, diekspor, dan disinkronkan."}
         </span>
         <button
           type="button"

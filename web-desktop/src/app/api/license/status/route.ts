@@ -15,6 +15,7 @@ import {
 } from "@/lib/server/http/request-security";
 import {
   isLicenseEnforced,
+  maybeTriggerWebHeartbeat,
   resolveWebLicense,
   toLicenseStatus,
 } from "@/lib/server/license";
@@ -46,10 +47,9 @@ export async function POST(request: NextRequest) {
     }
 
     await ensureServerDatabaseInitialized();
-    const { evaluation, context } = await resolveWebLicense(
-      getServerDatabase(),
-      request,
-    );
+    const database = getServerDatabase();
+    maybeTriggerWebHeartbeat(database, request);
+    const { evaluation, context } = await resolveWebLicense(database, request);
     const status = toLicenseStatus(evaluation, context);
     const actor = await readWebSession(
       request.cookies.get(WEB_SESSION_COOKIE)?.value ?? "",

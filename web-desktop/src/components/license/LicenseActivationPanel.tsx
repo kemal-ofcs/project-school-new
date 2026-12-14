@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import {
+  checkLicenseOnline,
   installLicense,
   LICENSE_ISSUER,
   LICENSE_KIND_LABEL,
@@ -22,6 +23,7 @@ const TITLES: Record<LicenseState, string> = {
   device_not_listed: "Belum terdaftar di lisensi",
   read_only: "Aktifkan lisensi baru",
   active: "Ganti lisensi",
+  revoked: "Lisensi dicabut",
 };
 
 /** Batas berkas yang wajar untuk satu lisensi (200 kode perangkat ≈ 7 KB). */
@@ -51,6 +53,8 @@ export function LicenseActivationPanel({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checkingOnline, setCheckingOnline] = useState(false);
+  const [onlineInfo, setOnlineInfo] = useState<string | null>(null);
   const isSubmittingRef = useRef(false);
   const textId = useId();
   const fileId = useId();
@@ -104,6 +108,28 @@ export function LicenseActivationPanel({
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
+    }
+  };
+
+  const syncOnline = async () => {
+    if (checkingOnline) return;
+    setCheckingOnline(true);
+    setError(null);
+    setOnlineInfo(null);
+    try {
+      const res = await checkLicenseOnline();
+      if (res) {
+        onInstalled(res.status);
+        setOnlineInfo(res.message);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Gagal menghubungi server pembaruan lisensi.",
+      );
+    } finally {
+      setCheckingOnline(false);
     }
   };
 
@@ -207,6 +233,12 @@ export function LicenseActivationPanel({
         </p>
       ) : null}
 
+      {onlineInfo ? (
+        <p className="p-3 bg-slate-800/80 border border-slate-700 rounded-xl text-slate-200 text-xs">
+          {onlineInfo}
+        </p>
+      ) : null}
+
       <div className="flex flex-col gap-2 sm:flex-row-reverse">
         <button
           type="submit"
@@ -215,6 +247,16 @@ export function LicenseActivationPanel({
         >
           {isSubmitting ? "Memeriksa lisensi…" : "Aktifkan lisensi"}
         </button>
+        {status.onlineCheckEnabled && status.license ? (
+          <button
+            type="button"
+            disabled={checkingOnline}
+            onClick={syncOnline}
+            className="min-h-11 rounded-xl border border-slate-700 bg-slate-800/80 px-4 text-xs font-bold text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+          >
+            {checkingOnline ? "Memeriksa…" : "Cek Pembaruan Online"}
+          </button>
+        ) : null}
         {onDismiss ? (
           <button
             type="button"

@@ -5086,6 +5086,7 @@ pub fn force_enqueue_settings(state: &MobileState) -> Result<Value, CommandError
             && !sync::is_device_local_setting(key)
             && !sync::is_protected_cloud_setting(key)
             && key != super::license::LICENSE_SETTING_KEY
+            && key != super::license::LICENSE_DIRECTIVE_SETTING_KEY
         {
             let _ = sync::enqueue(
                 &transaction,

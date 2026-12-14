@@ -2,7 +2,11 @@
 
 import { useState } from "react";
 import { useAuth } from "@/lib/context/AuthContext";
-import { LICENSE_KIND_LABEL, licenseTargetNoun } from "@/lib/gateways/license";
+import {
+  checkLicenseOnline,
+  LICENSE_KIND_LABEL,
+  licenseTargetNoun,
+} from "@/lib/gateways/license";
 import { useLicenseStatus } from "@/lib/hooks/useLicenseStatus";
 import { LicenseActivationPanel } from "./LicenseActivationPanel";
 
@@ -18,6 +22,7 @@ const STATE_LABEL = {
   missing: "Belum ada lisensi",
   invalid: "Tidak sah",
   device_not_listed: "Tidak terdaftar di lisensi",
+  revoked: "Dicabut",
 } as const;
 
 /**
@@ -30,7 +35,28 @@ export function LicenseCard() {
   const { user } = useAuth();
   const { status, setStatus } = useLicenseStatus();
   const [replacing, setReplacing] = useState(false);
+  const [checkingOnline, setCheckingOnline] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
   if (!status || !user?.isSuperadmin) return null;
+
+  const handleSyncOnline = async () => {
+    if (checkingOnline) return;
+    setCheckingOnline(true);
+    setSyncMessage(null);
+    try {
+      const res = await checkLicenseOnline();
+      if (res) {
+        setStatus(res.status);
+        setSyncMessage(res.message);
+      }
+    } catch (err) {
+      setSyncMessage(
+        err instanceof Error ? err.message : "Gagal menyinkronkan lisensi.",
+      );
+    } finally {
+      setCheckingOnline(false);
+    }
+  };
 
   const license = status.license;
   const rows: [string, string][] = license
@@ -72,15 +98,48 @@ export function LicenseCard() {
           </p>
         </div>
         {!replacing ? (
-          <button
-            type="button"
-            onClick={() => setReplacing(true)}
-            className="min-h-10 rounded-xl border border-slate-700 bg-slate-800/80 px-3 text-xs font-bold text-slate-300 transition hover:bg-slate-700"
-          >
-            {status.state === "active" ? "Ganti lisensi" : "Aktifkan lisensi"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {status.onlineCheckEnabled ? (
+              <button
+                type="button"
+                disabled={checkingOnline}
+                onClick={handleSyncOnline}
+                className="min-h-10 rounded-xl border border-slate-700 bg-slate-800/80 px-3 text-xs font-bold text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
+              >
+                {checkingOnline
+                  ? "Menyinkronkan…"
+                  : "Sinkronkan Status & Cek Lisensi Baru"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setReplacing(true)}
+              className="min-h-10 rounded-xl border border-slate-700 bg-slate-800/80 px-3 text-xs font-bold text-slate-300 transition hover:bg-slate-700"
+            >
+              {status.state === "active" ? "Ganti lisensi" : "Aktifkan lisensi"}
+            </button>
+          </div>
         ) : null}
       </div>
+
+      {status.directiveAction === "warning" ? (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-950/40 p-3 text-xs text-amber-100">
+          <span className="font-bold text-amber-300">
+            Peringatan dari penyedia:
+          </span>{" "}
+          {status.directiveMessage ??
+            "Ada pemberitahuan terkait langganan/tagihan Anda."}
+          {status.directiveDueDate
+            ? ` (Batas waktu: ${status.directiveDueDate})`
+            : ""}
+        </div>
+      ) : null}
+
+      {syncMessage ? (
+        <p className="rounded-xl border border-slate-700 bg-slate-800/70 px-3 py-2 text-xs text-slate-200">
+          {syncMessage}
+        </p>
+      ) : null}
 
       {rows.length ? (
         <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-xs sm:grid-cols-2">

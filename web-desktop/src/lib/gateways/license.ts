@@ -1,7 +1,11 @@
 "use client";
 
 import { requestWebApi } from "@/lib/client/api-client";
-import type { LicenseKind, LicenseStatus } from "@/lib/license/types";
+import type {
+  LicenseKind,
+  LicenseOnlineCheckResult,
+  LicenseStatus,
+} from "@/lib/license/types";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import { invokeDesktop } from "@/lib/runtime/desktop-commands";
 
@@ -14,7 +18,9 @@ import { invokeDesktop } from "@/lib/runtime/desktop-commands";
  * Bentuk datanya ada di `lib/license/types.ts`.
  */
 export type {
+  LicenseDirectiveAction,
   LicenseKind,
+  LicenseOnlineCheckResult,
   LicensePayload,
   LicenseReadOnlyReason,
   LicenseState,
@@ -71,4 +77,20 @@ export async function installLicense(license: string): Promise<LicenseStatus> {
   return invokeDesktop<LicenseStatus>("desktop_install_license", {
     license: license.trim(),
   });
+}
+
+/**
+ * Sinkronkan status lisensi & tarik pembaruan dari Portal Lisensi secara
+ * manual (atau latar belakang). Fail-open saat offline.
+ */
+export async function checkLicenseOnline(): Promise<LicenseOnlineCheckResult | null> {
+  if (!isDesktopRuntime()) {
+    return requestWebApi<LicenseOnlineCheckResult>(
+      "/api/license/check-online",
+      "POST",
+    );
+  }
+  return invokeDesktop<LicenseOnlineCheckResult>(
+    "desktop_check_license_online",
+  );
 }

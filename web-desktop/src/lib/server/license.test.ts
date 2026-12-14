@@ -15,16 +15,20 @@ mock.module("server-only", () => ({}));
 
 const {
   checkInstallableLicense,
+  checkLicenseOnlineWeb,
   evaluateWebLicense,
   instanceCodeFromId,
   invalidateLicenseCache,
   isWebsiteHost,
   licenseRejection,
   loadLicenseContext,
+  parseDirective,
   parseLicense,
   readOnlyAllows,
   rentalDaysLeft,
   requestHost,
+  shouldAcceptDirective,
+  storeDirective,
   storeLicense,
 } = await import("@/lib/server/license");
 
@@ -556,5 +560,107 @@ describe("penyimpanan dan gerbang", () => {
       ` ${VECTOR_V3.slice(0, 50)}\n${VECTOR_V3.slice(50)} `,
     );
     expect((await loadLicenseContext(client)).text).toBe(VECTOR_V3);
+  });
+
+  test("directive LDIR1: vektor kembar, anti-rollback, pemulihan offline, dan cek online fail-open", async () => {
+    const dirWarn =
+      "LDIR1.eyJ2IjoxLCJwcm9kdWsiOiJrb3MtYWJzZW5zaSIsImxpY2Vuc2VfaWQiOiJMSVMtMjAyNi0wMDAxIiwic2VxIjoxLCJpc3N1ZWRfYXQiOiIyMDI2LTEwLTAxVDA4OjAwOjAwWiIsImFjdGlvbiI6Indhcm5pbmciLCJkdWVfZGF0ZSI6IjIwMjYtMTAtMTUiLCJtZXNzYWdlIjoiVGFnaWhhbiBwZXJpb2RlIGJlcmlrdXRueWEgbWVudW5nZ3UgcGVsdW5hc2FuLiJ9.2VQ7BiZR-XR3csYVrvXxLF_faZqxPBRZKMH5z6bbymMGx9tl1z_Uu-inw4XvBhbWvuaMi6h1xh9vO1JxvqBWDA";
+    const parsed = parseDirective(dirWarn, UJI.publicKeyHex);
+    expect(parsed.action).toBe("warning");
+    expect(parsed.seq).toBe(1);
+
+    const signDir = (payload: Record<string, unknown>) => {
+      const input = `LDIR1.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
+      const sig = crypto
+        .sign(null, Buffer.from(input, "utf8"), TEST_KEY)
+        .toString("base64url");
+      return `${input}.${sig}`;
+    };
+
+    process.env.KOS_LICENSE_ENFORCED = "1";
+    const { instanceCode } = await loadLicenseContext(client);
+    const lic1 = withChanges({
+      id: "LIS-2026-0001",
+      instance_web: instanceCode,
+    });
+    await storeLicense(client, lic1, UJI.publicKeyHex);
+
+    const dirSusp = signDir({
+      v: 1,
+      produk: "kos-absensi",
+      license_id: "LIS-2026-0001",
+      seq: 2,
+      issued_at: "2026-10-16T08:00:00Z",
+      action: "suspended",
+      due_date: null,
+      message: "Ditangguhkan sementara.",
+    });
+    expect(
+      await storeDirective(client, dirSusp, "LIS-2026-0001", UJI.publicKeyHex),
+    ).toBe(true);
+    // Anti-rollback: seq 1 ditolak saat seq 2 aktif
+    expect(
+      await storeDirective(client, dirWarn, "LIS-2026-0001", UJI.publicKeyHex),
+    ).toBe(false);
+    expect(
+      shouldAcceptDirective(parsed, parseDirective(dirSusp, UJI.publicKeyHex)),
+    ).toBe(false);
+
+    expect(
+      await licenseRejection(client, request(), "attendance.view", UJI),
+    ).toBeNull();
+    expect(
+      await licenseRejection(client, request(), "employee.create", UJI),
+    ).toContain("Ditangguhkan sementara");
+
+    // Revoked memblokir semua (termasuk read-only)
+    const dirRev = signDir({
+      v: 1,
+      produk: "kos-absensi",
+      license_id: "LIS-2026-0001",
+      seq: 3,
+      issued_at: "2026-10-20T08:00:00Z",
+      action: "revoked",
+      due_date: null,
+      message: "Lisensi dicabut.",
+    });
+    await storeDirective(client, dirRev, "LIS-2026-0001", UJI.publicKeyHex);
+    expect(
+      await licenseRejection(client, request(), "attendance.view", UJI),
+    ).toContain("Lisensi dicabut");
+
+    // Cek online fail-open saat jaringan gagal
+    const failRes = await checkLicenseOnlineWeb(client, request(), {
+      ...UJI,
+      serverUrl: "https://lisensi.example.com",
+      fetchFn: (async () => {
+        throw new Error("timeout");
+      }) as unknown as typeof fetch,
+    });
+    expect(failRes.synced).toBe(false);
+    expect(failRes.status.state).toBe("revoked");
+
+    // Cek online auto-pull lisensi baru memulihkan aplikasi
+    const lic2 = withChanges({
+      id: "LIS-2026-0002",
+      instance_web: instanceCode,
+    });
+    const pullRes = await checkLicenseOnlineWeb(client, request(), {
+      ...UJI,
+      serverUrl: "https://lisensi.example.com",
+      fetchFn: (async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            server_date: "2026-10-21",
+            directive: dirRev,
+            latest_license: lic2,
+          }),
+          { status: 200 },
+        )) as unknown as typeof fetch,
+    });
+    expect(pullRes.synced).toBe(true);
+    expect(pullRes.updatedLicense).toBe(true);
+    expect(pullRes.status.state).toBe("active");
   });
 });
