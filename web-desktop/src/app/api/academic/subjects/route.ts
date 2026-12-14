@@ -33,6 +33,8 @@ export async function POST(request: NextRequest) {
         kkm?: number;
         is_aktif?: number;
         id_unit?: string | null;
+        kode_mapel_dapodik?: string | null;
+        urutan_cetak_rapor?: number;
       };
       id?: string;
     }>(request);

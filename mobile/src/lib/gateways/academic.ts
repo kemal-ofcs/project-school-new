@@ -1,5 +1,6 @@
 "use client";
 
+import type { FaseRombel, JenjangUnit } from "@/lib/validations/jenjang";
 import { requestWebApi } from "@/lib/client/api-client";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import { invokeDesktop, kickDesktopSync } from "@/lib/runtime/desktop-commands";
@@ -81,6 +82,7 @@ export interface UnitInput {
   keterangan?: string | null;
   urutan?: number;
   status_aktif?: number;
+  jenjang?: JenjangUnit | null;
 }
 
 export async function getDaftarUnit() {
@@ -199,6 +201,8 @@ export interface RombelInput {
   is_aktif?: number;
   /** Unit rombel (v60); `null` = belum diatur, memakai pengaturan sekolah. */
   id_unit: string | null;
+  /** Fase Kurikulum Nasional (v87); `null`/kosong = diturunkan otomatis dari jenjang unit + tingkat. */
+  fase?: FaseRombel | null;
 }
 
 export async function getDaftarRombel(id_tahun_ajaran?: string) {
@@ -285,6 +289,8 @@ export interface MapelInput {
   is_aktif?: number;
   /** Unit mapel (v60); `null` = berlaku di semua unit. */
   id_unit: string | null;
+  kode_mapel_dapodik?: string | null;
+  urutan_cetak_rapor?: number;
 }
 
 export async function getDaftarMapel() {

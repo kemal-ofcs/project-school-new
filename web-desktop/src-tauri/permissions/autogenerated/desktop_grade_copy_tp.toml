@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-copy-tp"
+description = "Enables the desktop_grade_copy_tp command without any pre-configured scope."
+commands.allow = ["desktop_grade_copy_tp"]
+
+[[permission]]
+identifier = "deny-desktop-grade-copy-tp"
+description = "Denies the desktop_grade_copy_tp command without any pre-configured scope."
+commands.deny = ["desktop_grade_copy_tp"]

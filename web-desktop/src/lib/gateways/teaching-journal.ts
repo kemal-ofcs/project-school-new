@@ -21,6 +21,7 @@ export interface TeachingJournal {
   nama_mapel?: string;
   nama_rombel?: string;
   nama_guru?: string;
+  tp_ids?: string[];
 }
 
 export interface TeachingJournalFilter {
@@ -41,6 +42,7 @@ export interface SaveTeachingJournalDraft {
   paraf_nama?: string | null;
   /** Salin jurnal ini ke sesi kelas gabungan lain yang belum berjurnal. */
   terapkan_gabungan?: boolean;
+  tp_ids?: string[];
 }
 
 export async function getTeachingJournal(

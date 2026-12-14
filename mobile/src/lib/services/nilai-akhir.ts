@@ -27,9 +27,16 @@ import {
   validateHariSekolah,
   validateJenisNilai,
 } from "@/lib/validations/nilai-akhir";
+import {
+  idConfigUnit,
+  parseKktpIntervals,
+  penilaianConfigDraftSchema,
+  validatePenilaianConfigDraft,
+} from "@/lib/validations/penilaian-config";
 import type {
   BahanErapor,
   KonfigurasiNilai,
+  PenilaianConfigItem,
   RekapNilaiAkhir,
 } from "@/types/grades";
 
@@ -143,8 +150,59 @@ export async function config(client: Client): Promise<KonfigurasiNilai> {
   }));
   const kehadiran = await bobotKehadiran(client);
   const unit = await client.execute(
-    "SELECT id_unit, nama_unit FROM akademik_unit ORDER BY nama_unit, id_unit LIMIT 100;",
+    "SELECT id_unit, nama_unit, jenjang FROM akademik_unit ORDER BY nama_unit, id_unit LIMIT 100;",
   );
+  const unitConfigsRes = await client.execute(
+    `SELECT id_config, id_unit, mode_hitung, kurikulum_mode_agregasi,
+            bobot_lm, bobot_sts, bobot_sas, bobot_kehadiran, sertakan_sts,
+            kktp_ambang, kktp_interval_json, maks_karakter_deskripsi,
+            tampil_fisik_sd, izinkan_siswa_lihat_rapor, tempat_terbit,
+            tanggal_rapor_sts, tanggal_rapor_akhir, nama_kepsek, nip_kepsek,
+            tampil_qr_verifikasi, created_at, updated_at
+     FROM penilaian_config
+     ORDER BY updated_at DESC, id_config ASC
+     LIMIT 100;`,
+  );
+  const seenUnits = new Set<string>();
+  const unitConfigs: PenilaianConfigItem[] = [];
+  for (const row of unitConfigsRes.rows) {
+    const idUnit = String(row.id_unit ?? "");
+    if (!idUnit || seenUnits.has(idUnit)) continue;
+    seenUnits.add(idUnit);
+    const intervalJson = String(row.kktp_interval_json ?? "");
+    unitConfigs.push({
+      id_config: String(row.id_config ?? idConfigUnit(idUnit)),
+      id_unit: idUnit,
+      mode_hitung:
+        row.mode_hitung === "kurikulum_nasional"
+          ? "kurikulum_nasional"
+          : "bobot_internal",
+      kurikulum_mode_agregasi:
+        row.kurikulum_mode_agregasi === "bobot_rasio"
+          ? "bobot_rasio"
+          : "rata_murni",
+      bobot_lm: Number(row.bobot_lm ?? 60),
+      bobot_sts: Number(row.bobot_sts ?? 15),
+      bobot_sas: Number(row.bobot_sas ?? 25),
+      bobot_kehadiran: Number(row.bobot_kehadiran ?? 0),
+      sertakan_sts: Number(row.sertakan_sts ?? 1) === 0 ? 0 : 1,
+      kktp_ambang: Number(row.kktp_ambang ?? 75),
+      kktp_interval_json: intervalJson,
+      kktp_intervals: parseKktpIntervals(intervalJson),
+      maks_karakter_deskripsi: Number(row.maks_karakter_deskripsi ?? 300),
+      tampil_fisik_sd: Number(row.tampil_fisik_sd ?? 0) === 1 ? 1 : 0,
+      izinkan_siswa_lihat_rapor:
+        Number(row.izinkan_siswa_lihat_rapor ?? 0) === 1 ? 1 : 0,
+      tempat_terbit: String(row.tempat_terbit ?? ""),
+      tanggal_rapor_sts: String(row.tanggal_rapor_sts ?? ""),
+      tanggal_rapor_akhir: String(row.tanggal_rapor_akhir ?? ""),
+      nama_kepsek: String(row.nama_kepsek ?? ""),
+      nip_kepsek: String(row.nip_kepsek ?? ""),
+      tampil_qr_verifikasi: Number(row.tampil_qr_verifikasi ?? 1) === 0 ? 0 : 1,
+      created_at: String(row.created_at ?? ""),
+      updated_at: String(row.updated_at ?? ""),
+    });
+  }
   const tahunAjaran = await client.execute(TAHUN_AJARAN_KUNCI_SQL);
   return {
     jenis,
@@ -156,7 +214,9 @@ export async function config(client: Client): Promise<KonfigurasiNilai> {
     unit: unit.rows.map((row) => ({
       id_unit: String(row.id_unit),
       nama_unit: String(row.nama_unit),
+      jenjang: row.jenjang == null ? null : String(row.jenjang),
     })),
+    unit_configs: unitConfigs,
     kunci_nilai: daftarKunci(await setting(client, KUNCI_NILAI_TERKUNCI)),
     tahun_ajaran: tahunAjaran.rows.map((row) => ({
       id_tahun_ajaran: String(row.id_tahun_ajaran),
@@ -283,6 +343,99 @@ export async function saveSchoolDays(
     tulisSetting(tx, KUNCI_HARI_SEKOLAH, JSON.stringify(cek.value)),
   );
   return { sukses: true as const, hari_sekolah: cek.value };
+}
+
+/** Cermin `save_unit_config`: menyimpan konfigurasi penilaian per unit. */
+export async function saveUnitConfig(
+  client: Client,
+  rawDraft: unknown,
+): Promise<{ sukses: true; id_config: string; config: PenilaianConfigItem }> {
+  const parsed = penilaianConfigDraftSchema.safeParse(rawDraft);
+  if (!parsed.success) galat("Data konfigurasi unit tidak valid.");
+  const hasil = validatePenilaianConfigDraft(parsed.data);
+  if (!hasil.ok) galat(hasil.error);
+  const valid = hasil.value;
+  return withTransaction(client, async (tx) => {
+    const ada = await tx.execute({
+      sql: "SELECT EXISTS(SELECT 1 FROM akademik_unit WHERE id_unit = ?) AS ada;",
+      args: [valid.id_unit],
+    });
+    if (Number(ada.rows[0]?.ada) !== 1) galat("Unit tidak ditemukan.");
+    const idConfig = idConfigUnit(valid.id_unit);
+    await tx.execute({
+      sql: `INSERT INTO penilaian_config (
+              id_config, id_unit, mode_hitung, kurikulum_mode_agregasi,
+              bobot_lm, bobot_sts, bobot_sas, bobot_kehadiran, sertakan_sts,
+              kktp_ambang, kktp_interval_json, maks_karakter_deskripsi,
+              tampil_fisik_sd, izinkan_siswa_lihat_rapor, tempat_terbit,
+              tanggal_rapor_sts, tanggal_rapor_akhir, nama_kepsek, nip_kepsek,
+              tampil_qr_verifikasi, created_at, updated_at
+            ) VALUES (
+              ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+              datetime('now'), datetime('now')
+            )
+            ON CONFLICT(id_config) DO UPDATE SET
+              id_unit = excluded.id_unit,
+              mode_hitung = excluded.mode_hitung,
+              kurikulum_mode_agregasi = excluded.kurikulum_mode_agregasi,
+              bobot_lm = excluded.bobot_lm,
+              bobot_sts = excluded.bobot_sts,
+              bobot_sas = excluded.bobot_sas,
+              bobot_kehadiran = excluded.bobot_kehadiran,
+              sertakan_sts = excluded.sertakan_sts,
+              kktp_ambang = excluded.kktp_ambang,
+              kktp_interval_json = excluded.kktp_interval_json,
+              maks_karakter_deskripsi = excluded.maks_karakter_deskripsi,
+              tampil_fisik_sd = excluded.tampil_fisik_sd,
+              izinkan_siswa_lihat_rapor = excluded.izinkan_siswa_lihat_rapor,
+              tempat_terbit = excluded.tempat_terbit,
+              tanggal_rapor_sts = excluded.tanggal_rapor_sts,
+              tanggal_rapor_akhir = excluded.tanggal_rapor_akhir,
+              nama_kepsek = excluded.nama_kepsek,
+              nip_kepsek = excluded.nip_kepsek,
+              tampil_qr_verifikasi = excluded.tampil_qr_verifikasi,
+              updated_at = datetime('now');`,
+      args: [
+        idConfig,
+        valid.id_unit,
+        valid.mode_hitung,
+        valid.kurikulum_mode_agregasi,
+        valid.bobot_lm,
+        valid.bobot_sts,
+        valid.bobot_sas,
+        valid.bobot_kehadiran,
+        valid.sertakan_sts,
+        valid.kktp_ambang,
+        valid.kktp_interval_json,
+        valid.maks_karakter_deskripsi,
+        valid.tampil_fisik_sd,
+        valid.izinkan_siswa_lihat_rapor,
+        valid.tempat_terbit,
+        valid.tanggal_rapor_sts,
+        valid.tanggal_rapor_akhir,
+        valid.nama_kepsek,
+        valid.nip_kepsek,
+        valid.tampil_qr_verifikasi,
+      ],
+    });
+    const savedRes = await tx.execute({
+      sql: "SELECT created_at, updated_at FROM penilaian_config WHERE id_config = ?;",
+      args: [idConfig],
+    });
+    const created_at = String(savedRes.rows[0]?.created_at ?? "");
+    const updated_at = String(savedRes.rows[0]?.updated_at ?? "");
+    const configItem: PenilaianConfigItem = {
+      id_config: idConfig,
+      ...valid,
+      created_at,
+      updated_at,
+    };
+    return {
+      sukses: true as const,
+      id_config: idConfig,
+      config: configItem,
+    };
+  });
 }
 
 /** Cermin `TAHUN_AJARAN_KUNCI_SQL` di `nilai_akhir.rs`. */

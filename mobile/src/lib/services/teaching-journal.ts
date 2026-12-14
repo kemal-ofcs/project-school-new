@@ -8,6 +8,7 @@ import {
   pilihSemuaSesiGabungan,
   SESI_GABUNGAN_SEMUA_SQL,
 } from "@/lib/validations/class-attendance";
+import { parseTpIdsJson, validateTpIds } from "@/lib/validations/master-tp";
 
 export interface TeachingJournalRecord {
   id_jurnal: string;
@@ -29,6 +30,7 @@ export interface TeachingJournalRecord {
   nama_mapel?: string;
   nama_rombel?: string;
   nama_guru?: string;
+  tp_ids?: string[];
 }
 
 export async function getTeachingJournal(
@@ -44,7 +46,7 @@ export async function getTeachingJournal(
              j.tindak_lanjut, j.paraf_nama, j.paraf_operator, j.paraf_at,
              j.created_at, j.updated_at,
              p.tanggal, p.jam_ke, p.materi_pokok,
-             m.nama_mapel, r.nama_rombel, g.nama as nama_guru
+             m.nama_mapel, r.nama_rombel, g.nama as nama_guru, j.tp_ids
       FROM jurnal_mengajar j
       JOIN presensi_mapel p ON p.id_presensi_mapel = j.id_presensi_mapel
       LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
@@ -77,6 +79,7 @@ export async function getTeachingJournal(
     nama_mapel: row.nama_mapel ? String(row.nama_mapel) : undefined,
     nama_rombel: row.nama_rombel ? String(row.nama_rombel) : undefined,
     nama_guru: row.nama_guru ? String(row.nama_guru) : undefined,
+    tp_ids: parseTpIdsJson(row.tp_ids ? String(row.tp_ids) : null),
   };
 }
 
@@ -111,7 +114,7 @@ export async function listTeachingJournals(filter?: {
              j.tindak_lanjut, j.paraf_nama, j.paraf_operator, j.paraf_at,
              j.created_at, j.updated_at,
              p.tanggal, p.jam_ke, p.materi_pokok, p.id_rombel, p.id_mapel, p.id_guru,
-             m.nama_mapel, r.nama_rombel, g.nama as nama_guru
+             m.nama_mapel, r.nama_rombel, g.nama as nama_guru, j.tp_ids
       FROM jurnal_mengajar j
       JOIN presensi_mapel p ON p.id_presensi_mapel = j.id_presensi_mapel
       LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
@@ -162,6 +165,7 @@ export async function listTeachingJournals(filter?: {
     nama_mapel: row.nama_mapel ? String(row.nama_mapel) : undefined,
     nama_rombel: row.nama_rombel ? String(row.nama_rombel) : undefined,
     nama_guru: row.nama_guru ? String(row.nama_guru) : undefined,
+    tp_ids: parseTpIdsJson(row.tp_ids ? String(row.tp_ids) : null),
   }));
 }
 
@@ -176,6 +180,7 @@ export async function saveTeachingJournal(
     paraf_nama?: string | null;
     /** Salin jurnal ini ke sesi kelas gabungan lain yang belum berjurnal. */
     terapkan_gabungan?: boolean;
+    tp_ids?: string[] | null;
   },
 ) {
   await ensureDbInitialized();
@@ -229,11 +234,31 @@ export async function saveTeachingJournal(
     const id =
       existingId || draftId || `jrn_${crypto.randomUUID().replace(/-/g, "")}`;
 
+    const tpCheck = validateTpIds(draft.tp_ids);
+    if (!tpCheck.ok) {
+      throw new ApiRequestError(tpCheck.error, 400);
+    }
+    if (tpCheck.value.length > 0) {
+      const placeholders = tpCheck.value.map(() => "?").join(", ");
+      const adaRes = await tx.execute({
+        sql: `SELECT COUNT(*) AS jumlah FROM master_tp WHERE id_tp IN (${placeholders});`,
+        args: tpCheck.value,
+      });
+      if (Number(adaRes.rows[0]?.jumlah ?? 0) !== tpCheck.value.length) {
+        throw new ApiRequestError(
+          "Sebagian TP yang dipilih tidak ditemukan di Master TP.",
+          400,
+        );
+      }
+    }
+    const tpIdsJson =
+      tpCheck.value.length > 0 ? JSON.stringify(tpCheck.value) : null;
+
     const sqlSimpan = `
       INSERT INTO jurnal_mengajar (
         id_jurnal, id_presensi_mapel, materi_disampaikan, kendala, tindak_lanjut,
-        paraf_nama, paraf_operator, paraf_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), datetime('now'))
+        paraf_nama, paraf_operator, paraf_at, tp_ids, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, datetime('now'), datetime('now'))
       ON CONFLICT(id_jurnal) DO UPDATE SET
         id_presensi_mapel = excluded.id_presensi_mapel,
         materi_disampaikan = excluded.materi_disampaikan,
@@ -242,6 +267,7 @@ export async function saveTeachingJournal(
         paraf_nama = excluded.paraf_nama,
         paraf_operator = excluded.paraf_operator,
         paraf_at = excluded.paraf_at,
+        tp_ids = excluded.tp_ids,
         updated_at = excluded.updated_at;
     `;
     const isi = [
@@ -250,6 +276,7 @@ export async function saveTeachingJournal(
       draft.tindak_lanjut?.trim() || null,
       draft.paraf_nama?.trim() || null,
       operator,
+      tpIdsJson,
     ];
 
     // Kelas gabungan: jurnal berlaku 100% atomik untuk seluruh sesi serumpun

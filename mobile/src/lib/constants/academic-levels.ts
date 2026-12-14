@@ -1,3 +1,5 @@
+import type { JenjangUnit } from "@/lib/validations/jenjang";
+
 /**
  * Utilitas manajemen Tingkat & Kelas Akademik Dinamis.
  *
@@ -244,10 +246,11 @@ export function unitDariTingkat(
  */
 export const PRESET_TINGKAT_TEMPLATES: Record<
   string,
-  { label: string; tingkat: TingkatItem[] }
+  { label: string; jenjang: JenjangUnit; tingkat: TingkatItem[] }
 > = {
   tk: {
     label: "TK / PAUD (TK A & TK B)",
+    jenjang: "PAUD",
     tingkat: [
       { tingkat: 0, nama: "TK A" },
       { tingkat: 1, nama: "TK B" },
@@ -255,6 +258,7 @@ export const PRESET_TINGKAT_TEMPLATES: Record<
   },
   sd: {
     label: "SD / MI (Kelas 1 - 6)",
+    jenjang: "SD",
     tingkat: [
       { tingkat: 1, nama: "Kelas 1" },
       { tingkat: 2, nama: "Kelas 2" },
@@ -266,14 +270,25 @@ export const PRESET_TINGKAT_TEMPLATES: Record<
   },
   smp: {
     label: "SMP / MTs (Kelas 7 - 9)",
+    jenjang: "SMP",
     tingkat: [
       { tingkat: 7, nama: "Kelas 7" },
       { tingkat: 8, nama: "Kelas 8" },
       { tingkat: 9, nama: "Kelas 9" },
     ],
   },
-  smk_sma: {
-    label: "SMA / SMK (Kelas 10 - 12)",
+  sma: {
+    label: "SMA / MA (Kelas 10 - 12)",
+    jenjang: "SMA",
+    tingkat: [
+      { tingkat: 10, nama: "Kelas 10" },
+      { tingkat: 11, nama: "Kelas 11" },
+      { tingkat: 12, nama: "Kelas 12" },
+    ],
+  },
+  smk: {
+    label: "SMK / MAK (Kelas 10 - 12)",
+    jenjang: "SMK",
     tingkat: [
       { tingkat: 10, nama: "Kelas 10" },
       { tingkat: 11, nama: "Kelas 11" },
@@ -282,6 +297,7 @@ export const PRESET_TINGKAT_TEMPLATES: Record<
   },
   smk_4th: {
     label: "SMK 4 Tahun (Kelas 10 - 13)",
+    jenjang: "SMK",
     tingkat: [
       { tingkat: 10, nama: "Kelas 10" },
       { tingkat: 11, nama: "Kelas 11" },
@@ -291,6 +307,7 @@ export const PRESET_TINGKAT_TEMPLATES: Record<
   },
   kuliah: {
     label: "Perguruan Tinggi (Semester 1 - 8)",
+    jenjang: "UMUM",
     tingkat: [
       { tingkat: 1, nama: "Semester 1" },
       { tingkat: 2, nama: "Semester 2" },

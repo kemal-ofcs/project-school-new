@@ -152,11 +152,44 @@ pub fn list_assessments(
                 "rata_rata": row.get::<_, Option<f64>>(19)?,
                 "id_jenis": row.get::<_, Option<String>>(20)?,
                 "nama_jenis": row.get::<_, String>(21)?,
+                "peran_kurikulum": super::intrakurikuler::turunkan_peran_kurikulum(
+                    row.get::<_, Option<String>>(22)?.as_deref(),
+                    row.get::<_, Option<String>>(20)?.as_deref(),
+                ),
             }))
         })
         .map_err(|_| CommandError::internal())?
         .filter_map(Result::ok)
         .collect();
+
+    let mut rows = rows;
+    if !rows.is_empty() {
+        let ids: Vec<String> = rows
+            .iter()
+            .filter_map(|r| r["id_penilaian"].as_str().map(str::to_owned))
+            .collect();
+        let placeholders = vec!["?"; ids.len()].join(", ");
+        let sql_tp = format!(
+            "SELECT id_penilaian, id_tp FROM nilai_penilaian_tp WHERE id_penilaian IN ({placeholders});"
+        );
+        let mut stmt_tp = conn.prepare(&sql_tp).map_err(|_| CommandError::internal())?;
+        let mut map_tp: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        let pairs = stmt_tp
+            .query_map(
+                rusqlite::params_from_iter(ids.iter().map(|s| s.as_str())),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .map_err(|_| CommandError::internal())?;
+        for (id_p, id_t) in pairs.flatten() {
+            map_tp.entry(id_p).or_default().push(id_t);
+        }
+        for r in &mut rows {
+            if let Some(id_p) = r["id_penilaian"].as_str().map(str::to_owned) {
+                r["tp_ids"] = json!(map_tp.get(&id_p).cloned().unwrap_or_default());
+            }
+        }
+    }
 
     Ok(json!({ "items": rows }))
 }
@@ -194,7 +227,8 @@ fn assessment_list_query(
                  WHERE n.id_penilaian = p.id_penilaian AND n.skor IS NOT NULL)
                  AS rata_rata,
                {JENIS_EFEKTIF_SQL} AS id_jenis,
-               COALESCE(j.nama, p.jenis) AS nama_jenis
+               COALESCE(j.nama, p.jenis) AS nama_jenis,
+               p.peran_kurikulum
           FROM nilai_penilaian p
           LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
           LEFT JOIN akademik_rombel r ON r.id_rombel = p.id_rombel
@@ -218,8 +252,9 @@ fn assessment_list_query(
     }
     if let Some(guru) = isi(id_guru_cakupan) {
         sql.push_str(
-            " AND EXISTS (SELECT 1 FROM akademik_guru_mapel gm WHERE gm.id_guru = ? AND gm.id_mapel = p.id_mapel AND gm.id_rombel = p.id_rombel)",
+            " AND (EXISTS (SELECT 1 FROM akademik_guru_mapel gm WHERE gm.id_guru = ? AND gm.id_mapel = p.id_mapel AND gm.id_rombel = p.id_rombel) OR r.id_wali_kelas = ?)",
         );
+        args.push(guru.clone());
         args.push(guru);
     }
     // Berbatas meski `nilai_penilaian` tumbuh per semester, bukan per hari:
@@ -248,7 +283,8 @@ pub fn get_assessment(state: &DesktopState, id_penilaian: &str) -> Result<Value,
                       COALESCE(m.nama_mapel, '') AS nama_mapel,
                       COALESCE(r.nama_rombel, '') AS nama_rombel,
                       {JENIS_EFEKTIF_SQL} AS id_jenis,
-                      COALESCE(j.nama, p.jenis) AS nama_jenis
+                      COALESCE(j.nama, p.jenis) AS nama_jenis,
+                      p.peran_kurikulum
                  FROM nilai_penilaian p
                  LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
                  LEFT JOIN akademik_rombel r ON r.id_rombel = p.id_rombel
@@ -276,15 +312,28 @@ pub fn get_assessment(state: &DesktopState, id_penilaian: &str) -> Result<Value,
                     "nama_rombel": row.get::<_, String>(14)?,
                     "id_jenis": row.get::<_, Option<String>>(15)?,
                     "nama_jenis": row.get::<_, String>(16)?,
+                    "peran_kurikulum": super::intrakurikuler::turunkan_peran_kurikulum(
+                        row.get::<_, Option<String>>(17)?.as_deref(),
+                        row.get::<_, Option<String>>(15)?.as_deref(),
+                    ),
                 }))
             },
         )
         .optional()
         .map_err(|_| CommandError::internal())?;
 
-    let Some(penilaian) = penilaian else {
+    let Some(mut penilaian) = penilaian else {
         return Err(CommandError::new("NOT_FOUND", "Penilaian tidak ditemukan."));
     };
+    let mut stmt_tp = conn
+        .prepare("SELECT id_tp FROM nilai_penilaian_tp WHERE id_penilaian = ?1;")
+        .map_err(|_| CommandError::internal())?;
+    let tp_ids: Vec<String> = stmt_tp
+        .query_map(params![id_penilaian], |row| row.get(0))
+        .map_err(|_| CommandError::internal())?
+        .filter_map(Result::ok)
+        .collect();
+    penilaian["tp_ids"] = json!(tp_ids);
 
     let id_rombel = penilaian
         .get("id_rombel")
@@ -385,10 +434,15 @@ fn jenis_untuk_simpan(
 /// Izin mengisi nilai mapel/rombel mana pun. Kembar `IZIN_NILAI_SEMUA_GURU`
 /// di `validations/cakupan-guru.ts`.
 pub const IZIN_NILAI_SEMUA_GURU: &str = "grades.manage_all";
+pub const IZIN_WALI_KELAS: &str = "grades.homeroom";
 pub const PESAN_NILAI_DI_LUAR_TUGAS: &str = "Nilai hanya bisa diisi untuk mapel dan rombel yang ditugaskan kepada Anda.";
+pub const PESAN_BUKAN_WALI_KELAS: &str = "Aksi ini hanya dapat dilakukan oleh wali kelas rombel tersebut atau pemegang izin semua guru.";
 /// `1` bila guru (`?` 1) ditugaskan mengajar mapel (`?` 2) di rombel (`?` 3).
 /// Kembar `NILAI_CAKUPAN_SQL` di `validations/cakupan-guru.ts`.
-const NILAI_CAKUPAN_SQL: &str = "SELECT EXISTS(SELECT 1 FROM akademik_guru_mapel WHERE id_guru = ? AND id_mapel = ? AND id_rombel = ?) AS boleh;";
+pub const NILAI_CAKUPAN_SQL: &str = "SELECT EXISTS(SELECT 1 FROM akademik_guru_mapel WHERE id_guru = ? AND id_mapel = ? AND id_rombel = ?) AS boleh;";
+/// `1` bila rombel (`?` 1) diampu oleh wali kelas (`?` 2).
+/// Kembar `WALI_KELAS_CAKUPAN_SQL` di `validations/cakupan-guru.ts`.
+pub const WALI_KELAS_CAKUPAN_SQL: &str = "SELECT EXISTS(SELECT 1 FROM akademik_rombel WHERE id_rombel = ? AND id_wali_kelas = ?) AS boleh;";
 
 pub(crate) fn semua_guru(operator: &super::models::OperatorUser) -> bool {
     operator.is_superadmin || operator.permissions.iter().any(|p| p == IZIN_NILAI_SEMUA_GURU)
@@ -447,8 +501,53 @@ pub fn cakupkan_penilaian(
     penilaian_dalam_tugas(state, text(draft, "id_penilaian"), &id_guru)
 }
 
+/// Validasi murni cakupan wali kelas (`id_wali_kelas` di `akademik_rombel`).
+/// Kembar `waliKelasDitolak` di `validations/cakupan-guru.ts`.
+pub fn wali_kelas_ditolak(
+    id_wali_rombel: Option<&str>,
+    semua_guru: bool,
+    id_karyawan_sesi: Option<&str>,
+) -> Option<&'static str> {
+    if semua_guru {
+        return None;
+    }
+    let sesi = id_karyawan_sesi.map(str::trim).filter(|s| !s.is_empty());
+    let Some(sesi) = sesi else {
+        return Some(super::class_attendance::PESAN_GURU_BELUM_TERTAUT);
+    };
+    if id_wali_rombel.map(str::trim).unwrap_or("") != sesi {
+        return Some(PESAN_BUKAN_WALI_KELAS);
+    }
+    None
+}
+
+/// Cakupan wali kelas rombel (`akademik_rombel.id_wali_kelas`).
+pub fn cakupkan_wali_kelas(
+    state: &DesktopState,
+    id_rombel: &str,
+    operator: &super::models::OperatorUser,
+) -> Result<(), CommandError> {
+    if semua_guru(operator) {
+        return Ok(());
+    }
+    let id_guru = super::class_attendance::id_guru_efektif("", false, operator.id_karyawan.as_deref())
+        .map_err(|pesan| CommandError::new("VALIDATION_ERROR", pesan))?;
+    let boleh: bool = storage::database(&state.data_dir)?
+        .query_row(WALI_KELAS_CAKUPAN_SQL, params![id_rombel.trim(), id_guru], |row| row.get(0))
+        .map_err(|_| CommandError::internal())?;
+    if boleh {
+        Ok(())
+    } else {
+        Err(CommandError::new("VALIDATION_ERROR", PESAN_BUKAN_WALI_KELAS))
+    }
+}
+
 fn perlu_batasi_baca_nilai(operator: &super::models::OperatorUser) -> bool {
-    !semua_guru(operator) && operator.permissions.iter().any(|p| p == "grades.manage")
+    !semua_guru(operator)
+        && operator
+            .permissions
+            .iter()
+            .any(|p| p == "grades.manage" || p == IZIN_WALI_KELAS)
 }
 
 /// Mengembalikan `None` bila bebas membaca semua nilai, `Some(None)` bila dibatasi
@@ -492,8 +591,8 @@ pub fn cakupkan_hapus_penilaian(
 }
 
 /// Cakupan baca satu penilaian beserta skor siswanya: pemegang `grades.view`
-/// murni (tanpa `grades.manage`) tidak dibatasi; guru pengelola dibatasi ke
-/// mapel & rombel tugasnya.
+/// murni (tanpa `grades.manage` atau `grades.homeroom`) tidak dibatasi; guru
+/// pengelola dibatasi ke mapel & rombel tugasnya atau rombel perwaliannya.
 pub fn cakupkan_baca_penilaian(
     state: &DesktopState,
     id_penilaian: &str,
@@ -502,7 +601,33 @@ pub fn cakupkan_baca_penilaian(
     if !perlu_batasi_baca_nilai(operator) {
         return Ok(());
     }
-    cakupkan_hapus_penilaian(state, id_penilaian, operator)
+    let id_guru = super::class_attendance::id_guru_efektif("", false, operator.id_karyawan.as_deref())
+        .map_err(|pesan| CommandError::new("VALIDATION_ERROR", pesan))?;
+    let conn = storage::database(&state.data_dir)?;
+    let lama: Option<(String, String)> = conn
+        .query_row(
+            "SELECT id_mapel, id_rombel FROM nilai_penilaian WHERE id_penilaian = ? LIMIT 1;",
+            params![id_penilaian.trim()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| CommandError::internal())?;
+    let Some((id_mapel, id_rombel)) = lama else {
+        return Err(CommandError::new("VALIDATION_ERROR", PESAN_NILAI_DI_LUAR_TUGAS));
+    };
+    let boleh_mapel: bool = conn
+        .query_row(NILAI_CAKUPAN_SQL, params![&id_guru, &id_mapel, &id_rombel], |row| row.get(0))
+        .map_err(|_| CommandError::internal())?;
+    if boleh_mapel {
+        return Ok(());
+    }
+    let boleh_wali: bool = conn
+        .query_row(WALI_KELAS_CAKUPAN_SQL, params![&id_rombel, &id_guru], |row| row.get(0))
+        .map_err(|_| CommandError::internal())?;
+    if boleh_wali {
+        return Ok(());
+    }
+    Err(CommandError::new("VALIDATION_ERROR", PESAN_NILAI_DI_LUAR_TUGAS))
 }
 
 /// Cakupan untuk simpan nilai siswa: penilaiannya termasuk tugas pemanggil.
@@ -809,15 +934,39 @@ pub fn save_assessment(state: &DesktopState, draft: &Value) -> Result<Value, Com
         .unwrap_or_else(|| now.clone())
     };
 
+    let peran_input = super::intrakurikuler::validate_peran_kurikulum(
+        draft.get("peran_kurikulum").and_then(Value::as_str),
+    )
+    .map_err(|msg| CommandError::new("VALIDATION_ERROR", msg))?;
+    let peran_kurikulum: String = match peran_input {
+        Some(p) => p,
+        None if is_new => {
+            super::intrakurikuler::turunkan_peran_kurikulum(None, Some(&id_jenis)).to_owned()
+        }
+        None => tx
+            .query_row(
+                "SELECT peran_kurikulum FROM nilai_penilaian WHERE id_penilaian = ?1 LIMIT 1;",
+                params![id_penilaian],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .map_err(|_| CommandError::internal())?
+            .flatten()
+            .unwrap_or_else(|| {
+                super::intrakurikuler::turunkan_peran_kurikulum(None, Some(&id_jenis)).to_owned()
+            }),
+    };
+
     tx.execute(
         r#"
         INSERT INTO nilai_penilaian (
             id_penilaian, id_tahun_ajaran, semester, id_rombel, id_mapel, id_guru,
             jenis, nama_penilaian, tanggal, bobot, kkm, nilai_maks, catatan,
-            created_at, updated_at, id_jenis
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+            created_at, updated_at, id_jenis, peran_kurikulum
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
         ON CONFLICT(id_penilaian) DO UPDATE SET
             id_jenis = excluded.id_jenis,
+            peran_kurikulum = excluded.peran_kurikulum,
             id_tahun_ajaran = excluded.id_tahun_ajaran,
             semester = excluded.semester,
             id_rombel = excluded.id_rombel,
@@ -848,6 +997,7 @@ pub fn save_assessment(state: &DesktopState, draft: &Value) -> Result<Value, Com
             created_at,
             now,
             id_jenis,
+            peran_kurikulum,
         ],
     )
     .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menyimpan penilaian: {e}")))?;
@@ -861,6 +1011,7 @@ pub fn save_assessment(state: &DesktopState, draft: &Value) -> Result<Value, Com
         "id_guru": id_guru,
         "jenis": jenis,
         "id_jenis": id_jenis,
+        "peran_kurikulum": peran_kurikulum,
         "nama_penilaian": nama_penilaian,
         "tanggal": tanggal,
         "bobot": bobot,
@@ -880,6 +1031,90 @@ pub fn save_assessment(state: &DesktopState, draft: &Value) -> Result<Value, Com
         &payload,
         None,
     )?;
+
+    if let Some(tp_val) = draft.get("tp_ids") {
+        let tp_ids = super::master_tp::validate_tp_ids(Some(tp_val))
+            .map_err(|msg| CommandError::new("VALIDATION_ERROR", msg))?;
+        if !tp_ids.is_empty() {
+            let placeholders = vec!["?"; tp_ids.len()].join(", ");
+            let sql_check = format!("SELECT COUNT(*) FROM master_tp WHERE id_tp IN ({placeholders});");
+            let count: i64 = tx
+                .query_row(
+                    &sql_check,
+                    rusqlite::params_from_iter(tp_ids.iter().map(|s| s.as_str())),
+                    |row| row.get(0),
+                )
+                .map_err(|_| CommandError::internal())?;
+            if count as usize != tp_ids.len() {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    "Sebagian TP yang dipilih tidak ditemukan di Master TP.",
+                ));
+            }
+        }
+        let existing_links: Vec<(String, String)> = {
+            let mut stmt = tx
+                .prepare("SELECT id_tautan, id_tp FROM nilai_penilaian_tp WHERE id_penilaian = ?1;")
+                .map_err(|_| CommandError::internal())?;
+            let items = stmt
+                .query_map(params![id_penilaian], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|_| CommandError::internal())?
+                .filter_map(Result::ok)
+                .collect();
+            items
+        };
+        let target_set: std::collections::HashSet<&str> =
+            tp_ids.iter().map(String::as_str).collect();
+        let existing_tp_set: std::collections::HashSet<String> =
+            existing_links.iter().map(|(_, t)| t.clone()).collect();
+        for (id_tautan, id_tp) in &existing_links {
+            if !target_set.contains(id_tp.as_str()) {
+                tx.execute(
+                    "DELETE FROM nilai_penilaian_tp WHERE id_tautan = ?1;",
+                    params![id_tautan],
+                )
+                .map_err(|_| CommandError::internal())?;
+                sync::enqueue(
+                    &tx,
+                    &client_id,
+                    "grade-tp-link",
+                    "delete",
+                    id_tautan,
+                    &json!({ "id_tautan": id_tautan }),
+                    None,
+                )?;
+            }
+        }
+        for id_tp in &tp_ids {
+            if !existing_tp_set.contains(id_tp) {
+                let id_tautan =
+                    super::intrakurikuler::id_tautan_penilaian_tp(&id_penilaian, id_tp);
+                tx.execute(
+                    "INSERT INTO nilai_penilaian_tp (id_tautan, id_penilaian, id_tp, created_at)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(id_tautan) DO NOTHING;",
+                    params![id_tautan, id_penilaian, id_tp, now],
+                )
+                .map_err(|_| CommandError::internal())?;
+                sync::enqueue(
+                    &tx,
+                    &client_id,
+                    "grade-tp-link",
+                    "save",
+                    &id_tautan,
+                    &json!({
+                        "id_tautan": id_tautan,
+                        "id_penilaian": id_penilaian,
+                        "id_tp": id_tp,
+                        "created_at": now,
+                    }),
+                    None,
+                )?;
+            }
+        }
+    }
 
     tx.commit().map_err(|_| CommandError::internal())?;
     Ok(json!({ "sukses": true, "id_penilaian": id_penilaian }))
@@ -1057,6 +1292,33 @@ pub fn delete_assessment(state: &DesktopState, id_penilaian: &str) -> Result<Val
         )?;
     }
 
+    let tautan_ids: Vec<String> = {
+        let mut stmt = tx
+            .prepare("SELECT id_tautan FROM nilai_penilaian_tp WHERE id_penilaian = ?1;")
+            .map_err(|_| CommandError::internal())?;
+        let rows = stmt
+            .query_map(params![id_penilaian], |row| row.get::<_, String>(0))
+            .map_err(|_| CommandError::internal())?
+            .filter_map(Result::ok)
+            .collect();
+        rows
+    };
+    tx.execute(
+        "DELETE FROM nilai_penilaian_tp WHERE id_penilaian = ?1;",
+        params![id_penilaian],
+    )
+    .map_err(|_| CommandError::internal())?;
+    for id_tautan in tautan_ids {
+        sync::enqueue(
+            &tx,
+            &client_id,
+            "grade-tp-link",
+            "delete",
+            &id_tautan,
+            &json!({ "id_tautan": id_tautan }),
+            None,
+        )?;
+    }
     tx.execute(
         "DELETE FROM nilai_siswa WHERE id_penilaian = ?1;",
         params![id_penilaian],
@@ -1467,5 +1729,82 @@ mod tests {
         };
         assert!(id_guru_cakupan_baca(&pemantau).is_none());
         assert!(cakupkan_baca_penilaian(&state, &p2, &pemantau).is_ok());
+    }
+
+    #[test]
+    fn wali_kelas_cakupan_vektor_kembar_dan_baca_rombel() {
+        assert_eq!(wali_kelas_ditolak(Some("g1"), false, Some("g1")), None);
+        assert_eq!(
+            wali_kelas_ditolak(Some("g2"), false, Some("g1")),
+            Some(PESAN_BUKAN_WALI_KELAS)
+        );
+        assert_eq!(
+            wali_kelas_ditolak(Some("g2"), false, None),
+            Some(super::super::class_attendance::PESAN_GURU_BELUM_TERTAUT)
+        );
+        assert_eq!(wali_kelas_ditolak(Some("g2"), true, None), None);
+
+        let (_dir, state) = state_uji();
+        let conn = storage::database(&state.data_dir).expect("db");
+        conn.execute_batch(
+            r#"
+            INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel, id_wali_kelas)
+            VALUES ('r7a', 'ta1', 7, 'VII A', 'g1'), ('r8a', 'ta1', 8, 'VIII A', 'g2');
+            INSERT INTO akademik_guru_mapel (id_penugasan, id_tahun_ajaran, id_rombel, id_mapel, id_guru)
+            VALUES ('gm1', 'ta1', 'r7a', 'mtk', 'g1');
+            "#,
+        )
+        .expect("seed");
+
+        let p_r8a_mtk = save_assessment(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "semester": "Ganjil",
+                "id_rombel": "r8a",
+                "id_mapel": "mtk",
+                "id_guru": "g1",
+                "id_jenis": "jns-tugas",
+                "nama_penilaian": "Tugas R8A",
+                "tanggal": "2026-09-01",
+                "bobot": 20,
+            }),
+        )
+        .expect("p_r8a_mtk")["id_penilaian"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let wali_g2 = super::super::models::OperatorUser {
+            id: 2,
+            kode_operator: "G2".to_owned(),
+            nama_operator: "Guru 2".to_owned(),
+            username: "g2".to_owned(),
+            role: "Guru".to_owned(),
+            role_id: 2,
+            role_key: "guru".to_owned(),
+            is_superadmin: false,
+            permissions: vec!["grades.view".to_owned(), "grades.homeroom".to_owned()],
+            permission_revision: 1,
+            require_scan_photo: false,
+            totp_enabled: false,
+            require_totp: false,
+            password_fingerprint: String::new(),
+            require_scan_ip_allowlist: false,
+            id_karyawan: Some("g2".to_owned()),
+            login_at: None,
+        };
+
+        assert!(cakupkan_wali_kelas(&state, "r8a", &wali_g2).is_ok());
+        assert!(cakupkan_wali_kelas(&state, "r7a", &wali_g2).is_err());
+
+        let daftar = list_assessments(&state, "ta1", "Ganjil", None, None, None, Some("g2"))
+            .expect("daftar g2");
+        let items = daftar["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["id_penilaian"].as_str(), Some(p_r8a_mtk.as_str()));
+
+        assert!(cakupkan_baca_penilaian(&state, &p_r8a_mtk, &wali_g2).is_ok());
+        assert!(cakupkan_hapus_penilaian(&state, &p_r8a_mtk, &wali_g2).is_err());
     }
 }

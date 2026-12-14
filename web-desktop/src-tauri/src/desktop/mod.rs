@@ -42,6 +42,8 @@ pub mod license;
 pub mod pairing;
 pub mod perangkat;
 pub mod loan;
+pub mod intrakurikuler;
+pub mod master_tp;
 pub mod nilai_akhir;
 pub mod payroll;
 pub mod payroll_slip_email;

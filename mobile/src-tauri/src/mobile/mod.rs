@@ -55,6 +55,8 @@ pub mod pairing;
 pub mod perangkat;
 // Kasbon karyawan (K2): SALINAN `desktop/loan.rs` oleh sync-rust-modules.ts.
 pub mod loan;
+pub mod intrakurikuler;
+pub mod master_tp;
 pub mod nilai_akhir;
 pub mod payroll;
 pub mod pmb_bayar;

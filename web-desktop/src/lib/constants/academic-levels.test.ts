@@ -79,7 +79,7 @@ describe("academic-levels", () => {
         nama_unit: "SMK",
         keterangan: serializeUnitKeterangan(
           "SMK",
-          PRESET_TINGKAT_TEMPLATES.smk_sma.tingkat,
+          PRESET_TINGKAT_TEMPLATES.smk.tingkat,
         ),
       },
     ];
@@ -130,6 +130,18 @@ describe("academic-levels", () => {
     // Fallback jika tidak ditemukan
     expect(formatTingkatDisplay(10, unitList)).toBe("Kelas 10");
     expect(formatTingkatDisplay(null, unitList)).toBe("-");
+  });
+
+  it("memisahkan preset SMA dan SMK beserta jenjang masing-masing", () => {
+    expect(PRESET_TINGKAT_TEMPLATES.tk.jenjang).toBe("PAUD");
+    expect(PRESET_TINGKAT_TEMPLATES.sd.jenjang).toBe("SD");
+    expect(PRESET_TINGKAT_TEMPLATES.smp.jenjang).toBe("SMP");
+    expect(PRESET_TINGKAT_TEMPLATES.sma.jenjang).toBe("SMA");
+    expect(PRESET_TINGKAT_TEMPLATES.smk.jenjang).toBe("SMK");
+    expect(PRESET_TINGKAT_TEMPLATES.smk_4th.jenjang).toBe("SMK");
+    expect(PRESET_TINGKAT_TEMPLATES.kuliah.jenjang).toBe("UMUM");
+    expect(PRESET_TINGKAT_TEMPLATES.sma.tingkat).toHaveLength(3);
+    expect(PRESET_TINGKAT_TEMPLATES.smk.tingkat).toHaveLength(3);
   });
 });
 

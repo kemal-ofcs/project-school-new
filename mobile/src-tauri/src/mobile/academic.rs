@@ -497,12 +497,122 @@ pub fn set_active_academic_year(state: &MobileState, id: &str) -> Result<Value, 
 // `master_data.unit` menyimpan NAMA unit, bukan `id_unit`: id dibuat per
 // perangkat, sedangkan nama itulah yang berarti sama di semua perangkat.
 
+pub const JENJANG_UNIT: &[&str] = &["PAUD", "SD", "SMP", "SMA", "SMK", "UMUM"];
+pub const FASE_ROMBEL: &[&str] = &["Fondasi", "A", "B", "C", "D", "E", "F"];
+pub const MAKS_KODE_DAPODIK: usize = 40;
+pub const MAKS_URUTAN_CETAK_RAPOR: i64 = 999;
+
+/// Cermin `validateJenjangUnit` di `validations/jenjang.ts`.
+pub fn validate_jenjang_unit(raw: Option<&str>) -> Result<Option<String>, CommandError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if JENJANG_UNIT.contains(&trimmed) {
+        Ok(Some(trimmed.to_owned()))
+    } else {
+        Err(CommandError::new(
+            "VALIDATION_ERROR",
+            format!(
+                "Jenjang unit tidak valid. Pilih salah satu dari: {}.",
+                JENJANG_UNIT.join(", ")
+            ),
+        ))
+    }
+}
+
+/// Cermin `validateFaseRombel` di `validations/jenjang.ts`.
+pub fn validate_fase_rombel(raw: Option<&str>) -> Result<Option<String>, CommandError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if FASE_ROMBEL.contains(&trimmed) {
+        Ok(Some(trimmed.to_owned()))
+    } else {
+        Err(CommandError::new(
+            "VALIDATION_ERROR",
+            format!(
+                "Fase rombel tidak valid. Pilih salah satu dari: {}.",
+                FASE_ROMBEL.join(", ")
+            ),
+        ))
+    }
+}
+
+/// Cermin `turunkanFaseDariTingkat` di `validations/jenjang.ts`.
+pub fn turunkan_fase_dari_tingkat(jenjang: Option<&str>, tingkat: i64) -> Option<String> {
+    let clean = jenjang?.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    match clean {
+        "PAUD" => Some("Fondasi".to_owned()),
+        "SD" => match tingkat {
+            1..=2 => Some("A".to_owned()),
+            3..=4 => Some("B".to_owned()),
+            5..=6 => Some("C".to_owned()),
+            _ => None,
+        },
+        "SMP" => match tingkat {
+            7..=9 => Some("D".to_owned()),
+            _ => None,
+        },
+        "SMA" => match tingkat {
+            10 => Some("E".to_owned()),
+            11..=12 => Some("F".to_owned()),
+            _ => None,
+        },
+        "SMK" => match tingkat {
+            10 => Some("E".to_owned()),
+            11..=13 => Some("F".to_owned()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Cermin `validateKodeMapelDapodik` di `validations/jenjang.ts`.
+pub fn validate_kode_mapel_dapodik(raw: Option<&str>) -> Result<Option<String>, CommandError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.chars().count() > MAKS_KODE_DAPODIK {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            format!("Kode mapel Dapodik maksimal {MAKS_KODE_DAPODIK} karakter."),
+        ));
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
+/// Cermin `validateUrutanCetakRapor` di `validations/jenjang.ts`.
+pub fn validate_urutan_cetak_rapor(raw: i64) -> Result<i64, CommandError> {
+    if !(0..=MAKS_URUTAN_CETAK_RAPOR).contains(&raw) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            format!("Urutan cetak rapor harus bilangan bulat 0 sampai {MAKS_URUTAN_CETAK_RAPOR}."),
+        ));
+    }
+    Ok(raw)
+}
+
 pub fn list_academic_units(state: &MobileState) -> Result<Value, CommandError> {
     let conn = storage::database(&state.data_dir)?;
     let mut stmt = conn
         .prepare(
             r#"
-            SELECT id_unit, nama_unit, keterangan, urutan, status_aktif
+            SELECT id_unit, nama_unit, keterangan, urutan, status_aktif, jenjang
             FROM akademik_unit
             ORDER BY urutan ASC, nama_unit ASC;
             "#,
@@ -517,6 +627,7 @@ pub fn list_academic_units(state: &MobileState) -> Result<Value, CommandError> {
                 "keterangan": row.get::<_, Option<String>>(2)?,
                 "urutan": row.get::<_, i64>(3)?,
                 "status_aktif": row.get::<_, i64>(4)?,
+                "jenjang": row.get::<_, Option<String>>(5)?,
             }))
         })
         .map_err(|_| CommandError::internal())?
@@ -541,6 +652,25 @@ pub fn save_academic_unit(state: &MobileState, draft: &Value) -> Result<Value, C
     let keterangan = optional_text(draft, "keterangan");
     let urutan = integer(draft, "urutan", 0);
     let status_aktif = integer(draft, "status_aktif", 1);
+    let jenjang_raw = draft.get("jenjang").and_then(|v| {
+        if v.is_null() {
+            None
+        } else {
+            v.as_str()
+        }
+    });
+    if let Some(raw_val) = draft.get("jenjang") {
+        if !raw_val.is_null() && !raw_val.is_string() {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                format!(
+                    "Jenjang unit tidak valid. Pilih salah satu dari: {}.",
+                    JENJANG_UNIT.join(", ")
+                ),
+            ));
+        }
+    }
+    let jenjang = validate_jenjang_unit(jenjang_raw)?;
 
     if nama.is_empty() {
         return Err(CommandError::new(
@@ -575,16 +705,17 @@ pub fn save_academic_unit(state: &MobileState, draft: &Value) -> Result<Value, C
     tx.execute(
         r#"
         INSERT INTO akademik_unit (
-            id_unit, nama_unit, keterangan, urutan, status_aktif, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'), datetime('now'))
+            id_unit, nama_unit, keterangan, urutan, status_aktif, jenjang, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'), datetime('now'))
         ON CONFLICT(id_unit) DO UPDATE SET
             nama_unit = excluded.nama_unit,
             keterangan = excluded.keterangan,
             urutan = excluded.urutan,
             status_aktif = excluded.status_aktif,
+            jenjang = excluded.jenjang,
             updated_at = datetime('now');
         "#,
-        params![id, nama, keterangan, urutan, status_aktif],
+        params![id, nama, keterangan, urutan, status_aktif, jenjang],
     )
     .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menyimpan unit: {e}")))?;
 
@@ -630,6 +761,7 @@ pub fn save_academic_unit(state: &MobileState, draft: &Value) -> Result<Value, C
         "keterangan": keterangan,
         "urutan": urutan,
         "status_aktif": status_aktif,
+        "jenjang": jenjang,
     });
 
     sync::enqueue(&tx, &client_id, "academic-unit", op, &id, &payload, None)?;
@@ -850,7 +982,7 @@ pub fn list_academic_classes(
                j.nama_jurusan, j.kode_jurusan,
                w.nama AS nama_wali_kelas,
                (SELECT COUNT(*) FROM siswa_data s WHERE s.id_rombel = r.id_rombel AND s.status = 'Aktif') AS jumlah_siswa,
-               r.id_unit, u.nama_unit
+               r.id_unit, u.nama_unit, r.fase, u.jenjang AS jenjang_unit
         FROM akademik_rombel r
         LEFT JOIN akademik_jurusan j ON j.id_jurusan = r.id_jurusan
         LEFT JOIN master_data w ON w.id_unik = r.id_wali_kelas
@@ -878,6 +1010,8 @@ pub fn list_academic_classes(
                 "jumlah_siswa": row.get::<_, i64>(12)?,
                 "id_unit": row.get::<_, Option<String>>(13)?,
                 "nama_unit": row.get::<_, Option<String>>(14)?,
+                "fase": row.get::<_, Option<String>>(15)?,
+                "jenjang_unit": row.get::<_, Option<String>>(16)?,
             }))
         })
         .map_err(|_| CommandError::internal())?
@@ -942,6 +1076,19 @@ pub fn save_academic_class(state: &MobileState, draft: &Value) -> Result<Value, 
     };
     // Unit rombel (v60); kosong = belum diatur, memakai pengaturan sekolah.
     let id_unit = optional_text(draft, "id_unit");
+    let fase_raw = draft.get("fase").and_then(|v| if v.is_null() { None } else { v.as_str() });
+    if let Some(raw_val) = draft.get("fase") {
+        if !raw_val.is_null() && !raw_val.is_string() {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                format!(
+                    "Fase rombel tidak valid. Pilih salah satu dari: {}.",
+                    FASE_ROMBEL.join(", ")
+                ),
+            ));
+        }
+    }
+    let mut fase = validate_fase_rombel(fase_raw)?;
 
     if id_ta.is_empty() || nama_rombel.is_empty() {
         return Err(CommandError::new(
@@ -957,6 +1104,18 @@ pub fn save_academic_class(state: &MobileState, draft: &Value) -> Result<Value, 
     }
     if let Some(unit) = id_unit.as_deref() {
         assert_unit_exists(&tx, unit)?;
+        if fase.is_none() {
+            let jenjang: Option<String> = tx
+                .query_row(
+                    "SELECT jenjang FROM akademik_unit WHERE id_unit = ?1 LIMIT 1;",
+                    params![unit],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()
+                .map_err(|_| CommandError::internal())?
+                .flatten();
+            fase = turunkan_fase_dari_tingkat(jenjang.as_deref(), tingkat);
+        }
     }
 
     let target_key = rombel_name_key(&nama_rombel);
@@ -983,8 +1142,8 @@ pub fn save_academic_class(state: &MobileState, draft: &Value) -> Result<Value, 
         r#"
         INSERT INTO akademik_rombel (
             id_rombel, id_tahun_ajaran, tingkat, id_jurusan, nama_rombel,
-            id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit, fase
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
         ON CONFLICT(id_rombel) DO UPDATE SET
             id_tahun_ajaran = excluded.id_tahun_ajaran,
             tingkat = excluded.tingkat,
@@ -994,7 +1153,8 @@ pub fn save_academic_class(state: &MobileState, draft: &Value) -> Result<Value, 
             kapasitas = excluded.kapasitas,
             ruang_kelas = excluded.ruang_kelas,
             is_aktif = excluded.is_aktif,
-            id_unit = excluded.id_unit;
+            id_unit = excluded.id_unit,
+            fase = excluded.fase;
         "#,
         params![
             id,
@@ -1006,7 +1166,8 @@ pub fn save_academic_class(state: &MobileState, draft: &Value) -> Result<Value, 
             kapasitas,
             ruang_kelas,
             is_aktif,
-            id_unit
+            id_unit,
+            fase
         ],
     )
     .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menyimpan rombel: {e}")))?;
@@ -1024,6 +1185,7 @@ pub fn save_academic_class(state: &MobileState, draft: &Value) -> Result<Value, 
         "ruang_kelas": ruang_kelas,
         "is_aktif": is_aktif,
         "id_unit": id_unit,
+        "fase": fase,
     });
 
     sync::enqueue(&tx, &client_id, "academic-class", op, &id, &payload, None)?;
@@ -1067,9 +1229,11 @@ pub fn save_academic_classes_batch(
         ruang_kelas: Option<String>,
         is_aktif: i64,
         id_unit: Option<String>,
+        fase: Option<String>,
     }
 
     let mut verified_units = std::collections::HashSet::<String>::new();
+    let mut unit_jenjang_cache = std::collections::HashMap::<String, Option<String>>::new();
     let mut normalized = Vec::with_capacity(drafts.len());
 
     for draft in drafts {
@@ -1088,6 +1252,7 @@ pub fn save_academic_classes_batch(
             ));
         }
         let kapasitas = validate_rombel_capacity(integer(draft, "kapasitas", 36))?;
+        let tingkat = integer(draft, "tingkat", 10);
         let id_unit = optional_text(draft, "id_unit");
         if let Some(unit) = id_unit.as_deref() {
             if !verified_units.contains(unit) {
@@ -1095,9 +1260,31 @@ pub fn save_academic_classes_batch(
                 verified_units.insert(unit.to_owned());
             }
         }
+        let fase_raw = draft.get("fase").and_then(|v| if v.is_null() { None } else { v.as_str() });
+        let mut fase = validate_fase_rombel(fase_raw)?;
+        if fase.is_none() {
+            if let Some(unit) = id_unit.as_deref() {
+                let jenjang = if let Some(cached) = unit_jenjang_cache.get(unit) {
+                    cached.clone()
+                } else {
+                    let j: Option<String> = tx
+                        .query_row(
+                            "SELECT jenjang FROM akademik_unit WHERE id_unit = ?1 LIMIT 1;",
+                            params![unit],
+                            |r| r.get::<_, Option<String>>(0),
+                        )
+                        .optional()
+                        .map_err(|_| CommandError::internal())?
+                        .flatten();
+                    unit_jenjang_cache.insert(unit.to_owned(), j.clone());
+                    j
+                };
+                fase = turunkan_fase_dari_tingkat(jenjang.as_deref(), tingkat);
+            }
+        }
         normalized.push(NormalizedRombel {
             id_ta,
-            tingkat: integer(draft, "tingkat", 10),
+            tingkat,
             id_jurusan: optional_text(draft, "id_jurusan"),
             key: rombel_name_key(&nama_rombel),
             nama_rombel,
@@ -1110,6 +1297,7 @@ pub fn save_academic_classes_batch(
                 0
             },
             id_unit,
+            fase,
         });
     }
 
@@ -1150,8 +1338,8 @@ pub fn save_academic_classes_batch(
             r#"
             INSERT INTO akademik_rombel (
                 id_rombel, id_tahun_ajaran, tingkat, id_jurusan, nama_rombel,
-                id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
+                id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit, fase
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11);
             "#,
             params![
                 &id,
@@ -1163,7 +1351,8 @@ pub fn save_academic_classes_batch(
                 item.kapasitas,
                 &item.ruang_kelas,
                 item.is_aktif,
-                &item.id_unit
+                &item.id_unit,
+                &item.fase
             ],
         )
         .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menyimpan rombel: {e}")))?;
@@ -1179,6 +1368,7 @@ pub fn save_academic_classes_batch(
             "ruang_kelas": item.ruang_kelas,
             "is_aktif": item.is_aktif,
             "id_unit": item.id_unit,
+            "fase": item.fase,
         });
         sync::enqueue(&tx, &client_id, "academic-class", "create", &id, &payload, None)?;
         ids.push(id);
@@ -1235,10 +1425,11 @@ pub fn list_academic_subjects(state: &MobileState) -> Result<Value, CommandError
         .prepare(
             r#"
             SELECT m.id_mapel, m.kode_mapel, m.nama_mapel, m.tingkat, m.kelompok,
-                   m.beban_jam, m.kkm, m.is_aktif, m.id_unit, u.nama_unit
+                   m.beban_jam, m.kkm, m.is_aktif, m.id_unit, u.nama_unit,
+                   m.kode_mapel_dapodik, m.urutan_cetak_rapor, u.jenjang AS jenjang_unit
             FROM akademik_mapel m
             LEFT JOIN akademik_unit u ON u.id_unit = m.id_unit
-            ORDER BY m.kode_mapel ASC;
+            ORDER BY m.urutan_cetak_rapor ASC, m.kode_mapel ASC;
             "#,
         )
         .map_err(|_| CommandError::internal())?;
@@ -1256,6 +1447,9 @@ pub fn list_academic_subjects(state: &MobileState) -> Result<Value, CommandError
                 "is_aktif": row.get::<_, i64>(7)?,
                 "id_unit": row.get::<_, Option<String>>(8)?,
                 "nama_unit": row.get::<_, Option<String>>(9)?,
+                "kode_mapel_dapodik": row.get::<_, Option<String>>(10)?,
+                "urutan_cetak_rapor": row.get::<_, i64>(11)?,
+                "jenjang_unit": row.get::<_, Option<String>>(12)?,
             }))
         })
         .map_err(|_| CommandError::internal())?
@@ -1290,6 +1484,10 @@ pub fn save_academic_subject(state: &MobileState, draft: &Value) -> Result<Value
     let is_aktif = integer(draft, "is_aktif", 1);
     // Unit mapel (v60); kosong = berlaku di semua unit.
     let id_unit = optional_text(draft, "id_unit");
+    let kode_mapel_dapodik = validate_kode_mapel_dapodik(
+        draft.get("kode_mapel_dapodik").and_then(Value::as_str),
+    )?;
+    let urutan_cetak_rapor = validate_urutan_cetak_rapor(integer(draft, "urutan_cetak_rapor", 0))?;
 
     if kode.is_empty() || nama.is_empty() {
         return Err(CommandError::new(
@@ -1323,8 +1521,9 @@ pub fn save_academic_subject(state: &MobileState, draft: &Value) -> Result<Value
     tx.execute(
         r#"
         INSERT INTO akademik_mapel (
-            id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit,
+            kode_mapel_dapodik, urutan_cetak_rapor
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
         ON CONFLICT(id_mapel) DO UPDATE SET
             kode_mapel = excluded.kode_mapel,
             nama_mapel = excluded.nama_mapel,
@@ -1333,9 +1532,23 @@ pub fn save_academic_subject(state: &MobileState, draft: &Value) -> Result<Value
             beban_jam = excluded.beban_jam,
             kkm = excluded.kkm,
             is_aktif = excluded.is_aktif,
-            id_unit = excluded.id_unit;
+            id_unit = excluded.id_unit,
+            kode_mapel_dapodik = excluded.kode_mapel_dapodik,
+            urutan_cetak_rapor = excluded.urutan_cetak_rapor;
         "#,
-        params![id, kode, nama, tingkat, kelompok, beban, kkm, is_aktif, id_unit],
+        params![
+            id,
+            kode,
+            nama,
+            tingkat,
+            kelompok,
+            beban,
+            kkm,
+            is_aktif,
+            id_unit,
+            kode_mapel_dapodik,
+            urutan_cetak_rapor
+        ],
     )
     .map_err(|e| CommandError::new("DB_ERROR", format!("Gagal menyimpan mapel: {e}")))?;
 
@@ -1351,6 +1564,8 @@ pub fn save_academic_subject(state: &MobileState, draft: &Value) -> Result<Value
         "kkm": kkm,
         "is_aktif": is_aktif,
         "id_unit": id_unit,
+        "kode_mapel_dapodik": kode_mapel_dapodik,
+        "urutan_cetak_rapor": urutan_cetak_rapor,
     });
 
     sync::enqueue(&tx, &client_id, "academic-subject", op, &id, &payload, None)?;
@@ -4049,5 +4264,83 @@ mod tests {
         .expect("save p2");
         let daftar = list_academic_assignments(&state, Some("r1")).expect("list");
         assert_eq!(daftar.as_array().unwrap().len(), 1);
+    }
+
+    /// Vektor kembar `jenjang.test.ts` + auto-derive fase pada simpan rombel.
+    #[test]
+    fn jenjang_fase_dan_atribut_mapel_kembar() {
+        assert_eq!(validate_jenjang_unit(None).unwrap(), None);
+        assert_eq!(validate_jenjang_unit(Some("  ")).unwrap(), None);
+        assert_eq!(validate_jenjang_unit(Some(" SD ")).unwrap(), Some("SD".to_owned()));
+        assert!(validate_jenjang_unit(Some("sd")).is_err());
+
+        assert_eq!(validate_fase_rombel(Some(" Fondasi ")).unwrap(), Some("Fondasi".to_owned()));
+        assert!(validate_fase_rombel(Some("G")).is_err());
+
+        assert_eq!(turunkan_fase_dari_tingkat(Some("PAUD"), 0), Some("Fondasi".to_owned()));
+        assert_eq!(turunkan_fase_dari_tingkat(Some("SD"), 1), Some("A".to_owned()));
+        assert_eq!(turunkan_fase_dari_tingkat(Some("SD"), 4), Some("B".to_owned()));
+        assert_eq!(turunkan_fase_dari_tingkat(Some("SD"), 6), Some("C".to_owned()));
+        assert_eq!(turunkan_fase_dari_tingkat(Some("SMP"), 8), Some("D".to_owned()));
+        assert_eq!(turunkan_fase_dari_tingkat(Some("SMA"), 10), Some("E".to_owned()));
+        assert_eq!(turunkan_fase_dari_tingkat(Some("SMA"), 12), Some("F".to_owned()));
+        assert_eq!(turunkan_fase_dari_tingkat(Some("SMK"), 13), Some("F".to_owned()));
+        assert_eq!(turunkan_fase_dari_tingkat(Some("UMUM"), 1), None);
+
+        let pas40 = "🎓".repeat(MAKS_KODE_DAPODIK);
+        assert_eq!(validate_kode_mapel_dapodik(Some(&pas40)).unwrap(), Some(pas40.clone()));
+        let lebih41 = format!("{pas40}X");
+        assert!(validate_kode_mapel_dapodik(Some(&lebih41)).is_err());
+
+        assert_eq!(validate_urutan_cetak_rapor(0).unwrap(), 0);
+        assert_eq!(validate_urutan_cetak_rapor(999).unwrap(), 999);
+        assert!(validate_urutan_cetak_rapor(-1).is_err());
+        assert!(validate_urutan_cetak_rapor(1000).is_err());
+
+        let (_dir, state) = fixture();
+        let u = save_academic_unit(
+            &state,
+            &json!({ "nama_unit": "SMA Unggulan", "jenjang": "SMA", "urutan": 1 }),
+        )
+        .expect("unit");
+        let id_unit = u["id_unit"].as_str().unwrap().to_owned();
+
+        save_academic_class(
+            &state,
+            &json!({
+                "id_tahun_ajaran": "ta1",
+                "tingkat": 10,
+                "nama_rombel": "X A",
+                "id_unit": id_unit,
+            }),
+        )
+        .expect("rombel");
+        let rombels = list_academic_classes(&state, Some("ta1")).expect("list rombel");
+        assert_eq!(rombels.as_array().unwrap()[0]["fase"].as_str(), Some("E"));
+        assert_eq!(
+            rombels.as_array().unwrap()[0]["jenjang_unit"].as_str(),
+            Some("SMA")
+        );
+
+        save_academic_subject(
+            &state,
+            &json!({
+                "kode_mapel": "MTK",
+                "nama_mapel": "Matematika",
+                "id_unit": id_unit,
+                "kode_mapel_dapodik": "4001",
+                "urutan_cetak_rapor": 5,
+            }),
+        )
+        .expect("mapel");
+        let mapels = list_academic_subjects(&state).expect("list mapel");
+        assert_eq!(
+            mapels.as_array().unwrap()[0]["kode_mapel_dapodik"].as_str(),
+            Some("4001")
+        );
+        assert_eq!(
+            mapels.as_array().unwrap()[0]["urutan_cetak_rapor"].as_i64(),
+            Some(5)
+        );
     }
 }

@@ -15,6 +15,7 @@
 export const IZIN_PRESENSI_SEMUA_GURU = "class_attendance.manage_all";
 export const IZIN_JURNAL_SEMUA_GURU = "teaching_journal.manage_all";
 export const IZIN_NILAI_SEMUA_GURU = "grades.manage_all";
+export const IZIN_WALI_KELAS = "grades.homeroom";
 
 export const PESAN_GURU_BELUM_TERTAUT =
   "Akun ini belum tertaut ke data guru. Mintalah admin menautkannya, atau memberi izin mengisi untuk semua guru.";
@@ -32,6 +33,8 @@ export const PESAN_JURNAL_SESI_TIDAK_COCOK =
   "ID jurnal sudah tertaut ke sesi presensi lain dan tidak dapat dipindahkan.";
 export const PESAN_NILAI_DI_LUAR_TUGAS =
   "Nilai hanya bisa diisi untuk mapel dan rombel yang ditugaskan kepada Anda.";
+export const PESAN_BUKAN_WALI_KELAS =
+  "Aksi ini hanya dapat dilakukan oleh wali kelas rombel tersebut atau pemegang izin semua guru.";
 
 export const PESAN_HAPUS_PRESENSI_MASA_DEPAN =
   "Presensi tidak bisa dihapus untuk tanggal yang belum tiba.";
@@ -63,6 +66,10 @@ export function isTanggalKalenderValid(value: string): boolean {
 /** `1` bila guru (`?` 1) ditugaskan mengajar mapel (`?` 2) di rombel (`?` 3). */
 export const NILAI_CAKUPAN_SQL =
   "SELECT EXISTS(SELECT 1 FROM akademik_guru_mapel WHERE id_guru = ? AND id_mapel = ? AND id_rombel = ?) AS boleh;";
+
+/** `1` bila rombel (`?` 1) diampu oleh wali kelas (`?` 2). Kembar `WALI_KELAS_CAKUPAN_SQL` di `grades.rs`. */
+export const WALI_KELAS_CAKUPAN_SQL =
+  "SELECT EXISTS(SELECT 1 FROM akademik_rombel WHERE id_rombel = ? AND id_wali_kelas = ?) AS boleh;";
 
 /**
  * Sesi berhonor (jurnal berparaf) yang perlu ditinjau penyetuju gaji: tidak
@@ -226,4 +233,22 @@ export function idGuruEfektif(input: {
     return { ok: false, pesan: PESAN_ATAS_NAMA_SENDIRI };
   }
   return { ok: true, idGuru: sesi };
+}
+
+/**
+ * Validasi murni cakupan wali kelas (`id_wali_kelas` di `akademik_rombel`).
+ * Cermin `wali_kelas_ditolak` di `grades.rs`, vektor sama.
+ */
+export function waliKelasDitolak(input: {
+  idWaliRombel: string | null | undefined;
+  semuaGuru: boolean;
+  idKaryawanSesi: string | null;
+}): string | null {
+  if (input.semuaGuru) return null;
+  const sesi = (input.idKaryawanSesi ?? "").trim();
+  if (!sesi) return PESAN_GURU_BELUM_TERTAUT;
+  if ((input.idWaliRombel ?? "").trim() !== sesi) {
+    return PESAN_BUKAN_WALI_KELAS;
+  }
+  return null;
 }

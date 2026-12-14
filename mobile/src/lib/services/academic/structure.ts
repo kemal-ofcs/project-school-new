@@ -2,6 +2,13 @@ import "server-only";
 
 import { db, ensureDbInitialized } from "@/lib/db";
 import { ApiRequestError } from "@/lib/server/http/api-response";
+import {
+  turunkanFaseDariTingkat,
+  validateFaseRombel,
+  validateJenjangUnit,
+  validateKodeMapelDapodik,
+  validateUrutanCetakRapor,
+} from "@/lib/validations/jenjang";
 import { ringkasSpesialisasiMapel } from "@/lib/validations/penugasan-guru";
 import {
   cleanRombelName,
@@ -148,7 +155,7 @@ export async function setActiveAcademicYear(id: string) {
 export async function getAcademicUnits() {
   await ensureDbInitialized();
   const res = await db.execute(`
-    SELECT id_unit, nama_unit, keterangan, urutan, status_aktif
+    SELECT id_unit, nama_unit, keterangan, urutan, status_aktif, jenjang
     FROM akademik_unit
     ORDER BY urutan ASC, nama_unit ASC;
   `);
@@ -161,11 +168,16 @@ export async function saveAcademicUnit(draft: {
   keterangan?: string | null;
   urutan?: number;
   status_aktif?: number;
+  jenjang?: string | null;
 }) {
   await ensureDbInitialized();
   const nama = draft.nama_unit?.trim() ?? "";
   if (!nama) {
     throw new ApiRequestError("Nama unit wajib diisi.", 400);
+  }
+  const jenjangRes = validateJenjangUnit(draft.jenjang ?? null);
+  if (!jenjangRes.ok) {
+    throw new ApiRequestError(jenjangRes.error, 400);
   }
   const id = draft.id_unit || `unt_${crypto.randomUUID().replace(/-/g, "")}`;
   await assertUniqueValue({
@@ -193,13 +205,14 @@ export async function saveAcademicUnit(draft: {
     {
       sql: `
         INSERT INTO akademik_unit (
-          id_unit, nama_unit, keterangan, urutan, status_aktif, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          id_unit, nama_unit, keterangan, urutan, status_aktif, jenjang, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id_unit) DO UPDATE SET
           nama_unit = excluded.nama_unit,
           keterangan = excluded.keterangan,
           urutan = excluded.urutan,
           status_aktif = excluded.status_aktif,
+          jenjang = excluded.jenjang,
           updated_at = excluded.updated_at;
       `,
       args: [
@@ -208,6 +221,7 @@ export async function saveAcademicUnit(draft: {
         draft.keterangan || null,
         draft.urutan ?? 0,
         draft.status_aktif ?? 1,
+        jenjangRes.value,
         now,
         now,
       ],
@@ -365,7 +379,7 @@ export async function getAcademicClasses(id_tahun_ajaran?: string | null) {
            j.nama_jurusan, j.kode_jurusan,
            w.nama AS nama_wali_kelas,
            (SELECT COUNT(*) FROM siswa_data s WHERE s.id_rombel = r.id_rombel AND s.status = 'Aktif') AS jumlah_siswa,
-           r.id_unit, u.nama_unit
+           r.id_unit, u.nama_unit, r.fase, u.jenjang AS jenjang_unit
     FROM akademik_rombel r
     LEFT JOIN akademik_jurusan j ON j.id_jurusan = r.id_jurusan
     LEFT JOIN master_data w ON w.id_unik = r.id_wali_kelas
@@ -407,6 +421,7 @@ export async function saveAcademicClass(
     ruang_kelas?: string | null;
     is_aktif?: number;
     id_unit?: string | null;
+    fase?: string | null;
   },
   executor: DbExecutor = db,
 ) {
@@ -429,6 +444,22 @@ export async function saveAcademicClass(
   // Unit rombel (v60); kosong = belum diatur, memakai pengaturan sekolah.
   const idUnit = await assertUnitExists(draft.id_unit, executor);
 
+  const faseRes = validateFaseRombel(draft.fase ?? null);
+  if (!faseRes.ok) {
+    throw new ApiRequestError(faseRes.error, 400);
+  }
+  let fase = faseRes.value;
+  if (!fase && idUnit) {
+    const unitRow = await executor.execute({
+      sql: "SELECT jenjang FROM akademik_unit WHERE id_unit = ? LIMIT 1;",
+      args: [idUnit],
+    });
+    const jenjang = unitRow.rows[0]?.jenjang
+      ? String(unitRow.rows[0].jenjang)
+      : null;
+    fase = turunkanFaseDariTingkat(jenjang, draft.tingkat);
+  }
+
   const existing = await executor.execute({
     sql: `SELECT nama_rombel FROM akademik_rombel
           WHERE id_tahun_ajaran = ? AND id_rombel <> ?;`,
@@ -449,8 +480,8 @@ export async function saveAcademicClass(
     sql: `
       INSERT INTO akademik_rombel (
         id_rombel, id_tahun_ajaran, tingkat, id_jurusan, nama_rombel,
-        id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit, fase
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id_rombel) DO UPDATE SET
         id_tahun_ajaran = excluded.id_tahun_ajaran,
         tingkat = excluded.tingkat,
@@ -460,7 +491,8 @@ export async function saveAcademicClass(
         kapasitas = excluded.kapasitas,
         ruang_kelas = excluded.ruang_kelas,
         is_aktif = excluded.is_aktif,
-        id_unit = excluded.id_unit;
+        id_unit = excluded.id_unit,
+        fase = excluded.fase;
     `,
     args: [
       id,
@@ -473,6 +505,7 @@ export async function saveAcademicClass(
       draft.ruang_kelas || null,
       isAktif,
       idUnit,
+      fase,
     ],
   });
 
@@ -490,6 +523,7 @@ export async function saveAcademicClassesBatch(
     ruang_kelas?: string | null;
     is_aktif?: number;
     id_unit?: string | null;
+    fase?: string | null;
   }>,
   executor: DbExecutor = db,
 ) {
@@ -505,6 +539,7 @@ export async function saveAcademicClassesBatch(
   }
 
   const unitCache = new Map<string, string | null>();
+  const jenjangCache = new Map<string, string | null>();
   const normalized: Array<{
     idTa: string;
     tingkat: number;
@@ -516,6 +551,7 @@ export async function saveAcademicClassesBatch(
     ruangKelas: string | null;
     isAktif: number;
     idUnit: string | null;
+    fase: string | null;
   }> = [];
 
   for (const draft of drafts) {
@@ -542,6 +578,27 @@ export async function saveAcademicClassesBatch(
       }
       idUnit = unitCache.get(rawUnit) ?? null;
     }
+    const faseRes = validateFaseRombel(draft.fase ?? null);
+    if (!faseRes.ok) {
+      throw new ApiRequestError(faseRes.error, 400);
+    }
+    let fase = faseRes.value;
+    if (!fase && idUnit) {
+      if (!jenjangCache.has(idUnit)) {
+        const unitRow = await executor.execute({
+          sql: "SELECT jenjang FROM akademik_unit WHERE id_unit = ? LIMIT 1;",
+          args: [idUnit],
+        });
+        jenjangCache.set(
+          idUnit,
+          unitRow.rows[0]?.jenjang ? String(unitRow.rows[0].jenjang) : null,
+        );
+      }
+      fase = turunkanFaseDariTingkat(
+        jenjangCache.get(idUnit) ?? null,
+        draft.tingkat,
+      );
+    }
     normalized.push({
       idTa,
       tingkat: draft.tingkat,
@@ -553,6 +610,7 @@ export async function saveAcademicClassesBatch(
       ruangKelas: String(draft.ruang_kelas ?? "").trim() || null,
       isAktif: draft.is_aktif !== undefined ? (draft.is_aktif ? 1 : 0) : 1,
       idUnit,
+      fase,
     });
   }
 
@@ -588,8 +646,8 @@ export async function saveAcademicClassesBatch(
       sql: `
         INSERT INTO akademik_rombel (
           id_rombel, id_tahun_ajaran, tingkat, id_jurusan, nama_rombel,
-          id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+          id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit, fase
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       `,
       args: [
         id,
@@ -602,6 +660,7 @@ export async function saveAcademicClassesBatch(
         item.ruangKelas,
         item.isAktif,
         item.idUnit,
+        item.fase,
       ],
     });
   }
@@ -640,10 +699,11 @@ export async function getAcademicSubjects() {
   await ensureDbInitialized();
   const res = await db.execute(`
     SELECT m.id_mapel, m.kode_mapel, m.nama_mapel, m.tingkat, m.kelompok,
-           m.beban_jam, m.kkm, m.is_aktif, m.id_unit, u.nama_unit
+           m.beban_jam, m.kkm, m.is_aktif, m.id_unit, u.nama_unit,
+           m.kode_mapel_dapodik, m.urutan_cetak_rapor, u.jenjang AS jenjang_unit
     FROM akademik_mapel m
     LEFT JOIN akademik_unit u ON u.id_unit = m.id_unit
-    ORDER BY m.kode_mapel ASC;
+    ORDER BY m.urutan_cetak_rapor ASC, m.kode_mapel ASC;
   `);
   return res.rows;
 }
@@ -658,8 +718,20 @@ export async function saveAcademicSubject(draft: {
   kkm?: number;
   is_aktif?: number;
   id_unit?: string | null;
+  kode_mapel_dapodik?: string | null;
+  urutan_cetak_rapor?: number;
 }) {
   await ensureDbInitialized();
+  const dapodikRes = validateKodeMapelDapodik(draft.kode_mapel_dapodik ?? null);
+  if (!dapodikRes.ok) {
+    throw new ApiRequestError(dapodikRes.error, 400);
+  }
+  const urutanRaporRes = validateUrutanCetakRapor(
+    draft.urutan_cetak_rapor ?? 0,
+  );
+  if (!urutanRaporRes.ok) {
+    throw new ApiRequestError(urutanRaporRes.error, 400);
+  }
   const id = draft.id_mapel || `map_${crypto.randomUUID().replace(/-/g, "")}`;
   // Unit mapel (v60); kosong = berlaku di semua unit.
   const idUnit = await assertUnitExists(draft.id_unit);
@@ -688,8 +760,9 @@ export async function saveAcademicSubject(draft: {
   await db.execute({
     sql: `
       INSERT INTO akademik_mapel (
-        id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit,
+        kode_mapel_dapodik, urutan_cetak_rapor
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id_mapel) DO UPDATE SET
         kode_mapel = excluded.kode_mapel,
         nama_mapel = excluded.nama_mapel,
@@ -698,7 +771,9 @@ export async function saveAcademicSubject(draft: {
         beban_jam = excluded.beban_jam,
         kkm = excluded.kkm,
         is_aktif = excluded.is_aktif,
-        id_unit = excluded.id_unit;
+        id_unit = excluded.id_unit,
+        kode_mapel_dapodik = excluded.kode_mapel_dapodik,
+        urutan_cetak_rapor = excluded.urutan_cetak_rapor;
     `,
     args: [
       id,
@@ -710,6 +785,8 @@ export async function saveAcademicSubject(draft: {
       kkm,
       isAktif,
       idUnit,
+      dapodikRes.value,
+      urutanRaporRes.value,
     ],
   });
 

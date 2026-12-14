@@ -26,6 +26,7 @@ const draftSchema = z
     tindak_lanjut: z.string().max(4000).nullish(),
     paraf_nama: z.string().max(200).nullish(),
     terapkan_gabungan: z.boolean().optional(),
+    tp_ids: z.array(z.string().max(120)).max(50).nullish(),
   })
   .strict();
 
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
       paraf_nama: parafNama,
       terapkan_gabungan:
         "terapkan_gabungan" in draft && draft.terapkan_gabungan === true,
+      tp_ids: draft.tp_ids,
     });
     return noStoreJson(result);
   } catch (error) {

@@ -55,7 +55,7 @@ pub fn get_teaching_journal(
                    j.tindak_lanjut, j.paraf_nama, j.paraf_operator, j.paraf_at,
                    j.created_at, j.updated_at,
                    p.tanggal, p.jam_ke, p.materi_pokok,
-                   m.nama_mapel, r.nama_rombel, g.nama as nama_guru
+                   m.nama_mapel, r.nama_rombel, g.nama as nama_guru, j.tp_ids
             FROM jurnal_mengajar j
             JOIN presensi_mapel p ON p.id_presensi_mapel = j.id_presensi_mapel
             LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
@@ -86,6 +86,7 @@ pub fn get_teaching_journal(
                 "nama_mapel": row.get::<_, Option<String>>(13)?,
                 "nama_rombel": row.get::<_, Option<String>>(14)?,
                 "nama_guru": row.get::<_, Option<String>>(15)?,
+                "tp_ids": super::master_tp::parse_tp_ids_json(row.get::<_, Option<String>>(16)?.as_deref()),
             }))
         })
         .optional()
@@ -113,7 +114,7 @@ pub fn list_teaching_journals(
                j.tindak_lanjut, j.paraf_nama, j.paraf_operator, j.paraf_at,
                j.created_at, j.updated_at,
                p.tanggal, p.jam_ke, p.materi_pokok, p.id_rombel, p.id_mapel, p.id_guru,
-               m.nama_mapel, r.nama_rombel, g.nama as nama_guru
+               m.nama_mapel, r.nama_rombel, g.nama as nama_guru, j.tp_ids
         FROM jurnal_mengajar j
         JOIN presensi_mapel p ON p.id_presensi_mapel = j.id_presensi_mapel
         LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
@@ -160,6 +161,7 @@ pub fn list_teaching_journals(
                     "nama_mapel": row.get::<_, Option<String>>(16)?,
                     "nama_rombel": row.get::<_, Option<String>>(17)?,
                     "nama_guru": row.get::<_, Option<String>>(18)?,
+                    "tp_ids": super::master_tp::parse_tp_ids_json(row.get::<_, Option<String>>(19)?.as_deref()),
                 }))
             },
         )
@@ -406,13 +408,37 @@ pub fn save_teaching_journal(
         ));
     }
     let paraf_at = now.clone();
+    let tp_ids = super::master_tp::validate_tp_ids(draft.get("tp_ids"))
+        .map_err(|msg| CommandError::new("VALIDATION_ERROR", msg))?;
+    if !tp_ids.is_empty() {
+        let placeholders = vec!["?"; tp_ids.len()].join(", ");
+        let sql = format!("SELECT COUNT(*) FROM master_tp WHERE id_tp IN ({placeholders});");
+        let count: i64 = tx
+            .query_row(
+                &sql,
+                rusqlite::params_from_iter(tp_ids.iter().map(|s| s.as_str())),
+                |row| row.get(0),
+            )
+            .map_err(|_| CommandError::internal())?;
+        if count as usize != tp_ids.len() {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "Sebagian TP yang dipilih tidak ditemukan di Master TP.",
+            ));
+        }
+    }
+    let tp_ids_json: Option<String> = if tp_ids.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&tp_ids).map_err(|_| CommandError::internal())?)
+    };
 
     tx.execute(
         r#"
         INSERT INTO jurnal_mengajar (
             id_jurnal, id_presensi_mapel, materi_disampaikan, kendala, tindak_lanjut,
-            paraf_nama, paraf_operator, paraf_at, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            paraf_nama, paraf_operator, paraf_at, tp_ids, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
         ON CONFLICT(id_jurnal) DO UPDATE SET
             id_presensi_mapel = excluded.id_presensi_mapel,
             materi_disampaikan = excluded.materi_disampaikan,
@@ -421,6 +447,7 @@ pub fn save_teaching_journal(
             paraf_nama = excluded.paraf_nama,
             paraf_operator = excluded.paraf_operator,
             paraf_at = excluded.paraf_at,
+            tp_ids = excluded.tp_ids,
             updated_at = excluded.updated_at;
         "#,
         params![
@@ -432,6 +459,7 @@ pub fn save_teaching_journal(
             paraf_nama,
             paraf_operator,
             paraf_at,
+            tp_ids_json,
             now,
             now
         ],
@@ -447,6 +475,7 @@ pub fn save_teaching_journal(
         "paraf_nama": paraf_nama,
         "paraf_operator": paraf_operator,
         "paraf_at": paraf_at,
+        "tp_ids": tp_ids_json,
         "created_at": now,
         "updated_at": now,
     });
@@ -487,8 +516,8 @@ pub fn save_teaching_journal(
             r#"
             INSERT INTO jurnal_mengajar (
                 id_jurnal, id_presensi_mapel, materi_disampaikan, kendala, tindak_lanjut,
-                paraf_nama, paraf_operator, paraf_at, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                paraf_nama, paraf_operator, paraf_at, tp_ids, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
             ON CONFLICT(id_jurnal) DO UPDATE SET
                 id_presensi_mapel = excluded.id_presensi_mapel,
                 materi_disampaikan = excluded.materi_disampaikan,
@@ -497,6 +526,7 @@ pub fn save_teaching_journal(
                 paraf_nama = excluded.paraf_nama,
                 paraf_operator = excluded.paraf_operator,
                 paraf_at = excluded.paraf_at,
+                tp_ids = excluded.tp_ids,
                 updated_at = excluded.updated_at;
             "#,
             params![
@@ -508,6 +538,7 @@ pub fn save_teaching_journal(
                 paraf_nama,
                 paraf_operator,
                 paraf_at,
+                tp_ids_json,
                 now,
                 now
             ],
@@ -530,6 +561,7 @@ pub fn save_teaching_journal(
                 "paraf_nama": paraf_nama,
                 "paraf_operator": paraf_operator,
                 "paraf_at": paraf_at,
+                "tp_ids": tp_ids_json,
                 "created_at": now,
                 "updated_at": now,
             }),
@@ -993,5 +1025,51 @@ mod tests_sesi_gabungan {
             .query_row("SELECT COUNT(*) FROM jurnal_mengajar;", [], |r| r.get(0))
             .expect("count");
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn jurnal_mengajar_menyimpan_tp_ids() {
+        let (_dir, state) = super::tests::setup_test_state();
+        let conn = super::super::storage::database(&state.data_dir).expect("conn");
+        conn.execute_batch(
+            "INSERT INTO akademik_tahun_ajaran (id_tahun_ajaran, nama_tahun, semester, tanggal_mulai, tanggal_selesai, is_aktif, created_at, updated_at)
+               VALUES ('ta1', '2026/2027', 'Ganjil', '2026-07-01', '2026-12-20', 1, 'x', 'x');
+             INSERT INTO akademik_mapel (id_mapel, kode_mapel, nama_mapel) VALUES ('mtk', 'MTK', 'Matematika');
+             INSERT INTO master_tp (id_tp, id_tahun_ajaran, semester, id_mapel, kode_tp, rumusan, urutan, is_aktif, created_at, updated_at)
+               VALUES ('tp-1', 'ta1', 'Ganjil', 'mtk', 'TP-01', 'Menghitung aljabar', 1, 1, 'x', 'x');
+             INSERT INTO presensi_mapel (id_presensi_mapel, id_tahun_ajaran, id_rombel, id_mapel, id_guru, tanggal, jam_ke, created_at, updated_at)
+               VALUES ('pm_tp', 'ta1', 'r1', 'mtk', 'g1', '2026-08-01', '1', 'x', 'x');",
+        )
+        .expect("seed");
+        drop(conn);
+
+        let gagal = super::save_teaching_journal(
+            &state,
+            "op1",
+            &serde_json::json!({
+                "id_presensi_mapel": "pm_tp",
+                "materi_disampaikan": "Materi",
+                "tp_ids": ["tp-tidak-ada"]
+            }),
+        )
+        .expect_err("tp tidak ada");
+        assert_eq!(
+            gagal.message,
+            "Sebagian TP yang dipilih tidak ditemukan di Master TP."
+        );
+
+        super::save_teaching_journal(
+            &state,
+            "op1",
+            &serde_json::json!({
+                "id_presensi_mapel": "pm_tp",
+                "materi_disampaikan": "Materi",
+                "tp_ids": ["tp-1"]
+            }),
+        )
+        .expect("simpan tp");
+
+        let detail = super::get_teaching_journal(&state, "pm_tp").expect("get");
+        assert_eq!(detail["tp_ids"], serde_json::json!(["tp-1"]));
     }
 }

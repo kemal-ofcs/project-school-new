@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { type Client, createClient } from "@libsql/client";
 import type { OperatorUser } from "@/lib/auth/operator-user";
 import {
+  PESAN_BUKAN_WALI_KELAS,
   PESAN_GURU_BELUM_TERTAUT,
   PESAN_HAPUS_JURNAL_SENDIRI,
   PESAN_HAPUS_PRESENSI_SENDIRI,
@@ -11,6 +12,7 @@ import {
   PESAN_SUNTING_PRESENSI_SENDIRI,
   PESAN_TANGGAL_JURNAL_TERLALU_LAMA,
   PESAN_TANGGAL_TERLALU_LAMA,
+  waliKelasDitolak,
 } from "@/lib/validations/cakupan-guru";
 
 mock.module("server-only", () => ({}));
@@ -19,6 +21,7 @@ const {
   idGuruCakupanBacaNilai,
   periksaCakupanBacaNilai,
   periksaCakupanNilai,
+  periksaCakupanWaliKelas,
   periksaHapusJurnal,
   periksaHapusPresensi,
   periksaSimpanJurnal,
@@ -233,7 +236,8 @@ describe("cakupan guru untuk sunting/hapus presensi & jurnal (T-62, T-63, T-64)"
       );
       CREATE TABLE IF NOT EXISTS akademik_rombel (
         id_rombel TEXT PRIMARY KEY,
-        nama_rombel TEXT NOT NULL
+        nama_rombel TEXT NOT NULL,
+        id_wali_kelas TEXT
       );
       CREATE TABLE IF NOT EXISTS nilai_jenis (
         id_jenis TEXT PRIMARY KEY,
@@ -310,5 +314,76 @@ describe("cakupan guru untuk sunting/hapus presensi & jurnal (T-62, T-63, T-64)"
     await expect(
       periksaCakupanBacaNilai(client, pemantau, "pn_budi"),
     ).resolves.toBeUndefined();
+  });
+
+  test("cakupan wali kelas: vektor waliKelasDitolak dan isolasi baca/tulis rombel", async () => {
+    expect(
+      waliKelasDitolak({
+        idWaliRombel: "guru_andi",
+        semuaGuru: false,
+        idKaryawanSesi: "guru_andi",
+      }),
+    ).toBeNull();
+    expect(
+      waliKelasDitolak({
+        idWaliRombel: "guru_budi",
+        semuaGuru: false,
+        idKaryawanSesi: "guru_andi",
+      }),
+    ).toBe(PESAN_BUKAN_WALI_KELAS);
+    expect(
+      waliKelasDitolak({
+        idWaliRombel: "guru_budi",
+        semuaGuru: false,
+        idKaryawanSesi: null,
+      }),
+    ).toBe(PESAN_GURU_BELUM_TERTAUT);
+    expect(
+      waliKelasDitolak({
+        idWaliRombel: "guru_budi",
+        semuaGuru: true,
+        idKaryawanSesi: null,
+      }),
+    ).toBeNull();
+
+    await client.executeMultiple(`
+      INSERT OR REPLACE INTO akademik_rombel (id_rombel, nama_rombel, id_wali_kelas)
+      VALUES ('r7a', 'VII A', 'guru_andi'), ('r8a', 'VIII A', 'guru_budi');
+      INSERT OR REPLACE INTO nilai_penilaian
+        VALUES ('pn_r8a_mtk', 'ta1', 'Ganjil', 'r8a', 'mtk', 'guru_budi', 'tugas', 'jns-tugas', 'Tugas R8A', '2026-09-02', 20, 75, 100, NULL, '2026-09-02', '2026-09-02');
+    `);
+
+    const waliBudi = aktor({
+      permissions: ["grades.view", "grades.homeroom"],
+      idKaryawan: "guru_budi",
+    });
+
+    // Wali kelas Budi boleh mengakses konsolidasi r8a dan membaca penilaian mapel di r8a
+    await expect(
+      periksaCakupanWaliKelas(client, waliBudi, "r8a"),
+    ).resolves.toBeUndefined();
+    await expect(
+      periksaCakupanWaliKelas(client, waliBudi, "r7a"),
+    ).rejects.toThrow(PESAN_BUKAN_WALI_KELAS);
+
+    const daftarBudi = await listAssessments(
+      client,
+      { id_tahun_ajaran: "ta1", semester: "Ganjil" },
+      { idGuruCakupan: "guru_budi" },
+    );
+    expect(daftarBudi.items.map((i) => i.id_penilaian)).toEqual(
+      expect.arrayContaining(["pn_budi", "pn_r8a_mtk"]),
+    );
+    expect(daftarBudi.items.map((i) => i.id_penilaian)).not.toContain(
+      "pn_andi",
+    );
+
+    // Wali kelas tetap boleh BACA pn_r8a_mtk (di rombel perwaliannya), namun TIDAK boleh MUTASI nilai tanpa penugasan mapel.
+    await expect(
+      periksaCakupanBacaNilai(client, waliBudi, "pn_r8a_mtk"),
+    ).resolves.toBeUndefined();
+    await expect(
+      periksaCakupanNilai(client, waliBudi, "pn_r8a_mtk"),
+    ).rejects.toThrow(PESAN_NILAI_DI_LUAR_TUGAS);
   });
 });

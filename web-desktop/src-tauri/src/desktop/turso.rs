@@ -28,6 +28,8 @@ use super::{
     // Pegawai keluar (v70): status Nonaktif tetap bila `id_keluar` terisi.
     hr_keluar,
     // Jenis penilaian: bobot dan jenis bawaan dicek dengan aturan lokal.
+    intrakurikuler,
+    master_tp,
     nilai_akhir,
     // Payload tutup buku dicek dengan aturan yang sama dengan lokal.
     tutup_buku,
@@ -711,6 +713,8 @@ pub const SUPERADMIN_ONLY_PERMISSIONS: &[&str] = &[
     "payroll.config.manage",
     "database_backup.export",
     "database_backup.restore",
+    "grades.unfreeze",
+    "grades.erapor_mapper",
 ];
 
 pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
@@ -721,6 +725,8 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "payroll.config.manage",
     "database_backup.export",
     "database_backup.restore",
+    "grades.unfreeze",
+    "grades.erapor_mapper",
     "diagnostics.view",
     // SENSITIVE_MUTATION_PERMISSIONS
     "history.edit",
@@ -746,6 +752,8 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "grades.manage_all",
     "grades.delete",
     "grades.configure",
+    "grades.freeze",
+    "grades.publish",
     "students.reset_wali_password",
     "content.delete",
     "inventory.adjust",
@@ -1297,6 +1305,32 @@ const SNAPSHOT_SOURCES: &[SnapshotSource] = &[
         payload_key: "nilaiSiswa",
         table: "nilai_siswa",
         sql: "SELECT * FROM nilai_siswa ORDER BY id_penilaian, id_siswa\n-- sengaja-utuh: skor yang hilang dari snapshot tidak bisa dibedakan dari skor yang memang belum diisi, dan gurunya akan menilai ulang seluruh kelas.\n;",
+    },
+    // ── v87: Fondasi Penilaian & e-Rapor Multi-Jenjang (Fase 1) ──
+    SnapshotSource {
+        payload_key: "penilaianConfig",
+        table: "penilaian_config",
+        sql: "SELECT * FROM penilaian_config ORDER BY id_unit\n-- batas: satu baris konfigurasi penilaian per unit pendidikan\n;",
+    },
+    SnapshotSource {
+        payload_key: "masterTp",
+        table: "master_tp",
+        sql: "SELECT * FROM master_tp ORDER BY id_tahun_ajaran, semester, id_mapel, urutan, kode_tp\n-- sengaja-utuh: master tujuan pembelajaran dipakai lintas mapel dan rombel\n;",
+    },
+    SnapshotSource {
+        payload_key: "nilaiPenilaianTp",
+        table: "nilai_penilaian_tp",
+        sql: "SELECT * FROM nilai_penilaian_tp ORDER BY id_penilaian, id_tp\n-- sengaja-utuh: tautan penilaian ke TP harus utuh di setiap perangkat\n;",
+    },
+    SnapshotSource {
+        payload_key: "nilaiFormatifTp",
+        table: "nilai_formatif_tp",
+        sql: "SELECT * FROM nilai_formatif_tp ORDER BY id_tahun_ajaran, semester, id_rombel, id_mapel, id_siswa\n-- sengaja-utuh: catatan formatif TP siswa harus utuh\n;",
+    },
+    SnapshotSource {
+        payload_key: "nilaiDeskripsiMapel",
+        table: "nilai_deskripsi_mapel",
+        sql: "SELECT * FROM nilai_deskripsi_mapel ORDER BY id_tahun_ajaran, semester, id_rombel, id_mapel, id_siswa\n-- sengaja-utuh: override deskripsi capaian rapor tidak boleh terpotong\n;",
     },
     // ── v35: Inventaris ──
     SnapshotSource {
@@ -3620,6 +3654,14 @@ impl TursoClient {
                 ('grades.manage_all', 'Kelola Nilai untuk Semua Guru', 'Akademik', 'Mengisi nilai mapel dan rombel mana pun. Tanpanya hanya yang ditugaskan.', 1, 804),
                 ('grades.delete', 'Hapus Penilaian Beserta Nilainya', 'Akademik', 'Menghapus penilaian beserta seluruh nilai siswa di dalamnya.', 1, 802),
                 ('grades.configure', 'Atur Jenis & Bobot Nilai', 'Akademik', 'Mengatur jenis penilaian, bobot nilai akhir, bobot kehadiran, dan Hari Sekolah per unit.', 1, 803),
+                ('grades.homeroom', 'Kelola Rekap Wali Kelas', 'Akademik', 'Melihat dan mengelola rekap rapor rombel yang diampu sebagai wali kelas.', 1, 805),
+                ('grades.cocurricular', 'Kelola Nilai Kokurikuler / Projek', 'Akademik', 'Mengelola projek dan capaian kokurikuler (P5) siswa.', 1, 806),
+                ('grades.extracurricular', 'Kelola Nilai Ekstrakurikuler & Prestasi', 'Akademik', 'Mengelola anggota, predikat ekstrakurikuler, dan prestasi siswa.', 1, 807),
+                ('grades.pkl', 'Kelola Nilai PKL (SMK)', 'Akademik', 'Mengelola data dan nilai Praktik Kerja Lapangan (PKL) siswa SMK.', 1, 808),
+                ('grades.freeze', 'Bekukan Rapor Semester', 'Akademik', 'Membekukan rapor rombel menjadi arsip Rapor Beku di server pusat.', 1, 809),
+                ('grades.publish', 'Publikasikan Rapor ke Portal', 'Akademik', 'Memublikasikan Rapor Beku ke Portal Wali/Siswa.', 1, 810),
+                ('grades.unfreeze', 'Buka Kunci Rapor Beku', 'Akademik', 'Khusus Superadmin: membuka kunci Rapor Beku dengan alasan tercatat di audit log.', 1, 811),
+                ('grades.erapor_mapper', 'Atur Profil Mapper Ekspor e-Rapor', 'Akademik', 'Khusus Superadmin: memperbarui profil JSON mapper ekspor e-Rapor.', 1, 812),
                 ('content.view', 'Lihat Konten & Berita CMS', 'Situs Publik', 'Melihat daftar berita dan konten situs publik.', 1, 900),
                 ('content.manage', 'Kelola Konten & Berita CMS', 'Situs Publik', 'Membuat atau mengedit berita dan konten situs publik.', 1, 901),
                 ('content.delete', 'Hapus Konten & Berita CMS', 'Situs Publik', 'Menghapus berita atau artikel dari CMS situs publik.', 1, 902),
@@ -4030,6 +4072,7 @@ impl TursoClient {
                     keterangan TEXT,
                     urutan INTEGER NOT NULL DEFAULT 0,
                     status_aktif INTEGER NOT NULL DEFAULT 1 CHECK (status_aktif IN (0, 1)),
+                    jenjang TEXT CHECK (jenjang IS NULL OR jenjang IN ('PAUD', 'SD', 'SMP', 'SMA', 'SMK', 'UMUM')),
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );"#,
@@ -4057,7 +4100,8 @@ impl TursoClient {
                     kapasitas INTEGER NOT NULL DEFAULT 36,
                     ruang_kelas TEXT,
                     is_aktif INTEGER NOT NULL DEFAULT 1 CHECK (is_aktif IN (0, 1)),
-                    id_unit TEXT
+                    id_unit TEXT,
+                    fase TEXT CHECK (fase IS NULL OR fase IN ('Fondasi', 'A', 'B', 'C', 'D', 'E', 'F'))
                 );"#,
                 vec![],
             ),
@@ -4071,7 +4115,9 @@ impl TursoClient {
                     beban_jam INTEGER NOT NULL DEFAULT 2 CHECK (beban_jam > 0),
                     kkm INTEGER NOT NULL DEFAULT 75,
                     is_aktif INTEGER NOT NULL DEFAULT 1 CHECK (is_aktif IN (0, 1)),
-                    id_unit TEXT
+                    id_unit TEXT,
+                    kode_mapel_dapodik TEXT,
+                    urutan_cetak_rapor INTEGER NOT NULL DEFAULT 0
                 );"#,
                 vec![],
             ),
@@ -4164,6 +4210,7 @@ impl TursoClient {
                     paraf_nama TEXT,
                     paraf_operator TEXT,
                     paraf_at TEXT,
+                    tp_ids TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );"#,
@@ -4546,6 +4593,7 @@ impl TursoClient {
                     kkm INTEGER NOT NULL DEFAULT 75,
                     nilai_maks INTEGER NOT NULL DEFAULT 100,
                     catatan TEXT,
+                    peran_kurikulum TEXT CHECK (peran_kurikulum IS NULL OR peran_kurikulum IN ('sumatif_lm', 'sts', 'sas', 'lainnya')),
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );"#,
@@ -4570,6 +4618,105 @@ impl TursoClient {
             Statement::new("CREATE INDEX IF NOT EXISTS idx_nilai_penilaian_kelas ON nilai_penilaian(id_tahun_ajaran, semester, id_rombel, id_mapel);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_nilai_siswa_penilaian ON nilai_siswa(id_penilaian);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_nilai_siswa_siswa ON nilai_siswa(id_siswa, created_at);", vec![]),
+            // ── v87: Fondasi Penilaian & e-Rapor Multi-Jenjang (Fase 1) ──
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS penilaian_config (
+                    id_config TEXT PRIMARY KEY,
+                    id_unit TEXT NOT NULL,
+                    mode_hitung TEXT NOT NULL DEFAULT 'bobot_internal' CHECK (mode_hitung IN ('kurikulum_nasional', 'bobot_internal')),
+                    kurikulum_mode_agregasi TEXT NOT NULL DEFAULT 'rata_murni' CHECK (kurikulum_mode_agregasi IN ('rata_murni', 'bobot_rasio')),
+                    bobot_lm INTEGER NOT NULL DEFAULT 60 CHECK (bobot_lm >= 0 AND bobot_lm <= 100),
+                    bobot_sts INTEGER NOT NULL DEFAULT 15 CHECK (bobot_sts >= 0 AND bobot_sts <= 100),
+                    bobot_sas INTEGER NOT NULL DEFAULT 25 CHECK (bobot_sas >= 0 AND bobot_sas <= 100),
+                    bobot_kehadiran INTEGER NOT NULL DEFAULT 0 CHECK (bobot_kehadiran >= 0 AND bobot_kehadiran <= 100),
+                    sertakan_sts INTEGER NOT NULL DEFAULT 1 CHECK (sertakan_sts IN (0, 1)),
+                    kktp_ambang INTEGER NOT NULL DEFAULT 75 CHECK (kktp_ambang >= 0 AND kktp_ambang <= 100),
+                    kktp_interval_json TEXT NOT NULL,
+                    maks_karakter_deskripsi INTEGER NOT NULL DEFAULT 300 CHECK (maks_karakter_deskripsi >= 150 AND maks_karakter_deskripsi <= 500),
+                    tampil_fisik_sd INTEGER NOT NULL DEFAULT 0 CHECK (tampil_fisik_sd IN (0, 1)),
+                    izinkan_siswa_lihat_rapor INTEGER NOT NULL DEFAULT 0 CHECK (izinkan_siswa_lihat_rapor IN (0, 1)),
+                    tempat_terbit TEXT,
+                    tanggal_rapor_sts TEXT,
+                    tanggal_rapor_akhir TEXT,
+                    nama_kepsek TEXT,
+                    nip_kepsek TEXT,
+                    tampil_qr_verifikasi INTEGER NOT NULL DEFAULT 1 CHECK (tampil_qr_verifikasi IN (0, 1)),
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_penilaian_config_unit ON penilaian_config(id_unit);", vec![]),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS master_tp (
+                    id_tp TEXT PRIMARY KEY,
+                    id_tahun_ajaran TEXT NOT NULL,
+                    semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+                    id_unit TEXT,
+                    fase TEXT CHECK (fase IS NULL OR fase IN ('Fondasi', 'A', 'B', 'C', 'D', 'E', 'F')),
+                    tingkat INTEGER,
+                    id_mapel TEXT NOT NULL,
+                    kode_tp TEXT NOT NULL,
+                    rumusan TEXT NOT NULL,
+                    urutan INTEGER NOT NULL DEFAULT 0,
+                    is_aktif INTEGER NOT NULL DEFAULT 1 CHECK (is_aktif IN (0, 1)),
+                    created_by TEXT,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_master_tp_scope ON master_tp(id_tahun_ajaran, semester, id_mapel, is_aktif);", vec![]),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS nilai_penilaian_tp (
+                    id_tautan TEXT PRIMARY KEY,
+                    id_penilaian TEXT NOT NULL,
+                    id_tp TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_nilai_penilaian_tp_penilaian ON nilai_penilaian_tp(id_penilaian);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_nilai_penilaian_tp_tp ON nilai_penilaian_tp(id_tp);", vec![]),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS nilai_formatif_tp (
+                    id_formatif TEXT PRIMARY KEY,
+                    id_tahun_ajaran TEXT NOT NULL,
+                    semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+                    id_rombel TEXT NOT NULL,
+                    id_mapel TEXT NOT NULL,
+                    id_tp TEXT NOT NULL,
+                    id_siswa TEXT NOT NULL,
+                    id_guru TEXT NOT NULL,
+                    status TEXT CHECK (status IS NULL OR status IN ('tercapai', 'perlu_bimbingan')),
+                    catatan TEXT,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_nilai_formatif_kelas ON nilai_formatif_tp(id_tahun_ajaran, semester, id_rombel, id_mapel);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_nilai_formatif_siswa ON nilai_formatif_tp(id_siswa, id_tp);", vec![]),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS nilai_deskripsi_mapel (
+                    id_deskripsi TEXT PRIMARY KEY,
+                    id_tahun_ajaran TEXT NOT NULL,
+                    semester TEXT NOT NULL CHECK (semester IN ('Ganjil', 'Genap')),
+                    id_rombel TEXT NOT NULL,
+                    id_mapel TEXT NOT NULL,
+                    id_siswa TEXT NOT NULL,
+                    deskripsi_tertinggi TEXT,
+                    deskripsi_terendah TEXT,
+                    is_manual_tertinggi INTEGER NOT NULL DEFAULT 0 CHECK (is_manual_tertinggi IN (0, 1)),
+                    is_manual_terendah INTEGER NOT NULL DEFAULT 0 CHECK (is_manual_terendah IN (0, 1)),
+                    status_verifikasi TEXT NOT NULL DEFAULT 'draft' CHECK (status_verifikasi IN ('draft', 'siap_verifikasi')),
+                    updated_by TEXT,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_nilai_deskripsi_kelas ON nilai_deskripsi_mapel(id_tahun_ajaran, semester, id_rombel, id_mapel);", vec![]),
             // ── v31: CMS Landing Page (Berita & Konten Publik) ──
             Statement::new(
                 r#"CREATE TABLE IF NOT EXISTS berita (
@@ -6154,6 +6301,41 @@ impl TursoClient {
             "ALTER TABLE akademik_rombel ADD COLUMN id_unit TEXT;",
         )
         .await?;
+        // v87: Fondasi Penilaian & e-Rapor Multi-Jenjang (6 kolom baru di 5 tabel, SETELAH rebuild_without_unique).
+        for (table, column, sql) in [
+            (
+                "akademik_unit",
+                "jenjang",
+                "ALTER TABLE akademik_unit ADD COLUMN jenjang TEXT CHECK (jenjang IS NULL OR jenjang IN ('PAUD', 'SD', 'SMP', 'SMA', 'SMK', 'UMUM'));",
+            ),
+            (
+                "akademik_rombel",
+                "fase",
+                "ALTER TABLE akademik_rombel ADD COLUMN fase TEXT CHECK (fase IS NULL OR fase IN ('Fondasi', 'A', 'B', 'C', 'D', 'E', 'F'));",
+            ),
+            (
+                "akademik_mapel",
+                "kode_mapel_dapodik",
+                "ALTER TABLE akademik_mapel ADD COLUMN kode_mapel_dapodik TEXT;",
+            ),
+            (
+                "akademik_mapel",
+                "urutan_cetak_rapor",
+                "ALTER TABLE akademik_mapel ADD COLUMN urutan_cetak_rapor INTEGER NOT NULL DEFAULT 0;",
+            ),
+            (
+                "nilai_penilaian",
+                "peran_kurikulum",
+                "ALTER TABLE nilai_penilaian ADD COLUMN peran_kurikulum TEXT CHECK (peran_kurikulum IS NULL OR peran_kurikulum IN ('sumatif_lm', 'sts', 'sas', 'lainnya'));",
+            ),
+            (
+                "jurnal_mengajar",
+                "tp_ids",
+                "ALTER TABLE jurnal_mengajar ADD COLUMN tp_ids TEXT;",
+            ),
+        ] {
+            self.ensure_column(table, column, sql).await?;
+        }
         // v60: jenis `Pulang` + cakupan bel. Sebelum `ensure_sync_pulse`,
         // karena rebuild ikut membuang trigger pulse-nya.
         self.ensure_lesson_period_shape().await?;
@@ -6681,6 +6863,17 @@ impl TursoClient {
         .await?;
         self.query_one(
             "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2066, 'portal-ujian-video-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        // v87 / -2067: fondasi penilaian & e-Rapor multi-jenjang (Fase 1).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (87, 'penilaian-erapor-fase1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2067, 'penilaian-erapor-fase1-v1', datetime('now'));",
             vec![],
         )
         .await?;
@@ -7229,7 +7422,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2066;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2067;",
                 vec![],
             )
             .await
@@ -12833,6 +13026,14 @@ fn canonical_sync_route(domain: &str, operation: &str) -> Option<(&'static str, 
         ("grade-detail", "delete") => ("grade-detail", "delete"),
         ("grade-type", "save") => ("grade-type", "save"),
         ("grade-type", "delete") => ("grade-type", "delete"),
+        ("grade-tp", "save") => ("grade-tp", "save"),
+        ("grade-tp", "delete") => ("grade-tp", "delete"),
+        ("grade-tp-link", "save") => ("grade-tp-link", "save"),
+        ("grade-tp-link", "delete") => ("grade-tp-link", "delete"),
+        ("grade-formative", "save") => ("grade-formative", "save"),
+        ("grade-formative", "delete") => ("grade-formative", "delete"),
+        ("grade-description", "save") => ("grade-description", "save"),
+        ("grade-config", "save") => ("grade-config", "save"),
         _ => return None,
     };
     sync::is_canonical_sync_route(route.0, route.1).then_some(route)
@@ -15569,18 +15770,25 @@ async fn apply_event_to_turso(
                 let keterangan = row.get("keterangan").and_then(Value::as_str);
                 let urutan = row.get("urutan").and_then(Value::as_i64).unwrap_or(0);
                 let status_aktif = row.get("status_aktif").and_then(Value::as_i64).unwrap_or(1);
+                let ada_jenjang = row.get("jenjang").is_some();
+                let jenjang = row
+                    .get("jenjang")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty());
 
                 turso
                     .query_one(
                         r#"INSERT INTO akademik_unit (
-                        id_unit, nama_unit, keterangan, urutan, status_aktif,
+                        id_unit, nama_unit, keterangan, urutan, status_aktif, jenjang,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+                    ) VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
                     ON CONFLICT(id_unit) DO UPDATE SET
                         nama_unit = excluded.nama_unit,
                         keterangan = excluded.keterangan,
                         urutan = excluded.urutan,
                         status_aktif = excluded.status_aktif,
+                        jenjang = CASE WHEN ? THEN excluded.jenjang ELSE akademik_unit.jenjang END,
                         updated_at = datetime('now');"#,
                         vec![
                             json!(id),
@@ -15588,6 +15796,8 @@ async fn apply_event_to_turso(
                             json!(keterangan),
                             json!(urutan),
                             json!(status_aktif),
+                            json!(jenjang),
+                            json!(i64::from(ada_jenjang)),
                         ],
                     )
                     .await?;
@@ -15706,11 +15916,17 @@ async fn apply_event_to_turso(
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|v| !v.is_empty());
+                let ada_fase = row.get("fase").is_some();
+                let fase = row
+                    .get("fase")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty());
 
                 turso.query_one(
                     r#"INSERT INTO akademik_rombel (
-                        id_rombel, id_tahun_ajaran, tingkat, id_jurusan, nama_rombel, id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        id_rombel, id_tahun_ajaran, tingkat, id_jurusan, nama_rombel, id_wali_kelas, kapasitas, ruang_kelas, is_aktif, id_unit, fase
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id_rombel) DO UPDATE SET
                         id_tahun_ajaran = excluded.id_tahun_ajaran,
                         tingkat = excluded.tingkat,
@@ -15720,11 +15936,12 @@ async fn apply_event_to_turso(
                         kapasitas = excluded.kapasitas,
                         ruang_kelas = excluded.ruang_kelas,
                         is_aktif = excluded.is_aktif,
-                        id_unit = CASE WHEN ? THEN excluded.id_unit ELSE akademik_rombel.id_unit END;"#,
+                        id_unit = CASE WHEN ? THEN excluded.id_unit ELSE akademik_rombel.id_unit END,
+                        fase = CASE WHEN ? THEN excluded.fase ELSE akademik_rombel.fase END;"#,
                     vec![
                         json!(id), json!(id_ta), json!(tingkat), json!(id_jurusan),
                         json!(nama), json!(id_wali), json!(kapasitas), json!(ruang), json!(is_aktif),
-                        json!(id_unit), json!(i64::from(ada_unit))
+                        json!(id_unit), json!(fase), json!(i64::from(ada_unit)), json!(i64::from(ada_fase))
                     ],
                 ).await?;
             }
@@ -15903,11 +16120,22 @@ async fn apply_event_to_turso(
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|v| !v.is_empty());
+                let ada_dapodik = row.get("kode_mapel_dapodik").is_some();
+                let kode_dapodik = row
+                    .get("kode_mapel_dapodik")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty());
+                let ada_urutan_rapor = row.get("urutan_cetak_rapor").is_some();
+                let urutan_rapor = row
+                    .get("urutan_cetak_rapor")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
 
                 turso.query_one(
                     r#"INSERT INTO akademik_mapel (
-                        id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit, kode_mapel_dapodik, urutan_cetak_rapor
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id_mapel) DO UPDATE SET
                         kode_mapel = excluded.kode_mapel,
                         nama_mapel = excluded.nama_mapel,
@@ -15916,11 +16144,14 @@ async fn apply_event_to_turso(
                         beban_jam = excluded.beban_jam,
                         kkm = excluded.kkm,
                         is_aktif = excluded.is_aktif,
-                        id_unit = CASE WHEN ? THEN excluded.id_unit ELSE akademik_mapel.id_unit END;"#,
+                        id_unit = CASE WHEN ? THEN excluded.id_unit ELSE akademik_mapel.id_unit END,
+                        kode_mapel_dapodik = CASE WHEN ? THEN excluded.kode_mapel_dapodik ELSE akademik_mapel.kode_mapel_dapodik END,
+                        urutan_cetak_rapor = CASE WHEN ? THEN excluded.urutan_cetak_rapor ELSE akademik_mapel.urutan_cetak_rapor END;"#,
                     vec![
                         json!(id), json!(kode), json!(nama), json!(tingkat),
                         json!(kelompok), json!(beban), json!(kkm), json!(is_aktif),
-                        json!(id_unit), json!(i64::from(ada_unit))
+                        json!(id_unit), json!(kode_dapodik), json!(urutan_rapor),
+                        json!(i64::from(ada_unit)), json!(i64::from(ada_dapodik)), json!(i64::from(ada_urutan_rapor))
                     ],
                 ).await?;
             }
@@ -16341,6 +16572,83 @@ async fn apply_event_to_turso(
                     .await?;
             }
         }
+        ("grade-config", "save") => {
+            if let Some(values) = nilai_akhir::cloud_penilaian_config_values(payload, entity_key) {
+                turso
+                    .query_one(nilai_akhir::CLOUD_UPSERT_PENILAIAN_CONFIG_SQL, values)
+                    .await?;
+            }
+        }
+        ("grade-tp", "save") => {
+            if let Some(values) = master_tp::cloud_master_tp_values(payload, entity_key) {
+                turso
+                    .query_one(master_tp::CLOUD_UPSERT_MASTER_TP_SQL, values)
+                    .await?;
+            }
+        }
+        ("grade-tp", "delete") => {
+            let id = payload
+                .get("id_tp")
+                .and_then(Value::as_str)
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or(entity_key);
+            if !id.trim().is_empty() {
+                turso
+                    .query_one("DELETE FROM master_tp WHERE id_tp = ?;", vec![json!(id)])
+                    .await?;
+            }
+        }
+        ("grade-tp-link", "save") => {
+            if let Some(values) = intrakurikuler::cloud_tp_link_values(payload, entity_key) {
+                turso
+                    .query_one(intrakurikuler::CLOUD_UPSERT_TP_LINK_SQL, values)
+                    .await?;
+            }
+        }
+        ("grade-tp-link", "delete") => {
+            let id = payload
+                .get("id_tautan")
+                .and_then(Value::as_str)
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or(entity_key);
+            if !id.trim().is_empty() {
+                turso
+                    .query_one(
+                        "DELETE FROM nilai_penilaian_tp WHERE id_tautan = ?;",
+                        vec![json!(id)],
+                    )
+                    .await?;
+            }
+        }
+        ("grade-formative", "save") => {
+            if let Some(values) = intrakurikuler::cloud_formative_values(payload, entity_key) {
+                turso
+                    .query_one(intrakurikuler::CLOUD_UPSERT_FORMATIVE_SQL, values)
+                    .await?;
+            }
+        }
+        ("grade-formative", "delete") => {
+            let id = payload
+                .get("id_formatif")
+                .and_then(Value::as_str)
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or(entity_key);
+            if !id.trim().is_empty() {
+                turso
+                    .query_one(
+                        "DELETE FROM nilai_formatif_tp WHERE id_formatif = ?;",
+                        vec![json!(id)],
+                    )
+                    .await?;
+            }
+        }
+        ("grade-description", "save") => {
+            if let Some(values) = intrakurikuler::cloud_description_values(payload, entity_key) {
+                turso
+                    .query_one(intrakurikuler::CLOUD_UPSERT_DESCRIPTION_SQL, values)
+                    .await?;
+            }
+        }
         ("grade-type", "delete") => {
             let id = payload
                 .get("id_jenis")
@@ -16371,17 +16679,25 @@ async fn apply_event_to_turso(
                     row.get(kunci).and_then(Value::as_i64).unwrap_or(bawaan)
                 };
 
+                let has_peran = row.get("peran_kurikulum").and_then(Value::as_str).is_some();
+                let peran_kurikulum = row
+                    .get("peran_kurikulum")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty());
+
                 turso
                     .query_one(
                         r#"INSERT INTO nilai_penilaian (
                             id_penilaian, id_tahun_ajaran, semester, id_rombel, id_mapel,
                             id_guru, jenis, nama_penilaian, tanggal, bobot, kkm,
-                            nilai_maks, catatan, created_at, updated_at, id_jenis
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            nilai_maks, catatan, created_at, updated_at, id_jenis, peran_kurikulum
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(id_penilaian) DO UPDATE SET
                             -- `id_jenis` hanya diperbarui bila pengirim membawanya:
                             -- perangkat lama tidak mengenal kolom ini.
                             id_jenis = COALESCE(excluded.id_jenis, nilai_penilaian.id_jenis),
+                            peran_kurikulum = CASE WHEN ? THEN excluded.peran_kurikulum ELSE nilai_penilaian.peran_kurikulum END,
                             id_tahun_ajaran = excluded.id_tahun_ajaran,
                             semester = excluded.semester,
                             id_rombel = excluded.id_rombel,
@@ -16419,6 +16735,8 @@ async fn apply_event_to_turso(
                                 .and_then(Value::as_str)
                                 .map(str::trim)
                                 .filter(|v| !v.is_empty())),
+                            json!(peran_kurikulum),
+                            json!(if has_peran { 1 } else { 0 }),
                         ],
                     )
                     .await?;
@@ -16548,6 +16866,18 @@ async fn apply_event_to_turso(
                 let paraf_nama = row.get("paraf_nama").and_then(Value::as_str);
                 let paraf_operator = row.get("paraf_operator").and_then(Value::as_str);
                 let paraf_at = row.get("paraf_at").and_then(Value::as_str);
+                let has_tp_ids = row.get("tp_ids").is_some();
+                let tp_ids = match row.get("tp_ids") {
+                    Some(Value::String(s)) => {
+                        let clean = s.trim();
+                        if clean.is_empty() { None } else { Some(clean.to_owned()) }
+                    }
+                    Some(Value::Array(_)) => {
+                        let parsed = master_tp::validate_tp_ids(row.get("tp_ids")).ok();
+                        parsed.filter(|v| !v.is_empty()).and_then(|v| serde_json::to_string(&v).ok())
+                    }
+                    _ => None,
+                };
                 let created_at = row.get("created_at").and_then(Value::as_str).unwrap_or("");
                 let updated_at = row.get("updated_at").and_then(Value::as_str).unwrap_or("");
 
@@ -16555,8 +16885,8 @@ async fn apply_event_to_turso(
                     .query_one(
                         r#"INSERT INTO jurnal_mengajar (
                         id_jurnal, id_presensi_mapel, materi_disampaikan, kendala, tindak_lanjut,
-                        paraf_nama, paraf_operator, paraf_at, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        paraf_nama, paraf_operator, paraf_at, tp_ids, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id_jurnal) DO UPDATE SET
                         id_presensi_mapel = excluded.id_presensi_mapel,
                         materi_disampaikan = excluded.materi_disampaikan,
@@ -16565,6 +16895,7 @@ async fn apply_event_to_turso(
                         paraf_nama = excluded.paraf_nama,
                         paraf_operator = excluded.paraf_operator,
                         paraf_at = excluded.paraf_at,
+                        tp_ids = CASE WHEN ? THEN excluded.tp_ids ELSE jurnal_mengajar.tp_ids END,
                         updated_at = excluded.updated_at;"#,
                         vec![
                             json!(id),
@@ -16575,8 +16906,10 @@ async fn apply_event_to_turso(
                             json!(paraf_nama),
                             json!(paraf_operator),
                             json!(paraf_at),
+                            json!(tp_ids),
                             json!(created_at),
                             json!(updated_at),
+                            json!(if has_tp_ids { 1 } else { 0 }),
                         ],
                     )
                     .await?;

@@ -62,6 +62,13 @@ import {
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { getDaftarGuru } from "@/lib/gateways/teacher";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
+import {
+  FASE_ROMBEL,
+  type FaseRombel,
+  JENJANG_UNIT,
+  type JenjangUnit,
+  labelKelompokMapel,
+} from "@/lib/validations/jenjang";
 import { susunKombinasiPenugasan } from "@/lib/validations/penugasan-guru";
 import {
   buildRombelSatuanName,
@@ -225,6 +232,7 @@ export default function AkademikPage() {
     keterangan: "",
     urutan: 0,
     status_aktif: 1,
+    jenjang: null,
   });
 
   const [formJurusan, setFormJurusan] = useState<JurusanInput>({
@@ -245,6 +253,7 @@ export default function AkademikPage() {
     ruang_kelas: "",
     is_aktif: 1,
     id_unit: null,
+    fase: null,
   });
 
   // State manajemen tingkat dinamis per unit
@@ -322,6 +331,7 @@ export default function AkademikPage() {
       ruang_kelas: item.ruang_kelas ? String(item.ruang_kelas) : "",
       is_aktif: Number(item.is_aktif ?? 1),
       id_unit: idUnit,
+      fase: (item.fase ? String(item.fase) : null) as FaseRombel | null,
     });
     setModalType("rombel");
   };
@@ -439,6 +449,10 @@ export default function AkademikPage() {
   ) => {
     const preset = PRESET_TINGKAT_TEMPLATES[key];
     if (!preset) return;
+    setFormUnit((prev) => ({
+      ...prev,
+      jenjang: preset.jenjang,
+    }));
     setUnitTingkatList((prev) => {
       const map = new Map<number, string>();
       for (const item of prev) map.set(item.tingkat, item.nama);
@@ -462,6 +476,8 @@ export default function AkademikPage() {
     kkm: 75,
     is_aktif: 1,
     id_unit: null,
+    kode_mapel_dapodik: "",
+    urutan_cetak_rapor: 0,
   });
 
   const [formPenugasan, setFormPenugasan] = useState<GuruMapelInput>({
@@ -731,6 +747,7 @@ export default function AkademikPage() {
             ruang_kelas: null,
             is_aktif: 1,
             id_unit: formRombel.id_unit,
+            fase: null,
           }));
           const hasil = await simpanRombelMassal(drafts);
           const pesan =
@@ -851,6 +868,7 @@ export default function AkademikPage() {
           ruang_kelas: item.ruang_kelas ? String(item.ruang_kelas) : "",
           is_aktif: Number(item.is_aktif),
           id_unit: unit,
+          fase: (item.fase ? String(item.fase) : null) as FaseRombel | null,
         });
       }
       setFeedback({
@@ -932,6 +950,7 @@ export default function AkademikPage() {
                         // unit baru tidak melompat ke urutan pertama dropdown.
                         urutan: unitList.length,
                         status_aktif: 1,
+                        jenjang: null,
                       });
                       setUnitDeskripsi("");
                       setUnitTingkatList([]);
@@ -992,6 +1011,7 @@ export default function AkademikPage() {
                         ruang_kelas: "",
                         is_aktif: 1,
                         id_unit: defaultUnit,
+                        fase: null,
                       });
                     } else if (activeTab === "mapel") {
                       setFormMapel({
@@ -1003,6 +1023,8 @@ export default function AkademikPage() {
                         kkm: 75,
                         is_aktif: 1,
                         id_unit: null,
+                        kode_mapel_dapodik: "",
+                        urutan_cetak_rapor: 0,
                       });
                     } else if (activeTab === "penugasan") {
                       const taAwal =
@@ -1364,6 +1386,36 @@ export default function AkademikPage() {
 
                   <div>
                     <label
+                      htmlFor="unit-jenjang"
+                      className="block text-xs font-semibold text-slate-300"
+                    >
+                      Jenjang Pendidikan (Kurikulum & e-Rapor)
+                    </label>
+                    <select
+                      id="unit-jenjang"
+                      value={formUnit.jenjang ?? ""}
+                      onChange={(e) =>
+                        setFormUnit({
+                          ...formUnit,
+                          jenjang: (e.target.value ||
+                            null) as JenjangUnit | null,
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                    >
+                      <option value="">
+                        Belum diatur (mode kompatibilitas)
+                      </option>
+                      {JENJANG_UNIT.map((j) => (
+                        <option key={j} value={j}>
+                          {j}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
                       htmlFor="unit-deskripsi"
                       className="block text-xs font-semibold text-slate-300"
                     >
@@ -1512,10 +1564,17 @@ export default function AkademikPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleApplyPresetToUnit("smk_sma")}
+                          onClick={() => handleApplyPresetToUnit("sma")}
                           className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/10"
                         >
-                          + SMA/SMK (Kelas 10-12)
+                          + SMA (Kelas 10-12)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyPresetToUnit("smk")}
+                          className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/10"
+                        >
+                          + SMK (Kelas 10-12)
                         </button>
                         <button
                           type="button"
@@ -1906,6 +1965,35 @@ export default function AkademikPage() {
                           />
                         </div>
                       </div>
+                      <div>
+                        <label
+                          htmlFor="rom-fase"
+                          className="block text-xs font-semibold text-slate-300"
+                        >
+                          Fase Kurikulum
+                        </label>
+                        <select
+                          id="rom-fase"
+                          value={formRombel.fase ?? ""}
+                          onChange={(e) =>
+                            setFormRombel({
+                              ...formRombel,
+                              fase: (e.target.value ||
+                                null) as FaseRombel | null,
+                            })
+                          }
+                          className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                        >
+                          <option value="">
+                            Otomatis dari Jenjang Unit &amp; Tingkat
+                          </option>
+                          {FASE_ROMBEL.map((f) => (
+                            <option key={f} value={f}>
+                              Fase {f}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </>
                   )}
                 </>
@@ -1965,25 +2053,53 @@ export default function AkademikPage() {
                           value="Wajib"
                           className="bg-slate-900 text-slate-100"
                         >
-                          Wajib (Umum)
+                          {labelKelompokMapel(
+                            "Wajib",
+                            unitList.find(
+                              (u) =>
+                                String(u.id_unit) ===
+                                String(formMapel.id_unit ?? ""),
+                            )?.jenjang as string | undefined,
+                          )}
                         </option>
                         <option
                           value="Peminatan"
                           className="bg-slate-900 text-slate-100"
                         >
-                          Peminatan Kejuruan
+                          {labelKelompokMapel(
+                            "Peminatan",
+                            unitList.find(
+                              (u) =>
+                                String(u.id_unit) ===
+                                String(formMapel.id_unit ?? ""),
+                            )?.jenjang as string | undefined,
+                          )}
                         </option>
                         <option
                           value="Muatan Lokal"
                           className="bg-slate-900 text-slate-100"
                         >
-                          Muatan Lokal
+                          {labelKelompokMapel(
+                            "Muatan Lokal",
+                            unitList.find(
+                              (u) =>
+                                String(u.id_unit) ===
+                                String(formMapel.id_unit ?? ""),
+                            )?.jenjang as string | undefined,
+                          )}
                         </option>
                         <option
                           value="Kejuruan"
                           className="bg-slate-900 text-slate-100"
                         >
-                          Kejuruan
+                          {labelKelompokMapel(
+                            "Kejuruan",
+                            unitList.find(
+                              (u) =>
+                                String(u.id_unit) ===
+                                String(formMapel.id_unit ?? ""),
+                            )?.jenjang as string | undefined,
+                          )}
                         </option>
                       </select>
                     </div>
@@ -2071,7 +2187,7 @@ export default function AkademikPage() {
                         htmlFor="map-kkm"
                         className="block text-xs font-semibold text-slate-300"
                       >
-                        KKM (Ketuntasan Minimal)
+                        KKTP / KKM Default
                       </label>
                       <input
                         id="map-kkm"
@@ -2083,6 +2199,52 @@ export default function AkademikPage() {
                           setFormMapel({
                             ...formMapel,
                             kkm: Number(e.target.value),
+                          })
+                        }
+                        className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="map-dapodik"
+                        className="block text-xs font-semibold text-slate-300"
+                      >
+                        Kode Mapel Dapodik (Opsional)
+                      </label>
+                      <input
+                        id="map-dapodik"
+                        type="text"
+                        maxLength={40}
+                        value={formMapel.kode_mapel_dapodik ?? ""}
+                        onChange={(e) =>
+                          setFormMapel({
+                            ...formMapel,
+                            kode_mapel_dapodik: e.target.value,
+                          })
+                        }
+                        placeholder="cth: 4001"
+                        className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="map-urutan-rapor"
+                        className="block text-xs font-semibold text-slate-300"
+                      >
+                        Urutan Cetak Rapor
+                      </label>
+                      <input
+                        id="map-urutan-rapor"
+                        type="number"
+                        min={0}
+                        max={999}
+                        value={formMapel.urutan_cetak_rapor ?? 0}
+                        onChange={(e) =>
+                          setFormMapel({
+                            ...formMapel,
+                            urutan_cetak_rapor: Number(e.target.value) || 0,
                           })
                         }
                         className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"

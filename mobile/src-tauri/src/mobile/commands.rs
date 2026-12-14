@@ -7620,6 +7620,135 @@ pub fn desktop_grade_set_lock(
     super::nilai_akhir::set_lock(&state, &id_tahun_ajaran, &semester, terkunci)
 }
 
+/// Menyimpan konfigurasi penilaian & identitas cetak rapor per unit.
+#[tauri::command]
+pub fn desktop_grade_save_unit_config(
+    state: State<'_, MobileState>,
+    draft: Value,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "grades.configure")?;
+    super::nilai_akhir::save_unit_config(&state, draft)
+}
+
+/// Mengambil daftar Master Tujuan Pembelajaran (TP).
+#[tauri::command]
+pub fn desktop_grade_list_tp(
+    state: State<'_, MobileState>,
+    filter: Option<Value>,
+) -> Result<Value, CommandError> {
+    require_any_permission(
+        &state,
+        &[
+            "grades.view",
+            "grades.manage",
+            "grades.configure",
+            "teaching_journal.view",
+            "teaching_journal.manage",
+        ],
+    )?;
+    super::master_tp::list_master_tp(&state, filter.unwrap_or(Value::Null))
+}
+
+/// Menyimpan atau memperbarui satu Tujuan Pembelajaran (TP).
+#[tauri::command]
+pub fn desktop_grade_save_tp(
+    state: State<'_, MobileState>,
+    draft: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_any_permission(&state, &["grades.manage", "grades.configure"])?;
+    super::master_tp::save_master_tp(&state, &operator, draft)
+}
+
+/// Menghapus Tujuan Pembelajaran (TP) yang belum dipakai penilaian.
+#[tauri::command]
+pub fn desktop_grade_delete_tp(
+    state: State<'_, MobileState>,
+    id_tp: String,
+) -> Result<Value, CommandError> {
+    let operator = require_any_permission(&state, &["grades.manage", "grades.configure"])?;
+    super::master_tp::delete_master_tp(&state, &operator, &id_tp)
+}
+
+/// Menyalin Master TP dari periode lain ke periode target.
+#[tauri::command]
+pub fn desktop_grade_copy_tp(
+    state: State<'_, MobileState>,
+    draft: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_any_permission(&state, &["grades.manage", "grades.configure"])?;
+    super::master_tp::copy_master_tp(&state, &operator, draft)
+}
+
+/// Mengimpor batch Master TP dari Excel/CSV.
+#[tauri::command]
+pub fn desktop_grade_import_tp(
+    state: State<'_, MobileState>,
+    draft: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_any_permission(&state, &["grades.manage", "grades.configure"])?;
+    super::master_tp::import_master_tp(&state, &operator, draft)
+}
+
+/// Mengambil matriks ceklis formatif per TP untuk satu kelas × mapel × semester.
+#[tauri::command]
+pub fn desktop_grade_list_formative(
+    state: State<'_, MobileState>,
+    id_tahun_ajaran: String,
+    semester: String,
+    id_rombel: String,
+    id_mapel: String,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "grades.view")?;
+    super::intrakurikuler::list_formative(
+        &state,
+        &operator,
+        &id_tahun_ajaran,
+        &semester,
+        &id_rombel,
+        &id_mapel,
+    )
+}
+
+/// Menyimpan batch ceklis formatif per TP.
+#[tauri::command]
+pub fn desktop_grade_save_formative(
+    state: State<'_, MobileState>,
+    draft: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "grades.manage")?;
+    super::intrakurikuler::save_formative(&state, &operator, draft)
+}
+
+/// Mengambil workspace nilai akhir + deskripsi otomatis/manual per kelas × mapel.
+#[tauri::command]
+pub fn desktop_grade_class_workspace(
+    state: State<'_, MobileState>,
+    id_tahun_ajaran: String,
+    semester: String,
+    id_rombel: String,
+    id_mapel: String,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "grades.view")?;
+    super::intrakurikuler::class_workspace(
+        &state,
+        &operator,
+        &id_tahun_ajaran,
+        &semester,
+        &id_rombel,
+        &id_mapel,
+    )
+}
+
+/// Menyimpan deskripsi capaian kompetensi manual & status verifikasi mapel.
+#[tauri::command]
+pub fn desktop_grade_save_description(
+    state: State<'_, MobileState>,
+    draft: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "grades.manage")?;
+    super::intrakurikuler::save_description(&state, &operator, draft)
+}
+
 /// Rekap nilai akhir satu rombel × mapel × semester, dihitung saat diminta.
 #[tauri::command]
 pub fn desktop_grade_recap(

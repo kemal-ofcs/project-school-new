@@ -36,6 +36,7 @@ import {
   unitDariTingkat,
 } from "@/lib/constants/academic-levels";
 import { useAuth } from "@/lib/context/AuthContext";
+import { labelKelompokMapel } from "@/lib/validations/jenjang";
 import {
   aktifkanTahunAjaran,
   getDaftarJurusan,
@@ -290,6 +291,7 @@ export default function AkademikMobilePage() {
         // melompat ke urutan pertama dropdown formulir personil.
         urutan: String(unit.length),
         status_aktif: 1,
+        jenjang: "",
       },
       jurusan: {
         kind: "jurusan",
@@ -330,6 +332,7 @@ export default function AkademikMobilePage() {
         ruang_kelas: "",
         is_aktif: 1,
         id_unit: defaultRombelUnit,
+        fase: "",
       },
       mapel: {
         kind: "mapel",
@@ -341,6 +344,8 @@ export default function AkademikMobilePage() {
         kkm: "75",
         is_aktif: 1,
         id_unit: "",
+        kode_mapel_dapodik: "",
+        urutan_cetak_rapor: "0",
       },
       penugasan: {
         kind: "penugasan",
@@ -374,6 +379,7 @@ export default function AkademikMobilePage() {
         keterangan: item.keterangan ? String(item.keterangan) : "",
         urutan: String(item.urutan ?? 0),
         status_aktif: Number(item.status_aktif ?? 1) === 1 ? 1 : 0,
+        jenjang: item.jenjang ? String(item.jenjang) : "",
       });
     } else if (kind === "jurusan") {
       setDraft({
@@ -410,6 +416,7 @@ export default function AkademikMobilePage() {
         ruang_kelas: item.ruang_kelas ? String(item.ruang_kelas) : "",
         is_aktif: Number(item.is_aktif ?? 1) === 1 ? 1 : 0,
         id_unit: idUnit,
+        fase: item.fase ? String(item.fase) : "",
       });
     } else if (kind === "mapel") {
       setDraft({
@@ -424,6 +431,10 @@ export default function AkademikMobilePage() {
         kkm: String(item.kkm ?? 75),
         is_aktif: Number(item.is_aktif ?? 1) === 1 ? 1 : 0,
         id_unit: item.id_unit ? String(item.id_unit) : "",
+        kode_mapel_dapodik: item.kode_mapel_dapodik
+          ? String(item.kode_mapel_dapodik)
+          : "",
+        urutan_cetak_rapor: String(item.urutan_cetak_rapor ?? 0),
       });
     }
   };
@@ -900,7 +911,11 @@ export default function AkademikMobilePage() {
                 return (
                   <RowCard
                     key={id}
-                    title={String(item.nama_rombel)}
+                    title={
+                      item.fase
+                        ? `${String(item.nama_rombel)} · Fase ${String(item.fase)}`
+                        : String(item.nama_rombel)
+                    }
                     subtitle={`${formatTingkatDisplay(
                       item.tingkat as number,
                       unit,
@@ -939,9 +954,10 @@ export default function AkademikMobilePage() {
                   <RowCard
                     key={id}
                     title={String(item.nama_mapel)}
-                    subtitle={`${String(item.kode_mapel)} · ${String(
-                      item.kelompok,
-                    )} · KKM ${String(item.kkm ?? 75)}`}
+                    subtitle={`${String(item.kode_mapel)} · ${labelKelompokMapel(
+                      String(item.kelompok),
+                      item.jenjang_unit ? String(item.jenjang_unit) : null,
+                    )} · KKTP ${String(item.kkm ?? 75)}`}
                     badge={
                       <span className="shrink-0 rounded-lg border border-white/10 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300">
                         {String(item.beban_jam ?? 2)} JP
@@ -972,7 +988,11 @@ export default function AkademikMobilePage() {
                 return (
                   <RowCard
                     key={id}
-                    title={String(item.nama_unit)}
+                    title={
+                      item.jenjang
+                        ? `${String(item.nama_unit)} (${String(item.jenjang)})`
+                        : String(item.nama_unit)
+                    }
                     subtitle={(() => {
                       const parsed = parseUnitKeterangan(item.keterangan);
                       const tLabels = parsed.daftar_tingkat

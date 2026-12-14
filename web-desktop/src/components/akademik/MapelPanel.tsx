@@ -3,6 +3,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { Icon } from "@/components/ui/Icon";
 import type { MapelInput } from "@/lib/gateways/academic";
+import { labelKelompokMapel } from "@/lib/validations/jenjang";
 
 type TabKey =
   | "tahun_ajaran"
@@ -81,7 +82,12 @@ export function MapelPanel({
                 return (
                   <tr key={id} className="transition hover:bg-white/[0.02]">
                     <td className="px-6 py-4 font-mono font-bold text-sky-400">
-                      {String(item.kode_mapel)}
+                      <div>{String(item.kode_mapel)}</div>
+                      {item.kode_mapel_dapodik ? (
+                        <div className="text-[10px] font-normal text-slate-400">
+                          Dapodik: {String(item.kode_mapel_dapodik)}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-6 py-4 font-bold text-white">
                       {String(item.nama_mapel)}
@@ -93,7 +99,10 @@ export function MapelPanel({
                     </td>
                     <td className="px-6 py-4">
                       <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-300">
-                        {String(item.kelompok)}
+                        {labelKelompokMapel(
+                          String(item.kelompok),
+                          item.jenjang_unit ? String(item.jenjang_unit) : null,
+                        )}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-sm text-slate-300">
@@ -135,6 +144,12 @@ export function MapelPanel({
                                 id_unit: item.id_unit
                                   ? String(item.id_unit)
                                   : null,
+                                kode_mapel_dapodik: item.kode_mapel_dapodik
+                                  ? String(item.kode_mapel_dapodik)
+                                  : "",
+                                urutan_cetak_rapor: Number(
+                                  item.urutan_cetak_rapor ?? 0,
+                                ),
                               });
                               setModalType("mapel");
                             }}

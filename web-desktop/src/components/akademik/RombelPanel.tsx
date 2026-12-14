@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/Icon";
 import { PilihCari } from "@/components/ui/PilihCari";
 import { formatTingkatDisplay } from "@/lib/constants/academic-levels";
 import type { RombelInput } from "@/lib/gateways/academic";
+import type { FaseRombel } from "@/lib/validations/jenjang";
 
 type TabKey =
   | "tahun_ajaran"
@@ -147,7 +148,14 @@ export function RombelPanel({
                         )}
                       </td>
                       <td className="px-6 py-4 font-bold text-white">
-                        {String(item.nama_rombel)}
+                        <div className="flex items-center gap-2">
+                          <span>{String(item.nama_rombel)}</span>
+                          {item.fase ? (
+                            <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                              Fase {String(item.fase)}
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="px-6 py-4 text-xs text-slate-300">
                         {item.id_unit
@@ -194,6 +202,9 @@ export function RombelPanel({
                                   id_unit: item.id_unit
                                     ? String(item.id_unit)
                                     : null,
+                                  fase: (item.fase
+                                    ? String(item.fase)
+                                    : null) as FaseRombel | null,
                                 });
                                 setModalType("rombel");
                               }}

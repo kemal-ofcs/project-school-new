@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-grade-list-tp"
+description = "Enables the desktop_grade_list_tp command without any pre-configured scope."
+commands.allow = ["desktop_grade_list_tp"]
+
+[[permission]]
+identifier = "deny-desktop-grade-list-tp"
+description = "Denies the desktop_grade_list_tp command without any pre-configured scope."
+commands.deny = ["desktop_grade_list_tp"]

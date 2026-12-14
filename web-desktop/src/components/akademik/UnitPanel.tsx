@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { parseUnitKeterangan } from "@/lib/constants/academic-levels";
 import type { UnitInput } from "@/lib/gateways/academic";
+import type { JenjangUnit } from "@/lib/validations/jenjang";
 
 type TabKey =
   | "tahun_ajaran"
@@ -84,7 +85,14 @@ export function UnitPanel({
                       {String(item.urutan ?? 0)}
                     </td>
                     <td className="px-6 py-4 font-bold text-white">
-                      {String(item.nama_unit)}
+                      <div className="flex items-center gap-2">
+                        <span>{String(item.nama_unit)}</span>
+                        {item.jenjang ? (
+                          <span className="rounded-md border border-indigo-500/30 bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-300">
+                            {String(item.jenjang)}
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="max-w-md px-6 py-4 text-xs">
                       {(() => {
@@ -143,6 +151,9 @@ export function UnitPanel({
                                   : "",
                                 urutan: Number(item.urutan ?? 0),
                                 status_aktif: Number(item.status_aktif),
+                                jenjang: (item.jenjang
+                                  ? String(item.jenjang)
+                                  : null) as JenjangUnit | null,
                               });
                               setModalType("unit");
                             }}

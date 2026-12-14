@@ -3,6 +3,12 @@ import "server-only";
 import type { Client } from "@libsql/client";
 import { JENIS_EFEKTIF_SQL } from "@/lib/services/nilai-akhir";
 import {
+  idTautanPenilaianTp,
+  turunkanPeranKurikulum,
+  validatePeranKurikulum,
+} from "@/lib/validations/intrakurikuler";
+import { validateTpIds } from "@/lib/validations/master-tp";
+import {
   idJenisEfektif,
   jenisWarisan,
   validateBobotPenilaian,
@@ -97,7 +103,8 @@ export async function listAssessments(
              WHERE n.id_penilaian = p.id_penilaian AND n.skor IS NOT NULL)
              AS rata_rata,
            ${JENIS_EFEKTIF_SQL} AS id_jenis,
-           COALESCE(j.nama, p.jenis) AS nama_jenis
+           COALESCE(j.nama, p.jenis) AS nama_jenis,
+           p.peran_kurikulum
       FROM nilai_penilaian p
       LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
       LEFT JOIN akademik_rombel r ON r.id_rombel = p.id_rombel
@@ -123,13 +130,41 @@ export async function listAssessments(
   const idGuruCakupan = String(opsi?.idGuruCakupan ?? "").trim();
   if (idGuruCakupan) {
     query +=
-      " AND EXISTS (SELECT 1 FROM akademik_guru_mapel gm WHERE gm.id_guru = ? AND gm.id_mapel = p.id_mapel AND gm.id_rombel = p.id_rombel)";
-    args.push(idGuruCakupan);
+      " AND (EXISTS (SELECT 1 FROM akademik_guru_mapel gm WHERE gm.id_guru = ? AND gm.id_mapel = p.id_mapel AND gm.id_rombel = p.id_rombel) OR r.id_wali_kelas = ?)";
+    args.push(idGuruCakupan, idGuruCakupan);
   }
   query += " ORDER BY p.tanggal DESC, p.created_at DESC LIMIT 300;";
 
   const res = await client.execute({ sql: query, args });
-  return { items: res.rows as unknown as PenilaianItem[] };
+  const items = res.rows.map((row) => {
+    const idJenis = row.id_jenis == null ? null : String(row.id_jenis);
+    const peranRaw =
+      row.peran_kurikulum == null ? null : String(row.peran_kurikulum);
+    return {
+      ...(row as unknown as PenilaianItem),
+      peran_kurikulum: turunkanPeranKurikulum(peranRaw, idJenis),
+      tp_ids: [] as string[],
+    };
+  });
+  if (items.length > 0) {
+    const ids = items.map((item) => item.id_penilaian);
+    const placeholders = ids.map(() => "?").join(", ");
+    const linkRes = await client.execute({
+      sql: `SELECT id_penilaian, id_tp FROM nilai_penilaian_tp WHERE id_penilaian IN (${placeholders});`,
+      args: ids,
+    });
+    const linkMap = new Map<string, string[]>();
+    for (const row of linkRes.rows) {
+      const idP = String(row.id_penilaian);
+      const arr = linkMap.get(idP) ?? [];
+      arr.push(String(row.id_tp));
+      linkMap.set(idP, arr);
+    }
+    for (const item of items) {
+      item.tp_ids = linkMap.get(item.id_penilaian) ?? [];
+    }
+  }
+  return { items };
 }
 
 /**
@@ -152,7 +187,8 @@ export async function getAssessment(
                  COALESCE(m.nama_mapel, '') AS nama_mapel,
                  COALESCE(r.nama_rombel, '') AS nama_rombel,
                  ${JENIS_EFEKTIF_SQL} AS id_jenis,
-                 COALESCE(j.nama, p.jenis) AS nama_jenis
+                 COALESCE(j.nama, p.jenis) AS nama_jenis,
+                 p.peran_kurikulum
             FROM nilai_penilaian p
             LEFT JOIN akademik_mapel m ON m.id_mapel = p.id_mapel
             LEFT JOIN akademik_rombel r ON r.id_rombel = p.id_rombel
@@ -164,6 +200,19 @@ export async function getAssessment(
 
   const baris = kepala.rows[0];
   if (!baris) throw new GradeNotFoundError("Penilaian tidak ditemukan.");
+  const linkRes = await client.execute({
+    sql: "SELECT id_tp FROM nilai_penilaian_tp WHERE id_penilaian = ?;",
+    args: [idPenilaian],
+  });
+  const idJenisPenilaian =
+    baris.id_jenis == null ? null : String(baris.id_jenis);
+  const peranRaw =
+    baris.peran_kurikulum == null ? null : String(baris.peran_kurikulum);
+  const penilaian = {
+    ...(baris as unknown as PenilaianDetail["penilaian"]),
+    peran_kurikulum: turunkanPeranKurikulum(peranRaw, idJenisPenilaian),
+    tp_ids: linkRes.rows.map((r) => String(r.id_tp)),
+  };
 
   const roster = await client.execute({
     sql: `SELECT s.id_siswa, s.nama_lengkap, COALESCE(s.nis, '') AS nis,
@@ -178,7 +227,7 @@ export async function getAssessment(
   });
 
   return {
-    penilaian: baris as unknown as PenilaianDetail["penilaian"],
+    penilaian,
     items: roster.rows as unknown as NilaiSiswaItem[],
   };
 }
@@ -346,14 +395,36 @@ export async function saveAssessment(
     kkm = Number(tersimpan.rows[0]?.kkm ?? 75);
   }
 
+  const peranCheck = validatePeranKurikulum(draft.peran_kurikulum);
+  if (!peranCheck.ok) {
+    throw new GradeValidationError(peranCheck.error);
+  }
+  let peranKurikulum = peranCheck.value;
+  if (!peranKurikulum) {
+    if (baru) {
+      peranKurikulum = turunkanPeranKurikulum(null, idJenis);
+    } else {
+      const lamaPeran = await client.execute({
+        sql: "SELECT peran_kurikulum FROM nilai_penilaian WHERE id_penilaian = ? LIMIT 1;",
+        args: [id],
+      });
+      const raw =
+        lamaPeran.rows[0]?.peran_kurikulum == null
+          ? null
+          : String(lamaPeran.rows[0].peran_kurikulum);
+      peranKurikulum = turunkanPeranKurikulum(raw, idJenis);
+    }
+  }
+
   await client.execute({
     sql: `INSERT INTO nilai_penilaian (
             id_penilaian, id_tahun_ajaran, semester, id_rombel, id_mapel, id_guru,
             jenis, nama_penilaian, tanggal, bobot, kkm, nilai_maks, catatan,
-            created_at, updated_at, id_jenis
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?)
+            created_at, updated_at, id_jenis, peran_kurikulum
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?, ?)
           ON CONFLICT(id_penilaian) DO UPDATE SET
             id_jenis = excluded.id_jenis,
+            peran_kurikulum = excluded.peran_kurikulum,
             id_tahun_ajaran = excluded.id_tahun_ajaran,
             semester = excluded.semester,
             id_rombel = excluded.id_rombel,
@@ -381,8 +452,38 @@ export async function saveAssessment(
       nilaiMaks,
       draft.catatan?.trim() || null,
       idJenis,
+      peranKurikulum,
     ],
   });
+
+  if (draft.tp_ids !== undefined) {
+    const tpCheck = validateTpIds(draft.tp_ids);
+    if (!tpCheck.ok) throw new GradeValidationError(tpCheck.error);
+    if (tpCheck.value.length > 0) {
+      const placeholders = tpCheck.value.map(() => "?").join(", ");
+      const cekRes = await client.execute({
+        sql: `SELECT COUNT(*) AS jumlah FROM master_tp WHERE id_tp IN (${placeholders});`,
+        args: tpCheck.value,
+      });
+      if (Number(cekRes.rows[0]?.jumlah ?? 0) !== tpCheck.value.length) {
+        throw new GradeValidationError(
+          "Sebagian TP yang dipilih tidak ditemukan di Master TP.",
+        );
+      }
+    }
+    await client.execute({
+      sql: "DELETE FROM nilai_penilaian_tp WHERE id_penilaian = ?;",
+      args: [id],
+    });
+    for (const idTp of tpCheck.value) {
+      await client.execute({
+        sql: `INSERT INTO nilai_penilaian_tp (id_tautan, id_penilaian, id_tp, created_at)
+              VALUES (?, ?, ?, datetime('now'))
+              ON CONFLICT(id_tautan) DO NOTHING;`,
+        args: [idTautanPenilaianTp(id, idTp), id, idTp],
+      });
+    }
+  }
 
   return { idPenilaian: id };
 }
@@ -478,6 +579,10 @@ export async function deleteAssessment(
 
   await client.batch(
     [
+      {
+        sql: "DELETE FROM nilai_penilaian_tp WHERE id_penilaian = ?;",
+        args: [idPenilaian],
+      },
       {
         sql: "DELETE FROM nilai_siswa WHERE id_penilaian = ?;",
         args: [idPenilaian],

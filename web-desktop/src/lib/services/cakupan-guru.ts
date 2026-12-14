@@ -10,8 +10,10 @@ import {
   IZIN_JURNAL_SEMUA_GURU,
   IZIN_NILAI_SEMUA_GURU,
   IZIN_PRESENSI_SEMUA_GURU,
+  IZIN_WALI_KELAS,
   idGuruEfektif,
   NILAI_CAKUPAN_SQL,
+  PESAN_BUKAN_WALI_KELAS,
   PESAN_GURU_BELUM_TERTAUT,
   PESAN_HAPUS_JURNAL_SENDIRI,
   PESAN_HAPUS_PRESENSI_SENDIRI,
@@ -25,6 +27,7 @@ import {
   tanggalHapusPresensiDitolak,
   tanggalJurnalDitolak,
   tanggalPresensiDitolak,
+  WALI_KELAS_CAKUPAN_SQL,
 } from "@/lib/validations/cakupan-guru";
 import {
   KUNCI_NILAI_TERKUNCI,
@@ -332,13 +335,34 @@ export async function periksaCakupanNilai(
   }
 }
 
+/** Cakupan wali kelas rombel (`akademik_rombel.id_wali_kelas`). */
+export async function periksaCakupanWaliKelas(
+  client: Client,
+  actor: OperatorUser,
+  idRombel: string,
+) {
+  if (punya(actor, IZIN_NILAI_SEMUA_GURU)) return;
+  const guru = idGuru(actor, "", IZIN_NILAI_SEMUA_GURU);
+  const hasil = await client.execute({
+    sql: WALI_KELAS_CAKUPAN_SQL,
+    args: [idRombel.trim(), guru],
+  });
+  if (Number(hasil.rows[0]?.boleh ?? 0) !== 1) {
+    throw new AuthorizationError(PESAN_BUKAN_WALI_KELAS, 403);
+  }
+}
+
 /**
- * Guru yang memegang `grades.manage` tanpa `grades.manage_all` hanya boleh
- * melihat penilaian pada mapel & rombel tugasnya. Pemegang `grades.view` murni
- * (tanpa `grades.manage`) tetap bisa memantau rekap seluruh sekolah.
+ * Guru yang memegang `grades.manage` atau `grades.homeroom` tanpa
+ * `grades.manage_all` hanya boleh melihat penilaian pada mapel & rombel
+ * tugasnya atau rombel yang diampu sebagai wali kelas. Pemegang `grades.view`
+ * murni tetap bisa memantau rekap seluruh sekolah.
  */
 export function perluBatasiBacaNilai(actor: OperatorUser): boolean {
-  return !punya(actor, IZIN_NILAI_SEMUA_GURU) && punya(actor, "grades.manage");
+  return (
+    !punya(actor, IZIN_NILAI_SEMUA_GURU) &&
+    (punya(actor, "grades.manage") || punya(actor, IZIN_WALI_KELAS))
+  );
 }
 
 /** Mengembalikan identitas guru pembatas daftar penilaian, jika berlaku. */
@@ -350,14 +374,39 @@ export function idGuruCakupanBacaNilai(
   return { dibatasi: true, idGuru: idGuruAkun || null };
 }
 
-/** Cakupan baca satu penilaian beserta daftar skor siswanya. */
+/**
+ * Cakupan baca satu penilaian beserta daftar skor siswanya:
+ * diizinkan bila mapel/rombel ditugaskan di `akademik_guru_mapel` ATAU
+ * pemanggil adalah wali kelas rombel penilaian tersebut.
+ */
 export async function periksaCakupanBacaNilai(
   client: Client,
   actor: OperatorUser,
   idPenilaian: string,
 ) {
   if (!perluBatasiBacaNilai(actor)) return;
-  await periksaCakupanNilai(client, actor, idPenilaian);
+  const guru = idGuru(actor, "", IZIN_NILAI_SEMUA_GURU);
+  const lama = await client.execute({
+    sql: "SELECT id_mapel, id_rombel FROM nilai_penilaian WHERE id_penilaian = ? LIMIT 1;",
+    args: [idPenilaian.trim()],
+  });
+  const baris = lama.rows[0];
+  if (!baris) {
+    throw new AuthorizationError(PESAN_NILAI_DI_LUAR_TUGAS, 403);
+  }
+  const idMapel = String(baris.id_mapel ?? "");
+  const idRombel = String(baris.id_rombel ?? "");
+  const cekMapel = await client.execute({
+    sql: NILAI_CAKUPAN_SQL,
+    args: [guru, idMapel, idRombel],
+  });
+  if (Number(cekMapel.rows[0]?.boleh ?? 0) === 1) return;
+  const cekWali = await client.execute({
+    sql: WALI_KELAS_CAKUPAN_SQL,
+    args: [idRombel, guru],
+  });
+  if (Number(cekWali.rows[0]?.boleh ?? 0) === 1) return;
+  throw new AuthorizationError(PESAN_NILAI_DI_LUAR_TUGAS, 403);
 }
 
 /**

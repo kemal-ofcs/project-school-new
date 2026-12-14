@@ -6,7 +6,23 @@
  * punya sinyal.
  */
 
+import type {
+  PeranKurikulum,
+  StatusFormatif,
+  StatusVerifikasiDeskripsi,
+} from "@/lib/validations/intrakurikuler";
 import type { HariSekolah } from "@/lib/validations/nilai-akhir";
+import type {
+  KktpInterval,
+  KurikulumModeAgregasi,
+  ModeHitungNilai,
+  PenilaianConfigDraftInput,
+  PenilaianConfigRow,
+} from "@/lib/validations/penilaian-config";
+
+export type { KktpInterval, KurikulumModeAgregasi, ModeHitungNilai };
+export type PenilaianConfigItem = PenilaianConfigRow;
+export type PenilaianConfigDraft = PenilaianConfigDraftInput;
 
 /**
  * Dieja sama persis dengan CHECK constraint `nilai_penilaian.jenis`. Sejak
@@ -57,6 +73,8 @@ export interface PenilaianItem {
   /** Jenis efektif: `id_jenis`, atau turunan nama jenis lama. */
   id_jenis: string | null;
   nama_jenis: string;
+  peran_kurikulum?: PeranKurikulum | null;
+  tp_ids?: string[];
 }
 
 export interface PenilaianDraft {
@@ -76,6 +94,8 @@ export interface PenilaianDraft {
   kkm?: number;
   nilai_maks: number;
   catatan?: string | null;
+  peran_kurikulum?: PeranKurikulum | null;
+  tp_ids?: string[];
 }
 
 export interface NilaiSiswaItem {
@@ -137,7 +157,8 @@ export interface KonfigurasiNilai {
   bobot_kehadiran: number;
   total_bobot: number;
   hari_sekolah: HariSekolah;
-  unit: Array<{ id_unit: string; nama_unit: string }>;
+  unit: Array<{ id_unit: string; nama_unit: string; jenjang: string | null }>;
+  unit_configs: PenilaianConfigItem[];
   /** Periode terkunci, `"id_tahun_ajaran|semester"` (T-40). */
   kunci_nilai: string[];
   tahun_ajaran: Array<{ id_tahun_ajaran: string; nama_tahun: string }>;
@@ -218,5 +239,169 @@ export interface BahanErapor {
       nilai_akhir: number | null;
       rata: Record<string, number | null>;
     }>;
+  }>;
+}
+
+// ── Master Tujuan Pembelajaran (Fase 1C, FR-08..FR-10) ──────────────────────
+
+export interface MasterTpItem {
+  id_tp: string;
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_unit: string | null;
+  fase: string | null;
+  tingkat: number | null;
+  id_mapel: string;
+  kode_tp: string;
+  rumusan: string;
+  urutan: number;
+  is_aktif: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  nama_mapel?: string;
+  nama_unit?: string;
+}
+
+export interface MasterTpDraft {
+  id_tp?: string | null;
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_unit?: string | null;
+  fase?: string | null;
+  tingkat?: number | null;
+  id_mapel: string;
+  kode_tp: string;
+  rumusan: string;
+  urutan?: number;
+  is_aktif?: boolean | number;
+}
+
+export interface MasterTpFilter {
+  id_tahun_ajaran?: string | null;
+  semester?: Semester | null;
+  id_unit?: string | null;
+  fase?: string | null;
+  id_mapel?: string | null;
+  hanya_aktif?: boolean;
+}
+
+export interface SalinMasterTpDraft {
+  sumber_id_tahun_ajaran: string;
+  sumber_semester: Semester;
+  target_id_tahun_ajaran: string;
+  target_semester: Semester;
+  id_unit?: string | null;
+  fase?: string | null;
+  id_mapel?: string | null;
+  hanya_aktif?: boolean;
+}
+
+export interface ImporMasterTpDraft {
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_unit?: string | null;
+  fase?: string | null;
+  tingkat?: number | null;
+  id_mapel: string;
+  items: Array<{
+    kode_tp: string;
+    rumusan: string;
+    urutan?: number;
+    fase?: string | null;
+    tingkat?: number | null;
+    is_aktif?: boolean | number;
+  }>;
+}
+
+// ── Penilaian Intrakurikuler & Deskripsi (Fase 1D, FR-12..FR-14) ───────────
+
+export type { PeranKurikulum, StatusFormatif, StatusVerifikasiDeskripsi };
+
+export interface NilaiFormatifItem {
+  id_formatif: string;
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_rombel: string;
+  id_mapel: string;
+  id_tp: string;
+  id_siswa: string;
+  id_guru: string;
+  status: StatusFormatif | null;
+  catatan: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FormatifMatrixData {
+  siswa: Array<{ id_siswa: string; nama_lengkap: string; nis: string }>;
+  tp: MasterTpItem[];
+  items: NilaiFormatifItem[];
+}
+
+export interface SimpanFormatifBatchDraft {
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_rombel: string;
+  id_mapel: string;
+  items: Array<{
+    id_tp: string;
+    id_siswa: string;
+    status: StatusFormatif | null;
+    catatan?: string | null;
+  }>;
+}
+
+export interface DeskripsiMapelItem {
+  id_deskripsi: string;
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_rombel: string;
+  id_mapel: string;
+  id_siswa: string;
+  deskripsi_tertinggi: string | null;
+  deskripsi_terendah: string | null;
+  is_manual_tertinggi: number;
+  is_manual_terendah: number;
+  status_verifikasi: StatusVerifikasiDeskripsi;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CapaianSiswaWorkspace {
+  id_siswa: string;
+  nama_lengkap: string;
+  nis: string;
+  nilai_akhir: number | null;
+  predikat: string;
+  skor_penilaian: Record<string, number | null>;
+  auto_tertinggi: string;
+  auto_terendah: string;
+  deskripsi: DeskripsiMapelItem | null;
+}
+
+export interface WorkspacePenilaianKelas {
+  id_unit: string | null;
+  nama_rombel: string;
+  fase: string | null;
+  config: PenilaianConfigItem;
+  penilaian: PenilaianItem[];
+  tp: MasterTpItem[];
+  siswa: CapaianSiswaWorkspace[];
+}
+
+export interface SimpanDeskripsiBatchDraft {
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_rombel: string;
+  id_mapel: string;
+  items: Array<{
+    id_siswa: string;
+    deskripsi_tertinggi?: string | null;
+    deskripsi_terendah?: string | null;
+    is_manual_tertinggi?: boolean | number;
+    is_manual_terendah?: boolean | number;
+    status_verifikasi?: StatusVerifikasiDeskripsi;
   }>;
 }

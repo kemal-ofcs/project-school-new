@@ -74,7 +74,9 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'app_payroll_slip_setting', 'payroll_slip_email',
         'guru_portal_session', 'siswa_kredensial', 'siswa_portal_session',
         'ujian_gambar', 'ujian_video', 'ujian_video_chunk', 'ujian_paket', 'ujian_butir',
-        'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban', 'ujian_pelanggaran'
+        'ujian_jadwal', 'ujian_peserta', 'ujian_jawaban', 'ujian_pelanggaran',
+        'penilaian_config', 'master_tp', 'nilai_penilaian_tp',
+        'nilai_formatif_tp', 'nilai_deskripsi_mapel'
       );
     `);
     const tableCount = Number(tablesRes.rows[0]?.count ?? 0);
@@ -228,6 +230,32 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
       expect(await isDatabaseSchemaReady(dbV85)).toBe(true);
     } finally {
       dbV85.close();
+    }
+  });
+
+  test("migrasi v87 menambah kolom multi-jenjang & 5 tabel fondasi penilaian secara idempoten", async () => {
+    const dbV86 = createClient({ url: "file::memory:" });
+    try {
+      await initDatabaseSchema(dbV86);
+      await dbV86.executeMultiple(`
+        DROP TABLE penilaian_config;
+        DROP TABLE master_tp;
+        DROP TABLE nilai_penilaian_tp;
+        DROP TABLE nilai_formatif_tp;
+        DROP TABLE nilai_deskripsi_mapel;
+        DELETE FROM schema_migration WHERE version >= 87;
+      `);
+
+      await initDatabaseSchema(dbV86);
+      await initDatabaseSchema(dbV86);
+
+      const newTables = await dbV86.execute(
+        "SELECT COUNT(*) AS total FROM sqlite_master WHERE type = 'table' AND name IN ('penilaian_config', 'master_tp', 'nilai_penilaian_tp', 'nilai_formatif_tp', 'nilai_deskripsi_mapel');",
+      );
+      expect(Number(newTables.rows[0]?.total ?? 0)).toBe(5);
+      expect(await isDatabaseSchemaReady(dbV86)).toBe(true);
+    } finally {
+      dbV86.close();
     }
   });
 });

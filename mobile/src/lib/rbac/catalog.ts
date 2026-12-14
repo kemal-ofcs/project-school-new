@@ -348,6 +348,46 @@ export const PERMISSION_CATALOG = [
     group: "Akademik",
   },
   {
+    key: "grades.homeroom",
+    name: "Kelola Rekap Wali Kelas",
+    group: "Akademik",
+  },
+  {
+    key: "grades.cocurricular",
+    name: "Kelola Nilai Kokurikuler / Projek",
+    group: "Akademik",
+  },
+  {
+    key: "grades.extracurricular",
+    name: "Kelola Nilai Ekstrakurikuler & Prestasi",
+    group: "Akademik",
+  },
+  {
+    key: "grades.pkl",
+    name: "Kelola Nilai PKL (SMK)",
+    group: "Akademik",
+  },
+  {
+    key: "grades.freeze",
+    name: "Bekukan Rapor Semester",
+    group: "Akademik",
+  },
+  {
+    key: "grades.publish",
+    name: "Publikasikan Rapor ke Portal",
+    group: "Akademik",
+  },
+  {
+    key: "grades.unfreeze",
+    name: "Buka Kunci Rapor Beku",
+    group: "Akademik",
+  },
+  {
+    key: "grades.erapor_mapper",
+    name: "Atur Profil Mapper Ekspor e-Rapor",
+    group: "Akademik",
+  },
+  {
     key: "content.view",
     name: "Lihat Konten & Berita CMS",
     group: "Situs Publik",
@@ -684,6 +724,8 @@ export const SUPERADMIN_ONLY_PERMISSIONS = new Set<PermissionKey>([
   // pemegangnya bisa memasang hub buatan dan menjadikan dirinya Superadmin
   // (T-55).
   "database_backup.restore",
+  "grades.unfreeze",
+  "grades.erapor_mapper",
 ]);
 
 export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
@@ -745,6 +787,8 @@ export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
   // dan tidak ada jalan memulihkannya selain menilai ulang.
   "grades.delete",
   "grades.configure",
+  "grades.freeze",
+  "grades.publish",
   // Reset password wali menerbitkan kredensial login baru dan mencabut sesi wali yang sedang aktif.
   "students.reset_wali_password",
   // Menghapus berita atau artikel dari CMS situs publik.
@@ -999,6 +1043,16 @@ export const PERMISSION_HINTS: Partial<Record<PermissionKey, string>> = {
     "Tanpa izin 'Semua Guru', hanya bisa mengisi nilai untuk mapel dan rombel yang ditugaskan.",
   "grades.manage_all":
     "Mengisi nilai untuk mapel dan rombel milik guru mana pun, termasuk pada semester terkunci.",
+  "grades.homeroom":
+    "Melihat dan mengelola rekap rapor rombel yang diampu sebagai wali kelas (atau semua rombel bila memegang grades.manage_all).",
+  "grades.freeze":
+    "Membekukan rapor rombel menjadi Rapor Beku (immutable snapshot) di server pusat.",
+  "grades.publish":
+    "Memublikasikan Rapor Beku ke Portal Wali/Siswa dan mengantrekan pengumuman.",
+  "grades.unfreeze":
+    "Khusus Superadmin: membuka kembali kunci Rapor Beku dengan alasan tercatat di audit log.",
+  "grades.erapor_mapper":
+    "Khusus Superadmin: memperbarui profil JSON mapper ekspor e-Rapor per jenjang.",
 };
 
 export function normalizeRoleKey(value: string) {

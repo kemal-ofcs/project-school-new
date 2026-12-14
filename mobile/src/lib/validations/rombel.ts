@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FASE_ROMBEL } from "./jenjang";
 
 /**
  * Konstanta dan aturan murni rombel (satuan + buat massal).
@@ -535,6 +536,7 @@ export const rombelDraftSchema = z
     ruang_kelas: z.string().trim().max(80).nullable().optional(),
     is_aktif: z.number().int().min(0).max(1).optional(),
     id_unit: z.string().trim().max(120).nullable().optional(),
+    fase: z.enum(FASE_ROMBEL).nullable().optional(),
   })
   .strict();
 

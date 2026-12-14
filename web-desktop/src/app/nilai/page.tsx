@@ -10,6 +10,10 @@ import {
   useState,
 } from "react";
 import { AppShell } from "@/components/AppShell";
+import { DeskripsiCapaianPanel } from "@/components/nilai/DeskripsiCapaianPanel";
+import { FormatifTpPanel } from "@/components/nilai/FormatifTpPanel";
+import { GridSumatifSpreadsheet } from "@/components/nilai/GridSumatifSpreadsheet";
+import { MasterTpWorkspace } from "@/components/nilai/MasterTpWorkspace";
 import { PengaturanNilai } from "@/components/nilai/PengaturanNilai";
 import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import { RekapNilai } from "@/components/nilai/RekapNilai";
@@ -28,17 +32,21 @@ import {
   getDaftarTahunAjaran,
 } from "@/lib/gateways/academic";
 import {
+  daftarMasterTp,
   daftarPenilaian,
   getKonfigurasiNilai,
   getPenilaian,
   hapusPenilaian,
   type JenisNilaiItem,
+  type MasterTpItem,
   type PenilaianDetail,
   type PenilaianItem,
+  type PeranKurikulum,
   simpanNilai,
   simpanPenilaian,
 } from "@/lib/gateways/grades";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
+import { turunkanPeranKurikulum } from "@/lib/validations/intrakurikuler";
 import { idJenisEfektif } from "@/lib/validations/nilai-akhir";
 import {
   apakahPenilaianDalamCakupan,
@@ -67,6 +75,7 @@ interface Opsi {
 
 const DRAFT_KOSONG = {
   id_jenis: "",
+  peran_kurikulum: "sumatif_lm" as PeranKurikulum,
   nama_penilaian: "",
   tanggal: formatTanggalOperasional(Date.now()),
   bobot: 100,
@@ -95,9 +104,15 @@ export default function NilaiPage() {
   const [idMapel, setIdMapel] = useState("");
   const [jenis, setJenis] = useState("");
   const [daftarJenis, setDaftarJenis] = useState<JenisNilaiItem[]>([]);
-  const [tab, setTab] = useState<"penilaian" | "rekap" | "pengaturan">(
-    "penilaian",
-  );
+  const [tab, setTab] = useState<
+    "penilaian" | "master-tp" | "rekap" | "pengaturan"
+  >("penilaian");
+  const [subTabPenilaian, setSubTabPenilaian] = useState<
+    "sumatif" | "formatif" | "deskripsi"
+  >("sumatif");
+  const [modeSumatif, setModeSumatif] = useState<"daftar" | "grid">("daftar");
+  const [draftTpIds, setDraftTpIds] = useState<string[]>([]);
+  const [opsiTpModal, setOpsiTpModal] = useState<MasterTpItem[]>([]);
 
   const [penilaian, setPenilaian] = useState<PenilaianItem[]>([]);
   const [penilaianKuota, setPenilaianKuota] = useState<PenilaianItem[]>([]);
@@ -574,8 +589,22 @@ export default function NilaiPage() {
       ...DRAFT_KOSONG,
       tanggal: formatTanggalOperasional(Date.now()),
       id_jenis: idJenisAwal,
+      peran_kurikulum: turunkanPeranKurikulum(null, idJenisAwal),
       bobot: kuotaAwal ? saranBobotAwal(kuotaAwal.sisa) : 100,
     });
+    setDraftTpIds([]);
+    if (idTahunAjaran && idMapel) {
+      void daftarMasterTp({
+        id_tahun_ajaran: idTahunAjaran,
+        semester,
+        id_mapel: idMapel,
+        hanya_aktif: true,
+      })
+        .then((res) => setOpsiTpModal(res.items))
+        .catch(() => setOpsiTpModal([]));
+    } else {
+      setOpsiTpModal([]);
+    }
     setModalBaru(true);
   }
 
@@ -586,11 +615,22 @@ export default function NilaiPage() {
     setRombelSasaran(new Set());
     setDraft({
       id_jenis: idJenisItem,
+      peran_kurikulum:
+        item.peran_kurikulum ?? turunkanPeranKurikulum(null, idJenisItem),
       nama_penilaian: item.nama_penilaian,
       tanggal: item.tanggal,
       bobot: item.bobot,
       nilai_maks: item.nilai_maks,
     });
+    setDraftTpIds(item.tp_ids ?? []);
+    void daftarMasterTp({
+      id_tahun_ajaran: item.id_tahun_ajaran,
+      semester: item.semester,
+      id_mapel: item.id_mapel,
+      hanya_aktif: true,
+    })
+      .then((res) => setOpsiTpModal(res.items))
+      .catch(() => setOpsiTpModal([]));
     setModalBaru(true);
   }
 
@@ -614,6 +654,8 @@ export default function NilaiPage() {
           id_mapel: editPenilaian.id_mapel,
           id_guru: bisaSemuaGuru ? editPenilaian.id_guru : idGuruSimpan,
           id_jenis: draft.id_jenis,
+          peran_kurikulum: draft.peran_kurikulum,
+          tp_ids: draftTpIds,
           nama_penilaian: draft.nama_penilaian,
           tanggal: draft.tanggal,
           bobot: draft.bobot,
@@ -647,6 +689,8 @@ export default function NilaiPage() {
             id_mapel: idMapel,
             id_guru: idGuruSimpan,
             id_jenis: draft.id_jenis,
+            peran_kurikulum: draft.peran_kurikulum,
+            tp_ids: draftTpIds,
             nama_penilaian: draft.nama_penilaian,
             tanggal: draft.tanggal,
             bobot: draft.bobot,
@@ -909,6 +953,7 @@ export default function NilaiPage() {
           onChange={setTab}
           tabs={[
             { id: "penilaian", label: "Penilaian" },
+            { id: "master-tp", label: "Master TP" },
             { id: "rekap", label: "Rekap Nilai Akhir" },
             { id: "pengaturan", label: "Pengaturan Nilai" },
           ]}
@@ -919,7 +964,20 @@ export default function NilaiPage() {
           id="panel-nilai"
           role="tabpanel"
         >
-          {tab === "rekap" ? (
+          {tab === "master-tp" ? (
+            <MasterTpWorkspace
+              bolehKelola={
+                hasPermission(user, "grades.manage") ||
+                hasPermission(user, "grades.configure")
+              }
+              idMapel={idMapel}
+              idTahunAjaran={idTahunAjaran}
+              mapelList={mapel}
+              onBerubah={(pesan) => setKabar(pesan)}
+              semester={semester}
+              tahunAjaranList={tahunAjaran}
+            />
+          ) : tab === "rekap" ? (
             <RekapNilai
               idMapel={idMapel}
               idRombel={idRombel}
@@ -939,159 +997,247 @@ export default function NilaiPage() {
               }}
             />
           ) : (
-            <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/95 p-4">
-              {ringkasanKuotaStrip.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs">
-                  <span className="font-semibold text-slate-300">
-                    Kuota bobot per jenis:
-                  </span>
-                  {ringkasanKuotaStrip.map((item) => (
-                    <span
-                      className={`rounded-md border px-2 py-0.5 ${
-                        item.terpakai === 100
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          : item.terpakai > 100
-                            ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                            : "border-white/10 bg-slate-900 text-slate-300"
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/95 p-3">
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ["sumatif", "Sumatif"],
+                      ["formatif", "Formatif (TP)"],
+                      ["deskripsi", "Nilai Akhir & Deskripsi"],
+                    ] as const
+                  ).map(([kode, label]) => (
+                    <button
+                      className={`min-h-11 rounded-lg px-3 py-1.5 text-sm font-medium ${
+                        subTabPenilaian === kode
+                          ? "bg-amber-500 text-slate-950"
+                          : "border border-white/15 text-slate-300"
                       }`}
-                      key={item.id_jenis}
+                      key={kode}
+                      onClick={() => setSubTabPenilaian(kode)}
+                      type="button"
                     >
-                      {item.nama}: <strong>{item.terpakai}%</strong>/100%
-                      {item.terpakai < 100 ? ` (sisa ${item.sisa}%)` : ""}
-                    </span>
+                      {label}
+                    </button>
                   ))}
                 </div>
-              ) : null}
-              {memuat ? (
-                <p className="text-slate-400 text-sm">Memuat penilaian…</p>
-              ) : penilaian.length === 0 ? (
-                <p className="text-slate-400 text-sm">
-                  Belum ada penilaian yang cocok dengan filter ini.
-                </p>
+                {subTabPenilaian === "sumatif" ? (
+                  <div className="flex gap-2">
+                    <button
+                      className={`min-h-11 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                        modeSumatif === "daftar"
+                          ? "bg-sky-500 text-slate-950"
+                          : "border border-white/15 text-slate-300"
+                      }`}
+                      onClick={() => setModeSumatif("daftar")}
+                      type="button"
+                    >
+                      Mode Daftar
+                    </button>
+                    <button
+                      className={`min-h-11 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                        modeSumatif === "grid"
+                          ? "bg-sky-500 text-slate-950"
+                          : "border border-white/15 text-slate-300"
+                      }`}
+                      onClick={() => setModeSumatif("grid")}
+                      type="button"
+                    >
+                      Mode Grid Spreadsheet
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              {subTabPenilaian === "formatif" ? (
+                <FormatifTpPanel
+                  bolehKelola={bolehKelola}
+                  idMapel={idMapel}
+                  idRombel={idRombel}
+                  idTahunAjaran={idTahunAjaran}
+                  onBerubah={(pesan) => setKabar(pesan)}
+                  semester={semester}
+                />
+              ) : subTabPenilaian === "deskripsi" ? (
+                <DeskripsiCapaianPanel
+                  bolehKelola={bolehKelola}
+                  idMapel={idMapel}
+                  idRombel={idRombel}
+                  idTahunAjaran={idTahunAjaran}
+                  onBerubah={(pesan) => setKabar(pesan)}
+                  semester={semester}
+                />
+              ) : modeSumatif === "grid" ? (
+                <GridSumatifSpreadsheet
+                  bolehKelola={bolehKelola}
+                  idMapel={idMapel}
+                  idRombel={idRombel}
+                  idTahunAjaran={idTahunAjaran}
+                  onBerubah={(pesan) => {
+                    setKabar(pesan);
+                    void muatPenilaian();
+                  }}
+                  semester={semester}
+                  terkunci={false}
+                />
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="text-slate-400 text-xs uppercase">
-                      <tr>
-                        <th className="py-2">Tanggal</th>
-                        {semuaRombel ? <th className="py-2">Kelas</th> : null}
-                        <th className="py-2">Penilaian</th>
-                        <th className="py-2">Jenis</th>
-                        <th className="py-2">Bobot</th>
-                        <th className="py-2">Mapel</th>
-                        <th className="py-2">Dinilai</th>
-                        <th className="py-2">Rata-rata</th>
-                        <th className="py-2">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {penilaian.map((item) => (
-                        <tr
-                          className="border-white/5 border-t"
-                          key={item.id_penilaian}
+                <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/95 p-4">
+                  {ringkasanKuotaStrip.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs">
+                      <span className="font-semibold text-slate-300">
+                        Kuota bobot per jenis:
+                      </span>
+                      {ringkasanKuotaStrip.map((item) => (
+                        <span
+                          className={`rounded-md border px-2 py-0.5 ${
+                            item.terpakai === 100
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                              : item.terpakai > 100
+                                ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                                : "border-white/10 bg-slate-900 text-slate-300"
+                          }`}
+                          key={item.id_jenis}
                         >
-                          <td className="py-2 text-slate-400">
-                            {item.tanggal}
-                          </td>
-                          {semuaRombel ? (
-                            <td className="py-2 text-slate-300">
-                              {item.nama_rombel}
-                            </td>
-                          ) : null}
-                          <td className="py-2 text-white">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span>{item.nama_penilaian}</span>
-                              {item.id_penilaian.startsWith("pnl-ujn-") ||
-                              (item.catatan ?? "")
-                                .trim()
-                                .startsWith("[Ujian Online]") ? (
-                                <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
-                                  Ujian Online
-                                </span>
+                          {item.nama}: <strong>{item.terpakai}%</strong>/100%
+                          {item.terpakai < 100 ? ` (sisa ${item.sisa}%)` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  {memuat ? (
+                    <p className="text-slate-400 text-sm">Memuat penilaian…</p>
+                  ) : penilaian.length === 0 ? (
+                    <p className="text-slate-400 text-sm">
+                      Belum ada penilaian yang cocok dengan filter ini.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="text-slate-400 text-xs uppercase">
+                          <tr>
+                            <th className="py-2">Tanggal</th>
+                            {semuaRombel ? (
+                              <th className="py-2">Kelas</th>
+                            ) : null}
+                            <th className="py-2">Penilaian</th>
+                            <th className="py-2">Jenis</th>
+                            <th className="py-2">Bobot</th>
+                            <th className="py-2">Mapel</th>
+                            <th className="py-2">Dinilai</th>
+                            <th className="py-2">Rata-rata</th>
+                            <th className="py-2">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {penilaian.map((item) => (
+                            <tr
+                              className="border-white/5 border-t"
+                              key={item.id_penilaian}
+                            >
+                              <td className="py-2 text-slate-400">
+                                {item.tanggal}
+                              </td>
+                              {semuaRombel ? (
+                                <td className="py-2 text-slate-300">
+                                  {item.nama_rombel}
+                                </td>
                               ) : null}
-                            </div>
-                          </td>
-                          <td className="py-2 text-slate-400">
-                            {item.nama_jenis}
-                          </td>
-                          <td className="py-2 font-mono text-slate-200">
-                            {item.bobot}%
-                          </td>
-                          <td className="py-2 text-slate-400">
-                            {item.nama_mapel}
-                          </td>
-                          <td className="py-2 text-slate-300">
-                            {item.jumlah_dinilai} / {item.jumlah_siswa}
-                          </td>
-                          <td className="py-2 text-slate-300">
-                            {/* `null` = belum ada satu pun skor. Menampilkan "0"
+                              <td className="py-2 text-white">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span>{item.nama_penilaian}</span>
+                                  {item.id_penilaian.startsWith("pnl-ujn-") ||
+                                  (item.catatan ?? "")
+                                    .trim()
+                                    .startsWith("[Ujian Online]") ? (
+                                    <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                      Ujian Online
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </td>
+                              <td className="py-2 text-slate-400">
+                                {item.nama_jenis}
+                              </td>
+                              <td className="py-2 font-mono text-slate-200">
+                                {item.bobot}%
+                              </td>
+                              <td className="py-2 text-slate-400">
+                                {item.nama_mapel}
+                              </td>
+                              <td className="py-2 text-slate-300">
+                                {item.jumlah_dinilai} / {item.jumlah_siswa}
+                              </td>
+                              <td className="py-2 text-slate-300">
+                                {/* `null` = belum ada satu pun skor. Menampilkan "0"
                             di sini akan membuat kelas yang belum dinilai
                             tampak gagal total. */}
-                            {item.rata_rata === null
-                              ? "—"
-                              : item.rata_rata.toFixed(1)}
-                          </td>
-                          <td className="py-2">
-                            <div className="flex gap-2">
-                              <button
-                                className="rounded-md border border-white/15 px-2 py-1 text-white text-xs"
-                                onClick={() =>
-                                  void bukaDetail(item.id_penilaian)
-                                }
-                                type="button"
-                              >
-                                Input Nilai
-                              </button>
-                              {bolehKelola &&
-                              apakahPenilaianDalamCakupan({
-                                idMapel: item.id_mapel,
-                                idRombel: item.id_rombel,
-                                idTahunAjaran: item.id_tahun_ajaran,
-                                assignments: penugasanRows,
-                                idGuruAkun,
-                                semuaGuru: cakupanSemua,
-                              }) ? (
-                                <button
-                                  className="rounded-md border border-sky-500/40 px-2 py-1 text-sky-300 text-xs"
-                                  onClick={() => bukaModalUbah(item)}
-                                  type="button"
-                                >
-                                  Ubah
-                                </button>
-                              ) : null}
-                              {bolehHapus &&
-                              apakahPenilaianDalamCakupan({
-                                idMapel: item.id_mapel,
-                                idRombel: item.id_rombel,
-                                idTahunAjaran: item.id_tahun_ajaran,
-                                assignments: penugasanRows,
-                                idGuruAkun,
-                                semuaGuru: cakupanSemua,
-                              }) ? (
-                                <button
-                                  className="rounded-md border border-rose-500/40 px-2 py-1 text-rose-300 text-xs"
-                                  onClick={() => void hapus(item)}
-                                  type="button"
-                                >
-                                  Hapus
-                                </button>
-                              ) : null}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {penilaian.length >= BATAS_DAFTAR_PENILAIAN ? (
-                    <p className="mt-3 text-slate-400 text-xs">
-                      Hanya {BATAS_DAFTAR_PENILAIAN} penilaian terbaru yang
-                      ditampilkan. Pilih rombel, mata pelajaran, atau jenis
-                      untuk mempersempit daftar.
-                    </p>
-                  ) : null}
-                </div>
+                                {item.rata_rata === null
+                                  ? "—"
+                                  : item.rata_rata.toFixed(1)}
+                              </td>
+                              <td className="py-2">
+                                <div className="flex gap-2">
+                                  <button
+                                    className="rounded-md border border-white/15 px-2 py-1 text-white text-xs"
+                                    onClick={() =>
+                                      void bukaDetail(item.id_penilaian)
+                                    }
+                                    type="button"
+                                  >
+                                    Input Nilai
+                                  </button>
+                                  {bolehKelola &&
+                                  apakahPenilaianDalamCakupan({
+                                    idMapel: item.id_mapel,
+                                    idRombel: item.id_rombel,
+                                    idTahunAjaran: item.id_tahun_ajaran,
+                                    assignments: penugasanRows,
+                                    idGuruAkun,
+                                    semuaGuru: cakupanSemua,
+                                  }) ? (
+                                    <button
+                                      className="rounded-md border border-sky-500/40 px-2 py-1 text-sky-300 text-xs"
+                                      onClick={() => bukaModalUbah(item)}
+                                      type="button"
+                                    >
+                                      Ubah
+                                    </button>
+                                  ) : null}
+                                  {bolehHapus &&
+                                  apakahPenilaianDalamCakupan({
+                                    idMapel: item.id_mapel,
+                                    idRombel: item.id_rombel,
+                                    idTahunAjaran: item.id_tahun_ajaran,
+                                    assignments: penugasanRows,
+                                    idGuruAkun,
+                                    semuaGuru: cakupanSemua,
+                                  }) ? (
+                                    <button
+                                      className="rounded-md border border-rose-500/40 px-2 py-1 text-rose-300 text-xs"
+                                      onClick={() => void hapus(item)}
+                                      type="button"
+                                    >
+                                      Hapus
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {penilaian.length >= BATAS_DAFTAR_PENILAIAN ? (
+                        <p className="mt-3 text-slate-400 text-xs">
+                          Hanya {BATAS_DAFTAR_PENILAIAN} penilaian terbaru yang
+                          ditampilkan. Pilih rombel, mata pelajaran, atau jenis
+                          untuk mempersempit daftar.
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                </section>
               )}
-            </section>
+            </div>
           )}
         </div>
       </div>
@@ -1506,6 +1652,68 @@ export default function NilaiPage() {
               </>
             );
           })()}
+          <div className="space-y-2 rounded-lg border border-white/10 bg-slate-950/60 p-3">
+            <div>
+              <label
+                className="block text-slate-300 text-xs"
+                htmlFor={`${id}-peran-kurikulum`}
+              >
+                Peran Kurikulum
+              </label>
+              <select
+                className="mt-1 min-h-11 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                id={`${id}-peran-kurikulum`}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    peran_kurikulum: e.target.value as PeranKurikulum,
+                  }))
+                }
+                value={draft.peran_kurikulum}
+              >
+                <option value="sumatif_lm">Sumatif Lingkup Materi (LM)</option>
+                <option value="sts">Sumatif Tengah Semester (STS)</option>
+                <option value="sas">Sumatif Akhir Semester (SAS)</option>
+                <option value="lainnya">Lainnya / Non-Kurikulum</option>
+              </select>
+            </div>
+            {opsiTpModal.length > 0 ? (
+              <div className="space-y-1">
+                <span className="block text-slate-300 text-xs">
+                  Tautkan Tujuan Pembelajaran (TP)
+                </span>
+                <div className="max-h-28 space-y-1 overflow-y-auto rounded border border-white/10 bg-slate-900/70 p-2">
+                  {opsiTpModal.map((tp) => {
+                    const checked = draftTpIds.includes(tp.id_tp);
+                    return (
+                      <label
+                        className="flex min-h-9 items-start gap-2 text-slate-200 text-xs"
+                        htmlFor={`${id}-modal-tp-${tp.id_tp}`}
+                        key={tp.id_tp}
+                      >
+                        <input
+                          checked={checked}
+                          className="mt-0.5 h-4 w-4 rounded border-white/20 bg-slate-950 text-amber-500"
+                          id={`${id}-modal-tp-${tp.id_tp}`}
+                          onChange={(e) =>
+                            setDraftTpIds((lama) =>
+                              e.target.checked
+                                ? [...lama, tp.id_tp]
+                                : lama.filter((x) => x !== tp.id_tp),
+                            )
+                          }
+                          type="checkbox"
+                        />
+                        <span>
+                          <strong>{tp.kode_tp}</strong> — {tp.rumusan}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
           <p className="text-slate-400 text-xs leading-relaxed">
             KKTP diambil dari mata pelajaran dan dibekukan saat penilaian
             dibuat, sehingga perubahan KKTP di kemudian hari tidak mengubah

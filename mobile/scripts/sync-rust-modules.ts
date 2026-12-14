@@ -12,6 +12,8 @@ const filesToSync = [
   "academic.rs",
   "class_attendance.rs",
   "grades.rs",
+  "intrakurikuler.rs",
+  "master_tp.rs",
   // Akuntansi (K1): aturan jurnal wajib identik dengan Desktop dan TS.
   "accounting.rs",
   // Kasbon karyawan (K2): potongan gaji wajib identik dengan Desktop dan TS.

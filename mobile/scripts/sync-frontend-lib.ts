@@ -129,6 +129,9 @@ const filesToCopy = [
   "components/keuangan/JurnalInventaris.tsx",
   // Nilai akhir (N2a): tab Pengaturan Nilai dan Rekap Nilai Akhir.
   "components/nilai/PengaturanNilai.tsx",
+  "components/nilai/MasterTpWorkspace.tsx",
+  "components/nilai/FormatifTpPanel.tsx",
+  "components/nilai/DeskripsiCapaianPanel.tsx",
   "components/nilai/RekapNilai.tsx",
   // Ekspor format e-Rapor (N3).
   "components/nilai/EksporErapor.tsx",

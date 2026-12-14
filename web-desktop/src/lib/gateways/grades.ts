@@ -9,29 +9,66 @@ import type {
 } from "@/lib/validations/nilai-akhir";
 import type {
   BahanErapor,
+  CapaianSiswaWorkspace,
+  DeskripsiMapelItem,
+  FormatifMatrixData,
+  ImporMasterTpDraft,
+  KktpInterval,
   KonfigurasiNilai,
+  MasterTpDraft,
+  MasterTpFilter,
+  MasterTpItem,
+  NilaiFormatifItem,
+  NilaiSiswaItem,
+  PenilaianConfigDraft,
+  PenilaianConfigItem,
   PenilaianDetail,
   PenilaianDraft,
   PenilaianFilter,
   PenilaianItem,
+  PeranKurikulum,
   RekapNilaiAkhir,
+  SalinMasterTpDraft,
   Semester,
+  SimpanDeskripsiBatchDraft,
+  SimpanFormatifBatchDraft,
   SimpanNilaiDraft,
+  StatusFormatif,
+  StatusVerifikasiDeskripsi,
+  WorkspacePenilaianKelas,
 } from "@/types/grades";
 
 export type {
   BahanErapor,
+  CapaianSiswaWorkspace,
+  DeskripsiMapelItem,
+  FormatifMatrixData,
+  ImporMasterTpDraft,
   JenisNilaiItem,
   JenisPenilaian,
+  KktpInterval,
   KonfigurasiNilai,
+  MasterTpDraft,
+  MasterTpFilter,
+  MasterTpItem,
+  NilaiFormatifItem,
   NilaiSiswaItem,
+  PenilaianConfigDraft,
+  PenilaianConfigItem,
   PenilaianDetail,
   PenilaianDraft,
   PenilaianFilter,
   PenilaianItem,
+  PeranKurikulum,
   RekapNilaiAkhir,
+  SalinMasterTpDraft,
   Semester,
+  SimpanDeskripsiBatchDraft,
+  SimpanFormatifBatchDraft,
   SimpanNilaiDraft,
+  StatusFormatif,
+  StatusVerifikasiDeskripsi,
+  WorkspacePenilaianKelas,
 } from "@/types/grades";
 
 /**
@@ -194,6 +231,15 @@ export function simpanHariSekolah(
   );
 }
 
+export function simpanKonfigurasiUnit(
+  draft: PenilaianConfigDraft,
+): Promise<{ sukses: true; id_config: string; config: PenilaianConfigItem }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_save_unit_config", { draft });
+  }
+  return requestWebApi("/api/academic/grades/save-unit-config", "POST", draft);
+}
+
 export function getRekapNilaiAkhir(
   idTahunAjaran: string,
   semester: string,
@@ -218,4 +264,106 @@ export function getBahanErapor(
     { idTahunAjaran, semester, idRombel },
     "/api/academic/grades/erapor",
   );
+}
+
+// ── Master Tujuan Pembelajaran (Fase 1C, FR-08..FR-10) ──────────────────────
+
+export function daftarMasterTp(
+  filter: MasterTpFilter = {},
+): Promise<{ items: MasterTpItem[] }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_list_tp", { filter });
+  }
+  return requestWebApi("/api/academic/grades/tp/query", "POST", filter);
+}
+
+export function simpanMasterTp(
+  draft: MasterTpDraft,
+): Promise<{ sukses: true; id_tp: string; item: MasterTpItem }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_save_tp", { draft });
+  }
+  return requestWebApi("/api/academic/grades/tp/save", "POST", draft);
+}
+
+export function hapusMasterTp(idTp: string): Promise<{ sukses: true }> {
+  return panggil(
+    "desktop_grade_delete_tp",
+    { idTp },
+    "/api/academic/grades/tp/delete",
+  );
+}
+
+export function salinMasterTp(
+  draft: SalinMasterTpDraft,
+): Promise<{ sukses: true; disalin: number; dilewati: number }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_copy_tp", { draft });
+  }
+  return requestWebApi("/api/academic/grades/tp/copy", "POST", draft);
+}
+
+export function imporMasterTp(
+  draft: ImporMasterTpDraft,
+): Promise<{ sukses: true; tersimpan: number; dilewati: number }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_import_tp", { draft });
+  }
+  return requestWebApi("/api/academic/grades/tp/import", "POST", draft);
+}
+
+// ── Penilaian Intrakurikuler & Deskripsi (Fase 1D, FR-12..FR-14) ───────────
+
+export function getFormatifKelas(input: {
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_rombel: string;
+  id_mapel: string;
+}): Promise<FormatifMatrixData> {
+  return panggil(
+    "desktop_grade_list_formative",
+    {
+      idTahunAjaran: input.id_tahun_ajaran,
+      semester: input.semester,
+      idRombel: input.id_rombel,
+      idMapel: input.id_mapel,
+    },
+    "/api/academic/grades/formative/query",
+  );
+}
+
+export function simpanFormatifKelas(
+  draft: SimpanFormatifBatchDraft,
+): Promise<{ sukses: true; tersimpan: number }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_save_formative", { draft });
+  }
+  return requestWebApi("/api/academic/grades/formative/save", "POST", draft);
+}
+
+export function getWorkspacePenilaianKelas(input: {
+  id_tahun_ajaran: string;
+  semester: Semester;
+  id_rombel: string;
+  id_mapel: string;
+}): Promise<WorkspacePenilaianKelas> {
+  return panggil(
+    "desktop_grade_class_workspace",
+    {
+      idTahunAjaran: input.id_tahun_ajaran,
+      semester: input.semester,
+      idRombel: input.id_rombel,
+      idMapel: input.id_mapel,
+    },
+    "/api/academic/grades/workspace/query",
+  );
+}
+
+export function simpanDeskripsiMapel(
+  draft: SimpanDeskripsiBatchDraft,
+): Promise<{ sukses: true; tersimpan: number }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_save_description", { draft });
+  }
+  return requestWebApi("/api/academic/grades/description/save", "POST", draft);
 }

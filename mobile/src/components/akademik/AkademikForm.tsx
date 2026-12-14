@@ -26,6 +26,15 @@ import type {
   TahunAjaranInput,
   UnitInput,
 } from "@/lib/gateways/academic";
+import {
+  FASE_ROMBEL,
+  type FaseRombel,
+  JENJANG_UNIT,
+  type JenjangUnit,
+  labelKelompokMapel,
+  validateKodeMapelDapodik,
+  validateUrutanCetakRapor,
+} from "@/lib/validations/jenjang";
 import { susunKombinasiPenugasan } from "@/lib/validations/penugasan-guru";
 import {
   filterJurusanByUnit,
@@ -76,6 +85,7 @@ export type AcademicDraft =
       keterangan: string;
       urutan: string;
       status_aktif: number;
+      jenjang: string;
     }
   | {
       kind: "jurusan";
@@ -103,6 +113,7 @@ export type AcademicDraft =
       is_aktif: number;
       /** "" = belum diatur, ikut pengaturan sekolah (v60). */
       id_unit: string;
+      fase: string;
     }
   | {
       kind: "mapel";
@@ -117,6 +128,8 @@ export type AcademicDraft =
       is_aktif: number;
       /** "" = berlaku di semua unit (v60). */
       id_unit: string;
+      kode_mapel_dapodik: string;
+      urutan_cetak_rapor: string;
     }
   | {
       kind: "penugasan";
@@ -199,6 +212,7 @@ export function toAcademicInput(
           keterangan: draft.keterangan.trim() || null,
           urutan,
           status_aktif: draft.status_aktif,
+          jenjang: (draft.jenjang.trim() || null) as JenjangUnit | null,
         },
       };
     }
@@ -264,6 +278,7 @@ export function toAcademicInput(
             ruang_kelas: null,
             is_aktif: 1,
             id_unit: draft.id_unit || null,
+            fase: null,
           })),
         };
       }
@@ -282,6 +297,7 @@ export function toAcademicInput(
           ruang_kelas: draft.ruang_kelas.trim() || null,
           is_aktif: draft.is_aktif,
           id_unit: draft.id_unit || null,
+          fase: (draft.fase.trim() || null) as FaseRombel | null,
         },
       };
     }
@@ -293,6 +309,20 @@ export function toAcademicInput(
         return { error: "Beban jam harus bilangan bulat 1–10 JP." };
       const kkm = wholeNumberIn(draft.kkm, 50, 100);
       if (kkm === null) return { error: "KKM harus bilangan bulat 50–100." };
+      const dapodikRes = validateKodeMapelDapodik(draft.kode_mapel_dapodik);
+      if (!dapodikRes.ok) return { error: dapodikRes.error };
+      const urutanRapor = wholeNumberIn(
+        draft.urutan_cetak_rapor || "0",
+        0,
+        999,
+      );
+      if (urutanRapor === null) {
+        return {
+          error: "Urutan cetak rapor harus bilangan bulat 0 sampai 999.",
+        };
+      }
+      const urutanCetakRes = validateUrutanCetakRapor(urutanRapor);
+      if (!urutanCetakRes.ok) return { error: urutanCetakRes.error };
       return {
         kind: draft.kind,
         input: {
@@ -305,6 +335,8 @@ export function toAcademicInput(
           kkm,
           is_aktif: draft.is_aktif,
           id_unit: draft.id_unit || null,
+          kode_mapel_dapodik: dapodikRes.value,
+          urutan_cetak_rapor: urutanCetakRes.value,
         },
       };
     }
@@ -507,6 +539,25 @@ export function AkademikFormFields({
           </div>
 
           <div>
+            <label htmlFor="ak-unit-jenjang" className={LABEL}>
+              Jenjang Pendidikan (Kurikulum &amp; e-Rapor)
+            </label>
+            <select
+              id="ak-unit-jenjang"
+              value={draft.jenjang}
+              onChange={(e) => onChange({ ...draft, jenjang: e.target.value })}
+              className={INPUT}
+            >
+              <option value="">Belum diatur (mode kompatibilitas)</option>
+              {JENJANG_UNIT.map((j) => (
+                <option key={j} value={j}>
+                  {j}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
             <label htmlFor="ak-unit-ket" className={LABEL}>
               Deskripsi / Catatan Unit (opsional)
             </label>
@@ -584,7 +635,9 @@ export function AkademikFormFields({
                     ["tk", "TK"],
                     ["sd", "SD"],
                     ["smp", "SMP"],
-                    ["smk_sma", "SMA/SMK"],
+                    ["sma", "SMA"],
+                    ["smk", "SMK"],
+                    ["smk_4th", "SMK 4Th"],
                     ["kuliah", "Kuliah"],
                   ] as const
                 ).map(([key, lbl]) => (
@@ -606,6 +659,7 @@ export function AkademikFormFields({
                         .sort((a, b) => a.tingkat - b.tingkat);
                       onChange({
                         ...draft,
+                        jenjang: tpl.jenjang,
                         keterangan: serializeUnitKeterangan(
                           parsedUnit.deskripsi,
                           next,
@@ -1001,6 +1055,26 @@ export function AkademikFormFields({
                   />
                 </div>
               </div>
+              <div>
+                <label htmlFor="ak-rom-fase" className={LABEL}>
+                  Fase Kurikulum
+                </label>
+                <select
+                  id="ak-rom-fase"
+                  value={draft.fase}
+                  onChange={(e) => onChange({ ...draft, fase: e.target.value })}
+                  className={INPUT}
+                >
+                  <option value="">
+                    Otomatis dari Jenjang Unit &amp; Tingkat
+                  </option>
+                  {FASE_ROMBEL.map((f) => (
+                    <option key={f} value={f}>
+                      Fase {f}
+                    </option>
+                  ))}
+                </select>
+              </div>
               {draft.id ? (
                 <ActiveToggle
                   id="ak-rom-aktif"
@@ -1054,11 +1128,21 @@ export function AkademikFormFields({
                 }
                 className={INPUT}
               >
-                {KELOMPOK_MAPEL.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
+                {KELOMPOK_MAPEL.map((k) => {
+                  const unitTerpilih = (options.unit ?? []).find(
+                    (u) => String(u.id_unit) === draft.id_unit,
+                  );
+                  return (
+                    <option key={k} value={k}>
+                      {labelKelompokMapel(
+                        k,
+                        unitTerpilih?.jenjang
+                          ? String(unitTerpilih.jenjang)
+                          : null,
+                      )}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>
@@ -1132,6 +1216,41 @@ export function AkademikFormFields({
                 value={draft.kkm}
                 onChange={(e) => onChange({ ...draft, kkm: e.target.value })}
                 required
+                className={`${INPUT} font-mono`}
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="ak-map-dapodik" className={LABEL}>
+                Kode Dapodik (opsional)
+              </label>
+              <input
+                id="ak-map-dapodik"
+                value={draft.kode_mapel_dapodik}
+                onChange={(e) =>
+                  onChange({ ...draft, kode_mapel_dapodik: e.target.value })
+                }
+                placeholder="cth: 4001"
+                maxLength={40}
+                className={`${INPUT} font-mono`}
+              />
+            </div>
+            <div>
+              <label htmlFor="ak-map-urutan-rapor" className={LABEL}>
+                Urutan cetak rapor
+              </label>
+              <input
+                id="ak-map-urutan-rapor"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={999}
+                step={1}
+                value={draft.urutan_cetak_rapor}
+                onChange={(e) =>
+                  onChange({ ...draft, urutan_cetak_rapor: e.target.value })
+                }
                 className={`${INPUT} font-mono`}
               />
             </div>

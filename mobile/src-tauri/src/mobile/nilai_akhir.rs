@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{config::MobileState, models::CommandError, storage, sync};
@@ -586,9 +586,35 @@ pub fn config(state: &MobileState) -> Result<Value, CommandError> {
             .sum::<i64>();
     let unit = query_json(
         &connection,
-        "SELECT id_unit, nama_unit FROM akademik_unit ORDER BY nama_unit, id_unit LIMIT 100;",
+        "SELECT id_unit, nama_unit, jenjang FROM akademik_unit ORDER BY nama_unit, id_unit LIMIT 100;",
         &[],
     )?;
+    let unit_configs_raw = query_json(
+        &connection,
+        "SELECT id_config, id_unit, mode_hitung, kurikulum_mode_agregasi,
+                bobot_lm, bobot_sts, bobot_sas, bobot_kehadiran, sertakan_sts,
+                kktp_ambang, kktp_interval_json, maks_karakter_deskripsi,
+                tampil_fisik_sd, izinkan_siswa_lihat_rapor, tempat_terbit,
+                tanggal_rapor_sts, tanggal_rapor_akhir, nama_kepsek, nip_kepsek,
+                tampil_qr_verifikasi, created_at, updated_at
+         FROM penilaian_config
+         ORDER BY updated_at DESC, id_config ASC
+         LIMIT 100;",
+        &[],
+    )?;
+    let mut seen_units = HashSet::new();
+    let mut unit_configs = Vec::new();
+    for mut row in unit_configs_raw {
+        let Some(id_unit) = row.get("id_unit").and_then(Value::as_str).map(str::to_owned) else {
+            continue;
+        };
+        if !seen_units.insert(id_unit) {
+            continue;
+        }
+        let intervals = parse_kktp_intervals(row.get("kktp_interval_json").and_then(Value::as_str));
+        row["kktp_intervals"] = json!(intervals);
+        unit_configs.push(row);
+    }
     let tahun_ajaran = query_json(&connection, TAHUN_AJARAN_KUNCI_SQL, &[])?;
     Ok(json!({
         "jenis": jenis,
@@ -596,6 +622,7 @@ pub fn config(state: &MobileState) -> Result<Value, CommandError> {
         "total_bobot": total,
         "hari_sekolah": parse_hari_sekolah(setting(&connection, KUNCI_HARI_SEKOLAH)?.as_deref()).to_json(),
         "unit": unit,
+        "unit_configs": unit_configs,
         "kunci_nilai": super::grades::daftar_kunci(
             setting(&connection, super::grades::KUNCI_NILAI_TERKUNCI)?.as_deref()
         ),
@@ -1470,6 +1497,630 @@ pub fn cloud_grade_type_values(row: &Value, entity_key: &str) -> Option<Vec<Valu
     ])
 }
 
+// ── Konfigurasi Penilaian Per Unit (Fase 1B, FR-04..FR-07) ───────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KktpInterval {
+    pub min: i64,
+    pub max: i64,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PenilaianConfigDraft {
+    pub id_unit: String,
+    pub mode_hitung: String,
+    pub kurikulum_mode_agregasi: String,
+    pub bobot_lm: i64,
+    pub bobot_sts: i64,
+    pub bobot_sas: i64,
+    pub bobot_kehadiran: i64,
+    pub sertakan_sts: Value,
+    pub kktp_ambang: i64,
+    pub kktp_intervals: Vec<KktpInterval>,
+    pub maks_karakter_deskripsi: i64,
+    #[serde(default)]
+    pub tampil_fisik_sd: Option<Value>,
+    #[serde(default)]
+    pub izinkan_siswa_lihat_rapor: Option<Value>,
+    #[serde(default)]
+    pub tempat_terbit: Option<String>,
+    #[serde(default)]
+    pub tanggal_rapor_sts: Option<String>,
+    #[serde(default)]
+    pub tanggal_rapor_akhir: Option<String>,
+    #[serde(default)]
+    pub nama_kepsek: Option<String>,
+    #[serde(default)]
+    pub nip_kepsek: Option<String>,
+    #[serde(default)]
+    pub tampil_qr_verifikasi: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidPenilaianConfig {
+    pub id_unit: String,
+    pub mode_hitung: String,
+    pub kurikulum_mode_agregasi: String,
+    pub bobot_lm: i64,
+    pub bobot_sts: i64,
+    pub bobot_sas: i64,
+    pub bobot_kehadiran: i64,
+    pub sertakan_sts: i64,
+    pub kktp_ambang: i64,
+    pub kktp_interval_json: String,
+    pub kktp_intervals: Vec<KktpInterval>,
+    pub maks_karakter_deskripsi: i64,
+    pub tampil_fisik_sd: i64,
+    pub izinkan_siswa_lihat_rapor: i64,
+    pub tempat_terbit: String,
+    pub tanggal_rapor_sts: String,
+    pub tanggal_rapor_akhir: String,
+    pub nama_kepsek: String,
+    pub nip_kepsek: String,
+    pub tampil_qr_verifikasi: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct KurikulumBobot {
+    pub lm: f64,
+    pub sts: f64,
+    pub sas: f64,
+    pub kehadiran: f64,
+}
+
+pub fn id_config_unit(id_unit: &str) -> String {
+    format!("cfg-{}", id_unit.trim())
+}
+
+pub fn default_kktp_intervals() -> Vec<KktpInterval> {
+    vec![
+        KktpInterval {
+            min: 0,
+            max: 60,
+            label: "Perlu Bimbingan".to_owned(),
+        },
+        KktpInterval {
+            min: 61,
+            max: 75,
+            label: "Cukup".to_owned(),
+        },
+        KktpInterval {
+            min: 76,
+            max: 88,
+            label: "Baik".to_owned(),
+        },
+        KktpInterval {
+            min: 89,
+            max: 100,
+            label: "Sangat Baik".to_owned(),
+        },
+    ]
+}
+
+fn is_tanggal_kalender_valid(value: &str) -> bool {
+    let clean = value.trim();
+    let bytes = clean.as_bytes();
+    if !clean.is_ascii() || bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    let Ok(year) = clean[0..4].parse::<i32>() else {
+        return false;
+    };
+    let Ok(month) = clean[5..7].parse::<u32>() else {
+        return false;
+    };
+    let Ok(day) = clean[8..10].parse::<u32>() else {
+        return false;
+    };
+    if !(1..=12).contains(&month) || day < 1 {
+        return false;
+    }
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => return false,
+    };
+    day <= max_day
+}
+
+pub fn validate_kktp_intervals(intervals: &[KktpInterval]) -> Result<Vec<KktpInterval>, String> {
+    if intervals.len() != 4 {
+        return Err("Interval KKTP harus terdiri dari tepat 4 rentang.".to_owned());
+    }
+    let mut normalized = Vec::with_capacity(4);
+    for item in intervals {
+        if item.min < 0 || item.max > 100 || item.min > item.max {
+            return Err(
+                "Rentang nilai interval KKTP harus bilangan bulat 0 sampai 100 dengan batas bawah <= batas atas."
+                    .to_owned(),
+            );
+        }
+        let label = item.label.trim().to_owned();
+        if label.is_empty() || label.chars().count() > 40 {
+            return Err("Label interval KKTP wajib diisi (maksimal 40 karakter).".to_owned());
+        }
+        normalized.push(KktpInterval {
+            min: item.min,
+            max: item.max,
+            label,
+        });
+    }
+    if normalized[0].min != 0 || normalized[3].max != 100 {
+        return Err(
+            "Interval KKTP harus berurutan tanpa celah atau tumpang tindih dari 0 sampai 100."
+                .to_owned(),
+        );
+    }
+    for idx in 1..normalized.len() {
+        if normalized[idx].min != normalized[idx - 1].max + 1 {
+            return Err(
+                "Interval KKTP harus berurutan tanpa celah atau tumpang tindih dari 0 sampai 100."
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(normalized)
+}
+
+pub fn parse_kktp_intervals(raw: Option<&str>) -> Vec<KktpInterval> {
+    let Some(text) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return default_kktp_intervals();
+    };
+    let Ok(parsed) = serde_json::from_str::<Vec<KktpInterval>>(text) else {
+        return default_kktp_intervals();
+    };
+    validate_kktp_intervals(&parsed).unwrap_or_else(|_| default_kktp_intervals())
+}
+
+pub fn predikat_kktp(nilai: i64, intervals: &[KktpInterval]) -> String {
+    let fallback = default_kktp_intervals();
+    let list = if intervals.is_empty() {
+        &fallback
+    } else {
+        intervals
+    };
+    let Some(first) = list.first() else {
+        return String::new();
+    };
+    let Some(last) = list.last() else {
+        return String::new();
+    };
+    if nilai < first.min {
+        return first.label.clone();
+    }
+    if nilai > last.max {
+        return last.label.clone();
+    }
+    list.iter()
+        .find(|item| nilai >= item.min && nilai <= item.max)
+        .map(|item| item.label.clone())
+        .unwrap_or_else(|| last.label.clone())
+}
+
+fn parse_flag_value(value: Option<&Value>, fallback: i64) -> Result<i64, String> {
+    let Some(v) = value else {
+        return Ok(fallback);
+    };
+    if let Some(b) = v.as_bool() {
+        return Ok(if b { 1 } else { 0 });
+    }
+    if let Some(n) = v.as_i64() {
+        if n == 0 || n == 1 {
+            return Ok(n);
+        }
+    }
+    Err("Nilai opsi sakelar tidak valid.".to_owned())
+}
+
+pub fn validate_penilaian_config_draft(
+    draft: &PenilaianConfigDraft,
+) -> Result<ValidPenilaianConfig, String> {
+    let id_unit = draft.id_unit.trim().to_owned();
+    if id_unit.is_empty() || id_unit.chars().count() > 120 {
+        return Err("Unit wajib dipilih.".to_owned());
+    }
+    if draft.mode_hitung != "kurikulum_nasional" && draft.mode_hitung != "bobot_internal" {
+        return Err("Mode perhitungan nilai tidak valid.".to_owned());
+    }
+    if draft.kurikulum_mode_agregasi != "rata_murni"
+        && draft.kurikulum_mode_agregasi != "bobot_rasio"
+    {
+        return Err("Mode agregasi Kurikulum Nasional tidak valid.".to_owned());
+    }
+    let sertakan_sts = parse_flag_value(Some(&draft.sertakan_sts), 1)?;
+    let tampil_fisik_sd = parse_flag_value(draft.tampil_fisik_sd.as_ref(), 0)?;
+    let izinkan_siswa_lihat_rapor =
+        parse_flag_value(draft.izinkan_siswa_lihat_rapor.as_ref(), 0)?;
+    let tampil_qr_verifikasi = parse_flag_value(draft.tampil_qr_verifikasi.as_ref(), 1)?;
+
+    let valid_bobot = |b: i64| (0..=100).contains(&b);
+    if !valid_bobot(draft.bobot_lm)
+        || !valid_bobot(draft.bobot_sts)
+        || !valid_bobot(draft.bobot_sas)
+        || !valid_bobot(draft.bobot_kehadiran)
+    {
+        return Err("Bobot komponen harus bilangan bulat antara 0 sampai 100.".to_owned());
+    }
+
+    if draft.mode_hitung == "kurikulum_nasional"
+        && draft.kurikulum_mode_agregasi == "bobot_rasio"
+    {
+        let bobot_sts_efektif = if sertakan_sts == 1 {
+            draft.bobot_sts
+        } else {
+            0
+        };
+        let total = draft.bobot_lm + bobot_sts_efektif + draft.bobot_sas + draft.bobot_kehadiran;
+        if total != 100 {
+            return Err(format!(
+                "Total rasio bobot Kurikulum Nasional harus 100%, sekarang {total}%."
+            ));
+        }
+    }
+
+    if !valid_bobot(draft.kktp_ambang) {
+        return Err("Ambang KKTP harus bilangan bulat antara 0 sampai 100.".to_owned());
+    }
+
+    let intervals = validate_kktp_intervals(&draft.kktp_intervals)?;
+    let kktp_interval_json = serde_json::to_string(&intervals)
+        .map_err(|_| "Data interval KKTP tidak valid.".to_owned())?;
+
+    if !(150..=500).contains(&draft.maks_karakter_deskripsi) {
+        return Err(
+            "Batas karakter deskripsi harus antara 150 sampai 500 karakter.".to_owned(),
+        );
+    }
+
+    let tempat_terbit = draft
+        .tempat_terbit
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if tempat_terbit.chars().count() > 80 {
+        return Err("Tempat terbit rapor maksimal 80 karakter.".to_owned());
+    }
+
+    let tanggal_rapor_sts = draft
+        .tanggal_rapor_sts
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if !tanggal_rapor_sts.is_empty() && !is_tanggal_kalender_valid(&tanggal_rapor_sts) {
+        return Err("Format tanggal rapor harus YYYY-MM-DD yang valid.".to_owned());
+    }
+
+    let tanggal_rapor_akhir = draft
+        .tanggal_rapor_akhir
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if !tanggal_rapor_akhir.is_empty() && !is_tanggal_kalender_valid(&tanggal_rapor_akhir) {
+        return Err("Format tanggal rapor harus YYYY-MM-DD yang valid.".to_owned());
+    }
+
+    let nama_kepsek = draft.nama_kepsek.as_deref().unwrap_or("").trim().to_owned();
+    if nama_kepsek.chars().count() > 120 {
+        return Err("Nama kepala sekolah maksimal 120 karakter.".to_owned());
+    }
+
+    let nip_kepsek = draft.nip_kepsek.as_deref().unwrap_or("").trim().to_owned();
+    if nip_kepsek.chars().count() > 60 {
+        return Err("NIP/NIY kepala sekolah maksimal 60 karakter.".to_owned());
+    }
+
+    Ok(ValidPenilaianConfig {
+        id_unit,
+        mode_hitung: draft.mode_hitung.clone(),
+        kurikulum_mode_agregasi: draft.kurikulum_mode_agregasi.clone(),
+        bobot_lm: draft.bobot_lm,
+        bobot_sts: draft.bobot_sts,
+        bobot_sas: draft.bobot_sas,
+        bobot_kehadiran: draft.bobot_kehadiran,
+        sertakan_sts,
+        kktp_ambang: draft.kktp_ambang,
+        kktp_interval_json,
+        kktp_intervals: intervals,
+        maks_karakter_deskripsi: draft.maks_karakter_deskripsi,
+        tampil_fisik_sd,
+        izinkan_siswa_lihat_rapor,
+        tempat_terbit,
+        tanggal_rapor_sts,
+        tanggal_rapor_akhir,
+        nama_kepsek,
+        nip_kepsek,
+        tampil_qr_verifikasi,
+    })
+}
+
+pub fn hitung_nilai_akhir_kurikulum_nasional(
+    mode_agregasi: &str,
+    sertakan_sts: bool,
+    bobot: KurikulumBobot,
+    skor_sumatif_lm: &[f64],
+    skor_sts: Option<f64>,
+    skor_sas: Option<f64>,
+    persen_kehadiran: Option<f64>,
+) -> Option<i64> {
+    if mode_agregasi == "rata_murni" {
+        let mut kumpul: Vec<f64> = skor_sumatif_lm.to_vec();
+        if sertakan_sts {
+            if let Some(sts) = skor_sts {
+                kumpul.push(sts);
+            }
+        }
+        if let Some(sas) = skor_sas {
+            kumpul.push(sas);
+        }
+        if kumpul.is_empty() {
+            return None;
+        }
+        let jumlah: f64 = kumpul.iter().sum();
+        return Some(bulat_akhir(jumlah / (kumpul.len() as f64)));
+    }
+
+    let rata_lm = if skor_sumatif_lm.is_empty() {
+        None
+    } else {
+        Some(skor_sumatif_lm.iter().sum::<f64>() / (skor_sumatif_lm.len() as f64))
+    };
+    let komponen = vec![
+        (bobot.lm, rata_lm),
+        (
+            if sertakan_sts { bobot.sts } else { 0.0 },
+            if sertakan_sts { skor_sts } else { None },
+        ),
+        (bobot.sas, skor_sas),
+        (bobot.kehadiran, persen_kehadiran),
+    ];
+    hitung_nilai_akhir(&komponen).0
+}
+
+pub fn save_unit_config(state: &MobileState, draft: Value) -> Result<Value, CommandError> {
+    let parsed: PenilaianConfigDraft =
+        serde_json::from_value(draft).map_err(|_| invalid("Data konfigurasi unit tidak valid."))?;
+    let valid = validate_penilaian_config_draft(&parsed).map_err(invalid)?;
+    let client_id = sync::ensure_client_id(state)?;
+    let mut connection = storage::database(&state.data_dir)?;
+    let transaction = connection.transaction().map_err(db_error)?;
+    let unit_ada: bool = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM akademik_unit WHERE id_unit = ?);",
+            params![valid.id_unit],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    if !unit_ada {
+        return Err(invalid("Unit tidak ditemukan."));
+    }
+    let id_config = id_config_unit(&valid.id_unit);
+    transaction
+        .execute(
+            "INSERT INTO penilaian_config (
+                id_config, id_unit, mode_hitung, kurikulum_mode_agregasi,
+                bobot_lm, bobot_sts, bobot_sas, bobot_kehadiran, sertakan_sts,
+                kktp_ambang, kktp_interval_json, maks_karakter_deskripsi,
+                tampil_fisik_sd, izinkan_siswa_lihat_rapor, tempat_terbit,
+                tanggal_rapor_sts, tanggal_rapor_akhir, nama_kepsek, nip_kepsek,
+                tampil_qr_verifikasi, created_at, updated_at
+             ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                datetime('now'), datetime('now')
+             )
+             ON CONFLICT(id_config) DO UPDATE SET
+                id_unit = excluded.id_unit,
+                mode_hitung = excluded.mode_hitung,
+                kurikulum_mode_agregasi = excluded.kurikulum_mode_agregasi,
+                bobot_lm = excluded.bobot_lm,
+                bobot_sts = excluded.bobot_sts,
+                bobot_sas = excluded.bobot_sas,
+                bobot_kehadiran = excluded.bobot_kehadiran,
+                sertakan_sts = excluded.sertakan_sts,
+                kktp_ambang = excluded.kktp_ambang,
+                kktp_interval_json = excluded.kktp_interval_json,
+                maks_karakter_deskripsi = excluded.maks_karakter_deskripsi,
+                tampil_fisik_sd = excluded.tampil_fisik_sd,
+                izinkan_siswa_lihat_rapor = excluded.izinkan_siswa_lihat_rapor,
+                tempat_terbit = excluded.tempat_terbit,
+                tanggal_rapor_sts = excluded.tanggal_rapor_sts,
+                tanggal_rapor_akhir = excluded.tanggal_rapor_akhir,
+                nama_kepsek = excluded.nama_kepsek,
+                nip_kepsek = excluded.nip_kepsek,
+                tampil_qr_verifikasi = excluded.tampil_qr_verifikasi,
+                updated_at = datetime('now');",
+            params![
+                id_config,
+                valid.id_unit,
+                valid.mode_hitung,
+                valid.kurikulum_mode_agregasi,
+                valid.bobot_lm,
+                valid.bobot_sts,
+                valid.bobot_sas,
+                valid.bobot_kehadiran,
+                valid.sertakan_sts,
+                valid.kktp_ambang,
+                valid.kktp_interval_json,
+                valid.maks_karakter_deskripsi,
+                valid.tampil_fisik_sd,
+                valid.izinkan_siswa_lihat_rapor,
+                valid.tempat_terbit,
+                valid.tanggal_rapor_sts,
+                valid.tanggal_rapor_akhir,
+                valid.nama_kepsek,
+                valid.nip_kepsek,
+                valid.tampil_qr_verifikasi,
+            ],
+        )
+        .map_err(db_error)?;
+    let (created_at, updated_at): (String, String) = transaction
+        .query_row(
+            "SELECT created_at, updated_at FROM penilaian_config WHERE id_config = ?;",
+            params![id_config],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(db_error)?;
+    let row_json = json!({
+        "id_config": id_config,
+        "id_unit": valid.id_unit,
+        "mode_hitung": valid.mode_hitung,
+        "kurikulum_mode_agregasi": valid.kurikulum_mode_agregasi,
+        "bobot_lm": valid.bobot_lm,
+        "bobot_sts": valid.bobot_sts,
+        "bobot_sas": valid.bobot_sas,
+        "bobot_kehadiran": valid.bobot_kehadiran,
+        "sertakan_sts": valid.sertakan_sts,
+        "kktp_ambang": valid.kktp_ambang,
+        "kktp_interval_json": valid.kktp_interval_json,
+        "kktp_intervals": valid.kktp_intervals,
+        "maks_karakter_deskripsi": valid.maks_karakter_deskripsi,
+        "tampil_fisik_sd": valid.tampil_fisik_sd,
+        "izinkan_siswa_lihat_rapor": valid.izinkan_siswa_lihat_rapor,
+        "tempat_terbit": valid.tempat_terbit,
+        "tanggal_rapor_sts": valid.tanggal_rapor_sts,
+        "tanggal_rapor_akhir": valid.tanggal_rapor_akhir,
+        "nama_kepsek": valid.nama_kepsek,
+        "nip_kepsek": valid.nip_kepsek,
+        "tampil_qr_verifikasi": valid.tampil_qr_verifikasi,
+        "created_at": created_at,
+        "updated_at": updated_at,
+    });
+    sync::enqueue(
+        &transaction,
+        &client_id,
+        "grade-config",
+        "save",
+        &id_config,
+        &row_json,
+        None,
+    )?;
+    transaction.commit().map_err(db_error)?;
+    Ok(json!({
+        "sukses": true,
+        "id_config": id_config,
+        "config": row_json,
+    }))
+}
+
+pub const CLOUD_UPSERT_PENILAIAN_CONFIG_SQL: &str = "INSERT INTO penilaian_config (
+        id_config, id_unit, mode_hitung, kurikulum_mode_agregasi,
+        bobot_lm, bobot_sts, bobot_sas, bobot_kehadiran, sertakan_sts,
+        kktp_ambang, kktp_interval_json, maks_karakter_deskripsi,
+        tampil_fisik_sd, izinkan_siswa_lihat_rapor, tempat_terbit,
+        tanggal_rapor_sts, tanggal_rapor_akhir, nama_kepsek, nip_kepsek,
+        tampil_qr_verifikasi, created_at, updated_at
+    ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        COALESCE(?, datetime('now')), COALESCE(?, datetime('now'))
+    )
+    ON CONFLICT(id_config) DO UPDATE SET
+        id_unit = excluded.id_unit,
+        mode_hitung = excluded.mode_hitung,
+        kurikulum_mode_agregasi = excluded.kurikulum_mode_agregasi,
+        bobot_lm = excluded.bobot_lm,
+        bobot_sts = excluded.bobot_sts,
+        bobot_sas = excluded.bobot_sas,
+        bobot_kehadiran = excluded.bobot_kehadiran,
+        sertakan_sts = excluded.sertakan_sts,
+        kktp_ambang = excluded.kktp_ambang,
+        kktp_interval_json = excluded.kktp_interval_json,
+        maks_karakter_deskripsi = excluded.maks_karakter_deskripsi,
+        tampil_fisik_sd = excluded.tampil_fisik_sd,
+        izinkan_siswa_lihat_rapor = excluded.izinkan_siswa_lihat_rapor,
+        tempat_terbit = excluded.tempat_terbit,
+        tanggal_rapor_sts = excluded.tanggal_rapor_sts,
+        tanggal_rapor_akhir = excluded.tanggal_rapor_akhir,
+        nama_kepsek = excluded.nama_kepsek,
+        nip_kepsek = excluded.nip_kepsek,
+        tampil_qr_verifikasi = excluded.tampil_qr_verifikasi,
+        updated_at = excluded.updated_at;";
+
+pub fn cloud_penilaian_config_values(row: &Value, entity_key: &str) -> Option<Vec<Value>> {
+    let id_config = payload_text(row, "id_config").unwrap_or_else(|| entity_key.trim().to_owned());
+    let id_unit = payload_text(row, "id_unit")?;
+    if id_config.is_empty() {
+        return None;
+    }
+    let mode_hitung = payload_text(row, "mode_hitung")?;
+    if mode_hitung != "kurikulum_nasional" && mode_hitung != "bobot_internal" {
+        return None;
+    }
+    let kurikulum_mode_agregasi = payload_text(row, "kurikulum_mode_agregasi")?;
+    if kurikulum_mode_agregasi != "rata_murni" && kurikulum_mode_agregasi != "bobot_rasio" {
+        return None;
+    }
+    let bobot_lm = row.get("bobot_lm").and_then(Value::as_i64).filter(|b| (0..=100).contains(b))?;
+    let bobot_sts = row.get("bobot_sts").and_then(Value::as_i64).filter(|b| (0..=100).contains(b))?;
+    let bobot_sas = row.get("bobot_sas").and_then(Value::as_i64).filter(|b| (0..=100).contains(b))?;
+    let bobot_kehadiran = row
+        .get("bobot_kehadiran")
+        .and_then(Value::as_i64)
+        .filter(|b| (0..=100).contains(b))?;
+    let kktp_ambang = row
+        .get("kktp_ambang")
+        .and_then(Value::as_i64)
+        .filter(|b| (0..=100).contains(b))?;
+    let maks_karakter_deskripsi = row
+        .get("maks_karakter_deskripsi")
+        .and_then(Value::as_i64)
+        .filter(|m| (150..=500).contains(m))?;
+    let flag = |key: &str, default_val: i64| -> i64 {
+        match row.get(key) {
+            Some(Value::Bool(true)) | Some(Value::Number(_)) if row.get(key).and_then(Value::as_i64) == Some(1) => 1,
+            Some(Value::Bool(true)) => 1,
+            Some(Value::Bool(false)) => 0,
+            Some(v) if v.as_i64() == Some(0) => 0,
+            _ => default_val,
+        }
+    };
+    let intervals = parse_kktp_intervals(row.get("kktp_interval_json").and_then(Value::as_str));
+    let kktp_interval_json = serde_json::to_string(&intervals).ok()?;
+    let teks_opsional = |key: &str| -> String {
+        row.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_owned()
+    };
+    Some(vec![
+        json!(id_config),
+        json!(id_unit),
+        json!(mode_hitung),
+        json!(kurikulum_mode_agregasi),
+        json!(bobot_lm),
+        json!(bobot_sts),
+        json!(bobot_sas),
+        json!(bobot_kehadiran),
+        json!(flag("sertakan_sts", 1)),
+        json!(kktp_ambang),
+        json!(kktp_interval_json),
+        json!(maks_karakter_deskripsi),
+        json!(flag("tampil_fisik_sd", 0)),
+        json!(flag("izinkan_siswa_lihat_rapor", 0)),
+        json!(teks_opsional("tempat_terbit")),
+        json!(teks_opsional("tanggal_rapor_sts")),
+        json!(teks_opsional("tanggal_rapor_akhir")),
+        json!(teks_opsional("nama_kepsek")),
+        json!(teks_opsional("nip_kepsek")),
+        json!(flag("tampil_qr_verifikasi", 1)),
+        json!(payload_text(row, "created_at")),
+        json!(payload_text(row, "updated_at")),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1991,5 +2642,296 @@ mod tests {
             erapor(&state, "ta1", "Ganjil", "tidak-ada").expect_err("rombel").message,
             "Rombel tidak ditemukan."
         );
+    }
+
+    #[test]
+    fn konfigurasi_unit_dan_hitung_kurikulum_nasional_kembar() {
+        let def = default_kktp_intervals();
+        assert!(validate_kktp_intervals(&def).is_ok());
+        assert!(validate_kktp_intervals(&[
+            KktpInterval {
+                min: 0,
+                max: 59,
+                label: "Perlu Bimbingan".to_owned()
+            },
+            KktpInterval {
+                min: 60,
+                max: 74,
+                label: "Cukup".to_owned()
+            },
+            KktpInterval {
+                min: 75,
+                max: 89,
+                label: "Baik".to_owned()
+            },
+            KktpInterval {
+                min: 90,
+                max: 100,
+                label: "Sangat Baik".to_owned()
+            },
+        ])
+        .is_ok());
+        assert_eq!(
+            validate_kktp_intervals(&[
+                KktpInterval {
+                    min: 0,
+                    max: 50,
+                    label: "Kurang".to_owned()
+                },
+                KktpInterval {
+                    min: 51,
+                    max: 100,
+                    label: "Baik".to_owned()
+                },
+            ])
+            .unwrap_err(),
+            "Interval KKTP harus terdiri dari tepat 4 rentang."
+        );
+        assert_eq!(
+            validate_kktp_intervals(&[
+                KktpInterval {
+                    min: 0,
+                    max: 60,
+                    label: "A".to_owned()
+                },
+                KktpInterval {
+                    min: 62,
+                    max: 75,
+                    label: "B".to_owned()
+                },
+                KktpInterval {
+                    min: 76,
+                    max: 88,
+                    label: "C".to_owned()
+                },
+                KktpInterval {
+                    min: 89,
+                    max: 100,
+                    label: "D".to_owned()
+                },
+            ])
+            .unwrap_err(),
+            "Interval KKTP harus berurutan tanpa celah atau tumpang tindih dari 0 sampai 100."
+        );
+        assert_eq!(
+            validate_kktp_intervals(&[
+                KktpInterval {
+                    min: 0,
+                    max: 60,
+                    label: "😀".repeat(41)
+                },
+                KktpInterval {
+                    min: 61,
+                    max: 75,
+                    label: "B".to_owned()
+                },
+                KktpInterval {
+                    min: 76,
+                    max: 88,
+                    label: "C".to_owned()
+                },
+                KktpInterval {
+                    min: 89,
+                    max: 100,
+                    label: "D".to_owned()
+                },
+            ])
+            .unwrap_err(),
+            "Label interval KKTP wajib diisi (maksimal 40 karakter)."
+        );
+        assert_eq!(parse_kktp_intervals(Some("bukan json")), def);
+        assert_eq!(predikat_kktp(0, &def), "Perlu Bimbingan");
+        assert_eq!(predikat_kktp(60, &def), "Perlu Bimbingan");
+        assert_eq!(predikat_kktp(61, &def), "Cukup");
+        assert_eq!(predikat_kktp(75, &def), "Cukup");
+        assert_eq!(predikat_kktp(76, &def), "Baik");
+        assert_eq!(predikat_kktp(88, &def), "Baik");
+        assert_eq!(predikat_kktp(89, &def), "Sangat Baik");
+        assert_eq!(predikat_kktp(100, &def), "Sangat Baik");
+        assert_eq!(predikat_kktp(-5, &def), "Perlu Bimbingan");
+        assert_eq!(predikat_kktp(105, &def), "Sangat Baik");
+
+        assert_eq!(id_config_unit(" u1 "), "cfg-u1");
+
+        let rata_murni: PenilaianConfigDraft = serde_json::from_value(json!({
+            "id_unit": "u1",
+            "mode_hitung": "kurikulum_nasional",
+            "kurikulum_mode_agregasi": "rata_murni",
+            "bobot_lm": 60,
+            "bobot_sts": 15,
+            "bobot_sas": 25,
+            "bobot_kehadiran": 0,
+            "sertakan_sts": true,
+            "kktp_ambang": 75,
+            "kktp_intervals": def,
+            "maks_karakter_deskripsi": 300,
+            "tempat_terbit": " Bandung ",
+            "tanggal_rapor_sts": "2024-02-29",
+            "tanggal_rapor_akhir": "2026-12-19",
+            "nama_kepsek": "Dr. Siti Aminah",
+            "nip_kepsek": "198001012005012001"
+        }))
+        .expect("draft");
+        let ok = validate_penilaian_config_draft(&rata_murni).expect("valid");
+        assert_eq!(ok.izinkan_siswa_lihat_rapor, 0);
+        assert_eq!(ok.tampil_qr_verifikasi, 1);
+        assert_eq!(ok.tempat_terbit, "Bandung");
+
+        let tanpa_sts: PenilaianConfigDraft = serde_json::from_value(json!({
+            "id_unit": "u1",
+            "mode_hitung": "kurikulum_nasional",
+            "kurikulum_mode_agregasi": "bobot_rasio",
+            "bobot_lm": 60,
+            "bobot_sts": 15,
+            "bobot_sas": 40,
+            "bobot_kehadiran": 0,
+            "sertakan_sts": false,
+            "kktp_ambang": 75,
+            "kktp_intervals": def,
+            "maks_karakter_deskripsi": 300
+        }))
+        .expect("draft");
+        assert!(validate_penilaian_config_draft(&tanpa_sts).is_ok());
+
+        let salah_total: PenilaianConfigDraft = serde_json::from_value(json!({
+            "id_unit": "u1",
+            "mode_hitung": "kurikulum_nasional",
+            "kurikulum_mode_agregasi": "bobot_rasio",
+            "bobot_lm": 50,
+            "bobot_sts": 15,
+            "bobot_sas": 25,
+            "bobot_kehadiran": 0,
+            "sertakan_sts": true,
+            "kktp_ambang": 75,
+            "kktp_intervals": def,
+            "maks_karakter_deskripsi": 300
+        }))
+        .expect("draft");
+        assert_eq!(
+            validate_penilaian_config_draft(&salah_total).unwrap_err(),
+            "Total rasio bobot Kurikulum Nasional harus 100%, sekarang 90%."
+        );
+
+        let bobot = KurikulumBobot {
+            lm: 60.0,
+            sts: 15.0,
+            sas: 25.0,
+            kehadiran: 0.0,
+        };
+        assert_eq!(
+            hitung_nilai_akhir_kurikulum_nasional("rata_murni", true, bobot, &[], None, None, None),
+            None
+        );
+        assert_eq!(
+            hitung_nilai_akhir_kurikulum_nasional(
+                "rata_murni",
+                false,
+                bobot,
+                &[80.0],
+                Some(50.0),
+                Some(81.0),
+                Some(100.0)
+            ),
+            Some(81)
+        );
+        assert_eq!(
+            hitung_nilai_akhir_kurikulum_nasional(
+                "bobot_rasio",
+                true,
+                bobot,
+                &[80.0, 90.0],
+                Some(70.0),
+                Some(90.0),
+                None
+            ),
+            Some(84)
+        );
+        assert_eq!(
+            hitung_nilai_akhir_kurikulum_nasional(
+                "bobot_rasio",
+                true,
+                bobot,
+                &[80.0],
+                None,
+                Some(97.0),
+                None
+            ),
+            Some(85)
+        );
+    }
+
+    #[test]
+    fn simpan_konfigurasi_unit_dan_outbox() {
+        let (_dir, state) = state_uji();
+        let connection = storage::database(&state.data_dir).expect("db");
+        connection.execute_batch(SEED_SKENARIO).expect("seed");
+        connection
+            .execute("UPDATE akademik_unit SET jenjang = 'SMP' WHERE id_unit = 'u1';", [])
+            .expect("jenjang");
+
+        let gagal_unit = save_unit_config(
+            &state,
+            json!({
+                "id_unit": "tidak-ada",
+                "mode_hitung": "bobot_internal",
+                "kurikulum_mode_agregasi": "rata_murni",
+                "bobot_lm": 60,
+                "bobot_sts": 15,
+                "bobot_sas": 25,
+                "bobot_kehadiran": 0,
+                "sertakan_sts": true,
+                "kktp_ambang": 75,
+                "kktp_intervals": default_kktp_intervals(),
+                "maks_karakter_deskripsi": 300
+            }),
+        )
+        .expect_err("unit tidak ada");
+        assert_eq!(gagal_unit.message, "Unit tidak ditemukan.");
+
+        let saved = save_unit_config(
+            &state,
+            json!({
+                "id_unit": "u1",
+                "mode_hitung": "kurikulum_nasional",
+                "kurikulum_mode_agregasi": "bobot_rasio",
+                "bobot_lm": 60,
+                "bobot_sts": 15,
+                "bobot_sas": 25,
+                "bobot_kehadiran": 0,
+                "sertakan_sts": true,
+                "kktp_ambang": 78,
+                "kktp_intervals": default_kktp_intervals(),
+                "maks_karakter_deskripsi": 350,
+                "tempat_terbit": "Bandung",
+                "tanggal_rapor_sts": "2026-10-10",
+                "tanggal_rapor_akhir": "2026-12-19",
+                "nama_kepsek": "Dr. Siti Aminah",
+                "nip_kepsek": "198001012005012001",
+                "izinkan_siswa_lihat_rapor": false,
+                "tampil_qr_verifikasi": true
+            }),
+        )
+        .expect("simpan");
+        assert_eq!(saved["id_config"], json!("cfg-u1"));
+
+        let cfg = config(&state).expect("config");
+        assert_eq!(cfg["unit"][0]["jenjang"], json!("SMP"));
+        assert_eq!(cfg["unit_configs"][0]["kktp_ambang"], json!(78));
+        assert_eq!(cfg["unit_configs"][0]["tempat_terbit"], json!("Bandung"));
+
+        let outbox_count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM desktop_sync_outbox
+                 WHERE domain = 'grade-config' AND operation = 'save' AND entity_key = 'cfg-u1';",
+                [],
+                |row| row.get(0),
+            )
+            .expect("outbox");
+        assert_eq!(outbox_count, 1);
+
+        assert!(cloud_penilaian_config_values(&saved["config"], "cfg-u1").is_some());
+        let mut invalid_payload = saved["config"].clone();
+        invalid_payload["mode_hitung"] = json!("asal");
+        assert!(cloud_penilaian_config_values(&invalid_payload, "cfg-u1").is_none());
     }
 }

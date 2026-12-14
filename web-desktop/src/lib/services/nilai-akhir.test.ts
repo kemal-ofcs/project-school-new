@@ -14,8 +14,12 @@ const {
   recap,
   saveSchoolDays,
   saveType,
+  saveUnitConfig,
   saveWeights,
 } = await import("@/lib/services/nilai-akhir");
+const { DEFAULT_KKTP_INTERVALS } = await import(
+  "@/lib/validations/penilaian-config"
+);
 
 // Skenario kembar `pengaturan_dan_rekap_nilai_akhir` di `desktop/nilai_akhir.rs`.
 // SQL seed-nya disalin apa adanya dari `SEED_SKENARIO`.
@@ -157,6 +161,73 @@ describe("nilai akhir Web terhadap skema cloud asli", () => {
       hasil.jenis.find((j) => j.id_jenis === "jns-tugas")
         ?.total_bobot_penilaian,
     ).toBe(100);
+  });
+
+  test("simpan dan baca konfigurasi penilaian per unit", async () => {
+    await client.execute(
+      "UPDATE akademik_unit SET jenjang = 'SMP' WHERE id_unit = 'u1';",
+    );
+    await expect(
+      saveUnitConfig(client, {
+        id_unit: "tidak-ada",
+        mode_hitung: "bobot_internal",
+        kurikulum_mode_agregasi: "rata_murni",
+        bobot_lm: 60,
+        bobot_sts: 15,
+        bobot_sas: 25,
+        bobot_kehadiran: 0,
+        sertakan_sts: true,
+        kktp_ambang: 75,
+        kktp_intervals: [...DEFAULT_KKTP_INTERVALS],
+        maks_karakter_deskripsi: 300,
+      }),
+    ).rejects.toThrow("Unit tidak ditemukan.");
+
+    await expect(
+      saveUnitConfig(client, {
+        id_unit: "u1",
+        mode_hitung: "kurikulum_nasional",
+        kurikulum_mode_agregasi: "bobot_rasio",
+        bobot_lm: 50,
+        bobot_sts: 15,
+        bobot_sas: 25,
+        bobot_kehadiran: 0,
+        sertakan_sts: true,
+        kktp_ambang: 75,
+        kktp_intervals: [...DEFAULT_KKTP_INTERVALS],
+        maks_karakter_deskripsi: 300,
+      }),
+    ).rejects.toThrow(
+      "Total rasio bobot Kurikulum Nasional harus 100%, sekarang 90%.",
+    );
+
+    const saved = await saveUnitConfig(client, {
+      id_unit: "u1",
+      mode_hitung: "kurikulum_nasional",
+      kurikulum_mode_agregasi: "bobot_rasio",
+      bobot_lm: 60,
+      bobot_sts: 15,
+      bobot_sas: 25,
+      bobot_kehadiran: 0,
+      sertakan_sts: true,
+      kktp_ambang: 78,
+      kktp_intervals: [...DEFAULT_KKTP_INTERVALS],
+      maks_karakter_deskripsi: 350,
+      tempat_terbit: "Bandung",
+      tanggal_rapor_sts: "2026-10-10",
+      tanggal_rapor_akhir: "2026-12-19",
+      nama_kepsek: "Dr. Siti Aminah",
+      nip_kepsek: "198001012005012001",
+      izinkan_siswa_lihat_rapor: false,
+      tampil_qr_verifikasi: true,
+    });
+    expect(saved.id_config).toBe("cfg-u1");
+
+    const cfg = await config(client);
+    expect(cfg.unit[0]?.jenjang).toBe("SMP");
+    expect(cfg.unit_configs[0]?.kktp_ambang).toBe(78);
+    expect(cfg.unit_configs[0]?.tempat_terbit).toBe("Bandung");
+    expect(cfg.unit_configs[0]?.izinkan_siswa_lihat_rapor).toBe(0);
   });
 });
 

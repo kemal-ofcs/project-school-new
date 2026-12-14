@@ -15,6 +15,7 @@ import {
   type ClassAttendanceSession,
   getDaftarSesiPresensi,
 } from "@/lib/gateways/class-attendance";
+import { daftarMasterTp, type MasterTpItem } from "@/lib/gateways/grades";
 import { subscribeSyncCompleted, syncNow } from "@/lib/gateways/sync-status";
 import { getDaftarGuru } from "@/lib/gateways/teacher";
 import {
@@ -73,6 +74,9 @@ export default function JurnalMengajarPage() {
   const [kendala, setKendala] = useState("");
   const [tindakLanjut, setTindakLanjut] = useState("");
   const [parafNama, setParafNama] = useState("");
+  const [selectedTpIds, setSelectedTpIds] = useState<string[]>([]);
+  const [tpOptions, setTpOptions] = useState<MasterTpItem[]>([]);
+  const [loadingTp, setLoadingTp] = useState(false);
   const isSubmittingRef = useRef(false);
   const loadSeqRef = useRef(0);
   const canAccessJournal = canAccessArea(user, "jurnal_mengajar");
@@ -228,6 +232,13 @@ export default function JurnalMengajarPage() {
             user?.nama_operator ||
             "",
     );
+    setSelectedTpIds(existing?.tp_ids ?? []);
+    setTpOptions([]);
+    setLoadingTp(true);
+    void daftarMasterTp({ id_mapel: session.id_mapel, hanya_aktif: true })
+      .then((res) => setTpOptions(res.items))
+      .catch(() => setTpOptions([]))
+      .finally(() => setLoadingTp(false));
     setActiveModal("create_or_edit");
   };
 
@@ -253,6 +264,7 @@ export default function JurnalMengajarPage() {
         tindak_lanjut: tindakLanjut.trim() || null,
         paraf_nama: parafNama.trim() || null,
         terapkan_gabungan: true,
+        tp_ids: selectedTpIds,
       });
       setActiveModal(null);
       setFeedback({
@@ -604,6 +616,11 @@ export default function JurnalMengajarPage() {
                           <strong className="text-slate-200">
                             {journal.paraf_nama || "-"}
                           </strong>
+                          {journal.tp_ids && journal.tp_ids.length > 0 ? (
+                            <span className="ml-2 rounded bg-sky-500/20 px-2 py-0.5 text-sky-200">
+                              {journal.tp_ids.length} TP ditautkan
+                            </span>
+                          ) : null}
                         </div>
                         <div>
                           Operator Sesi:{" "}
@@ -677,6 +694,49 @@ export default function JurnalMengajarPage() {
                   placeholder="Tuliskan cakupan materi yang selesai diajarkan pada sesi ini..."
                   className="w-full text-sm rounded-lg px-3 py-2 bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500"
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-slate-300">
+                  Tujuan Pembelajaran (TP) yang Dibahas (Opsional)
+                </span>
+                {loadingTp ? (
+                  <p className="text-xs text-slate-400">Memuat daftar TP…</p>
+                ) : tpOptions.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Belum ada Master TP aktif untuk mata pelajaran ini.
+                  </p>
+                ) : (
+                  <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/70 p-2">
+                    {tpOptions.map((tp) => {
+                      const checked = selectedTpIds.includes(tp.id_tp);
+                      return (
+                        <label
+                          className="flex min-h-11 items-start gap-2 rounded px-1 py-1 text-slate-200 text-xs hover:bg-slate-800/70"
+                          htmlFor={`jurnal-tp-${tp.id_tp}`}
+                          key={tp.id_tp}
+                        >
+                          <input
+                            checked={checked}
+                            className="mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-950 text-amber-500"
+                            id={`jurnal-tp-${tp.id_tp}`}
+                            onChange={(e) => {
+                              setSelectedTpIds((lama) =>
+                                e.target.checked
+                                  ? [...lama, tp.id_tp]
+                                  : lama.filter((id) => id !== tp.id_tp),
+                              );
+                            }}
+                            type="checkbox"
+                          />
+                          <span>
+                            <strong>{tp.kode_tp}</strong> — {tp.rumusan}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div>

@@ -26,6 +26,7 @@ export async function POST(request: NextRequest) {
         keterangan?: string | null;
         urutan?: number;
         status_aktif?: number;
+        jenjang?: string | null;
       };
       id?: string;
     }>(request);
