@@ -213,6 +213,7 @@ const MOBILE_COMMANDS: &[&str] = &[
     "desktop_get_wa_config",
     "desktop_save_wa_config",
     "desktop_drain_wa_queue",
+    "desktop_send_wa_test",
     "desktop_get_telegram_config",
     "desktop_save_telegram_config",
     "desktop_find_telegram_groups",

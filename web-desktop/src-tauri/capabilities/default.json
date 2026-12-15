@@ -447,6 +447,7 @@
     "allow-desktop-get-wa-config",
     "allow-desktop-save-wa-config",
     "allow-desktop-drain-wa-queue",
+    "allow-desktop-send-wa-test",
     "allow-desktop-get-telegram-config",
     "allow-desktop-save-telegram-config",
     "allow-desktop-find-telegram-groups",

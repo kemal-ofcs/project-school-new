@@ -15,13 +15,22 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use reqwest::header::AUTHORIZATION;
+use base64::Engine as _;
+use rand_core::RngCore as _;
+use reqwest::header::{HeaderName, HeaderValue, AUTHORIZATION};
 use serde_json::{json, Value};
 
 use super::{
     models::CommandError,
-    turso::TursoClient,
-    wa_notification::{WA_AUTO_SEND_KEY, WA_QUEUE_RETENTION_DAYS},
+    turso::{Statement, TursoClient},
+    wa_notification::{
+        compute_next_delay_secs, is_interval_active, is_valid_phone, normalize_phone_canonical,
+        parse_interval_policy_from_settings, within_active_hours_wib, WA_ACTIVE_END_HOUR_KEY,
+        WA_ACTIVE_HOURS_ENABLED_KEY, WA_ACTIVE_START_HOUR_KEY, WA_AUTO_SEND_KEY,
+        WA_COOLDOWN_EVERY_KEY, WA_COOLDOWN_MINUTES_KEY, WA_FAIL_STREAK_KEY,
+        WA_INTERVAL_ENABLED_KEY, WA_INTERVAL_MAX_SEC_KEY, WA_INTERVAL_MIN_SEC_KEY,
+        WA_NEXT_SEND_AT_KEY, WA_QUEUE_RETENTION_DAYS, WA_SENT_STREAK_KEY, WA_STREAK_DATE_KEY,
+    },
 };
 
 /// Percobaan kirim sebelum baris menjadi `Gagal`. Sama dengan
@@ -96,8 +105,71 @@ pub fn status_after_failure(attempts_before: i64) -> (&'static str, i64) {
 pub struct ProviderRequest {
     pub url: String,
     pub authorization: String,
+    pub extra_headers: Vec<(String, String)>,
     pub body: Value,
     pub label: &'static str,
+}
+
+/// Cermin `normalisasiUrlGowa` di `wa-provider.ts`.
+pub fn normalize_gowa_url(raw_url: &str) -> Result<String, String> {
+    let trimmed = raw_url.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err("URL server GOWA belum diisi.".to_owned());
+    }
+    if trimmed.to_ascii_lowercase().ends_with("/send/message") {
+        Ok(trimmed.to_owned())
+    } else {
+        Ok(format!("{trimmed}/send/message"))
+    }
+}
+
+/// Cermin `formatNomorGowa` di `wa-provider.ts`.
+pub fn format_gowa_phone(target_phone: &str) -> String {
+    let trimmed = target_phone.trim();
+    if trimmed.contains('@') {
+        return trimmed.to_owned();
+    }
+    let digits: String = trimmed.chars().filter(char::is_ascii_digit).collect();
+    let normalized = if let Some(rest) = digits.strip_prefix('0') {
+        format!("62{rest}")
+    } else {
+        digits
+    };
+    format!("{normalized}@s.whatsapp.net")
+}
+
+/// Cermin `buatHeaderBasicAuthGowa` di `wa-provider.ts`.
+pub fn gowa_basic_auth(credentials: &str) -> Result<String, String> {
+    let trimmed = credentials.trim();
+    let Some(idx) = trimmed.find(':') else {
+        return Err("Kredensial GOWA harus berformat username:password.".to_owned());
+    };
+    if idx == 0 || idx + 1 == trimmed.len() {
+        return Err("Kredensial GOWA harus berformat username:password.".to_owned());
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(trimmed.as_bytes());
+    Ok(format!("Basic {encoded}"))
+}
+
+/// Cermin `penolakanGowa` di `wa-provider.ts`.
+pub fn gowa_rejection(body: &str) -> Option<String> {
+    let data: Value = serde_json::from_str(body).ok()?;
+    let obj = data.as_object()?;
+    let code = obj.get("code")?.as_str()?;
+    if code.trim().eq_ignore_ascii_case("SUCCESS") {
+        return None;
+    }
+    let msg = ["message", "error"]
+        .iter()
+        .find_map(|key| {
+            obj.get(*key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| format!("GOWA menolak permintaan ({code})"));
+    Some(msg)
 }
 
 /// Bentuk permintaan per provider. Cerminan `buatPermintaanProvider` di
@@ -119,6 +191,7 @@ pub fn provider_request(
                 .unwrap_or("https://api.fonnte.com/send")
                 .to_owned(),
             authorization: config.api_key.clone(),
+            extra_headers: vec![],
             body: json!({ "target": bare, "message": message, "countryCode": "62" }),
             label: "Fonnte",
         }),
@@ -127,14 +200,37 @@ pub fn provider_request(
                 .unwrap_or("https://tegal.wablas.com/api/send-message")
                 .to_owned(),
             authorization: config.api_key.clone(),
+            extra_headers: vec![],
             body: json!({ "phone": bare, "message": message }),
             label: "Wablas",
         }),
+        "gowa" => {
+            let url = normalize_gowa_url(custom_url.unwrap_or(""))?;
+            let authorization = gowa_basic_auth(&config.api_key)?;
+            let extra_headers = config
+                .sender_number
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|id| vec![("X-Device-Id".to_owned(), id.to_owned())])
+                .unwrap_or_default();
+            Ok(ProviderRequest {
+                url,
+                authorization,
+                extra_headers,
+                body: json!({
+                    "phone": format_gowa_phone(target_phone),
+                    "message": message,
+                }),
+                label: "GOWA",
+            })
+        }
         _ => {
             let url = custom_url.ok_or_else(|| "URL custom endpoint belum diisi.".to_owned())?;
             Ok(ProviderRequest {
                 url: url.to_owned(),
                 authorization: format!("Bearer {}", config.api_key),
+                extra_headers: vec![],
                 body: json!({
                     "target": bare,
                     "phone": bare,
@@ -225,9 +321,18 @@ async fn send(http: &reqwest::Client, request: &ProviderRequest) -> Result<(), S
     if let Some(pesan) = url_gateway_ditolak(&request.url) {
         return Err(pesan.to_owned());
     }
-    let response = http
+    let mut req_builder = http
         .post(&request.url)
-        .header(AUTHORIZATION, &request.authorization)
+        .header(AUTHORIZATION, &request.authorization);
+    for (k, v) in &request.extra_headers {
+        if let (Ok(name), Ok(val)) = (
+            HeaderName::from_bytes(k.as_bytes()),
+            HeaderValue::from_str(v),
+        ) {
+            req_builder = req_builder.header(name, val);
+        }
+    }
+    let response = req_builder
         .json(&request.body)
         .timeout(WA_SEND_TIMEOUT)
         .send()
@@ -248,6 +353,10 @@ async fn send(http: &reqwest::Client, request: &ProviderRequest) -> Result<(), S
     }
     if request.label == "Fonnte" {
         if let Some(reason) = fonnte_rejection(&body) {
+            return Err(reason);
+        }
+    } else if request.label == "GOWA" {
+        if let Some(reason) = gowa_rejection(&body) {
             return Err(reason);
         }
     }
@@ -443,6 +552,142 @@ pub async fn drain(
         ));
     }
 
+    let settings_rows = turso
+        .query_one(
+            "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+            vec![
+                json!(WA_INTERVAL_ENABLED_KEY),
+                json!(WA_INTERVAL_MIN_SEC_KEY),
+                json!(WA_INTERVAL_MAX_SEC_KEY),
+                json!(WA_COOLDOWN_EVERY_KEY),
+                json!(WA_COOLDOWN_MINUTES_KEY),
+                json!(WA_ACTIVE_HOURS_ENABLED_KEY),
+                json!(WA_ACTIVE_START_HOUR_KEY),
+                json!(WA_ACTIVE_END_HOUR_KEY),
+                json!(WA_SENT_STREAK_KEY),
+                json!(WA_FAIL_STREAK_KEY),
+                json!(WA_STREAK_DATE_KEY),
+            ],
+        )
+        .await?
+        .to_objects();
+    let mut settings_map = HashMap::new();
+    for r in &settings_rows {
+        let k = text(r, "key");
+        if !k.is_empty() {
+            settings_map.insert(k, text(r, "value"));
+        }
+    }
+    let policy = parse_interval_policy_from_settings(&settings_map);
+    let use_interval = is_interval_active(&config.provider, policy.interval_enabled);
+    let mut reserved_slot = false;
+
+    if use_interval {
+        let jam_wib = turso
+            .query_one(
+                "SELECT CAST(strftime('%H', 'now', '+7 hours') AS INTEGER) AS jam_wib;",
+                vec![],
+            )
+            .await?
+            .to_objects()
+            .first()
+            .map(|r| int(r, "jam_wib", 0))
+            .unwrap_or(0);
+        if !within_active_hours_wib(
+            jam_wib,
+            policy.active_hours_enabled,
+            policy.active_start_hour,
+            policy.active_end_hour,
+        ) {
+            let mut out = result(
+                true,
+                [0; 5],
+                purged,
+                false,
+                format!(
+                    "Di luar jam aktif pengiriman ({}:00-{}:00 WIB). Antrean menunggu tetap aman.",
+                    policy.active_start_hour, policy.active_end_hour
+                ),
+            );
+            out["skipped_interval"] = json!(true);
+            out["wait_reason"] = json!("outside_active_hours");
+            return Ok(out);
+        }
+
+        let cek_next = turso
+            .query_one(
+                "SELECT value, CAST(ROUND((julianday(value) - julianday('now')) * 86400) AS INTEGER) AS sisa FROM setting_gex_system WHERE key = ? LIMIT 1;",
+                vec![json!(WA_NEXT_SEND_AT_KEY)],
+            )
+            .await?
+            .to_objects();
+        if let Some(next_row) = cek_next.first() {
+            let next_val = text(next_row, "value");
+            let sisa = int(next_row, "sisa", 0);
+            if !next_val.is_empty() && sisa > 0 {
+                let reason = if sisa > policy.interval_max_sec {
+                    "cooldown"
+                } else {
+                    "interval"
+                };
+                let mut out = result(
+                    true,
+                    [0; 5],
+                    purged,
+                    false,
+                    format!("Menunggu jeda anti-ban ({sisa} detik lagi)."),
+                );
+                out["skipped_interval"] = json!(true);
+                out["next_send_after_sec"] = json!(sisa);
+                out["wait_reason"] = json!(reason);
+                return Ok(out);
+            }
+        }
+
+        turso
+            .query_one(
+                "INSERT OR IGNORE INTO setting_gex_system (key, value) VALUES (?, '');",
+                vec![json!(WA_NEXT_SEND_AT_KEY)],
+            )
+            .await?;
+        let cas_affected = turso
+            .query_one(
+                "UPDATE setting_gex_system SET value = datetime('now', '+20 seconds') WHERE key = ? AND (value IS NULL OR TRIM(value) = '' OR datetime(value) <= datetime('now'));",
+                vec![json!(WA_NEXT_SEND_AT_KEY)],
+            )
+            .await?
+            .rows_affected;
+        if cas_affected == 0 {
+            let sisa = turso
+                .query_one(
+                    "SELECT CAST(ROUND((julianday(value) - julianday('now')) * 86400) AS INTEGER) AS sisa FROM setting_gex_system WHERE key = ? LIMIT 1;",
+                    vec![json!(WA_NEXT_SEND_AT_KEY)],
+                )
+                .await?
+                .to_objects()
+                .first()
+                .map(|r| int(r, "sisa", 1).max(1))
+                .unwrap_or(1);
+            let reason = if sisa > policy.interval_max_sec {
+                "cooldown"
+            } else {
+                "interval"
+            };
+            let mut out = result(
+                true,
+                [0; 5],
+                purged,
+                false,
+                format!("Slot pengiriman sedang dipakai perangkat lain ({sisa} detik lagi)."),
+            );
+            out["skipped_interval"] = json!(true);
+            out["next_send_after_sec"] = json!(sisa);
+            out["wait_reason"] = json!(reason);
+            return Ok(out);
+        }
+        reserved_slot = true;
+    }
+
     let (mut sent, mut cancelled_dedupe, mut cancelled_disabled, mut failed) = (0, 0, 0, 0);
     let mut seen = HashSet::new();
     for row in &rows {
@@ -521,7 +766,128 @@ pub async fn drain(
                 failed += 1;
             }
         }
+        if use_interval {
+            break;
+        }
         tokio::time::sleep(WA_SEND_THROTTLE).await;
+    }
+
+    if use_interval {
+        if sent == 0 && failed == 0 {
+            if reserved_slot {
+                turso
+                    .query_one(
+                        "UPDATE setting_gex_system SET value = '' WHERE key = ?;",
+                        vec![json!(WA_NEXT_SEND_AT_KEY)],
+                    )
+                    .await?;
+            }
+            let mut out = result(
+                true,
+                [
+                    cancelled_dedupe + cancelled_disabled,
+                    0,
+                    cancelled_dedupe,
+                    cancelled_disabled,
+                    0,
+                ],
+                purged,
+                false,
+                format!(
+                    "Pengurasan antrean selesai: 0 terkirim, {cancelled_dedupe} dibatalkan (dedupe), {cancelled_disabled} dibatalkan (jenis nonaktif), 0 gagal, {purged} dipangkas."
+                ),
+            );
+            out["skipped_interval"] = json!(false);
+            return Ok(out);
+        }
+
+        let today = turso
+            .query_one("SELECT date('now', '+7 hours') AS today;", vec![])
+            .await?
+            .to_objects()
+            .first()
+            .map(|r| text(r, "today"))
+            .unwrap_or_default();
+        let stored_date = settings_map
+            .get(WA_STREAK_DATE_KEY)
+            .map(|s| s.trim())
+            .unwrap_or("");
+        let prev_sent_streak = if stored_date == today {
+            settings_map
+                .get(WA_SENT_STREAK_KEY)
+                .and_then(|s| s.trim().parse::<i64>().ok())
+                .unwrap_or(0)
+                .max(0)
+        } else {
+            0
+        };
+        let prev_fail_streak = if stored_date == today {
+            settings_map
+                .get(WA_FAIL_STREAK_KEY)
+                .and_then(|s| s.trim().parse::<i64>().ok())
+                .unwrap_or(0)
+                .max(0)
+        } else {
+            0
+        };
+        let sent_streak_after = if sent > 0 {
+            prev_sent_streak + 1
+        } else {
+            prev_sent_streak
+        };
+        let fail_streak_after = if failed > 0 {
+            prev_fail_streak + 1
+        } else {
+            0
+        };
+        let rand_0_to_1 = (rand_core::OsRng.next_u32() as f64) / ((u32::MAX as f64) + 1.0);
+        let (delay_secs, reset_streak, reason) =
+            compute_next_delay_secs(&policy, sent_streak_after, fail_streak_after, rand_0_to_1);
+        let next_sent_streak = if reset_streak { 0 } else { sent_streak_after };
+
+        turso
+            .execute_atomic(vec![
+                Statement::new(
+                    "INSERT INTO setting_gex_system (key, value) VALUES (?, datetime('now', ?)) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+                    vec![json!(WA_NEXT_SEND_AT_KEY), json!(format!("+{delay_secs} seconds"))],
+                ),
+                Statement::new(
+                    "INSERT INTO setting_gex_system (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+                    vec![json!(WA_SENT_STREAK_KEY), json!(next_sent_streak.to_string())],
+                ),
+                Statement::new(
+                    "INSERT INTO setting_gex_system (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+                    vec![json!(WA_FAIL_STREAK_KEY), json!(fail_streak_after.to_string())],
+                ),
+                Statement::new(
+                    "INSERT INTO setting_gex_system (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+                    vec![json!(WA_STREAK_DATE_KEY), json!(today)],
+                ),
+            ])
+            .await?;
+
+        let msg = if sent > 0 {
+            format!("1 pesan terkirim (jeda berikutnya {delay_secs} detik).")
+        } else {
+            format!("Pengiriman gagal; jeda backoff {delay_secs} detik.")
+        };
+        let mut out = result(
+            true,
+            [
+                sent + failed + cancelled_dedupe + cancelled_disabled,
+                sent,
+                cancelled_dedupe,
+                cancelled_disabled,
+                failed,
+            ],
+            purged,
+            false,
+            msg,
+        );
+        out["skipped_interval"] = json!(false);
+        out["next_send_after_sec"] = json!(delay_secs);
+        out["wait_reason"] = json!(reason);
+        return Ok(out);
     }
 
     Ok(result(
@@ -539,6 +905,111 @@ pub async fn drain(
             "Pengurasan antrean selesai: {sent} terkirim, {cancelled_dedupe} dibatalkan (dedupe), {cancelled_disabled} dibatalkan (jenis nonaktif), {failed} gagal, {purged} dipangkas."
         ),
     ))
+}
+
+/// Kirim satu pesan uji WhatsApp tanpa menyentuh tabel antrean `notifikasi_wa`.
+pub async fn send_test(turso: &TursoClient, input: &Value) -> Result<Value, CommandError> {
+    turso.ensure_schema_current().await?;
+    let http = klien_tanpa_redirect()?;
+
+    let raw_phone = input.get("phone").and_then(Value::as_str).unwrap_or("");
+    let canon_phone = normalize_phone_canonical(raw_phone);
+    if !is_valid_phone(&canon_phone) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Nomor tujuan uji tidak valid. Gunakan format 08... atau +62...",
+        ));
+    }
+
+    let stored = read_config(turso).await?;
+    let provider = input
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| stored.as_ref().map(|c| c.provider.clone()))
+        .unwrap_or_else(|| "fonnte".to_owned());
+
+    if !matches!(provider.as_str(), "fonnte" | "wablas" | "gowa" | "custom") {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Provider WhatsApp tidak valid.",
+        ));
+    }
+
+    let api_key = input
+        .get("apiKey")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| stored.as_ref().map(|c| c.api_key.clone()))
+        .unwrap_or_default();
+    if api_key.is_empty() {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "API Key / kredensial gateway belum diisi.",
+        ));
+    }
+
+    let api_url = if let Some(val) = input.get("apiUrl") {
+        val.as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    } else {
+        stored.as_ref().and_then(|c| c.api_url.clone())
+    };
+    if let Some(pesan) = api_url.as_deref().and_then(url_gateway_ditolak) {
+        return Err(CommandError::new("VALIDATION_ERROR", pesan));
+    }
+    if provider == "gowa" {
+        if api_url.is_none() {
+            return Err(CommandError::new(
+                "VALIDATION_ERROR",
+                "URL server GOWA belum diisi.",
+            ));
+        }
+        if let Err(pesan) = gowa_basic_auth(&api_key) {
+            return Err(CommandError::new("VALIDATION_ERROR", pesan));
+        }
+    }
+
+    let sender_number = if let Some(val) = input.get("senderNumber") {
+        val.as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    } else {
+        stored.as_ref().and_then(|c| c.sender_number.clone())
+    };
+
+    let test_config = WaConfig {
+        provider: provider.clone(),
+        api_key,
+        api_url,
+        sender_number,
+        is_active: true,
+        daily_limit: stored.as_ref().map(|c| c.daily_limit).unwrap_or(1000),
+        enabled: HashMap::new(),
+    };
+
+    let request = provider_request(
+        &test_config,
+        &canon_phone,
+        "Pesan uji koneksi WhatsApp Gateway dari Manajemen Sekolah. Jika pesan ini masuk, konfigurasi gateway sudah siap digunakan.",
+    )
+    .map_err(|err| CommandError::new("VALIDATION_ERROR", err))?;
+
+    send(http, &request)
+        .await
+        .map_err(|err| CommandError::new("WA_SEND_ERROR", err))?;
+
+    Ok(json!({
+        "sukses": true,
+        "message": format!("Pesan uji berhasil dikirim ke {canon_phone} via {}.", provider.to_uppercase()),
+    }))
 }
 
 #[cfg(test)]
@@ -622,6 +1093,45 @@ mod tests {
         assert_eq!(
             provider_request(&config("custom", Some("  ")), "62812", "Yo").unwrap_err(),
             "URL custom endpoint belum diisi."
+        );
+
+        let mut gowa_cfg = config("gowa", Some("http://192.168.1.10:3000/"));
+        gowa_cfg.api_key = "admin:rahasia".to_owned();
+        gowa_cfg.sender_number = Some("dev-01".to_owned());
+        let gowa = provider_request(&gowa_cfg, "0812-3456", "Halo GOWA").unwrap();
+        assert_eq!(gowa.url, "http://192.168.1.10:3000/send/message");
+        assert_eq!(gowa.authorization, "Basic YWRtaW46cmFoYXNpYQ==");
+        assert_eq!(
+            gowa.extra_headers,
+            vec![("X-Device-Id".to_owned(), "dev-01".to_owned())]
+        );
+        assert_eq!(
+            gowa.body,
+            json!({ "phone": "628123456@s.whatsapp.net", "message": "Halo GOWA" })
+        );
+
+        assert_eq!(
+            normalize_gowa_url("https://wa.sekolah.id/send/message/").unwrap(),
+            "https://wa.sekolah.id/send/message"
+        );
+        assert_eq!(
+            format_gowa_phone("120363000000@g.us"),
+            "120363000000@g.us"
+        );
+        assert_eq!(
+            format_gowa_phone("+62 812-34"),
+            "6281234@s.whatsapp.net"
+        );
+        assert!(gowa_basic_auth("tanpa_titik_dua").is_err());
+        assert!(gowa_basic_auth(":pass").is_err());
+        assert!(gowa_basic_auth("user:").is_err());
+        assert_eq!(
+            gowa_rejection(r#"{"code":"SUCCESS","message":"ok"}"#),
+            None
+        );
+        assert_eq!(
+            gowa_rejection(r#"{"code":"ERROR","message":"Device disconnected"}"#),
+            Some("Device disconnected".to_owned())
         );
     }
 

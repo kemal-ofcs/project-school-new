@@ -52,7 +52,7 @@ export interface WaNotificationDraft {
   status?: WaNotificationStatus;
 }
 
-export type WaConfigProvider = "fonnte" | "wablas" | "custom";
+export type WaConfigProvider = "fonnte" | "wablas" | "gowa" | "custom";
 
 export interface WaConfig {
   id: string;
@@ -81,6 +81,14 @@ export interface WaConfig {
   pengingatHariLewat?: number;
   /** Tanggal WIB pengingat otomatis terakhir dijalankan; hanya dibaca. */
   pengingatTerakhir?: string | null;
+  intervalEnabled: boolean;
+  intervalMinSec: number;
+  intervalMaxSec: number;
+  cooldownEvery: number;
+  cooldownMinutes: number;
+  activeHoursEnabled: boolean;
+  activeStartHour: number;
+  activeEndHour: number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -107,6 +115,14 @@ export interface WaConfigDraft {
   pengingatOtomatis?: boolean;
   pengingatHariSebelum?: number;
   pengingatHariLewat?: number;
+  intervalEnabled: boolean;
+  intervalMinSec: number;
+  intervalMaxSec: number;
+  cooldownEvery: number;
+  cooldownMinutes: number;
+  activeHoursEnabled: boolean;
+  activeStartHour: number;
+  activeEndHour: number;
 }
 
 /**
@@ -126,5 +142,16 @@ export interface WaDrainResult {
   failed: number;
   purged: number;
   skipped_quota: boolean;
+  skipped_interval?: boolean;
+  next_send_after_sec?: number;
+  wait_reason?: "interval" | "cooldown" | "outside_active_hours" | null;
   message: string;
+}
+
+export interface WaTestMessageDraft {
+  phone: string;
+  provider?: WaConfigProvider;
+  apiKey?: string;
+  apiUrl?: string | null;
+  senderNumber?: string | null;
 }

@@ -2,7 +2,7 @@ import type { Client } from "@libsql/client";
 import { BRANDING } from "@/lib/constants/branding";
 import { runDatabaseMigrations } from "./db-migrations";
 
-export const CURRENT_SCHEMA_VERSION = 89;
+export const CURRENT_SCHEMA_VERSION = 90;
 export const REQUIRED_TABLE_COUNT = 179;
 
 export async function isDatabaseSchemaReady(client: Client) {

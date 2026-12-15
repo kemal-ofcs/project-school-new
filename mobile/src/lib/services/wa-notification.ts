@@ -7,6 +7,7 @@ import {
   normalizeOperatorPhone,
 } from "@/lib/operators/contact";
 import { ApiRequestError } from "@/lib/server/http/api-response";
+import { buatHeaderBasicAuthGowa } from "@/lib/services/wa-provider";
 import { urlGatewayDitolak } from "@/lib/validations/gateway-wa";
 import {
   clampPengingatHariLewat,
@@ -17,15 +18,25 @@ import {
   isValidWaNotificationStatus,
   isWaNotificationKind,
   isWaTemplateKind,
+  normalisasiAturanInterval,
   PENGINGAT_HARI_LEWAT_KEY,
   PENGINGAT_HARI_SEBELUM_KEY,
   PENGINGAT_OTOMATIS_KEY,
   PENGINGAT_TERAKHIR_KEY,
   parseAmbangAlfaDays,
   parseAmbangAlfaLimit,
+  parseAturanIntervalDariSettings,
   settingEnabled,
   validateWaTemplate,
+  WA_ACTIVE_END_HOUR_KEY,
+  WA_ACTIVE_HOURS_ENABLED_KEY,
+  WA_ACTIVE_START_HOUR_KEY,
   WA_AUTO_SEND_KEY,
+  WA_COOLDOWN_EVERY_KEY,
+  WA_COOLDOWN_MINUTES_KEY,
+  WA_INTERVAL_ENABLED_KEY,
+  WA_INTERVAL_MAX_SEC_KEY,
+  WA_INTERVAL_MIN_SEC_KEY,
   WA_NOTIFICATION_KINDS,
   WA_NOTIFICATION_STATUSES,
   WA_NOTIFY_AMBANG_ALFA_DAYS_KEY,
@@ -335,11 +346,19 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
   const row = result.rows[0];
   if (!row) {
     const settingsRes = await client.execute({
-      sql: "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?, ?);",
+      sql: "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
       args: [
         WA_NOTIFY_AMBANG_ALFA_LIMIT_KEY,
         WA_NOTIFY_AMBANG_ALFA_DAYS_KEY,
         WA_AUTO_SEND_KEY,
+        WA_INTERVAL_ENABLED_KEY,
+        WA_INTERVAL_MIN_SEC_KEY,
+        WA_INTERVAL_MAX_SEC_KEY,
+        WA_COOLDOWN_EVERY_KEY,
+        WA_COOLDOWN_MINUTES_KEY,
+        WA_ACTIVE_HOURS_ENABLED_KEY,
+        WA_ACTIVE_START_HOUR_KEY,
+        WA_ACTIVE_END_HOUR_KEY,
       ],
     });
     const settingsMap = new Map<string, string>();
@@ -352,6 +371,7 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
     const ambangAlfaDays = parseAmbangAlfaDays(
       settingsMap.get(WA_NOTIFY_AMBANG_ALFA_DAYS_KEY),
     );
+    const interval = parseAturanIntervalDariSettings(settingsMap);
 
     return {
       id: "default",
@@ -381,6 +401,7 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
       pengingatOtomatis: false,
       pengingatHariSebelum: DEFAULT_PENGINGAT_HARI_SEBELUM,
       pengingatHariLewat: DEFAULT_PENGINGAT_HARI_LEWAT,
+      ...interval,
       createdAt: "",
       updatedAt: "",
     };
@@ -388,7 +409,7 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
 
   const rawKey = row.api_key == null ? "" : String(row.api_key).trim();
   const settingsRes = await client.execute({
-    sql: "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?, ?, ?, ?, ?, ?);",
+    sql: "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
     args: [
       WA_NOTIFY_AMBANG_ALFA_LIMIT_KEY,
       WA_NOTIFY_AMBANG_ALFA_DAYS_KEY,
@@ -397,6 +418,14 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
       PENGINGAT_HARI_SEBELUM_KEY,
       PENGINGAT_HARI_LEWAT_KEY,
       PENGINGAT_TERAKHIR_KEY,
+      WA_INTERVAL_ENABLED_KEY,
+      WA_INTERVAL_MIN_SEC_KEY,
+      WA_INTERVAL_MAX_SEC_KEY,
+      WA_COOLDOWN_EVERY_KEY,
+      WA_COOLDOWN_MINUTES_KEY,
+      WA_ACTIVE_HOURS_ENABLED_KEY,
+      WA_ACTIVE_START_HOUR_KEY,
+      WA_ACTIVE_END_HOUR_KEY,
     ],
   });
   const settingsMap = new Map<string, string>();
@@ -409,6 +438,7 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
   const ambangAlfaDays = parseAmbangAlfaDays(
     settingsMap.get(WA_NOTIFY_AMBANG_ALFA_DAYS_KEY),
   );
+  const interval = parseAturanIntervalDariSettings(settingsMap);
 
   return {
     id: "default",
@@ -440,6 +470,7 @@ export async function getWaConfig(client: Client): Promise<WaConfig> {
       ? clampPengingatHariLewat(settingsMap.get(PENGINGAT_HARI_LEWAT_KEY))
       : DEFAULT_PENGINGAT_HARI_LEWAT,
     pengingatTerakhir: settingsMap.get(PENGINGAT_TERAKHIR_KEY)?.trim() || null,
+    ...interval,
     createdAt: row.created_at != null ? String(row.created_at) : "",
     updatedAt: row.updated_at != null ? String(row.updated_at) : "",
   };
@@ -449,10 +480,15 @@ export async function saveWaConfig(
   client: Client,
   draft: WaConfigDraft,
 ): Promise<{ sukses: boolean }> {
-  const validProviders: WaConfigProvider[] = ["fonnte", "wablas", "custom"];
+  const validProviders: WaConfigProvider[] = [
+    "fonnte",
+    "wablas",
+    "gowa",
+    "custom",
+  ];
   if (!validProviders.includes(draft.provider)) {
     throw new Error(
-      "Provider WhatsApp tidak valid. Pilih fonnte, wablas, atau custom.",
+      "Provider WhatsApp tidak valid. Pilih fonnte, wablas, gowa, atau custom.",
     );
   }
 
@@ -469,6 +505,24 @@ export async function saveWaConfig(
       ? String(existing.rows[0].api_key).trim()
       : "";
   }
+
+  if (draft.provider === "gowa") {
+    if (!draft.apiUrl?.trim()) {
+      throw new Error("URL server GOWA wajib diisi.");
+    }
+    if (finalApiKey) {
+      buatHeaderBasicAuthGowa(finalApiKey);
+    } else if (draft.isActive) {
+      throw new Error(
+        "Kredensial Basic Auth GOWA (username:password) wajib diisi sebelum mengaktifkan gateway.",
+      );
+    }
+  }
+
+  const interval = normalisasiAturanInterval({
+    ...draft,
+    intervalEnabled: draft.provider === "gowa" ? true : draft.intervalEnabled,
+  });
 
   const dailyLimit = Math.max(Number(draft.dailyLimit || 1000), 1);
 
@@ -567,6 +621,17 @@ export async function saveWaConfig(
           ),
         ),
       ],
+      [WA_INTERVAL_ENABLED_KEY, interval.intervalEnabled ? "true" : "false"],
+      [WA_INTERVAL_MIN_SEC_KEY, String(interval.intervalMinSec)],
+      [WA_INTERVAL_MAX_SEC_KEY, String(interval.intervalMaxSec)],
+      [WA_COOLDOWN_EVERY_KEY, String(interval.cooldownEvery)],
+      [WA_COOLDOWN_MINUTES_KEY, String(interval.cooldownMinutes)],
+      [
+        WA_ACTIVE_HOURS_ENABLED_KEY,
+        interval.activeHoursEnabled ? "true" : "false",
+      ],
+      [WA_ACTIVE_START_HOUR_KEY, String(interval.activeStartHour)],
+      [WA_ACTIVE_END_HOUR_KEY, String(interval.activeEndHour)],
     ] as const
   ).map(([key, val]) => ({
     sql: `

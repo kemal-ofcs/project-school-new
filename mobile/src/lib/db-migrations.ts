@@ -124,6 +124,7 @@ const PORTAL_UJIAN_VIDEO_MIGRATION_VERSION = 86;
 const PENILAIAN_ERAPOR_FASE1_MIGRATION_VERSION = 87;
 const PENILAIAN_ERAPOR_FASE2_MIGRATION_VERSION = 88;
 const PENILAIAN_ERAPOR_FASE3_MIGRATION_VERSION = 89;
+const WA_GOWA_INTERVAL_MIGRATION_VERSION = 90;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -2414,7 +2415,7 @@ export async function runDatabaseMigrations(client: Client) {
   await client.execute(`
     CREATE TABLE IF NOT EXISTS app_wa_config (
       id TEXT PRIMARY KEY,
-      provider TEXT NOT NULL DEFAULT 'fonnte' CHECK (provider IN ('fonnte', 'wablas', 'custom')),
+      provider TEXT NOT NULL DEFAULT 'fonnte' CHECK (provider IN ('fonnte', 'wablas', 'gowa', 'custom')),
       api_key TEXT NOT NULL DEFAULT '',
       api_url TEXT,
       sender_number TEXT,
@@ -5381,6 +5382,73 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'penilaian-erapor-fase3', ?);`,
     args: [PENILAIAN_ERAPOR_FASE3_MIGRATION_VERSION, now],
+  });
+
+  // ── v90: Integrasi GOWA & Interval Anti-Ban WhatsApp ────────────────────────
+  const waConfigDdl = await client.execute(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'app_wa_config';",
+  );
+  const waConfigSql = String(waConfigDdl.rows[0]?.sql ?? "");
+  if (waConfigDdl.rows.length > 0 && !waConfigSql.includes("'gowa'")) {
+    const waConfigCols = [
+      "id",
+      "provider",
+      "api_key",
+      "api_url",
+      "sender_number",
+      "is_active",
+      "daily_limit",
+      "scan_masuk_enabled",
+      "scan_pulang_enabled",
+      "bolos_enabled",
+      "ambang_alfa_enabled",
+      "koreksi_admin_enabled",
+      "import_manual_enabled",
+      "uks_enabled",
+      "tagihan_enabled",
+      "tutup_buku_enabled",
+      "rapor_enabled",
+      "created_at",
+      "updated_at",
+    ];
+    const info = await client.execute("PRAGMA table_info(app_wa_config);");
+    const ada = new Set(info.rows.map((row) => String(row.name)));
+    const kolomWaConfig = waConfigCols.filter((c) => ada.has(c)).join(", ");
+    await client.batch(
+      [
+        "DROP TABLE IF EXISTS app_wa_config__rebuild;",
+        `CREATE TABLE app_wa_config__rebuild (
+          id TEXT PRIMARY KEY,
+          provider TEXT NOT NULL DEFAULT 'fonnte' CHECK (provider IN ('fonnte', 'wablas', 'gowa', 'custom')),
+          api_key TEXT NOT NULL DEFAULT '',
+          api_url TEXT,
+          sender_number TEXT,
+          is_active INTEGER NOT NULL DEFAULT 0,
+          daily_limit INTEGER NOT NULL DEFAULT 1000,
+          scan_masuk_enabled INTEGER NOT NULL DEFAULT 0,
+          scan_pulang_enabled INTEGER NOT NULL DEFAULT 0,
+          bolos_enabled INTEGER NOT NULL DEFAULT 1,
+          ambang_alfa_enabled INTEGER NOT NULL DEFAULT 1,
+          koreksi_admin_enabled INTEGER NOT NULL DEFAULT 0,
+          import_manual_enabled INTEGER NOT NULL DEFAULT 0,
+          uks_enabled INTEGER NOT NULL DEFAULT 0,
+          tagihan_enabled INTEGER NOT NULL DEFAULT 0,
+          tutup_buku_enabled INTEGER NOT NULL DEFAULT 0,
+          rapor_enabled INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );`,
+        `INSERT INTO app_wa_config__rebuild (${kolomWaConfig}) SELECT ${kolomWaConfig} FROM app_wa_config;`,
+        "DROP TABLE app_wa_config;",
+        "ALTER TABLE app_wa_config__rebuild RENAME TO app_wa_config;",
+      ],
+      "write",
+    );
+  }
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'wa-gowa-interval-anti-ban', ?);`,
+    args: [WA_GOWA_INTERVAL_MIGRATION_VERSION, now],
   });
 
   // A2-19: pastikan role non-Superadmin tidak lagi memegang izin khusus

@@ -53,6 +53,187 @@ pub const WA_NOTIFY_RAPOR_KEY: &str = "wa_notify_rapor";
 /// hanya ada di satu tempat per bahasa.
 pub const WA_AUTO_SEND_KEY: &str = "wa_kirim_otomatis";
 
+/// Aturan interval anti-ban & state pacemaker, cermin `validations/wa-notification.ts`.
+pub const WA_INTERVAL_ENABLED_KEY: &str = "wa_interval_aktif";
+pub const WA_INTERVAL_MIN_SEC_KEY: &str = "wa_interval_min_detik";
+pub const WA_INTERVAL_MAX_SEC_KEY: &str = "wa_interval_max_detik";
+pub const WA_COOLDOWN_EVERY_KEY: &str = "wa_istirahat_tiap";
+pub const WA_COOLDOWN_MINUTES_KEY: &str = "wa_istirahat_menit";
+pub const WA_ACTIVE_HOURS_ENABLED_KEY: &str = "wa_jam_aktif_nyala";
+pub const WA_ACTIVE_START_HOUR_KEY: &str = "wa_jam_mulai_wib";
+pub const WA_ACTIVE_END_HOUR_KEY: &str = "wa_jam_selesai_wib";
+
+pub const WA_NEXT_SEND_AT_KEY: &str = "wa_kirim_berikutnya_pada";
+pub const WA_SENT_STREAK_KEY: &str = "wa_kirim_beruntun";
+pub const WA_FAIL_STREAK_KEY: &str = "wa_gagal_beruntun";
+pub const WA_STREAK_DATE_KEY: &str = "wa_beruntun_tanggal";
+
+pub const DEFAULT_WA_INTERVAL_MIN_SEC: i64 = 15;
+pub const DEFAULT_WA_INTERVAL_MAX_SEC: i64 = 35;
+pub const MIN_WA_INTERVAL_SEC: i64 = 5;
+pub const MAX_WA_INTERVAL_SEC: i64 = 300;
+pub const DEFAULT_WA_COOLDOWN_EVERY: i64 = 20;
+pub const MAX_WA_COOLDOWN_EVERY: i64 = 500;
+pub const DEFAULT_WA_COOLDOWN_MINUTES: i64 = 5;
+pub const MIN_WA_COOLDOWN_MINUTES: i64 = 1;
+pub const MAX_WA_COOLDOWN_MINUTES: i64 = 60;
+pub const DEFAULT_WA_ACTIVE_HOURS_ENABLED: bool = true;
+pub const DEFAULT_WA_ACTIVE_START_HOUR: i64 = 6;
+pub const DEFAULT_WA_ACTIVE_END_HOUR: i64 = 21;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaIntervalPolicy {
+    pub interval_enabled: bool,
+    pub interval_min_sec: i64,
+    pub interval_max_sec: i64,
+    pub cooldown_every: i64,
+    pub cooldown_minutes: i64,
+    pub active_hours_enabled: bool,
+    pub active_start_hour: i64,
+    pub active_end_hour: i64,
+}
+
+fn clamp_i64_range(value: Option<i64>, min: i64, max: i64, fallback: i64) -> i64 {
+    match value {
+        Some(v) => v.clamp(min, max),
+        None => fallback,
+    }
+}
+
+pub fn normalize_interval_policy(
+    interval_enabled: bool,
+    interval_min_sec: Option<i64>,
+    interval_max_sec: Option<i64>,
+    cooldown_every: Option<i64>,
+    cooldown_minutes: Option<i64>,
+    active_hours_enabled: Option<bool>,
+    active_start_hour: Option<i64>,
+    active_end_hour: Option<i64>,
+) -> WaIntervalPolicy {
+    let min_sec = clamp_i64_range(
+        interval_min_sec,
+        MIN_WA_INTERVAL_SEC,
+        MAX_WA_INTERVAL_SEC,
+        DEFAULT_WA_INTERVAL_MIN_SEC,
+    );
+    let max_sec = clamp_i64_range(
+        interval_max_sec,
+        MIN_WA_INTERVAL_SEC,
+        MAX_WA_INTERVAL_SEC,
+        DEFAULT_WA_INTERVAL_MAX_SEC,
+    )
+    .max(min_sec);
+    let cooldown_every = clamp_i64_range(
+        cooldown_every,
+        0,
+        MAX_WA_COOLDOWN_EVERY,
+        DEFAULT_WA_COOLDOWN_EVERY,
+    );
+    let cooldown_minutes = clamp_i64_range(
+        cooldown_minutes,
+        MIN_WA_COOLDOWN_MINUTES,
+        MAX_WA_COOLDOWN_MINUTES,
+        DEFAULT_WA_COOLDOWN_MINUTES,
+    );
+    let active_start_hour = clamp_i64_range(
+        active_start_hour,
+        0,
+        23,
+        DEFAULT_WA_ACTIVE_START_HOUR,
+    );
+    let mut active_end_hour = clamp_i64_range(
+        active_end_hour,
+        1,
+        24,
+        DEFAULT_WA_ACTIVE_END_HOUR,
+    );
+    if active_end_hour <= active_start_hour {
+        active_end_hour = (active_start_hour + 1).min(24);
+    }
+    WaIntervalPolicy {
+        interval_enabled,
+        interval_min_sec: min_sec,
+        interval_max_sec: max_sec,
+        cooldown_every,
+        cooldown_minutes,
+        active_hours_enabled: active_hours_enabled.unwrap_or(DEFAULT_WA_ACTIVE_HOURS_ENABLED),
+        active_start_hour,
+        active_end_hour,
+    }
+}
+
+pub fn parse_interval_policy_from_settings(settings: &HashMap<String, String>) -> WaIntervalPolicy {
+    let parse_opt_i64 = |key: &str| {
+        settings
+            .get(key)
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+            .and_then(|v| v.parse::<i64>().ok())
+    };
+    let interval_enabled = settings
+        .get(WA_INTERVAL_ENABLED_KEY)
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+    let active_hours_enabled = settings
+        .get(WA_ACTIVE_HOURS_ENABLED_KEY)
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .map(|v| v.eq_ignore_ascii_case("true"));
+    normalize_interval_policy(
+        interval_enabled,
+        parse_opt_i64(WA_INTERVAL_MIN_SEC_KEY),
+        parse_opt_i64(WA_INTERVAL_MAX_SEC_KEY),
+        parse_opt_i64(WA_COOLDOWN_EVERY_KEY),
+        parse_opt_i64(WA_COOLDOWN_MINUTES_KEY),
+        active_hours_enabled,
+        parse_opt_i64(WA_ACTIVE_START_HOUR_KEY),
+        parse_opt_i64(WA_ACTIVE_END_HOUR_KEY),
+    )
+}
+
+pub fn is_interval_active(provider: &str, interval_enabled: bool) -> bool {
+    provider == "gowa" || interval_enabled
+}
+
+pub fn within_active_hours_wib(
+    hour_wib: i64,
+    active_hours_enabled: bool,
+    start_hour: i64,
+    end_hour: i64,
+) -> bool {
+    if !active_hours_enabled {
+        return true;
+    }
+    hour_wib >= start_hour && hour_wib < end_hour
+}
+
+pub fn compute_next_delay_secs(
+    policy: &WaIntervalPolicy,
+    sent_streak_after: i64,
+    fail_streak_after: i64,
+    rand_0_to_1: f64,
+) -> (i64, bool, &'static str) {
+    if fail_streak_after > 0 {
+        let secs = match fail_streak_after {
+            1 => 60,
+            2 => 180,
+            _ => 300,
+        };
+        return (secs, false, "cooldown");
+    }
+    if policy.cooldown_every > 0 && sent_streak_after >= policy.cooldown_every {
+        return (policy.cooldown_minutes * 60, true, "cooldown");
+    }
+    let r = if rand_0_to_1.is_finite() {
+        rand_0_to_1.clamp(0.0, 0.999_999_999)
+    } else {
+        0.0
+    };
+    let span = (policy.interval_max_sec - policy.interval_min_sec).max(0) as f64;
+    let offset = (r * (span + 1.0)).floor() as i64;
+    let secs = (policy.interval_min_sec + offset).min(policy.interval_max_sec);
+    (secs, false, "interval")
+}
+
 /// Kunci setting dinamis untuk ambang jumlah alfa dan rentang hari evaluasi.
 pub const WA_NOTIFY_AMBANG_ALFA_LIMIT_KEY: &str = "wa_notify_ambang_alfa_limit";
 pub const WA_NOTIFY_AMBANG_ALFA_DAYS_KEY: &str = "wa_notify_ambang_alfa_days";
@@ -171,6 +352,7 @@ pub struct WaSwitches {
     pub ambang_limit: i64,
     pub ambang_days: i64,
     pub auto_send: i64,
+    pub interval: WaIntervalPolicy,
 }
 
 fn flag(draft: &Value, key: &str) -> i64 {
@@ -246,12 +428,36 @@ pub fn parse_wa_switches(draft: &Value) -> WaSwitches {
                 .and_then(Value::as_i64)
                 .unwrap_or(DEFAULT_AMBANG_ALFA_DAYS),
         ),
+        interval: {
+            let provider = draft
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            let interval_enabled = provider == "gowa" || flag(draft, "intervalEnabled") != 0;
+            let opt_i64 = |key: &str| draft.get(key).and_then(Value::as_i64);
+            let active_hours_enabled = draft.get("activeHoursEnabled").and_then(|v| {
+                v.as_bool()
+                    .or_else(|| v.as_i64().map(|n| n != 0))
+            });
+            normalize_interval_policy(
+                interval_enabled,
+                opt_i64("intervalMinSec"),
+                opt_i64("intervalMaxSec"),
+                opt_i64("cooldownEvery"),
+                opt_i64("cooldownMinutes"),
+                active_hours_enabled,
+                opt_i64("activeStartHour"),
+                opt_i64("activeEndHour"),
+            )
+        },
     }
 }
 
 /// Pasangan kunci/nilai `setting_gex_system` yang mencerminkan sakelar di atas.
-pub fn wa_setting_mirror(switches: &WaSwitches) -> [(&'static str, String); 16] {
+pub fn wa_setting_mirror(switches: &WaSwitches) -> [(&'static str, String); 24] {
     let boolean = |v: i64| (if v != 0 { "true" } else { "false" }).to_owned();
+    let bool_str = |v: bool| (if v { "true" } else { "false" }).to_owned();
     [
         (WA_NOTIFY_SCAN_MASUK_KEY, boolean(switches.scan_masuk)),
         (WA_NOTIFY_SCAN_PULANG_KEY, boolean(switches.scan_pulang)),
@@ -284,6 +490,38 @@ pub fn wa_setting_mirror(switches: &WaSwitches) -> [(&'static str, String); 16] 
             switches.ambang_days.to_string(),
         ),
         (WA_AUTO_SEND_KEY, boolean(switches.auto_send)),
+        (
+            WA_INTERVAL_ENABLED_KEY,
+            bool_str(switches.interval.interval_enabled),
+        ),
+        (
+            WA_INTERVAL_MIN_SEC_KEY,
+            switches.interval.interval_min_sec.to_string(),
+        ),
+        (
+            WA_INTERVAL_MAX_SEC_KEY,
+            switches.interval.interval_max_sec.to_string(),
+        ),
+        (
+            WA_COOLDOWN_EVERY_KEY,
+            switches.interval.cooldown_every.to_string(),
+        ),
+        (
+            WA_COOLDOWN_MINUTES_KEY,
+            switches.interval.cooldown_minutes.to_string(),
+        ),
+        (
+            WA_ACTIVE_HOURS_ENABLED_KEY,
+            bool_str(switches.interval.active_hours_enabled),
+        ),
+        (
+            WA_ACTIVE_START_HOUR_KEY,
+            switches.interval.active_start_hour.to_string(),
+        ),
+        (
+            WA_ACTIVE_END_HOUR_KEY,
+            switches.interval.active_end_hour.to_string(),
+        ),
     ]
 }
 
@@ -1700,5 +1938,75 @@ mod tests {
         assert_eq!(pengingat_hari_ini(3, 1, 1), (true, true));
         assert_eq!(pengingat_hari_ini(0, 1, 2), (false, false));
         assert_eq!(pengingat_hari_ini(3, 0, 7), (true, false));
+    }
+
+    // Vektor kembar `validations/wa-notification.test.ts`.
+    #[test]
+    fn aturan_interval_anti_ban_kembar() {
+        let clamped = normalize_interval_policy(
+            true,
+            Some(1),
+            Some(999),
+            Some(-5),
+            Some(0),
+            Some(true),
+            Some(20),
+            Some(10),
+        );
+        assert_eq!(
+            clamped,
+            WaIntervalPolicy {
+                interval_enabled: true,
+                interval_min_sec: 5,
+                interval_max_sec: 300,
+                cooldown_every: 0,
+                cooldown_minutes: 1,
+                active_hours_enabled: true,
+                active_start_hour: 20,
+                active_end_hour: 21,
+            }
+        );
+
+        let inverted = normalize_interval_policy(
+            false,
+            Some(40),
+            Some(20),
+            Some(20),
+            Some(5),
+            None,
+            Some(6),
+            Some(21),
+        );
+        assert_eq!(inverted.interval_min_sec, 40);
+        assert_eq!(inverted.interval_max_sec, 40);
+        assert!(inverted.active_hours_enabled);
+
+        assert!(is_interval_active("gowa", false));
+        assert!(!is_interval_active("fonnte", false));
+        assert!(is_interval_active("fonnte", true));
+
+        assert!(within_active_hours_wib(6, true, 6, 21));
+        assert!(within_active_hours_wib(20, true, 6, 21));
+        assert!(!within_active_hours_wib(21, true, 6, 21));
+        assert!(!within_active_hours_wib(5, true, 6, 21));
+        assert!(within_active_hours_wib(2, false, 6, 21));
+
+        let policy = normalize_interval_policy(
+            true,
+            Some(15),
+            Some(35),
+            Some(20),
+            Some(5),
+            Some(true),
+            Some(6),
+            Some(21),
+        );
+        assert_eq!(compute_next_delay_secs(&policy, 1, 0, 0.0), (15, false, "interval"));
+        assert_eq!(compute_next_delay_secs(&policy, 1, 0, 0.5), (25, false, "interval"));
+        assert_eq!(compute_next_delay_secs(&policy, 1, 0, 0.9999), (35, false, "interval"));
+        assert_eq!(compute_next_delay_secs(&policy, 20, 0, 0.5), (300, true, "cooldown"));
+        assert_eq!(compute_next_delay_secs(&policy, 1, 1, 0.5), (60, false, "cooldown"));
+        assert_eq!(compute_next_delay_secs(&policy, 1, 2, 0.5), (180, false, "cooldown"));
+        assert_eq!(compute_next_delay_secs(&policy, 1, 3, 0.5), (300, false, "cooldown"));
     }
 }

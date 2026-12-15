@@ -38,6 +38,207 @@ export const WA_NOTIFY_RAPOR_KEY = "wa_notify_rapor";
  */
 export const WA_AUTO_SEND_KEY = "wa_kirim_otomatis";
 
+/** Aturan interval anti-ban & state pacemaker, cermin `wa_notification.rs`. */
+export const WA_INTERVAL_ENABLED_KEY = "wa_interval_aktif";
+export const WA_INTERVAL_MIN_SEC_KEY = "wa_interval_min_detik";
+export const WA_INTERVAL_MAX_SEC_KEY = "wa_interval_max_detik";
+export const WA_COOLDOWN_EVERY_KEY = "wa_istirahat_tiap";
+export const WA_COOLDOWN_MINUTES_KEY = "wa_istirahat_menit";
+export const WA_ACTIVE_HOURS_ENABLED_KEY = "wa_jam_aktif_nyala";
+export const WA_ACTIVE_START_HOUR_KEY = "wa_jam_mulai_wib";
+export const WA_ACTIVE_END_HOUR_KEY = "wa_jam_selesai_wib";
+
+export const WA_NEXT_SEND_AT_KEY = "wa_kirim_berikutnya_pada";
+export const WA_SENT_STREAK_KEY = "wa_kirim_beruntun";
+export const WA_FAIL_STREAK_KEY = "wa_gagal_beruntun";
+export const WA_STREAK_DATE_KEY = "wa_beruntun_tanggal";
+
+export const DEFAULT_WA_INTERVAL_ENABLED = false;
+export const DEFAULT_WA_INTERVAL_MIN_SEC = 15;
+export const DEFAULT_WA_INTERVAL_MAX_SEC = 35;
+export const MIN_WA_INTERVAL_SEC = 5;
+export const MAX_WA_INTERVAL_SEC = 300;
+export const DEFAULT_WA_COOLDOWN_EVERY = 20;
+export const MAX_WA_COOLDOWN_EVERY = 500;
+export const DEFAULT_WA_COOLDOWN_MINUTES = 5;
+export const MIN_WA_COOLDOWN_MINUTES = 1;
+export const MAX_WA_COOLDOWN_MINUTES = 60;
+export const DEFAULT_WA_ACTIVE_HOURS_ENABLED = true;
+export const DEFAULT_WA_ACTIVE_START_HOUR = 6;
+export const DEFAULT_WA_ACTIVE_END_HOUR = 21;
+
+export interface WaIntervalPolicy {
+  intervalEnabled: boolean;
+  intervalMinSec: number;
+  intervalMaxSec: number;
+  cooldownEvery: number;
+  cooldownMinutes: number;
+  activeHoursEnabled: boolean;
+  activeStartHour: number;
+  activeEndHour: number;
+}
+
+function clampIntInRange(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  const rounded = Math.trunc(num);
+  return Math.min(max, Math.max(min, rounded));
+}
+
+export function settingEnabledDefaultTrue(
+  value: string | null | undefined,
+): boolean {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return true;
+  return trimmed.toLowerCase() === "true";
+}
+
+/** Cermin `normalize_interval_policy` di `wa_notification.rs`. */
+export function normalisasiAturanInterval(
+  input: Partial<WaIntervalPolicy>,
+): WaIntervalPolicy {
+  const intervalMinSec = clampIntInRange(
+    input.intervalMinSec,
+    MIN_WA_INTERVAL_SEC,
+    MAX_WA_INTERVAL_SEC,
+    DEFAULT_WA_INTERVAL_MIN_SEC,
+  );
+  const intervalMaxSec = Math.max(
+    intervalMinSec,
+    clampIntInRange(
+      input.intervalMaxSec,
+      MIN_WA_INTERVAL_SEC,
+      MAX_WA_INTERVAL_SEC,
+      DEFAULT_WA_INTERVAL_MAX_SEC,
+    ),
+  );
+  const cooldownEvery = clampIntInRange(
+    input.cooldownEvery,
+    0,
+    MAX_WA_COOLDOWN_EVERY,
+    DEFAULT_WA_COOLDOWN_EVERY,
+  );
+  const cooldownMinutes = clampIntInRange(
+    input.cooldownMinutes,
+    MIN_WA_COOLDOWN_MINUTES,
+    MAX_WA_COOLDOWN_MINUTES,
+    DEFAULT_WA_COOLDOWN_MINUTES,
+  );
+  const activeStartHour = clampIntInRange(
+    input.activeStartHour,
+    0,
+    23,
+    DEFAULT_WA_ACTIVE_START_HOUR,
+  );
+  let activeEndHour = clampIntInRange(
+    input.activeEndHour,
+    1,
+    24,
+    DEFAULT_WA_ACTIVE_END_HOUR,
+  );
+  if (activeEndHour <= activeStartHour) {
+    activeEndHour = Math.min(24, activeStartHour + 1);
+  }
+  return {
+    intervalEnabled: Boolean(input.intervalEnabled),
+    intervalMinSec,
+    intervalMaxSec,
+    cooldownEvery,
+    cooldownMinutes,
+    activeHoursEnabled:
+      input.activeHoursEnabled ?? DEFAULT_WA_ACTIVE_HOURS_ENABLED,
+    activeStartHour,
+    activeEndHour,
+  };
+}
+
+/** Cermin `parse_interval_policy_from_settings` di `wa_notification.rs`. */
+export function parseAturanIntervalDariSettings(
+  settings: Map<string, string> | Record<string, string>,
+): WaIntervalPolicy {
+  const get = (k: string) =>
+    settings instanceof Map
+      ? settings.get(k)
+      : (settings as Record<string, string>)[k];
+  const parseOptInt = (k: string): number | undefined => {
+    const raw = get(k);
+    if (raw == null || raw.trim() === "") return undefined;
+    const n = Number(raw.trim());
+    return Number.isFinite(n) ? n : undefined;
+  };
+  return normalisasiAturanInterval({
+    intervalEnabled: settingEnabled(get(WA_INTERVAL_ENABLED_KEY)),
+    intervalMinSec: parseOptInt(WA_INTERVAL_MIN_SEC_KEY),
+    intervalMaxSec: parseOptInt(WA_INTERVAL_MAX_SEC_KEY),
+    cooldownEvery: parseOptInt(WA_COOLDOWN_EVERY_KEY),
+    cooldownMinutes: parseOptInt(WA_COOLDOWN_MINUTES_KEY),
+    activeHoursEnabled: settingEnabledDefaultTrue(
+      get(WA_ACTIVE_HOURS_ENABLED_KEY),
+    ),
+    activeStartHour: parseOptInt(WA_ACTIVE_START_HOUR_KEY),
+    activeEndHour: parseOptInt(WA_ACTIVE_END_HOUR_KEY),
+  });
+}
+
+/** Cermin `is_interval_active` di `wa_notification.rs`: wajib aktif untuk GOWA. */
+export function intervalAktifEfektif(
+  provider: string,
+  intervalEnabled: boolean,
+): boolean {
+  return provider === "gowa" || intervalEnabled;
+}
+
+/** Cermin `within_active_hours_wib` di `wa_notification.rs`. */
+export function dalamJamAktifWib(
+  jamWib: number,
+  activeHoursEnabled: boolean,
+  startHour: number,
+  endHour: number,
+): boolean {
+  if (!activeHoursEnabled) return true;
+  return jamWib >= startHour && jamWib < endHour;
+}
+
+/** Cermin `compute_next_delay_secs` di `wa_notification.rs`. */
+export function hitungJedaBerikutnyaDetik(
+  aturan: WaIntervalPolicy,
+  sentStreakSesudah: number,
+  failStreakSesudah: number,
+  angkaAcak0Sampai1: number,
+): {
+  jedaDetik: number;
+  resetStreak: boolean;
+  alasan: "interval" | "cooldown";
+} {
+  if (failStreakSesudah > 0) {
+    const jedaDetik =
+      failStreakSesudah === 1 ? 60 : failStreakSesudah === 2 ? 180 : 300;
+    return { jedaDetik, resetStreak: false, alasan: "cooldown" };
+  }
+  if (aturan.cooldownEvery > 0 && sentStreakSesudah >= aturan.cooldownEvery) {
+    return {
+      jedaDetik: aturan.cooldownMinutes * 60,
+      resetStreak: true,
+      alasan: "cooldown",
+    };
+  }
+  const r = Math.min(
+    0.999_999_999,
+    Math.max(0, Number.isFinite(angkaAcak0Sampai1) ? angkaAcak0Sampai1 : 0),
+  );
+  const span = Math.max(0, aturan.intervalMaxSec - aturan.intervalMinSec);
+  const jedaDetik = Math.min(
+    aturan.intervalMaxSec,
+    aturan.intervalMinSec + Math.floor(r * (span + 1)),
+  );
+  return { jedaDetik, resetStreak: false, alasan: "interval" };
+}
+
 /** Pengingat tagihan otomatis, cermin konstanta bernama sama di Rust. */
 export const PENGINGAT_OTOMATIS_KEY = "pengingat_tagihan_otomatis";
 export const PENGINGAT_HARI_SEBELUM_KEY = "pengingat_tagihan_hari_sebelum";

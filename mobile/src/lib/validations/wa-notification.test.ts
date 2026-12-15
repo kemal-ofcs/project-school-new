@@ -3,10 +3,14 @@ import {
   clampPengingatHariLewat,
   clampPengingatHariSebelum,
   composeWaMessage,
+  dalamJamAktifWib,
   DEFAULT_AMBANG_ALFA_DAYS,
   DEFAULT_AMBANG_ALFA_LIMIT,
   DEFAULT_WA_TEMPLATES,
+  hitungJedaBerikutnyaDetik,
+  intervalAktifEfektif,
   isValidWaNotificationStatus,
+  normalisasiAturanInterval,
   parseAmbangAlfaDays,
   parseAmbangAlfaLimit,
   pengingatHariIni,
@@ -281,4 +285,98 @@ test("setelan pengingat tagihan otomatis", () => {
   expect(pengingatHariIni(3, 1, 1)).toEqual([true, true]);
   expect(pengingatHariIni(0, 1, 2)).toEqual([false, false]);
   expect(pengingatHariIni(3, 0, 7)).toEqual([true, false]);
+});
+
+// Vektor kembar `aturan_interval_anti_ban_kembar` di `wa_notification.rs`.
+test("aturan interval anti-ban kembar TS ↔ Rust", () => {
+  expect(
+    normalisasiAturanInterval({
+      intervalEnabled: true,
+      intervalMinSec: 1,
+      intervalMaxSec: 999,
+      cooldownEvery: -5,
+      cooldownMinutes: 0,
+      activeHoursEnabled: true,
+      activeStartHour: 20,
+      activeEndHour: 10,
+    }),
+  ).toEqual({
+    intervalEnabled: true,
+    intervalMinSec: 5,
+    intervalMaxSec: 300,
+    cooldownEvery: 0,
+    cooldownMinutes: 1,
+    activeHoursEnabled: true,
+    activeStartHour: 20,
+    activeEndHour: 21,
+  });
+
+  const inverted = normalisasiAturanInterval({
+    intervalEnabled: false,
+    intervalMinSec: 40,
+    intervalMaxSec: 20,
+    cooldownEvery: 20,
+    cooldownMinutes: 5,
+    activeStartHour: 6,
+    activeEndHour: 21,
+  });
+  expect(inverted.intervalMinSec).toBe(40);
+  expect(inverted.intervalMaxSec).toBe(40);
+  expect(inverted.activeHoursEnabled).toBe(true);
+
+  expect(intervalAktifEfektif("gowa", false)).toBe(true);
+  expect(intervalAktifEfektif("fonnte", false)).toBe(false);
+  expect(intervalAktifEfektif("fonnte", true)).toBe(true);
+
+  expect(dalamJamAktifWib(6, true, 6, 21)).toBe(true);
+  expect(dalamJamAktifWib(20, true, 6, 21)).toBe(true);
+  expect(dalamJamAktifWib(21, true, 6, 21)).toBe(false);
+  expect(dalamJamAktifWib(5, true, 6, 21)).toBe(false);
+  expect(dalamJamAktifWib(2, false, 6, 21)).toBe(true);
+
+  const policy = normalisasiAturanInterval({
+    intervalEnabled: true,
+    intervalMinSec: 15,
+    intervalMaxSec: 35,
+    cooldownEvery: 20,
+    cooldownMinutes: 5,
+    activeHoursEnabled: true,
+    activeStartHour: 6,
+    activeEndHour: 21,
+  });
+  expect(hitungJedaBerikutnyaDetik(policy, 1, 0, 0.0)).toEqual({
+    jedaDetik: 15,
+    resetStreak: false,
+    alasan: "interval",
+  });
+  expect(hitungJedaBerikutnyaDetik(policy, 1, 0, 0.5)).toEqual({
+    jedaDetik: 25,
+    resetStreak: false,
+    alasan: "interval",
+  });
+  expect(hitungJedaBerikutnyaDetik(policy, 1, 0, 0.9999)).toEqual({
+    jedaDetik: 35,
+    resetStreak: false,
+    alasan: "interval",
+  });
+  expect(hitungJedaBerikutnyaDetik(policy, 20, 0, 0.5)).toEqual({
+    jedaDetik: 300,
+    resetStreak: true,
+    alasan: "cooldown",
+  });
+  expect(hitungJedaBerikutnyaDetik(policy, 1, 1, 0.5)).toEqual({
+    jedaDetik: 60,
+    resetStreak: false,
+    alasan: "cooldown",
+  });
+  expect(hitungJedaBerikutnyaDetik(policy, 1, 2, 0.5)).toEqual({
+    jedaDetik: 180,
+    resetStreak: false,
+    alasan: "cooldown",
+  });
+  expect(hitungJedaBerikutnyaDetik(policy, 1, 3, 0.5)).toEqual({
+    jedaDetik: 300,
+    resetStreak: false,
+    alasan: "cooldown",
+  });
 });

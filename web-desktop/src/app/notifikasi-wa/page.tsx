@@ -19,6 +19,7 @@ import {
   getWaConfigGateway,
   listWaNotificationsGateway,
   saveWaConfigGateway,
+  sendWaTestGateway,
   type WaConfig,
   type WaConfigDraft,
   type WaConfigProvider,
@@ -49,6 +50,12 @@ export default function NotifikasiWaPage() {
   const [configDraft, setConfigDraft] = useState<WaConfigDraft | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [testPhone, setTestPhone] = useState("");
+  const [sendingTest, setSendingTest] = useState(false);
+  const [testFeedback, setTestFeedback] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
 
   // Selected message for details preview
   const [selectedItem, setSelectedItem] = useState<WaNotificationItem | null>(
@@ -189,7 +196,11 @@ export default function NotifikasiWaPage() {
     try {
       const hasil = await drainWaQueueGateway();
       setFeedback({
-        tone: hasil.sukses ? "success" : "error",
+        tone: !hasil.sukses
+          ? "error"
+          : hasil.skipped_interval
+            ? "warning"
+            : "success",
         message: hasil.message,
       });
       void loadData();
@@ -263,9 +274,44 @@ export default function NotifikasiWaPage() {
       pengingatOtomatis: config.pengingatOtomatis,
       pengingatHariSebelum: config.pengingatHariSebelum,
       pengingatHariLewat: config.pengingatHariLewat,
+      intervalEnabled: config.intervalEnabled,
+      intervalMinSec: config.intervalMinSec,
+      intervalMaxSec: config.intervalMaxSec,
+      cooldownEvery: config.cooldownEvery,
+      cooldownMinutes: config.cooldownMinutes,
+      activeHoursEnabled: config.activeHoursEnabled,
+      activeStartHour: config.activeStartHour,
+      activeEndHour: config.activeEndHour,
     });
+    setTestFeedback(null);
     setShowApiKey(false);
     setConfigModalOpen(true);
+  };
+
+  const handleSendTestMessage = async () => {
+    if (isSubmittingRef.current || !configDraft) return;
+    isSubmittingRef.current = true;
+    setSendingTest(true);
+    setTestFeedback(null);
+    try {
+      const hasil = await sendWaTestGateway({
+        phone: testPhone,
+        provider: configDraft.provider,
+        apiKey: configDraft.apiKey,
+        apiUrl: configDraft.apiUrl,
+        senderNumber: configDraft.senderNumber,
+      });
+      setTestFeedback({ tone: "success", message: hasil.message });
+    } catch (err) {
+      setTestFeedback({
+        tone: "error",
+        message:
+          err instanceof Error ? err.message : "Gagal mengirim pesan uji.",
+      });
+    } finally {
+      setSendingTest(false);
+      isSubmittingRef.current = false;
+    }
   };
 
   const handleSaveConfig = async (e: React.FormEvent) => {
@@ -896,16 +942,24 @@ export default function NotifikasiWaPage() {
                   <select
                     id="cfg-provider"
                     value={configDraft.provider}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextProvider = e.target.value as WaConfigProvider;
                       setConfigDraft({
                         ...configDraft,
-                        provider: e.target.value as WaConfigProvider,
-                      })
-                    }
+                        provider: nextProvider,
+                        intervalEnabled:
+                          nextProvider === "gowa"
+                            ? true
+                            : configDraft.intervalEnabled,
+                      });
+                    }}
                     className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                   >
                     <option value="fonnte">Fonnte (Indonesia)</option>
                     <option value="wablas">Wablas (Indonesia)</option>
+                    <option value="gowa">
+                      GOWA (go-whatsapp-web-multidevice)
+                    </option>
                     <option value="custom">Custom HTTP API</option>
                   </select>
                 </div>
@@ -931,6 +985,12 @@ export default function NotifikasiWaPage() {
                     }
                     className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                   />
+                  {configDraft.provider === "gowa" && (
+                    <p className="mt-1 text-[11px] text-amber-300/90">
+                      Saran aman untuk nomor GOWA pribadi: maksimal 250
+                      pesan/hari.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -939,7 +999,9 @@ export default function NotifikasiWaPage() {
                   htmlFor="cfg-api-key"
                   className="mb-1.5 block text-xs font-medium text-slate-300"
                 >
-                  API Key / Token Gateway
+                  {configDraft.provider === "gowa"
+                    ? "Basic Auth GOWA (username:password)"
+                    : "API Key / Token Gateway"}
                 </label>
                 <div className="relative">
                   <input
@@ -948,7 +1010,9 @@ export default function NotifikasiWaPage() {
                     placeholder={
                       config?.hasApiKey
                         ? "(Tersimpan di vault. Biarkan kosong jika tidak diubah)"
-                        : "Masukkan API Key dari dashboard provider..."
+                        : configDraft.provider === "gowa"
+                          ? "Contoh: admin:passwordrahasia"
+                          : "Masukkan API Key dari dashboard provider..."
                     }
                     value={configDraft.apiKey}
                     onChange={(e) =>
@@ -961,6 +1025,9 @@ export default function NotifikasiWaPage() {
                   />
                   <button
                     type="button"
+                    aria-label={
+                      showApiKey ? "Sembunyikan kredensial" : "Lihat kredensial"
+                    }
                     onClick={() => setShowApiKey(!showApiKey)}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
                   >
@@ -972,18 +1039,25 @@ export default function NotifikasiWaPage() {
                 </div>
               </div>
 
-              {configDraft.provider === "custom" && (
+              {(configDraft.provider === "custom" ||
+                configDraft.provider === "gowa") && (
                 <div>
                   <label
                     htmlFor="cfg-api-url"
                     className="mb-1.5 block text-xs font-medium text-slate-300"
                   >
-                    Endpoint URL Custom API
+                    {configDraft.provider === "gowa"
+                      ? "Endpoint URL Server GOWA"
+                      : "Endpoint URL Custom API"}
                   </label>
                   <input
                     id="cfg-api-url"
                     type="url"
-                    placeholder="https://api.gateway-anda.com/send"
+                    placeholder={
+                      configDraft.provider === "gowa"
+                        ? "http://192.168.1.10:3000 atau https://wa.sekolah.sch.id"
+                        : "https://api.gateway-anda.com/send"
+                    }
                     value={configDraft.apiUrl ?? ""}
                     onChange={(e) =>
                       setConfigDraft({
@@ -1001,12 +1075,18 @@ export default function NotifikasiWaPage() {
                   htmlFor="cfg-sender-number"
                   className="mb-1.5 block text-xs font-medium text-slate-300"
                 >
-                  Nomor Pengirim / Device ID (Opsional)
+                  {configDraft.provider === "gowa"
+                    ? "Device ID GOWA (X-Device-Id, Opsional)"
+                    : "Nomor Pengirim / Device ID (Opsional)"}
                 </label>
                 <input
                   id="cfg-sender-number"
                   type="text"
-                  placeholder="Contoh: 081234567890 atau device_01"
+                  placeholder={
+                    configDraft.provider === "gowa"
+                      ? "Kosongkan bila hanya 1 perangkat, atau isi ID perangkat GOWA"
+                      : "Contoh: 081234567890 atau device_01"
+                  }
                   value={configDraft.senderNumber ?? ""}
                   onChange={(e) =>
                     setConfigDraft({
@@ -1131,10 +1211,249 @@ export default function NotifikasiWaPage() {
                   Kirim otomatis tanpa menekan tombol
                 </label>
                 <p className="mt-1 text-[11px] text-sky-400/80">
-                  Antrean dikuras sendiri setiap menit selama aplikasi terbuka
-                  oleh operator yang berizin mengirim notifikasi. Bila mati,
-                  pesan hanya terkirim lewat tombol Kirim antrean.
+                  Antrean dikuras otomatis selama aplikasi terbuka oleh operator
+                  yang berizin mengirim notifikasi (setiap 15 detik mengikuti
+                  aturan interval anti-ban). Bila mati, pesan hanya terkirim
+                  lewat tombol Kirim antrean.
                 </p>
+              </div>
+
+              <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3.5">
+                <div>
+                  <p className="text-xs font-semibold text-slate-200">
+                    Aturan Waktu & Interval Anti-Ban
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    Mengirim 1 pesan per jeda acak agar nomor WhatsApp tidak
+                    terdeteksi spam. Wajib aktif untuk GOWA.
+                  </p>
+                </div>
+                <label
+                  htmlFor="cfg-interval-enabled"
+                  className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
+                >
+                  <input
+                    id="cfg-interval-enabled"
+                    type="checkbox"
+                    checked={
+                      configDraft.provider === "gowa"
+                        ? true
+                        : configDraft.intervalEnabled
+                    }
+                    disabled={configDraft.provider === "gowa"}
+                    onChange={(e) =>
+                      setConfigDraft({
+                        ...configDraft,
+                        intervalEnabled: e.target.checked,
+                      })
+                    }
+                    className="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  Aktifkan interval pengiriman anti-ban
+                  {configDraft.provider === "gowa" && (
+                    <span className="text-[11px] text-amber-300">
+                      (Wajib aktif untuk GOWA)
+                    </span>
+                  )}
+                </label>
+
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label
+                      htmlFor="cfg-interval-min"
+                      className="mb-1 block text-[11px] text-slate-400"
+                    >
+                      Jeda Min (detik)
+                    </label>
+                    <input
+                      id="cfg-interval-min"
+                      type="number"
+                      min={5}
+                      max={300}
+                      value={configDraft.intervalMinSec}
+                      onChange={(e) =>
+                        setConfigDraft({
+                          ...configDraft,
+                          intervalMinSec: parseInt(e.target.value, 10) || 15,
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="cfg-interval-max"
+                      className="mb-1 block text-[11px] text-slate-400"
+                    >
+                      Jeda Max (detik)
+                    </label>
+                    <input
+                      id="cfg-interval-max"
+                      type="number"
+                      min={5}
+                      max={300}
+                      value={configDraft.intervalMaxSec}
+                      onChange={(e) =>
+                        setConfigDraft({
+                          ...configDraft,
+                          intervalMaxSec: parseInt(e.target.value, 10) || 35,
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="cfg-cooldown-every"
+                      className="mb-1 block text-[11px] text-slate-400"
+                    >
+                      Istirahat tiap (pesan, 0=mati)
+                    </label>
+                    <input
+                      id="cfg-cooldown-every"
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={configDraft.cooldownEvery}
+                      onChange={(e) =>
+                        setConfigDraft({
+                          ...configDraft,
+                          cooldownEvery: parseInt(e.target.value, 10) || 0,
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="cfg-cooldown-minutes"
+                      className="mb-1 block text-[11px] text-slate-400"
+                    >
+                      Lama istirahat (menit)
+                    </label>
+                    <input
+                      id="cfg-cooldown-minutes"
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={configDraft.cooldownMinutes}
+                      onChange={(e) =>
+                        setConfigDraft({
+                          ...configDraft,
+                          cooldownMinutes: parseInt(e.target.value, 10) || 5,
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200"
+                    />
+                  </div>
+                </div>
+
+                <label
+                  htmlFor="cfg-active-hours-enabled"
+                  className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
+                >
+                  <input
+                    id="cfg-active-hours-enabled"
+                    type="checkbox"
+                    checked={configDraft.activeHoursEnabled}
+                    onChange={(e) =>
+                      setConfigDraft({
+                        ...configDraft,
+                        activeHoursEnabled: e.target.checked,
+                      })
+                    }
+                    className="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  Batasi jam aktif pengiriman (WIB)
+                </label>
+
+                {configDraft.activeHoursEnabled && (
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label
+                        htmlFor="cfg-active-start"
+                        className="mb-1 block text-[11px] text-slate-400"
+                      >
+                        Jam Mulai WIB (0-23)
+                      </label>
+                      <input
+                        id="cfg-active-start"
+                        type="number"
+                        min={0}
+                        max={23}
+                        value={configDraft.activeStartHour}
+                        onChange={(e) =>
+                          setConfigDraft({
+                            ...configDraft,
+                            activeStartHour: parseInt(e.target.value, 10) || 0,
+                          })
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="cfg-active-end"
+                        className="mb-1 block text-[11px] text-slate-400"
+                      >
+                        Jam Selesai WIB (1-24)
+                      </label>
+                      <input
+                        id="cfg-active-end"
+                        type="number"
+                        min={1}
+                        max={24}
+                        value={configDraft.activeEndHour}
+                        onChange={(e) =>
+                          setConfigDraft({
+                            ...configDraft,
+                            activeEndHour: parseInt(e.target.value, 10) || 21,
+                          })
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3.5">
+                <label
+                  htmlFor="cfg-test-phone"
+                  className="block text-xs font-semibold text-emerald-300"
+                >
+                  Kirim Pesan Uji
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    id="cfg-test-phone"
+                    type="tel"
+                    placeholder="Nomor WhatsApp tes, mis. 081234567890"
+                    value={testPhone}
+                    onChange={(e) => setTestPhone(e.target.value)}
+                    className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={sendingTest || !testPhone.trim()}
+                    onClick={handleSendTestMessage}
+                    className="shrink-0 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {sendingTest ? "Mengirim..." : "Kirim Pesan Uji"}
+                  </button>
+                </div>
+                {testFeedback && (
+                  <p
+                    role="status"
+                    className={`text-[11px] ${
+                      testFeedback.tone === "success"
+                        ? "text-emerald-300"
+                        : "text-rose-300"
+                    }`}
+                  >
+                    {testFeedback.message}
+                  </p>
+                )}
               </div>
 
               <div className="mt-6 flex justify-end gap-3 border-t border-slate-800 pt-4">

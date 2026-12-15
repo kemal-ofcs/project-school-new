@@ -2268,6 +2268,88 @@ impl TursoClient {
         Ok(())
     }
 
+    /// v90: perluas CHECK `app_wa_config.provider` agar menerima `'gowa'` tanpa kehilangan `api_key`.
+    async fn ensure_wa_config_provider_values(&self) -> Result<(), CommandError> {
+        let result = self
+            .query_one(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'app_wa_config';",
+                vec![],
+            )
+            .await?;
+        let existing = result
+            .to_objects()
+            .first()
+            .and_then(|row| row.get("sql").and_then(Value::as_str).map(str::to_owned));
+        let Some(existing) = existing else {
+            return Ok(());
+        };
+        if existing.contains("'gowa'") {
+            return Ok(());
+        }
+        const TARGET: [&str; 19] = [
+            "id", "provider", "api_key", "api_url", "sender_number", "is_active", "daily_limit",
+            "scan_masuk_enabled", "scan_pulang_enabled", "bolos_enabled", "ambang_alfa_enabled",
+            "koreksi_admin_enabled", "import_manual_enabled", "uks_enabled", "tagihan_enabled",
+            "tutup_buku_enabled", "rapor_enabled", "created_at", "updated_at",
+        ];
+        let info = self
+            .query_one("PRAGMA table_info(app_wa_config);", vec![])
+            .await?;
+        let ada: Vec<String> = info
+            .to_objects()
+            .iter()
+            .filter_map(|row| row.get("name").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        let kolom = TARGET
+            .iter()
+            .filter(|nama| ada.iter().any(|kolom| kolom == *nama))
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ");
+        let staging = format!("app_wa_config{}", "__rebuild");
+
+        self.execute_atomic(vec![
+            Statement::new(format!("DROP TABLE IF EXISTS {staging};"), vec![]),
+            Statement::new(
+                format!(
+                    r#"CREATE TABLE {staging} (
+                    id TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL DEFAULT 'fonnte' CHECK (provider IN ('fonnte', 'wablas', 'gowa', 'custom')),
+                    api_key TEXT NOT NULL DEFAULT '',
+                    api_url TEXT,
+                    sender_number TEXT,
+                    is_active INTEGER NOT NULL DEFAULT 0,
+                    daily_limit INTEGER NOT NULL DEFAULT 1000,
+                    scan_masuk_enabled INTEGER NOT NULL DEFAULT 0,
+                    scan_pulang_enabled INTEGER NOT NULL DEFAULT 0,
+                    bolos_enabled INTEGER NOT NULL DEFAULT 1,
+                    ambang_alfa_enabled INTEGER NOT NULL DEFAULT 1,
+                    koreksi_admin_enabled INTEGER NOT NULL DEFAULT 0,
+                    import_manual_enabled INTEGER NOT NULL DEFAULT 0,
+                    uks_enabled INTEGER NOT NULL DEFAULT 0,
+                    tagihan_enabled INTEGER NOT NULL DEFAULT 0,
+                    tutup_buku_enabled INTEGER NOT NULL DEFAULT 0,
+                    rapor_enabled INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );"#
+                ),
+                vec![],
+            ),
+            Statement::new(
+                format!("INSERT INTO {staging} ({kolom}) SELECT {kolom} FROM app_wa_config;"),
+                vec![],
+            ),
+            Statement::new("DROP TABLE app_wa_config;".to_string(), vec![]),
+            Statement::new(
+                format!("ALTER TABLE {staging} RENAME TO app_wa_config;"),
+                vec![],
+            ),
+        ])
+        .await?;
+        Ok(())
+    }
+
     /// v62: `Inventaris`, lalu v65: `Cicilan`, masuk CHECK `keu_jurnal.sumber`. Cerminan
     /// `ensure_journal_source_values` di `storage.rs` dan blok v62
     /// `db-migrations.ts`. Indeks dan trigger (`trg_sync_append_keu_jurnal`,
@@ -4355,7 +4437,7 @@ impl TursoClient {
             Statement::new(
                 r#"CREATE TABLE IF NOT EXISTS app_wa_config (
                     id TEXT PRIMARY KEY,
-                    provider TEXT NOT NULL DEFAULT 'fonnte' CHECK (provider IN ('fonnte', 'wablas', 'custom')),
+                    provider TEXT NOT NULL DEFAULT 'fonnte' CHECK (provider IN ('fonnte', 'wablas', 'gowa', 'custom')),
                     api_key TEXT NOT NULL DEFAULT '',
                     api_url TEXT,
                     sender_number TEXT,
@@ -6622,6 +6704,7 @@ impl TursoClient {
         self.ensure_payroll_calc_type_values().await?;
         self.ensure_import_manual_source().await?;
         self.ensure_wa_notification_kind_values().await?;
+        self.ensure_wa_config_provider_values().await?;
         // v62: sumber jurnal `Inventaris`. Juga sebelum `ensure_sync_pulse`.
         self.ensure_journal_source_values().await?;
         // v34: klaim pengiriman WhatsApp (lihat `wa_sender.rs`). SETELAH
@@ -7172,6 +7255,17 @@ impl TursoClient {
         .await?;
         self.query_one(
             "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2069, 'penilaian-erapor-fase3-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        // v90 / -2070: integrasi GOWA & interval anti-ban WhatsApp.
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (90, 'wa-gowa-interval-anti-ban', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2070, 'wa-gowa-interval-anti-ban-v1', datetime('now'));",
             vec![],
         )
         .await?;
@@ -7869,7 +7963,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2069;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2070;",
                 vec![],
             )
             .await
@@ -10966,7 +11060,7 @@ impl TursoClient {
 
             let settings_res = self
                 .query_one(
-                    "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?, ?, ?, ?, ?, ?);",
+                    "SELECT key, value FROM setting_gex_system WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
                     vec![
                         json!(super::wa_notification::WA_NOTIFY_AMBANG_ALFA_LIMIT_KEY),
                         json!(super::wa_notification::WA_NOTIFY_AMBANG_ALFA_DAYS_KEY),
@@ -10975,6 +11069,14 @@ impl TursoClient {
                         json!(super::wa_notification::PENGINGAT_HARI_SEBELUM_KEY),
                         json!(super::wa_notification::PENGINGAT_HARI_LEWAT_KEY),
                         json!(super::wa_notification::PENGINGAT_TERAKHIR_KEY),
+                        json!(super::wa_notification::WA_INTERVAL_ENABLED_KEY),
+                        json!(super::wa_notification::WA_INTERVAL_MIN_SEC_KEY),
+                        json!(super::wa_notification::WA_INTERVAL_MAX_SEC_KEY),
+                        json!(super::wa_notification::WA_COOLDOWN_EVERY_KEY),
+                        json!(super::wa_notification::WA_COOLDOWN_MINUTES_KEY),
+                        json!(super::wa_notification::WA_ACTIVE_HOURS_ENABLED_KEY),
+                        json!(super::wa_notification::WA_ACTIVE_START_HOUR_KEY),
+                        json!(super::wa_notification::WA_ACTIVE_END_HOUR_KEY),
                     ],
                 )
                 .await
@@ -10986,10 +11088,12 @@ impl TursoClient {
             let mut pengingat_hari_sebelum = super::wa_notification::DEFAULT_PENGINGAT_HARI_SEBELUM;
             let mut pengingat_hari_lewat = super::wa_notification::DEFAULT_PENGINGAT_HARI_LEWAT;
             let mut pengingat_terakhir: Option<String> = None;
+            let mut raw_settings = std::collections::HashMap::<String, String>::new();
             if let Some(s_res) = settings_res {
                 for r in s_res.to_objects() {
                     let k = r.get("key").and_then(Value::as_str).unwrap_or("");
                     let v = r.get("value").and_then(Value::as_str).unwrap_or("");
+                    raw_settings.insert(k.to_owned(), v.to_owned());
                     // Dinormalkan juga saat DIBACA, bukan hanya saat ditulis:
                     // nilai di luar rentang bisa sudah terlanjur tersimpan dari
                     // versi sebelumnya atau datang lewat sinkronisasi, dan
@@ -11024,6 +11128,7 @@ impl TursoClient {
                     }
                 }
             }
+            let interval = super::wa_notification::parse_interval_policy_from_settings(&raw_settings);
             obj["ambangAlfaLimit"] = json!(ambang_limit);
             obj["ambangAlfaDays"] = json!(ambang_days);
             obj["autoSendEnabled"] = json!(auto_send);
@@ -11031,8 +11136,17 @@ impl TursoClient {
             obj["pengingatHariSebelum"] = json!(pengingat_hari_sebelum);
             obj["pengingatHariLewat"] = json!(pengingat_hari_lewat);
             obj["pengingatTerakhir"] = json!(pengingat_terakhir);
+            obj["intervalEnabled"] = json!(interval.interval_enabled);
+            obj["intervalMinSec"] = json!(interval.interval_min_sec);
+            obj["intervalMaxSec"] = json!(interval.interval_max_sec);
+            obj["cooldownEvery"] = json!(interval.cooldown_every);
+            obj["cooldownMinutes"] = json!(interval.cooldown_minutes);
+            obj["activeHoursEnabled"] = json!(interval.active_hours_enabled);
+            obj["activeStartHour"] = json!(interval.active_start_hour);
+            obj["activeEndHour"] = json!(interval.active_end_hour);
             Ok(obj)
         } else {
+            let defaults = super::wa_notification::parse_interval_policy_from_settings(&std::collections::HashMap::new());
             Ok(json!({
                 "id": "default",
                 "provider": "fonnte",
@@ -11061,6 +11175,14 @@ impl TursoClient {
                 "pengingatOtomatis": false,
                 "pengingatHariSebelum": super::wa_notification::DEFAULT_PENGINGAT_HARI_SEBELUM,
                 "pengingatHariLewat": super::wa_notification::DEFAULT_PENGINGAT_HARI_LEWAT,
+                "intervalEnabled": defaults.interval_enabled,
+                "intervalMinSec": defaults.interval_min_sec,
+                "intervalMaxSec": defaults.interval_max_sec,
+                "cooldownEvery": defaults.cooldown_every,
+                "cooldownMinutes": defaults.cooldown_minutes,
+                "activeHoursEnabled": defaults.active_hours_enabled,
+                "activeStartHour": defaults.active_start_hour,
+                "activeEndHour": defaults.active_end_hour,
                 "createdAt": "",
                 "updatedAt": ""
             }))
@@ -11074,10 +11196,10 @@ impl TursoClient {
             .and_then(Value::as_str)
             .unwrap_or("fonnte")
             .trim();
-        if !matches!(provider, "fonnte" | "wablas" | "custom") {
+        if !matches!(provider, "fonnte" | "wablas" | "gowa" | "custom") {
             return Err(CommandError::new(
                 "VALIDATION_ERROR",
-                "Provider WhatsApp tidak valid. Pilih fonnte, wablas, atau custom.",
+                "Provider WhatsApp tidak valid. Pilih fonnte, wablas, gowa, atau custom.",
             ));
         }
         // Kunci camelCase = `WaConfigDraft` di TS; lihat `parse_wa_switches`.
@@ -11141,6 +11263,25 @@ impl TursoClient {
                 .and_then(|r| r.get("api_key").and_then(Value::as_str).map(str::to_string))
                 .unwrap_or_default()
         };
+
+        if provider == "gowa" {
+            if api_url.is_none() {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    "URL server GOWA wajib diisi.",
+                ));
+            }
+            if !final_key.is_empty() {
+                if let Err(pesan) = crate::mobile::wa_sender::gowa_basic_auth(&final_key) {
+                    return Err(CommandError::new("VALIDATION_ERROR", pesan));
+                }
+            } else if is_active == 1 {
+                return Err(CommandError::new(
+                    "VALIDATION_ERROR",
+                    "Kredensial Basic Auth GOWA (username:password) wajib diisi sebelum mengaktifkan gateway.",
+                ));
+            }
+        }
 
         // Sakelar per jenis dicerminkan ke `setting_gex_system` pada batch yang
         // SAMA. `app_wa_config` cloud-only, sehingga scanner Desktop/Mobile —
@@ -24154,6 +24295,88 @@ mod tests {
             );
 
             for versi in [89_i64, -2069_i64] {
+                let ada_migrasi: i64 = connection
+                    .query_row(
+                        "SELECT COUNT(*) FROM schema_migration WHERE version = ?1;",
+                        [versi],
+                        |row| row.get(0),
+                    )
+                    .expect("cek schema_migration");
+                assert_eq!(ada_migrasi, 1, "versi migrasi {versi} tidak tercatat");
+            }
+        });
+    }
+
+    #[test]
+    fn migrasi_v90_dari_sentinel_v89_memperluas_provider_gowa_dan_jaga_api_key() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime uji");
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().expect("direktori sementara");
+            let hub = dir.path().join("sppg-hub.db");
+            let init_client = TursoClient::local_file(
+                Url::parse("https://upgrade-v90-1.sppg.invalid").expect("origin uji 1"),
+                &hub,
+                Client::new(),
+            );
+            init_client.ensure_schema().await.expect("provisioning lokal");
+
+            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            connection
+                .execute_batch(
+                    "DROP TABLE app_wa_config;
+                     CREATE TABLE app_wa_config (
+                        id TEXT PRIMARY KEY,
+                        provider TEXT NOT NULL DEFAULT 'fonnte' CHECK (provider IN ('fonnte', 'wablas', 'custom')),
+                        api_key TEXT NOT NULL DEFAULT '',
+                        api_url TEXT,
+                        sender_number TEXT,
+                        is_active INTEGER NOT NULL DEFAULT 0,
+                        daily_limit INTEGER NOT NULL DEFAULT 1000,
+                        scan_masuk_enabled INTEGER NOT NULL DEFAULT 0,
+                        scan_pulang_enabled INTEGER NOT NULL DEFAULT 0,
+                        bolos_enabled INTEGER NOT NULL DEFAULT 1,
+                        ambang_alfa_enabled INTEGER NOT NULL DEFAULT 1,
+                        koreksi_admin_enabled INTEGER NOT NULL DEFAULT 0,
+                        import_manual_enabled INTEGER NOT NULL DEFAULT 0,
+                        uks_enabled INTEGER NOT NULL DEFAULT 0,
+                        tagihan_enabled INTEGER NOT NULL DEFAULT 0,
+                        tutup_buku_enabled INTEGER NOT NULL DEFAULT 0,
+                        rapor_enabled INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                     );
+                     INSERT INTO app_wa_config (id, provider, api_key, is_active, created_at, updated_at)
+                     VALUES ('default', 'fonnte', 'rahasia-lama', 1, datetime('now'), datetime('now'));
+                     DELETE FROM schema_migration WHERE version = 90 OR version <= -2070;",
+                )
+                .expect("siapkan database v89");
+
+            let client = TursoClient::local_file(
+                Url::parse("https://upgrade-v90-2.sppg.invalid").expect("origin uji 2"),
+                &hub,
+                Client::new(),
+            );
+            client.ensure_schema_current().await.expect("upgrade ke v90");
+
+            let api_key: String = connection
+                .query_row(
+                    "SELECT api_key FROM app_wa_config WHERE id = 'default';",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("baca api_key lama");
+            assert_eq!(api_key, "rahasia-lama");
+
+            connection
+                .execute(
+                    "UPDATE app_wa_config SET provider = 'gowa' WHERE id = 'default';",
+                    [],
+                )
+                .expect("provider gowa harus diterima setelah upgrade v90");
+
+            for versi in [90_i64, -2070_i64] {
                 let ada_migrasi: i64 = connection
                     .query_row(
                         "SELECT COUNT(*) FROM schema_migration WHERE version = ?1;",

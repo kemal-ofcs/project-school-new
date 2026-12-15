@@ -456,6 +456,7 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             desktop::commands::desktop_get_wa_config,
             desktop::commands::desktop_save_wa_config,
             desktop::commands::desktop_drain_wa_queue,
+            desktop::commands::desktop_send_wa_test,
             desktop::commands::desktop_get_telegram_config,
             desktop::commands::desktop_save_telegram_config,
             desktop::commands::desktop_find_telegram_groups,

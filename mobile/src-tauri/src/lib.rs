@@ -232,6 +232,7 @@ pub fn run() {
             mobile::commands::desktop_get_wa_config,
             mobile::commands::desktop_save_wa_config,
             mobile::commands::desktop_drain_wa_queue,
+            mobile::commands::desktop_send_wa_test,
             mobile::commands::desktop_get_telegram_config,
             mobile::commands::desktop_save_telegram_config,
             mobile::commands::desktop_find_telegram_groups,

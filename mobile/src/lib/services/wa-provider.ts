@@ -18,7 +18,7 @@ import { urlGatewayDitolak } from "@/lib/validations/gateway-wa";
  */
 export interface StoredWaConfig {
   id: string;
-  provider: "fonnte" | "wablas" | "custom";
+  provider: "fonnte" | "wablas" | "gowa" | "custom";
   apiKey: string;
   apiUrl: string | null;
   senderNumber: string | null;
@@ -80,8 +80,71 @@ export async function readFullWaConfig(
 export interface PermintaanProvider {
   url: string;
   authorization: string;
+  headers?: Record<string, string>;
   body: Record<string, unknown>;
-  label: "Fonnte" | "Wablas" | "Custom Gateway";
+  label: "Fonnte" | "Wablas" | "GOWA" | "Custom Gateway";
+}
+
+/** Cermin `normalize_gowa_url` di `wa_sender.rs`. */
+export function normalisasiUrlGowa(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    throw new Error("URL server GOWA belum diisi.");
+  }
+  if (trimmed.toLowerCase().endsWith("/send/message")) {
+    return trimmed;
+  }
+  return `${trimmed}/send/message`;
+}
+
+/** Cermin `format_gowa_phone` di `wa_sender.rs`. */
+export function formatNomorGowa(targetPhone: string): string {
+  const trimmed = targetPhone.trim();
+  if (trimmed.includes("@")) {
+    return trimmed;
+  }
+  let digits = trimmed.replace(/[^\d]/g, "");
+  if (digits.startsWith("0")) {
+    digits = `62${digits.slice(1)}`;
+  }
+  return `${digits}@s.whatsapp.net`;
+}
+
+/** Cermin `gowa_basic_auth` di `wa_sender.rs`. */
+export function buatHeaderBasicAuthGowa(credentials: string): string {
+  const trimmed = credentials.trim();
+  const idx = trimmed.indexOf(":");
+  if (idx <= 0 || idx === trimmed.length - 1) {
+    throw new Error("Kredensial GOWA harus berformat username:password.");
+  }
+  return `Basic ${Buffer.from(trimmed, "utf8").toString("base64")}`;
+}
+
+/** Cermin `gowa_rejection` di `wa_sender.rs`. */
+export function penolakanGowa(body: string): string | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return null;
+  }
+  const obj = data as Record<string, unknown>;
+  if (typeof obj.code !== "string") {
+    return null;
+  }
+  if (obj.code.trim().toUpperCase() === "SUCCESS") {
+    return null;
+  }
+  const msg =
+    typeof obj.message === "string" && obj.message.trim()
+      ? obj.message.trim()
+      : typeof obj.error === "string" && obj.error.trim()
+        ? obj.error.trim()
+        : `GOWA menolak permintaan (${obj.code})`;
+  return msg;
 }
 
 /**
@@ -115,6 +178,16 @@ export function buatPermintaanProvider(
       authorization: config.apiKey,
       body: { phone: barePhone, message },
       label: "Wablas",
+    };
+  }
+  if (config.provider === "gowa") {
+    const deviceId = config.senderNumber?.trim();
+    return {
+      url: normalisasiUrlGowa(customUrl ?? ""),
+      authorization: buatHeaderBasicAuthGowa(config.apiKey),
+      headers: deviceId ? { "X-Device-Id": deviceId } : undefined,
+      body: { phone: formatNomorGowa(targetPhone), message },
+      label: "GOWA",
     };
   }
   if (!customUrl) {
@@ -157,6 +230,7 @@ export async function sendViaProvider(
     headers: {
       Authorization: permintaan.authorization,
       "Content-Type": "application/json",
+      ...(permintaan.headers ?? {}),
     },
     body: JSON.stringify(permintaan.body),
   });
@@ -186,6 +260,12 @@ export async function sendViaProvider(
       throw new Error(
         String(data.reason || data.detail || "Penolakan dari server Fonnte"),
       );
+    }
+  } else if (permintaan.label === "GOWA") {
+    const textBody = await res.text().catch(() => "");
+    const tolak = penolakanGowa(textBody);
+    if (tolak) {
+      throw new Error(tolak);
     }
   }
 }

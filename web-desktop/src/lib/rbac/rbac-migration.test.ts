@@ -238,6 +238,8 @@ describe("dynamic RBAC migration", () => {
       88,
       // v89 — jembatan e-Rapor 4 jenjang, PDF & WA rapor (Fase 3).
       89,
+      // v90 — integrasi GOWA & interval anti-ban WhatsApp.
+      90,
     ]);
 
     const sessionColumns = await client.execute(

@@ -102,6 +102,14 @@ export function NotifikasiWaCard({
       ambangAlfaLimit: ambangLimit,
       ambangAlfaDays: ambangDays,
       autoSendEnabled: config.autoSendEnabled,
+      intervalEnabled: config.intervalEnabled,
+      intervalMinSec: config.intervalMinSec,
+      intervalMaxSec: config.intervalMaxSec,
+      cooldownEvery: config.cooldownEvery,
+      cooldownMinutes: config.cooldownMinutes,
+      activeHoursEnabled: config.activeHoursEnabled,
+      activeStartHour: config.activeStartHour,
+      activeEndHour: config.activeEndHour,
     };
     await onSave(draft);
     setIsDirty(false);

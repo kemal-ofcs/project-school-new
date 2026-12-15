@@ -5,7 +5,7 @@ import { hasPermission } from "@/lib/auth/access";
 import { useAuth } from "@/lib/context/AuthContext";
 import { drainWaQueueGateway } from "@/lib/gateways/wa-notification";
 
-const AUTO_WA_INTERVAL_MS = 60 * 1000;
+const AUTO_WA_INTERVAL_MS = 15 * 1000;
 
 /** Ukuran satu batch pengirim: route Web dan `WA_DRAIN_BATCH` di Rust. */
 const WA_DRAIN_BATCH = 25;
@@ -46,6 +46,8 @@ export function AutoWaSenderRunner() {
           if (
             !hasil.sukses ||
             hasil.skipped_quota ||
+            hasil.skipped_interval ||
+            (hasil.next_send_after_sec ?? 0) > 0 ||
             hasil.processed < WA_DRAIN_BATCH
           ) {
             break;
@@ -66,7 +68,7 @@ export function AutoWaSenderRunner() {
       }
     };
 
-    const initialTimer = setTimeout(() => void kuras(), 15_000);
+    const initialTimer = setTimeout(() => void kuras(), 10_000);
     const intervalTimer = setInterval(() => void kuras(), AUTO_WA_INTERVAL_MS);
 
     return () => {

@@ -106,3 +106,22 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/caddy:/data
+
+  # Gateway WhatsApp opsional (GOWA / go-whatsapp-web-multidevice).
+  # Aktifkan hanya bila sekolah ingin menjalankan GOWA di server ini:
+  #   docker compose --profile wa up -d
+  gowa:
+    image: ${KOS_GOWA_IMAGE:-ghcr.io/aldinokemal/go-whatsapp-web-multidevice:v6.4.0}
+    container_name: sekolah-gowa
+    profiles: ["wa"]
+    restart: unless-stopped
+    ports:
+      - "${KOS_GOWA_BIND_ADDRESS:-127.0.0.1}:3000:3000"
+    environment:
+      - APP_BASIC_AUTH=${KOS_GOWA_BASIC_AUTH:?Isi KOS_GOWA_BASIC_AUTH (username:password) di berkas .env}
+      - APP_PORT=3000
+      - APP_OS=Chrome
+      - WHATSAPP_ACCOUNT_VALIDATION=false
+    volumes:
+      - ./data/gowa/storages:/app/storages
+      - ./data/gowa/statics:/app/statics

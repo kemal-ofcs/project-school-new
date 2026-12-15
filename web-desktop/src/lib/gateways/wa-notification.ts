@@ -11,6 +11,7 @@ import type {
   WaNotificationDraft,
   WaNotificationFilter,
   WaNotificationItem,
+  WaTestMessageDraft,
 } from "@/types/wa-notification";
 
 export type {
@@ -23,6 +24,7 @@ export type {
   WaNotificationItem,
   WaNotificationJenis,
   WaNotificationStatus,
+  WaTestMessageDraft,
 } from "@/types/wa-notification";
 
 export async function listWaNotificationsGateway(
@@ -171,6 +173,22 @@ export async function drainWaQueueGateway(
   return requestWebApi<WaDrainResult>("/api/notifications/wa/drain", "POST", {
     otomatis,
   });
+}
+
+export async function sendWaTestGateway(
+  input: WaTestMessageDraft,
+): Promise<{ sukses: boolean; message: string }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop<{ sukses: boolean; message: string }>(
+      "desktop_send_wa_test",
+      { input },
+    );
+  }
+  return requestWebApi<{ sukses: boolean; message: string }>(
+    "/api/notifications/wa/test",
+    "POST",
+    input,
+  );
 }
 
 /**

@@ -6522,6 +6522,17 @@ pub async fn desktop_drain_wa_queue(
     super::wa_sender::drain(&turso, &client_id, otomatis.unwrap_or(false)).await
 }
 
+/// Kirim satu pesan uji WhatsApp memakai konfigurasi tersimpan atau draf formulir.
+#[tauri::command]
+pub async fn desktop_send_wa_test(
+    state: State<'_, DesktopState>,
+    input: Value,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "notification.manage")?;
+    let turso = state.get_turso_client()?;
+    super::wa_sender::send_test(&turso, &input).await
+}
+
 /// Konfigurasi notifikasi Telegram memegang token bot: hanya Superadmin.
 fn require_telegram_admin(state: &DesktopState) -> Result<(), CommandError> {
     let operator = require_permission(state, "settings.manage")?;
