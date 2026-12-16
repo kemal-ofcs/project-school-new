@@ -43,7 +43,11 @@ import {
 import { useClock } from "@/lib/hooks/useClock";
 import { useCompanyName } from "@/lib/hooks/useCompanyName";
 import { useHydrated } from "@/lib/hooks/useHydrated";
-import { audioSynth } from "@/lib/utils/audio";
+import {
+  audioSynth,
+  buildScannerSpeech,
+  SCANNER_SYSTEM_ERROR_SPEECH,
+} from "@/lib/utils/audio";
 import type { FaceVector } from "@/lib/validations/face-match";
 
 interface ScanLogItem {
@@ -158,6 +162,10 @@ export default function ScannerPage() {
   const faceStreamRef = useRef<MediaStream | null>(null);
   const pendingScanRef = useRef<string | null>(null);
   const requiresScanPhotoRef = useRef<boolean>(false);
+  const audioEnabledRef = useRef<boolean>(true);
+  const handleScanSubmitRef = useRef<(payload: string) => Promise<void>>(
+    async () => undefined,
+  );
   const cameraScanLockedRef = useRef(false);
   const isSubmittingRef = useRef(false);
   const lastScannedQrRef = useRef<string>("");
@@ -170,6 +178,7 @@ export default function ScannerPage() {
 
   pendingScanRef.current = pendingScan;
   requiresScanPhotoRef.current = requiresScanPhoto;
+  audioEnabledRef.current = audioEnabled;
 
   const connectScannerInput = useCallback((node: HTMLInputElement | null) => {
     inputRef.current = node;
@@ -415,69 +424,19 @@ export default function ScannerPage() {
         }
         setTimeout(() => setScanFlashStatus(null), 700);
 
-        // Suara & Audio feedback + TTS Pengumuman Multi-Peran
-        if (audioEnabled) {
-          if (result.sukses) {
-            // Dinormalkan: kolomnya menyimpan GURU/SISWA huruf besar.
-            const role = normalizePersonnelRole(result.jenisPersonil);
-            const namaPanggilan =
-              result.nama?.split(" ")[0] ||
-              result.nama ||
-              (role === "Siswa" ? "Siswa" : "Karyawan");
-
-            if (role === "Siswa") {
-              audioSynth.playChime();
-              if (result.jenisScan === "Masuk") {
-                audioSynth.speak(
-                  `Selamat pagi ${namaPanggilan}, selamat belajar!`,
-                );
-              } else if (result.jenisScan === "Pulang") {
-                audioSynth.speak(
-                  `Terima kasih ${namaPanggilan}, hati-hati di jalan!`,
-                );
-              } else {
-                audioSynth.speak(`Terima kasih ${namaPanggilan}.`);
-              }
-            } else if (role === "Guru") {
-              audioSynth.playChime();
-              if (result.jenisScan === "Masuk") {
-                audioSynth.speak(
-                  `Selamat datang Bapak atau Ibu ${namaPanggilan}, selamat mengajar!`,
-                );
-              } else if (result.jenisScan === "Pulang") {
-                audioSynth.speak(
-                  `Terima kasih Bapak atau Ibu ${namaPanggilan}, sampai jumpa.`,
-                );
-              } else {
-                audioSynth.speak(
-                  `Terima kasih Bapak atau Ibu ${namaPanggilan}.`,
-                );
-              }
-            } else {
-              audioSynth.playSuccessBeep();
-              if (result.jenisScan === "Masuk") {
-                audioSynth.speak(
-                  `Terima kasih, ${namaPanggilan}. Absen masuk tercatat.`,
-                );
-              } else if (result.jenisScan === "Pulang") {
-                audioSynth.speak(
-                  `Terima kasih, ${namaPanggilan}. Absen pulang tercatat.`,
-                );
-              } else {
-                audioSynth.speak(`Terima kasih, ${namaPanggilan}.`);
-              }
-            }
-          } else if (
-            result.pesan.includes("Scan ganda") ||
-            result.pesan.includes("cooldown") ||
-            result.pesan.includes("Multi Scan Ditolak")
-          ) {
+        // Suara & Audio feedback + TTS Pengumuman Multi-Peran (konsisten Bahasa Inggris)
+        if (audioEnabledRef.current) {
+          const feedback = buildScannerSpeech(result);
+          if (feedback.tone === "chime") {
+            audioSynth.playChime();
+          } else if (feedback.tone === "success") {
+            audioSynth.playSuccessBeep();
+          } else if (feedback.tone === "warning") {
             audioSynth.playWarningBeep();
-            audioSynth.speak("Scan ganda terdeteksi. Silakan tunggu sebentar.");
           } else {
             audioSynth.playErrorBeep();
-            audioSynth.speak("Scan ditolak.");
           }
+          audioSynth.speak(feedback.text, "en-US");
         }
 
         // Catat ke riwayat lokal UI
@@ -518,9 +477,9 @@ export default function ScannerPage() {
           divisi: "-",
           pesan: `System Error: ${errMsg}`,
         });
-        if (audioEnabled) {
+        if (audioEnabledRef.current) {
           audioSynth.playErrorBeep();
-          audioSynth.speak("Terjadi kesalahan sistem.");
+          audioSynth.speak(SCANNER_SYSTEM_ERROR_SPEECH, "en-US");
         }
       } finally {
         isSubmittingRef.current = false;
@@ -528,7 +487,7 @@ export default function ScannerPage() {
         if (mode === "reader") inputRef.current?.focus();
       }
     },
-    [user, audioEnabled, mode],
+    [user, mode],
   );
 
   /**
@@ -561,6 +520,7 @@ export default function ScannerPage() {
     },
     [submitScan, stopCamera],
   );
+  handleScanSubmitRef.current = handleScanSubmit;
 
   // Buka kamera hadap-depan begitu panel penahanan terpasang.
   useEffect(() => {
@@ -779,7 +739,8 @@ export default function ScannerPage() {
         lastScannedTimeRef.current = now;
 
         // Eksekusi proses scan secara asynchronous TANPA mematikan kamera!
-        void handleScanSubmit(qrContent);
+        // Pakai ref agar toggle suara/state terbaru langsung terbaca di callback ZXing.
+        void handleScanSubmitRef.current(qrContent);
       };
 
       let controls: IScannerControls;
@@ -985,7 +946,14 @@ export default function ScannerPage() {
           {/* Audio & Status Toggle */}
           <button
             type="button"
-            onClick={() => setAudioEnabled(!audioEnabled)}
+            onClick={() => {
+              setAudioEnabled((prev) => {
+                const next = !prev;
+                audioEnabledRef.current = next;
+                if (!next) audioSynth.stopSpeaking();
+                return next;
+              });
+            }}
             className={`scanner-terminal-audio px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition border ${
               audioEnabled
                 ? "bg-sky-500/20 text-sky-300 border-sky-500/40 hover:bg-sky-500/30"

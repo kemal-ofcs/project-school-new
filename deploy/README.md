@@ -268,3 +268,7 @@ Perhatikan juga hal berikut:
 - **Bila perangkat hilang atau staf keluar**, ulangi langkah 1 dan 3, lalu isi
   token baru di setiap perangkat yang masih dipakai. Kunci baru langsung
   mematikan semua token lama.
+
+## Notifikasi WhatsApp (GOWA)
+
+Untuk menghubungkan gateway WhatsApp mandiri (`go-whatsapp-web-multidevice`) baik lewat Docker di server ini, Cloudflare Tunnel, maupun uji coba di Vercel, ikuti langkah lengkap di [PANDUAN-GOWA.md](./PANDUAN-GOWA.md).

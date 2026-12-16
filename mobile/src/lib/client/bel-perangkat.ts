@@ -145,7 +145,10 @@ export async function bunyikanBel(row: {
   if (suara === "pengumuman") {
     audioSynth.playNadaBel(1);
     // Kalimatnya menunggu ding-dong selesai.
-    window.setTimeout(() => audioSynth.speak(teksPengumumanBel(row)), 2000);
+    window.setTimeout(
+      () => audioSynth.speak(teksPengumumanBel(row), "id-ID"),
+      2000,
+    );
     return true;
   }
   if (suara.startsWith("mp3-")) {

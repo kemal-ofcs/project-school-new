@@ -1,5 +1,103 @@
 // Web Audio API Synthesizer & Speech Synthesis (TTS)
 
+import { normalizePersonnelRole } from "@/lib/contracts/scanner";
+
+export type SpeechLanguage = "en-US" | "id-ID";
+
+export interface ScannerSpeechFeedback {
+  tone: "chime" | "success" | "warning" | "error";
+  text: string;
+}
+
+export const SCANNER_SYSTEM_ERROR_SPEECH = "System error occurred.";
+
+export function isDuplicateScanMessage(
+  message: string | null | undefined,
+): boolean {
+  const text = message ?? "";
+  return (
+    text.includes("Scan ganda") ||
+    text.includes("cooldown") ||
+    text.includes("Multi Scan Ditolak")
+  );
+}
+
+/**
+ * Susun nada dan ucapan TTS berbahasa Inggris secara konsisten untuk hasil scan
+ * di Desktop maupun Mobile agar selaras dengan voice Inggris bawaan perangkat.
+ */
+export function buildScannerSpeech(result: {
+  sukses: boolean;
+  nama?: string;
+  jenisPersonil?: string;
+  jenisScan?: string;
+  pesan?: string;
+}): ScannerSpeechFeedback {
+  if (result.sukses) {
+    const role = normalizePersonnelRole(result.jenisPersonil);
+    const trimmedName = result.nama?.trim() ?? "";
+    const firstName =
+      trimmedName.split(/\s+/)[0] ||
+      trimmedName ||
+      (role === "Siswa" ? "student" : role === "Guru" ? "teacher" : "staff");
+
+    if (role === "Siswa") {
+      if (result.jenisScan === "Masuk") {
+        return {
+          tone: "chime",
+          text: `Welcome ${firstName}, have a great day learning.`,
+        };
+      }
+      if (result.jenisScan === "Pulang") {
+        return {
+          tone: "chime",
+          text: `Thank you ${firstName}, have a safe trip home.`,
+        };
+      }
+      return { tone: "chime", text: `Thank you, ${firstName}.` };
+    }
+
+    if (role === "Guru") {
+      if (result.jenisScan === "Masuk") {
+        return {
+          tone: "chime",
+          text: `Welcome ${firstName}, have a great day teaching.`,
+        };
+      }
+      if (result.jenisScan === "Pulang") {
+        return {
+          tone: "chime",
+          text: `Thank you ${firstName}, see you next time.`,
+        };
+      }
+      return { tone: "chime", text: `Thank you, ${firstName}.` };
+    }
+
+    if (result.jenisScan === "Masuk") {
+      return {
+        tone: "success",
+        text: `Thank you ${firstName}. Check in recorded.`,
+      };
+    }
+    if (result.jenisScan === "Pulang") {
+      return {
+        tone: "success",
+        text: `Thank you ${firstName}. Check out recorded.`,
+      };
+    }
+    return { tone: "success", text: `Thank you, ${firstName}.` };
+  }
+
+  if (isDuplicateScanMessage(result.pesan)) {
+    return {
+      tone: "warning",
+      text: "Duplicate scan detected. Please wait a moment.",
+    };
+  }
+
+  return { tone: "error", text: "Scan rejected." };
+}
+
 class AudioSynthesizer {
   private audioCtx: AudioContext | null = null;
 
@@ -252,7 +350,9 @@ class AudioSynthesizer {
     }
   }
 
-  private getIndonesianVoice(): SpeechSynthesisVoice | undefined {
+  private getVoiceForLang(
+    lang: SpeechLanguage,
+  ): SpeechSynthesisVoice | undefined {
     this.initVoices();
     if (
       !this.cachedVoices.length &&
@@ -268,21 +368,44 @@ class AudioSynthesizer {
       }
     }
 
-    const isIndo = (v: SpeechSynthesisVoice) =>
-      v.lang.startsWith("id") ||
-      v.lang.includes("ID") ||
-      v.name.toLowerCase().includes("indonesian") ||
-      v.name.toLowerCase().includes("indonesia");
+    const matchesLang =
+      lang === "id-ID"
+        ? (v: SpeechSynthesisVoice) => {
+            const code = v.lang.toLowerCase();
+            const name = v.name.toLowerCase();
+            return (
+              code.startsWith("id") ||
+              code.includes("-id") ||
+              code.includes("_id") ||
+              name.includes("indonesian") ||
+              name.includes("indonesia")
+            );
+          }
+        : (v: SpeechSynthesisVoice) => {
+            const code = v.lang.toLowerCase();
+            const name = v.name.toLowerCase();
+            return code.startsWith("en") || name.includes("english");
+          };
 
     // Offline-first: utamakan voice lokal (localService === true) agar tidak membutuhkan koneksi internet
-    const localIndo = this.cachedVoices.find(
-      (v) => isIndo(v) && v.localService === true,
-    );
-    if (localIndo) return localIndo;
+    if (lang === "en-US") {
+      const localEnUs = this.cachedVoices.find(
+        (v) =>
+          v.localService === true &&
+          (v.lang.toLowerCase() === "en-us" ||
+            v.lang.toLowerCase() === "en_us"),
+      );
+      if (localEnUs) return localEnUs;
+    }
 
-    // Fallback: suara Indo apa pun jika flag localService tidak terpasang
-    const anyIndo = this.cachedVoices.find(isIndo);
-    if (anyIndo) return anyIndo;
+    const localMatch = this.cachedVoices.find(
+      (v) => matchesLang(v) && v.localService === true,
+    );
+    if (localMatch) return localMatch;
+
+    // Fallback: suara bahasa target apa pun jika flag localService tidak terpasang
+    const anyMatch = this.cachedVoices.find(matchesLang);
+    if (anyMatch) return anyMatch;
 
     // Fallback: suara lokal sistem apa pun
     return this.cachedVoices.find((v) => v.localService === true);
@@ -306,20 +429,22 @@ class AudioSynthesizer {
     }
   }
 
-  public speak(text: string) {
+  public speak(text: string, lang: SpeechLanguage = "en-US") {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     try {
       this.initVoices();
       window.speechSynthesis.cancel(); // Cancel prior speech
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "id-ID";
+      utterance.lang = lang;
       utterance.rate = 1.05;
       utterance.pitch = 1.0;
 
-      // Cari suara bahasa Indonesia jika tersedia (prioritas offline localService)
-      const idVoice = this.getIndonesianVoice();
-      if (idVoice) {
-        utterance.voice = idVoice;
+      const selectedVoice = this.getVoiceForLang(lang);
+      if (selectedVoice) {
+        utterance.voice = selectedVoice;
+        if (selectedVoice.lang) {
+          utterance.lang = selectedVoice.lang;
+        }
       }
 
       window.speechSynthesis.speak(utterance);

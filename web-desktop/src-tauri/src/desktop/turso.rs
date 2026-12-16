@@ -555,7 +555,9 @@ impl Statement {
             .iter()
             .map(|arg| match arg {
                 Value::Null => json!({ "type": "null" }),
-                Value::Bool(b) => json!({ "type": "integer", "value": if *b { 1 } else { 0 } }),
+                Value::Bool(b) => {
+                    json!({ "type": "integer", "value": if *b { "1" } else { "0" } })
+                }
                 Value::Number(n) => {
                     if let Some(i) = n.as_i64() {
                         json!({ "type": "integer", "value": i.to_string() })
@@ -1605,6 +1607,61 @@ pub struct TursoClient {
     local: Option<LocalTransport>,
 }
 
+/// Hapus URL/endpoint (`http://`, `https://`, `libsql://`, `ws://`, `wss://`)
+/// dari detail galat agar alamat database tidak pernah tampil di antarmuka.
+fn sanitize_database_error_detail(detail: &str) -> String {
+    let mut cleaned = String::with_capacity(detail.len());
+    for token in detail.split_whitespace() {
+        let trimmed = token.trim_matches(|c: char| {
+            matches!(c, '(' | ')' | '[' | ']' | '"' | '\'' | ',' | ';' | ':')
+        });
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("http://")
+            || lower.starts_with("https://")
+            || lower.starts_with("libsql://")
+            || lower.starts_with("ws://")
+            || lower.starts_with("wss://")
+            || lower.contains(".turso.io")
+        {
+            continue;
+        }
+        if !cleaned.is_empty() {
+            cleaned.push(' ');
+        }
+        cleaned.push_str(token);
+    }
+    cleaned
+        .replace(" for url ()", "")
+        .replace(" for url", "")
+        .trim()
+        .to_string()
+}
+
+/// Format galat jaringan `reqwest` tanpa membocorkan URL/hostname database.
+fn format_database_network_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        return "Gagal menghubungi server database: waktu koneksi habis (timeout). Periksa koneksi internet Anda.".to_string();
+    }
+    if error.is_connect() {
+        return "Gagal menghubungi server database: tidak dapat tersambung ke server. Periksa koneksi internet atau jaringan Anda.".to_string();
+    }
+    let detail = sanitize_database_error_detail(&error.without_url().to_string());
+    if detail.is_empty() {
+        "Gagal menghubungi server database. Periksa koneksi internet Anda.".to_string()
+    } else {
+        format!("Gagal menghubungi server database: {detail}")
+    }
+}
+
+fn format_database_response_read_error(error: reqwest::Error) -> String {
+    let detail = sanitize_database_error_detail(&error.without_url().to_string());
+    if detail.is_empty() {
+        "Gagal membaca data respon database.".to_string()
+    } else {
+        format!("Gagal membaca data respon database: {detail}")
+    }
+}
+
 impl TursoClient {
     pub fn new(base_url: Url, auth_token: String, http: Client) -> Self {
         Self {
@@ -1743,10 +1800,7 @@ impl TursoClient {
             .send()
             .await
             .map_err(|e| {
-                CommandError::new(
-                    "TURSO_NETWORK_ERROR",
-                    format!("Gagal menghubungi database Turso: {e}"),
-                )
+                CommandError::new("TURSO_NETWORK_ERROR", format_database_network_error(e))
             })?;
 
         let status = response.status();
@@ -1770,7 +1824,7 @@ impl TursoClient {
         let text = response.text().await.map_err(|e| {
             CommandError::new(
                 "TURSO_RESPONSE_INVALID",
-                format!("Gagal membaca data respon Turso: {e}"),
+                format_database_response_read_error(e),
             )
         })?;
 
@@ -1851,16 +1905,13 @@ impl TursoClient {
             .send()
             .await
             .map_err(|error| {
-                CommandError::new(
-                    "TURSO_NETWORK_ERROR",
-                    format!("Gagal menghubungi database Turso: {error}"),
-                )
+                CommandError::new("TURSO_NETWORK_ERROR", format_database_network_error(error))
             })?;
         let status = response.status();
         let text = response.text().await.map_err(|error| {
             CommandError::new(
                 "TURSO_RESPONSE_INVALID",
-                format!("Gagal membaca data respon Turso: {error}"),
+                format_database_response_read_error(error),
             )
         })?;
         if !status.is_success() {
@@ -24803,5 +24854,31 @@ mod tests {
                 .expect("query guru_portal_session");
             assert_eq!(reason.as_deref(), Some("operator-security-update"));
         });
+    }
+
+    #[test]
+    fn sanitize_database_error_detail_menghapus_url_database() {
+        let raw = "error sending request for url (https://temp-sch-kos-vercel.aws-us-east-1.turso.io/v2/pipeline)";
+        let sanitized = sanitize_database_error_detail(raw);
+        assert!(!sanitized.contains("https://"));
+        assert!(!sanitized.contains("turso.io"));
+        assert!(!sanitized.contains("v2/pipeline"));
+        assert_eq!(sanitized, "error sending request");
+    }
+
+    #[test]
+    fn to_libsql_v2_stmt_menyerialisasi_bool_sebagai_string_integer() {
+        let stmt = Statement::new(
+            "UPDATE master_data SET aktif = ?1, nonaktif = ?2;",
+            vec![Value::Bool(true), Value::Bool(false)],
+        );
+        let serialized = stmt.to_libsql_v2_stmt();
+        assert_eq!(
+            serialized["args"],
+            json!([
+                { "type": "integer", "value": "1" },
+                { "type": "integer", "value": "0" }
+            ])
+        );
     }
 }

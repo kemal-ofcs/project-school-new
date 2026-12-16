@@ -8,7 +8,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { audioSynth } from "@/lib/client/audio";
+import {
+  audioSynth,
+  buildScannerSpeech,
+  SCANNER_SYSTEM_ERROR_SPEECH,
+} from "@/lib/client/audio";
 import { loadFaceEngine, scanFaceVector } from "@/lib/client/face-engine";
 import {
   getCachedCoordinates,
@@ -144,12 +148,19 @@ export function ScannerView() {
   const faceStreamRef = useRef<MediaStream | null>(null);
   const pendingScanRef = useRef<string | null>(null);
   const requiresScanPhotoRef = useRef<boolean>(false);
+  const audioFeedbackRef = useRef<boolean>(true);
+  const hapticFeedbackRef = useRef<boolean>(true);
+  const handleProcessQrRef = useRef<(qrRaw: string) => Promise<void>>(
+    async () => undefined,
+  );
   const isSubmittingRef = useRef(false);
   const lastScannedQrRef = useRef<string>("");
   const lastScannedTimeRef = useRef<number>(0);
 
   pendingScanRef.current = pendingScan;
   requiresScanPhotoRef.current = requiresScanPhoto;
+  audioFeedbackRef.current = audioFeedback;
+  hapticFeedbackRef.current = hapticFeedback;
 
   // Background GPS coordinates watcher
   useEffect(() => {
@@ -337,58 +348,23 @@ export function ScannerView() {
         const isSuccess = Boolean(result.sukses);
 
         // Haptic Feedback
-        if (hapticFeedback) {
+        if (hapticFeedbackRef.current) {
           triggerHaptic(isSuccess ? "success" : "error");
         }
 
-        // Audio & Speech Feedback Multi-Role
-        if (audioFeedback) {
-          if (isSuccess) {
-            // Dinormalkan: kolomnya menyimpan GURU/SISWA huruf besar.
-            const role = normalizePersonnelRole(result.jenisPersonil);
-            const namaPanggilan =
-              result.nama?.split(" ")[0] ||
-              result.nama ||
-              (role === "Siswa" ? "Siswa" : "Karyawan");
-
-            if (role === "Siswa") {
-              audioSynth.playChime();
-              if (result.jenisScan === "Masuk") {
-                audioSynth.speak(
-                  `Selamat pagi ${namaPanggilan}, selamat belajar!`,
-                );
-              } else if (result.jenisScan === "Pulang") {
-                audioSynth.speak(
-                  `Terima kasih ${namaPanggilan}, hati-hati di jalan!`,
-                );
-              } else {
-                audioSynth.speak(`Terima kasih ${namaPanggilan}.`);
-              }
-            } else if (role === "Guru") {
-              audioSynth.playChime();
-              if (result.jenisScan === "Masuk") {
-                audioSynth.speak(
-                  `Selamat datang Bapak atau Ibu ${namaPanggilan}, selamat mengajar!`,
-                );
-              } else if (result.jenisScan === "Pulang") {
-                audioSynth.speak(
-                  `Terima kasih Bapak atau Ibu ${namaPanggilan}, sampai jumpa.`,
-                );
-              } else {
-                audioSynth.speak(
-                  `Terima kasih Bapak atau Ibu ${namaPanggilan}.`,
-                );
-              }
-            } else {
-              audioSynth.playSuccessBeep();
-              audioSynth.speak(
-                `${namaPanggilan}. ${result.jenisScan || "Berhasil"}`,
-              );
-            }
+        // Audio & Speech Feedback Multi-Role (konsisten Bahasa Inggris)
+        if (audioFeedbackRef.current) {
+          const feedback = buildScannerSpeech(result);
+          if (feedback.tone === "chime") {
+            audioSynth.playChime();
+          } else if (feedback.tone === "success") {
+            audioSynth.playSuccessBeep();
+          } else if (feedback.tone === "warning") {
+            audioSynth.playWarningBeep();
           } else {
             audioSynth.playErrorBeep();
-            audioSynth.speak(result.pesan || "Scan ditolak");
           }
+          audioSynth.speak(feedback.text, "en-US");
         }
 
         // Log history card
@@ -415,8 +391,11 @@ export function ScannerView() {
         const message =
           err instanceof Error ? err.message : "Gagal memproses absensi";
         setLastResult(null);
-        if (hapticFeedback) triggerHaptic("error");
-        if (audioFeedback) audioSynth.playErrorBeep();
+        if (hapticFeedbackRef.current) triggerHaptic("error");
+        if (audioFeedbackRef.current) {
+          audioSynth.playErrorBeep();
+          audioSynth.speak(SCANNER_SYSTEM_ERROR_SPEECH, "en-US");
+        }
 
         setScanHistory((prev) => [
           {
@@ -439,7 +418,7 @@ export function ScannerView() {
         }, 1500);
       }
     },
-    [audioFeedback, hapticFeedback],
+    [],
   );
 
   // Pembersihan saat unmount SAJA — dependency kosong. Menautkannya ke effect
@@ -472,7 +451,7 @@ export function ScannerView() {
         return;
       }
 
-      if (hapticFeedback) triggerHaptic("light");
+      if (hapticFeedbackRef.current) triggerHaptic("light");
       setFaceMessage(null);
       // Kamera QR dimatikan lebih dulu: membuka kamera kedua sementara stream
       // pemindai masih hidup membuat keduanya saling mematikan di WebView.
@@ -484,8 +463,9 @@ export function ScannerView() {
       pendingScanRef.current = trimmed;
       setPendingScan(trimmed);
     },
-    [submitScan, stopCamera, hapticFeedback],
+    [submitScan, stopCamera],
   );
+  handleProcessQrRef.current = handleProcessQr;
 
   // Buka kamera begitu panel penahanan terpasang.
   useEffect(() => {
@@ -661,7 +641,7 @@ export function ScannerView() {
           const qr = result?.getText().trim();
           if (!qr) return;
           if (releaseGateRef.current.allows(qr, Date.now())) {
-            void handleProcessQr(qr);
+            void handleProcessQrRef.current(qr);
             return;
           }
           // Pesannya hilang sendiri begitu kartu dianggap sudah dijauhkan:
@@ -719,7 +699,7 @@ export function ScannerView() {
         setScanMode(false);
       }
     },
-    [handleProcessQr, loadCameraDevices, selectedDeviceId, stopCamera],
+    [loadCameraDevices, selectedDeviceId, stopCamera],
   );
 
   // Toggle Flashlight/Torch
@@ -1105,8 +1085,13 @@ export function ScannerView() {
             <button
               type="button"
               onClick={() => {
-                setAudioFeedback(!audioFeedback);
-                triggerHaptic("light");
+                setAudioFeedback((prev) => {
+                  const next = !prev;
+                  audioFeedbackRef.current = next;
+                  if (!next) audioSynth.stopSpeaking();
+                  return next;
+                });
+                if (hapticFeedbackRef.current) triggerHaptic("light");
               }}
               className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                 audioFeedback
@@ -1120,8 +1105,12 @@ export function ScannerView() {
             <button
               type="button"
               onClick={() => {
-                setHapticFeedback(!hapticFeedback);
-                triggerHaptic("light");
+                setHapticFeedback((prev) => {
+                  const next = !prev;
+                  hapticFeedbackRef.current = next;
+                  if (next) triggerHaptic("light");
+                  return next;
+                });
               }}
               className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                 hapticFeedback
