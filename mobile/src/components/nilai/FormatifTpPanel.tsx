@@ -165,9 +165,9 @@ export function FormatifTpPanel({
 
       {galat ? <p className={GALAT}>{galat}</p> : null}
 
-      {memuat || !data ? (
+      {memuat ? (
         <p className="text-slate-400 text-sm">Memuat matriks formatif…</p>
-      ) : data.tp.length === 0 ? (
+      ) : !data ? null : data.tp.length === 0 ? (
         <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-200 text-sm">
           Belum ada Master TP aktif untuk mapel & periode ini. Tambahkan di tab{" "}
           <strong>Master TP</strong> terlebih dahulu.

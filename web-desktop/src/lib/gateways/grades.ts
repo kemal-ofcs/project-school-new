@@ -320,16 +320,15 @@ export function getFormatifKelas(input: {
   id_rombel: string;
   id_mapel: string;
 }): Promise<FormatifMatrixData> {
-  return panggil(
-    "desktop_grade_list_formative",
-    {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_list_formative", {
       idTahunAjaran: input.id_tahun_ajaran,
       semester: input.semester,
       idRombel: input.id_rombel,
       idMapel: input.id_mapel,
-    },
-    "/api/academic/grades/formative/query",
-  );
+    });
+  }
+  return requestWebApi("/api/academic/grades/formative/query", "POST", input);
 }
 
 export function simpanFormatifKelas(
@@ -347,16 +346,15 @@ export function getWorkspacePenilaianKelas(input: {
   id_rombel: string;
   id_mapel: string;
 }): Promise<WorkspacePenilaianKelas> {
-  return panggil(
-    "desktop_grade_class_workspace",
-    {
+  if (isDesktopRuntime()) {
+    return invokeDesktop("desktop_grade_class_workspace", {
       idTahunAjaran: input.id_tahun_ajaran,
       semester: input.semester,
       idRombel: input.id_rombel,
       idMapel: input.id_mapel,
-    },
-    "/api/academic/grades/workspace/query",
-  );
+    });
+  }
+  return requestWebApi("/api/academic/grades/workspace/query", "POST", input);
 }
 
 export function simpanDeskripsiMapel(

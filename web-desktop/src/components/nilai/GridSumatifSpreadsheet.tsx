@@ -262,9 +262,9 @@ export function GridSumatifSpreadsheet({
 
       {galat ? <p className={GALAT}>{galat}</p> : null}
 
-      {memuat || !ws ? (
+      {memuat ? (
         <p className="text-slate-400 text-sm">Memuat grid penilaian…</p>
-      ) : ws.penilaian.length === 0 ? (
+      ) : !ws ? null : ws.penilaian.length === 0 ? (
         <p className="text-slate-400 text-sm">
           Belum ada penilaian pada kelas & mapel ini. Buat penilaian baru di
           Mode Daftar.

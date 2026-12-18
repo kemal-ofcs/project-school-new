@@ -195,11 +195,11 @@ export function DeskripsiCapaianPanel({
 
       {galat ? <p className={GALAT}>{galat}</p> : null}
 
-      {memuat || !ws ? (
+      {memuat ? (
         <p className="text-slate-400 text-sm">
           Memuat nilai akhir & deskripsi…
         </p>
-      ) : ws.siswa.length === 0 ? (
+      ) : !ws ? null : ws.siswa.length === 0 ? (
         <p className="text-slate-400 text-sm">
           Tidak ada siswa aktif pada rombel ini.
         </p>
