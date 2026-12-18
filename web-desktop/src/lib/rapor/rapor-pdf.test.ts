@@ -185,6 +185,30 @@ function pdfText(buf: ArrayBuffer): string {
   return new TextDecoder("latin1").decode(buf);
 }
 
+/**
+ * Ekstrak koordinat Y terakhir (dalam PDF point, membesar ke atas) dari operator
+ * `Td` atau `Tm` tepat sebelum kemunculan teks target di stream PDF jsPDF.
+ */
+function findPdfTextY(pdf: string, target: string): number {
+  const escaped = target.replace(/[()\\]/g, "\\$&");
+  const idx = pdf.indexOf(escaped);
+  const pos = idx >= 0 ? idx : pdf.indexOf(target);
+  if (pos < 0) {
+    throw new Error(`Teks "${target}" tidak ditemukan di stream PDF.`);
+  }
+  const before = pdf.slice(Math.max(0, pos - 240), pos);
+  let lastYPos: number | null = null;
+  for (const m of before.matchAll(
+    /(?:1\s+0\s+0\s+1\s+[\d.-]+\s+([\d.-]+)\s+Tm|[\d.-]+\s+([\d.-]+)\s+Td)/g,
+  )) {
+    lastYPos = Number(m[1] ?? m[2]);
+  }
+  if (lastYPos === null || !Number.isFinite(lastYPos)) {
+    throw new Error(`Koordinat Y untuk "${target}" tidak terbaca di PDF.`);
+  }
+  return lastYPos;
+}
+
 describe("Generator PDF Resmi & Leger Nilai (Fase 3C)", () => {
   test("menghasilkan 4 PDF valid dengan watermark draf vs beku", async () => {
     const drafSd = sampleBundle("SD", false);
@@ -206,6 +230,24 @@ describe("Generator PDF Resmi & Leger Nilai (Fase 3C)", () => {
     const legerPdf = pdfText(await buatPdfLegerNilai(bekuSmk));
     expect(legerPdf.startsWith("%PDF-")).toBe(true);
     expect(legerPdf).toContain("LEGER NILAI KELAS");
+  });
+
+  test("Rapor Akhir Semester Ganjil tidak menumpuk tanda tangan di atas tabel Ketidakhadiran dan tidak menggandakan kop unit", async () => {
+    const ganjilSmp = sampleBundle("SD", false);
+    ganjilSmp.semester = "Ganjil";
+    ganjilSmp.jenjang = "SMP";
+    ganjilSmp.rombel.nama_unit = "SMP";
+    ganjilSmp.rombel.nama_rombel = "7 A";
+    ganjilSmp.rombel.fase = "D";
+    ganjilSmp.fisik_sd = [];
+    ganjilSmp.catatan_wali = [];
+
+    const akhirGanjil = pdfText(await buatPdfRaporAkhir(ganjilSmp, "s1"));
+    expect(akhirGanjil).not.toContain("SMP (SMP)");
+
+    const yAlfa = findPdfTextY(akhirGanjil, "Tanpa Keterangan (Alfa)");
+    const yOrangTua = findPdfTextY(akhirGanjil, "Orang Tua / Wali,");
+    expect(yAlfa - yOrangTua).toBeGreaterThanOrEqual(25);
   });
 
   test("Leger Excel menjaga nol depan NISN dan menyertakan sheet Daftar Mapel", () => {

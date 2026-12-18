@@ -85,14 +85,13 @@ function gambarKop(
   if (bundle.rombel.nama_unit) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9.5);
-    doc.text(
-      winAnsi(
-        `${bundle.rombel.nama_unit}${bundle.jenjang ? ` (${bundle.jenjang})` : ""}`,
-      ),
-      w / 2,
-      19,
-      { align: "center" },
-    );
+    const namaUnit = bundle.rombel.nama_unit.trim();
+    const jenjang = bundle.jenjang?.trim() ?? "";
+    const labelUnit =
+      jenjang && namaUnit.toUpperCase() !== jenjang.toUpperCase()
+        ? `${namaUnit} (${jenjang})`
+        : namaUnit;
+    doc.text(winAnsi(labelUnit), w / 2, 19, { align: "center" });
   }
   if (bundle.sekolah.address) {
     doc.setFont("helvetica", "normal");
@@ -120,38 +119,39 @@ function gambarIdentitasSiswa(
   const kiriX = 14;
   const kananX = 115;
 
-  doc.text("Nama Peserta Didik", kiriX, y);
-  doc.text(`: ${winAnsi(siswa.nama_lengkap)}`, kiriX + 34, y);
-  doc.text("Kelas / Fase", kananX, y);
-  doc.text(
-    `: ${winAnsi(bundle.rombel.nama_rombel)}${bundle.rombel.fase ? ` / Fase ${bundle.rombel.fase}` : ""}`,
-    kananX + 26,
-    y,
-  );
+  const baris: Array<[string, string, string, string]> = [
+    [
+      "Nama Peserta Didik",
+      `: ${winAnsi(siswa.nama_lengkap)}`,
+      "Kelas / Fase",
+      `: ${winAnsi(bundle.rombel.nama_rombel)}${bundle.rombel.fase ? ` / Fase ${bundle.rombel.fase}` : ""}`,
+    ],
+    [
+      "NIS / NISN",
+      `: ${winAnsi(siswa.nis ?? "-")} / ${winAnsi(siswa.nisn ?? "-")}`,
+      "Semester",
+      `: ${bundle.semester === "Genap" ? "2 (Genap)" : "1 (Ganjil)"}`,
+    ],
+    [
+      "Satuan Pendidikan",
+      `: ${winAnsi(bundle.rombel.nama_unit ?? bundle.sekolah.company_name)}`,
+      "Tahun Ajaran",
+      `: ${winAnsi(bundle.nama_tahun)}`,
+    ],
+  ];
 
-  doc.text("NIS / NISN", kiriX, y + 5);
-  doc.text(
-    `: ${winAnsi(siswa.nis ?? "-")} / ${winAnsi(siswa.nisn ?? "-")}`,
-    kiriX + 34,
-    y + 5,
-  );
-  doc.text("Semester", kananX, y + 5);
-  doc.text(
-    `: ${bundle.semester === "Genap" ? "2 (Genap)" : "1 (Ganjil)"}`,
-    kananX + 26,
-    y + 5,
-  );
+  let curY = y;
+  for (const [labelKiri, valKiri, labelKanan, valKanan] of baris) {
+    const linesKiri = doc.splitTextToSize(valKiri, 63) as string[];
+    const linesKanan = doc.splitTextToSize(valKanan, 55) as string[];
+    doc.text(labelKiri, kiriX, curY);
+    doc.text(linesKiri, kiriX + 34, curY);
+    doc.text(labelKanan, kananX, curY);
+    doc.text(linesKanan, kananX + 26, curY);
+    curY += Math.max(linesKiri.length, linesKanan.length) * 4.5 + 1.2;
+  }
 
-  doc.text("Satuan Pendidikan", kiriX, y + 10);
-  doc.text(
-    `: ${winAnsi(bundle.rombel.nama_unit ?? bundle.sekolah.company_name)}`,
-    kiriX + 34,
-    y + 10,
-  );
-  doc.text("Tahun Ajaran", kananX, y + 10);
-  doc.text(`: ${winAnsi(bundle.nama_tahun)}`, kananX + 26, y + 10);
-
-  return y + 16;
+  return curY + 2;
 }
 
 function lastY(doc: JsPdfInstance, fallback: number): number {
@@ -182,7 +182,7 @@ function gambarTandaTangan(
   tanggalStr: string,
   yMulai: number,
 ) {
-  const y = pastikanCukupHalaman(doc, bundle, yMulai, 40);
+  const y = pastikanCukupHalaman(doc, bundle, yMulai, 62);
   const tempat = winAnsi(bundle.config.tempat_terbit || "Tempat");
   const tgl = tanggalCetak(tanggalStr);
 
@@ -327,7 +327,7 @@ export async function buatPdfRaporSts(
       doc,
       bundle,
       bundle.config.tanggal_rapor_sts,
-      lastY(doc, y + 25) + 8,
+      lastY(doc, y + 30) + 10,
     );
   });
 
@@ -519,7 +519,8 @@ export async function buatPdfRaporAkhir(
     }
 
     // Bagian D: Ketidakhadiran & Catatan Wali
-    y = pastikanCukupHalaman(doc, bundle, y, 36);
+    const yMulaiBagianD = pastikanCukupHalaman(doc, bundle, y, 42);
+    y = yMulaiBagianD;
     const had = bundle.kehadiran.find((h) => h.id_siswa === siswa.id_siswa);
     const cat = bundle.catatan_wali.find((c) => c.id_siswa === siswa.id_siswa);
 
@@ -530,27 +531,32 @@ export async function buatPdfRaporAkhir(
         ["Izin", `${had?.izin ?? 0} hari`],
         ["Tanpa Keterangan (Alfa)", `${had?.alfa ?? 0} hari`],
       ],
-      startY: y,
+      startY: yMulaiBagianD,
       tableWidth: 85,
       styles: { fontSize: 8, cellPadding: 1.8 },
       headStyles: { fillColor: [30, 58, 95], textColor: 255 },
       margin: { left: 14 },
     });
+    const pageKiri = doc.getNumberOfPages();
+    const yAkhirKiri = lastY(doc, yMulaiBagianD + 30);
 
-    const yKanan = y;
     autoTable(doc, {
       head: [["Catatan Wali Kelas & Tanggapan Orang Tua"]],
       body: [
         [`Catatan Wali: ${winAnsi(cat?.catatan_wali ?? "-")}`],
         [`Tanggapan Wali Murid: ${winAnsi(cat?.tanggapan_ortu ?? "-")}`],
       ],
-      startY: yKanan,
+      startY: yMulaiBagianD,
       styles: { fontSize: 8, cellPadding: 2 },
       headStyles: { fillColor: [30, 58, 95], textColor: 255 },
       margin: { left: 104, right: 14 },
     });
+    const pageKanan = doc.getNumberOfPages();
+    const yAkhirKanan = lastY(doc, yMulaiBagianD + 22);
 
-    y = Math.max(lastY(doc, y + 22), y + 22) + 5;
+    y =
+      (pageKanan > pageKiri ? yAkhirKanan : Math.max(yAkhirKiri, yAkhirKanan)) +
+      8;
 
     if (bundle.semester === "Genap") {
       y = pastikanCukupHalaman(doc, bundle, y, 16);
@@ -569,10 +575,10 @@ export async function buatPdfRaporAkhir(
         styles: { fontSize: 9, cellPadding: 2.5 },
         margin: { left: 14, right: 14 },
       });
-      y = lastY(doc, y + 12) + 6;
+      y = lastY(doc, y + 12) + 8;
     }
 
-    gambarTandaTangan(doc, bundle, bundle.config.tanggal_rapor_akhir, y);
+    gambarTandaTangan(doc, bundle, bundle.config.tanggal_rapor_akhir, y + 2);
   });
 
   return doc.output("arraybuffer");
@@ -672,16 +678,20 @@ export async function buatPdfRaporKokurikuler(
           columnStyles: { 1: { halign: "center", cellWidth: 28 } },
           margin: { left: 14, right: 14 },
         });
-        y = lastY(doc, y + 16) + 3;
+        y = lastY(doc, y + 16) + 5;
+        const catatanLines = doc.splitTextToSize(
+          winAnsi(`Catatan Proses: ${p.catatan ?? "-"}`),
+          180,
+        ) as string[];
+        y = pastikanCukupHalaman(doc, bundle, y, catatanLines.length * 4 + 4);
         doc.setFont("helvetica", "italic");
         doc.setFontSize(8);
-        doc.text(winAnsi(`Catatan Proses: ${p.catatan ?? "-"}`), 14, y + 2, {
-          maxWidth: 180,
-        });
-        y += 9;
+        doc.text(catatanLines, 14, y);
+        y += catatanLines.length * 4 + 5;
       }
     }
 
+    y = pastikanCukupHalaman(doc, bundle, y, 10);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.5);
     doc.text(
@@ -689,7 +699,7 @@ export async function buatPdfRaporKokurikuler(
       14,
       y,
     );
-    gambarTandaTangan(doc, bundle, bundle.config.tanggal_rapor_akhir, y + 6);
+    gambarTandaTangan(doc, bundle, bundle.config.tanggal_rapor_akhir, y + 10);
   });
 
   return doc.output("arraybuffer");
