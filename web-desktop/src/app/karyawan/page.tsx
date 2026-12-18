@@ -1,11 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { DrawerDetailKaryawan } from "@/components/karyawan/DrawerDetailKaryawan";
+import { ModalImportKaryawan } from "@/components/karyawan/ModalImportKaryawan";
 import {
   jalankanBerurutan,
   ringkasHasil,
@@ -17,9 +18,17 @@ import {
   type KolomMassal,
   terapkanKolomMassal,
 } from "@/components/personnel/aturanUbahMassal";
+import {
+  ChipFilterAktif,
+  type FilterChipItem,
+} from "@/components/personnel/ChipFilterAktif";
 import { IsianKaryawan } from "@/components/personnel/IsianKaryawan";
+import {
+  MenuDropdown,
+  type MenuDropdownItem,
+} from "@/components/personnel/MenuDropdown";
 import { PersonnelAvatar } from "@/components/personnel/PersonnelAvatar";
-import { PersonnelPortrait } from "@/components/personnel/PersonnelPortrait";
+import { PopoverFilter } from "@/components/personnel/PopoverFilter";
 import {
   type TerapkanMassal,
   UbahMassal,
@@ -29,6 +38,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PilihCari } from "@/components/ui/PilihCari";
+import { TabBar, type TabItem } from "@/components/ui/TabBar";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { saveFileWithPicker } from "@/lib/client/download";
 import {
@@ -55,6 +65,7 @@ import { getDaftarIdCard } from "@/lib/gateways/id-card";
 import { simpanFotoPersonilBaru } from "@/lib/gateways/personnel-photo";
 import { getDaftarShift } from "@/lib/gateways/shift";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
+import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 import { useStatusFotoPersonil } from "@/lib/hooks/useStatusFotoPersonil";
 import { formatDisplayDate } from "@/lib/utils/date-display";
@@ -82,11 +93,19 @@ export default function KaryawanPage() {
   const [shiftList, setShiftList] = useState<Record<string, unknown>[]>([]);
   const [unitList, setUnitList] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const hasLoadedOnceRef = useRef<boolean>(false);
   const [search, setSearch] = useState<string>("");
-  const [appliedSearch, setAppliedSearch] = useState<string>("");
-  const [filterStatus, setFilterStatus] = useState<string>("");
+  const debouncedSearch = useDebounce(search.trim(), 250);
+  const [instantSearch, setInstantSearch] = useState<string | null>(null);
+  const effectiveSearch =
+    instantSearch !== null ? instantSearch : debouncedSearch;
+  const [filterStatus, setFilterStatus] = useState<"" | "Aktif" | "Nonaktif">(
+    "",
+  );
   const [filterBackup, setFilterBackup] = useState<string>("");
   const [filterDivisi, setFilterDivisi] = useState<string>("");
+  const [allDivisions, setAllDivisions] = useState<string[]>([]);
   const [filterUnit, setFilterUnit] = useState<string>("");
   const [filterJenis, setFilterJenis] = useState<string>("");
   const [filterShift, setFilterShift] = useState<string>("");
@@ -94,7 +113,7 @@ export default function KaryawanPage() {
     "terbaru",
   );
   const [terpilih, setTerpilih] = useState<string[]>([]);
-  const importInputRef = useRef<HTMLInputElement>(null);
+  const [showImportModal, setShowImportModal] = useState<boolean>(false);
   const isSubmittingRef = useRef<boolean>(false);
 
   const [konfirmasiGantiToken, setKonfirmasiGantiToken] = useState(false);
@@ -147,25 +166,49 @@ export default function KaryawanPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
+  const loadMaster = useCallback(async () => {
+    try {
+      const [shifts, units] = await Promise.all([
+        getDaftarShift(),
+        getDaftarUnit(),
+      ]);
+      setShiftList(shifts);
+      // Hanya unit aktif yang masuk dropdown; unit nonaktif tetap tersimpan
+      // pada personil lama supaya datanya tidak hilang saat dipensiunkan.
+      setUnitList(units.filter((u) => Number(u.status_aktif) === 1));
+    } catch {
+      // Master shift/unit ditangani bersama saat data karyawan dimuat.
+    }
+  }, []);
+
   const loadData = useCallback(
     async (silent = false) => {
-      if (!silent) setLoading(true);
+      if (!silent) {
+        if (!hasLoadedOnceRef.current) setLoading(true);
+        else setIsRefreshing(true);
+      }
       try {
-        const [data, shifts, units] = await Promise.all([
-          getDaftarKaryawan({
-            search: appliedSearch,
-            divisi: filterDivisi || undefined,
-            status_aktif: filterStatus || undefined,
-            hanya_pegawai: true,
-          }),
-          getDaftarShift(),
-          getDaftarUnit(),
-        ]);
+        const data = await getDaftarKaryawan({
+          search: effectiveSearch || undefined,
+          divisi: filterDivisi || undefined,
+          hanya_pegawai: true,
+        });
         setKaryawanList(data);
-        setShiftList(shifts);
-        // Hanya unit aktif yang masuk dropdown; unit nonaktif tetap tersimpan
-        // pada personil lama supaya datanya tidak hilang saat dipensiunkan.
-        setUnitList(units.filter((u) => Number(u.status_aktif) === 1));
+        const divSet = Array.from(
+          new Set(
+            data
+              .map((k) => String(k.divisi || "").trim())
+              .filter((d) => d && d !== "-"),
+          ),
+        ).sort();
+        if (!filterDivisi && !effectiveSearch) {
+          setAllDivisions(divSet);
+        } else if (divSet.length > 0) {
+          setAllDivisions((prev) =>
+            Array.from(new Set([...prev, ...divSet])).sort(),
+          );
+        }
+        hasLoadedOnceRef.current = true;
         setErrorMsg(null);
       } catch (err: unknown) {
         if (!silent) {
@@ -176,11 +219,20 @@ export default function KaryawanPage() {
           );
         }
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent) {
+          setLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
-    [appliedSearch, filterDivisi, filterStatus],
+    [effectiveSearch, filterDivisi],
   );
+
+  useEffect(() => {
+    if (isHydrated && isAuthenticated) {
+      void loadMaster();
+    }
+  }, [isHydrated, isAuthenticated, loadMaster]);
 
   useEffect(() => {
     if (isHydrated && isAuthenticated) {
@@ -190,15 +242,15 @@ export default function KaryawanPage() {
 
   useEffect(() => {
     return subscribeSyncCompleted(() => {
+      void loadMaster();
       void loadData(true);
     });
-  }, [loadData]);
+  }, [loadData, loadMaster]);
 
-  // Extract unique divisions for filter — memoized to avoid recalc on every render
-  // `status_backup` tidak tersedia sebagai parameter di gateway, jadi disaring
-  // di sisi klien — pola yang sama dipakai versi Mobile.
-  const karyawanTampil = useMemo(() => {
-    const filtered = karyawanList.filter((row) => {
+  // Saring filter non-status lebih dulu agar counter tab Semua/Aktif/Nonaktif
+  // selalu sinkron dengan pencarian & filter aktif.
+  const karyawanTanpaStatus = useMemo(() => {
+    return karyawanList.filter((row) => {
       if (
         filterBackup &&
         String(row.status_backup ?? "NORMAL") !== filterBackup
@@ -228,6 +280,28 @@ export default function KaryawanPage() {
       }
       return true;
     });
+  }, [karyawanList, filterBackup, filterUnit, filterJenis, filterShift]);
+
+  const tabCounts = useMemo(() => {
+    let aktif = 0;
+    let nonaktif = 0;
+    for (const row of karyawanTanpaStatus) {
+      if (String(row.status_aktif || "Aktif") === "Aktif") aktif++;
+      else nonaktif++;
+    }
+    return {
+      semua: karyawanTanpaStatus.length,
+      aktif,
+      nonaktif,
+    };
+  }, [karyawanTanpaStatus]);
+
+  const karyawanTampil = useMemo(() => {
+    const filtered = filterStatus
+      ? karyawanTanpaStatus.filter(
+          (row) => String(row.status_aktif || "Aktif") === filterStatus,
+        )
+      : karyawanTanpaStatus;
     if (sortBy === "nama_asc") {
       return [...filtered].sort((a, b) =>
         String(a.nama || "").localeCompare(String(b.nama || ""), "id"),
@@ -239,14 +313,7 @@ export default function KaryawanPage() {
       );
     }
     return filtered;
-  }, [
-    karyawanList,
-    filterBackup,
-    filterUnit,
-    filterJenis,
-    filterShift,
-    sortBy,
-  ]);
+  }, [karyawanTanpaStatus, filterStatus, sortBy]);
 
   // Kolom Foto hanya butuh status "punya foto"; fotonya dimuat saat dibuka.
   const idKaryawanTampil = useMemo(
@@ -263,17 +330,7 @@ export default function KaryawanPage() {
     [unitList, karyawanList],
   );
 
-  const divisions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          karyawanList
-            .map((k) => String(k.divisi || "").trim())
-            .filter((d) => d && d !== "-"),
-        ),
-      ).sort(),
-    [karyawanList],
-  );
+  const divisions = allDivisions;
 
   const openAddModal = () => {
     setIsEditing(false);
@@ -516,6 +573,7 @@ export default function KaryawanPage() {
       );
       if (result.gagal.length > 0) setErrorMsg(laporan);
       else setAlertMsg(laporan);
+      setShowImportModal(false);
       await loadData();
     } catch (cause) {
       setErrorMsg(
@@ -524,7 +582,6 @@ export default function KaryawanPage() {
     } finally {
       isSubmittingRef.current = false;
       setBulkWorking(false);
-      if (importInputRef.current) importInputRef.current.value = "";
     }
   };
 
@@ -649,6 +706,166 @@ export default function KaryawanPage() {
   if (!isAuthenticated) redirect("/login");
   if (!canAccessArea(user, "karyawan")) redirect("/forbidden");
 
+  const statusTabs: readonly TabItem<"" | "Aktif" | "Nonaktif">[] = [
+    {
+      id: "",
+      label: "Semua",
+      badge: (
+        <span className="ml-1.5 font-mono text-[11px] opacity-80">
+          ({tabCounts.semua})
+        </span>
+      ),
+    },
+    {
+      id: "Aktif",
+      label: "Aktif",
+      badge: (
+        <span className="ml-1.5 font-mono text-[11px] opacity-80">
+          ({tabCounts.aktif})
+        </span>
+      ),
+    },
+    {
+      id: "Nonaktif",
+      label: "Nonaktif",
+      badge: (
+        <span className="ml-1.5 font-mono text-[11px] opacity-80">
+          ({tabCounts.nonaktif})
+        </span>
+      ),
+    },
+  ];
+
+  const extraFilterCount = [
+    filterUnit,
+    filterShift,
+    filterJenis,
+    filterBackup,
+  ].filter(Boolean).length;
+
+  const resetExtraFilters = () => {
+    setFilterUnit("");
+    setFilterShift("");
+    setFilterJenis("");
+    setFilterBackup("");
+  };
+
+  const resetAllFilters = () => {
+    setSearch("");
+    setInstantSearch("");
+    setFilterDivisi("");
+    setFilterStatus("");
+    resetExtraFilters();
+    setSortBy("terbaru");
+  };
+
+  const filterChips: FilterChipItem[] = [
+    ...(effectiveSearch
+      ? [
+          {
+            id: "search",
+            label: "Cari",
+            value: effectiveSearch,
+            onRemove: () => {
+              setSearch("");
+              setInstantSearch("");
+            },
+          },
+        ]
+      : []),
+    ...(filterDivisi
+      ? [
+          {
+            id: "divisi",
+            label: "Divisi",
+            value: filterDivisi,
+            onRemove: () => setFilterDivisi(""),
+          },
+        ]
+      : []),
+    ...(filterUnit
+      ? [
+          {
+            id: "unit",
+            label: "Unit",
+            value: filterUnit === TANPA_UNIT ? "(Tanpa unit)" : filterUnit,
+            onRemove: () => setFilterUnit(""),
+          },
+        ]
+      : []),
+    ...(filterShift
+      ? [
+          {
+            id: "shift",
+            label: "Shift Kerja",
+            value: String(
+              shiftList.find((s) => String(s.id_shift) === filterShift)
+                ?.nama_shift || filterShift,
+            ),
+            onRemove: () => setFilterShift(""),
+          },
+        ]
+      : []),
+    ...(filterJenis
+      ? [
+          {
+            id: "jenis",
+            label: "Jenis Personil",
+            value: filterJenis,
+            onRemove: () => setFilterJenis(""),
+          },
+        ]
+      : []),
+    ...(filterBackup
+      ? [
+          {
+            id: "backup",
+            label: "Mode Penugasan",
+            value:
+              filterBackup === "BACKUP"
+                ? "Sedang Jadi Backup"
+                : "Karyawan Utama",
+            onRemove: () => setFilterBackup(""),
+          },
+        ]
+      : []),
+  ];
+
+  const importExportItems: MenuDropdownItem[] = [
+    {
+      id: "import-excel",
+      label: bulkWorking ? "Memproses Impor…" : "Import Excel",
+      subtitle: "Impor data & unduh template .xlsx",
+      icon: "upload",
+      disabled: bulkWorking,
+      onClick: () => setShowImportModal(true),
+    },
+    {
+      id: "export-excel",
+      label: "Export Excel",
+      subtitle: `Ekspor ${karyawanTampil.length} baris yang tampil`,
+      icon: "download",
+      onClick: () => void handleExportEmployees(),
+    },
+  ];
+
+  const aksiLainnyaItems: MenuDropdownItem[] = [
+    {
+      id: "generate-qr",
+      label: "Generate QR Massal",
+      subtitle: "Buat token untuk yang belum punya",
+      icon: "scanner",
+      onClick: () => void handleGenerateMassal(),
+    },
+    {
+      id: "cetak-id-card",
+      label: "Cetak ID Card",
+      subtitle: "Buka halaman cetak kartu personil",
+      icon: "document",
+      href: "/id-cards",
+    },
+  ];
+
   return (
     <AppShell>
       <PageHeader
@@ -658,56 +875,22 @@ export default function KaryawanPage() {
         actions={
           canManage ? (
             <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-              <input
-                aria-label="Berkas Excel untuk impor karyawan"
-                ref={importInputRef}
-                type="file"
-                accept=".xlsx"
-                className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) void handleImport(file);
-                }}
+              <MenuDropdown
+                triggerLabel="Import / Export"
+                triggerAriaLabel="Menu Import dan Export Excel"
+                triggerIcon="upload"
+                items={importExportItems}
+              />
+              <MenuDropdown
+                triggerLabel="Aksi Lainnya"
+                triggerAriaLabel="Menu Aksi Lainnya"
+                triggerIcon="more-vertical"
+                items={aksiLainnyaItems}
               />
               <button
                 type="button"
-                disabled={bulkWorking}
-                onClick={() => importInputRef.current?.click()}
-                className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-emerald-300 shadow-sm transition hover:bg-slate-700 disabled:opacity-50"
-              >
-                <Icon name="upload" className="size-3.5" />
-                <span>{bulkWorking ? "Memproses…" : "Import Excel"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadTemplate}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-700"
-              >
-                <Icon name="document" className="size-3.5" />
-                <span>Template</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExportEmployees}
-                className="flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-sky-300 shadow-sm transition hover:bg-slate-700"
-              >
-                <Icon name="download" className="size-3.5" />
-                <span>Export Excel</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleGenerateMassal}
-                className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-amber-300 shadow-sm transition hover:bg-slate-700"
-              >
-                <Icon name="scanner" className="size-3.5" />
-                <span>Generate QR Massal</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={openAddModal}
-                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 px-4 py-2 text-xs font-bold text-on-accent shadow-lg shadow-sky-950/60 transition hover:from-sky-500 hover:to-blue-500 active:scale-95"
+                className="flex items-center gap-1.5 rounded-xl bg-sky-700 px-4 py-2 text-xs font-bold text-on-accent shadow-lg shadow-sky-950/60 transition hover:bg-sky-600 active:scale-95"
               >
                 <span>+ Tambah Karyawan</span>
               </button>
@@ -728,53 +911,62 @@ export default function KaryawanPage() {
         </FeedbackBanner>
       ) : null}
 
-      {/* Search & Filter Bar */}
-      <form
-        data-tanpa-konfirmasi
-        onSubmit={(event) => {
-          event.preventDefault();
-          setAppliedSearch(search.trim());
-        }}
-        className="flex flex-col items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-md sm:flex-row font-mono text-xs"
-      >
-        <div className="flex w-full gap-2 sm:max-w-md">
-          <input
-            aria-label="Cari karyawan"
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari ID, Kode, Nama, Divisi, Email..."
-            className="min-h-10 w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 text-xs text-white outline-none transition focus:border-sky-500 placeholder:text-slate-600"
-          />
-          <button
-            type="submit"
-            className="min-h-10 rounded-xl bg-sky-700 px-4 text-xs font-bold text-on-accent hover:bg-sky-600"
-          >
-            Cari
-          </button>
-        </div>
+      {/* Tab Status Keaktifan */}
+      <TabBar
+        tabs={statusTabs}
+        value={filterStatus}
+        onChange={setFilterStatus}
+        idPrefix="status-karyawan"
+        ariaLabel="Filter status keaktifan karyawan"
+        panelId="panel-karyawan-table"
+      />
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <PilihCari
-            aria-label="Filter berdasarkan unit"
-            value={filterUnit}
-            onChange={(e) => setFilterUnit(e.target.value)}
-            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
-          >
-            <option value="">Semua Unit</option>
-            <option value={TANPA_UNIT}>(Tanpa unit)</option>
-            {unitOptions.map((nama) => (
-              <option key={nama} value={nama}>
-                {nama}
-              </option>
-            ))}
-          </PilihCari>
+      {/* Bar Filter 1 Baris + Chip Filter Aktif */}
+      <div className="space-y-2.5">
+        <form
+          data-tanpa-konfirmasi
+          onSubmit={(event) => {
+            event.preventDefault();
+            setInstantSearch(search.trim());
+          }}
+          className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-800 bg-slate-900/80 p-3.5 shadow-md font-sans text-xs"
+        >
+          <div className="relative min-w-[220px] flex-1">
+            <Icon
+              name="search"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-slate-400"
+            />
+            <input
+              aria-label="Cari karyawan"
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setInstantSearch(null);
+              }}
+              placeholder="Cari ID, Kode, Nama, Divisi, Email..."
+              className="min-h-10 w-full rounded-xl border border-slate-800 bg-slate-950 pl-10 pr-9 text-xs text-white outline-none transition focus:border-sky-500 placeholder:text-slate-400"
+            />
+            {search ? (
+              <button
+                type="button"
+                aria-label="Hapus pencarian"
+                onClick={() => {
+                  setSearch("");
+                  setInstantSearch("");
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 grid size-6 place-items-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <Icon name="x" className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
 
           <PilihCari
             aria-label="Filter divisi"
             value={filterDivisi}
             onChange={(e) => setFilterDivisi(e.target.value)}
-            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
+            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
           >
             <option value="">Semua Divisi</option>
             {divisions.map((div) => (
@@ -785,68 +977,115 @@ export default function KaryawanPage() {
           </PilihCari>
 
           <select
-            aria-label="Filter status aktif"
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
-            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
-          >
-            <option value="">Semua Status</option>
-            <option value="Aktif">Status: Aktif</option>
-            <option value="Nonaktif">Status: Nonaktif</option>
-          </select>
-
-          <select
-            aria-label="Filter jenis personil"
-            value={filterJenis}
-            onChange={(e) => setFilterJenis(e.target.value)}
-            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
-          >
-            <option value="">Semua Jenis</option>
-            <option value="Pegawai">Pegawai</option>
-            <option value="Kontrak">Kontrak</option>
-            <option value="Magang">Magang</option>
-            <option value="Harian">Harian</option>
-          </select>
-
-          <select
-            aria-label="Filter shift kerja"
-            value={filterShift}
-            onChange={(e) => setFilterShift(e.target.value)}
-            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
-          >
-            <option value="">Semua Shift</option>
-            {shiftList.map((s) => (
-              <option key={String(s.id_shift)} value={String(s.id_shift)}>
-                {String(s.nama_shift)}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={filterBackup}
-            onChange={(e) => setFilterBackup(e.target.value)}
-            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
-            aria-label="Saring berdasarkan tipe penugasan"
-          >
-            <option value="">Semua Tipe</option>
-            <option value="NORMAL">Karyawan Utama</option>
-            <option value="BACKUP">Sedang Jadi Backup</option>
-          </select>
-
-          <select
             aria-label="Urutkan daftar karyawan"
             value={sortBy}
             onChange={(e) =>
               setSortBy(e.target.value as "terbaru" | "nama_asc" | "nama_desc")
             }
-            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-300 outline-none focus:border-sky-500"
+            className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
           >
             <option value="terbaru">Urut: Terbaru</option>
             <option value="nama_asc">Urut: Nama A–Z</option>
             <option value="nama_desc">Urut: Nama Z–A</option>
           </select>
-        </div>
-      </form>
+
+          <PopoverFilter
+            activeCount={extraFilterCount}
+            onReset={resetExtraFilters}
+          >
+            <div className="space-y-1">
+              <label
+                htmlFor="filter-unit-karyawan"
+                className="block text-[11px] font-semibold text-slate-300"
+              >
+                Unit
+              </label>
+              <PilihCari
+                id="filter-unit-karyawan"
+                aria-label="Filter berdasarkan unit"
+                value={filterUnit}
+                onChange={(e) => setFilterUnit(e.target.value)}
+                className="min-h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+              >
+                <option value="">Semua Unit</option>
+                <option value={TANPA_UNIT}>(Tanpa unit)</option>
+                {unitOptions.map((nama) => (
+                  <option key={nama} value={nama}>
+                    {nama}
+                  </option>
+                ))}
+              </PilihCari>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="filter-shift-karyawan"
+                className="block text-[11px] font-semibold text-slate-300"
+              >
+                Shift Kerja
+              </label>
+              <select
+                id="filter-shift-karyawan"
+                aria-label="Filter shift kerja"
+                value={filterShift}
+                onChange={(e) => setFilterShift(e.target.value)}
+                className="min-h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+              >
+                <option value="">Semua Shift</option>
+                {shiftList.map((s) => (
+                  <option key={String(s.id_shift)} value={String(s.id_shift)}>
+                    {String(s.nama_shift)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="filter-jenis-karyawan"
+                className="block text-[11px] font-semibold text-slate-300"
+              >
+                Jenis Personil
+              </label>
+              <select
+                id="filter-jenis-karyawan"
+                aria-label="Filter jenis personil"
+                value={filterJenis}
+                onChange={(e) => setFilterJenis(e.target.value)}
+                className="min-h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+              >
+                <option value="">Semua Jenis Personil</option>
+                <option value="Pegawai">Pegawai</option>
+                <option value="Kontrak">Kontrak</option>
+                <option value="Magang">Magang</option>
+                <option value="Harian">Harian</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="filter-backup-karyawan"
+                className="block text-[11px] font-semibold text-slate-300"
+              >
+                Mode Penugasan
+              </label>
+              <select
+                id="filter-backup-karyawan"
+                aria-label="Filter mode penugasan"
+                value={filterBackup}
+                onChange={(e) => setFilterBackup(e.target.value)}
+                className="min-h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+              >
+                <option value="">Semua Mode Penugasan</option>
+                <option value="NORMAL">Karyawan Utama</option>
+                <option value="BACKUP">Sedang Jadi Backup</option>
+              </select>
+            </div>
+          </PopoverFilter>
+        </form>
+
+        <ChipFilterAktif chips={filterChips} onResetAll={resetAllFilters} />
+      </div>
 
       {canManage ? (
         <UbahMassal
@@ -861,17 +1100,28 @@ export default function KaryawanPage() {
         />
       ) : null}
 
-      {/* Main Full 14-Column Table Container */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3 text-xs font-mono text-slate-400 bg-slate-950/40">
+      {/* Main Compact 6-Column Table Container */}
+      <div
+        id="panel-karyawan-table"
+        className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3 text-xs font-sans text-slate-400 bg-slate-950/40">
           <span>
-            Menampilkan {karyawanTampil.length} karyawan terdaftar (
-            {karyawanTampil.filter((k) => k.status_aktif === "Aktif").length}{" "}
-            Aktif)
+            Menampilkan{" "}
+            <strong className="font-mono text-slate-200">
+              {karyawanTampil.length}
+            </strong>{" "}
+            karyawan
+            {filterStatus ? ` (${filterStatus})` : ""}
           </span>
-          {appliedSearch ? (
+          {isRefreshing ? (
+            <span className="inline-flex items-center gap-1.5 text-sky-400">
+              <span className="size-2.5 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
+              Memperbarui…
+            </span>
+          ) : effectiveSearch ? (
             <span className="text-sky-400">
-              Pencarian: &quot;{appliedSearch}&quot;
+              Pencarian: &quot;{effectiveSearch}&quot;
             </span>
           ) : null}
         </div>
@@ -885,11 +1135,11 @@ export default function KaryawanPage() {
           </div>
         ) : (
           <div className="overflow-x-auto max-h-[65vh]">
-            <table className="w-full min-w-[1950px] text-left text-xs font-mono border-collapse">
-              <thead className="bg-slate-950 text-slate-400 sticky top-0 z-20 border-b border-slate-800 shadow-md">
+            <table className="w-full min-w-[920px] text-left text-xs font-sans border-collapse">
+              <thead className="sticky-col-header text-slate-400 sticky top-0 z-20 border-b border-slate-800 shadow-md">
                 <tr>
                   {canManage ? (
-                    <th className="w-10 p-3.5 bg-slate-950">
+                    <th className="w-10 p-3.5 sticky-col-header">
                       <input
                         type="checkbox"
                         aria-label="Pilih semua karyawan yang tampil"
@@ -906,24 +1156,14 @@ export default function KaryawanPage() {
                       />
                     </th>
                   ) : null}
-                  <th className="p-3.5 bg-slate-950">Foto</th>
-                  <th className="p-3.5 bg-slate-950">ID Unik / NIK</th>
-                  <th className="p-3.5 bg-slate-950">Kode</th>
-                  <th className="p-3.5 bg-slate-950">Nama Karyawan</th>
-                  <th className="p-3.5 bg-slate-950">Divisi</th>
-                  <th className="p-3.5 bg-slate-950">Unit</th>
-                  <th className="p-3.5 bg-slate-950">Jabatan</th>
-                  <th className="p-3.5 bg-slate-950">No. HP</th>
-                  <th className="p-3.5 bg-slate-950 text-center">L/P</th>
-                  <th className="p-3.5 bg-slate-950">Shift Kerja</th>
-                  <th className="p-3.5 bg-slate-950">Status</th>
-                  <th className="p-3.5 bg-slate-950">Tgl Daftar</th>
-                  <th className="p-3.5 bg-slate-950">Catatan</th>
-                  <th className="p-3.5 bg-slate-950">Personil</th>
-                  <th className="p-3.5 bg-slate-950">Mulai Aktif</th>
-                  <th className="p-3.5 bg-slate-950">Selesai Aktif</th>
-                  <th className="p-3.5 bg-slate-950">Status QR</th>
-                  <th className="p-3.5 text-center sticky top-0 right-0 bg-slate-950 z-30 border-l border-slate-800/80 shadow-md min-w-[220px]">
+                  <th className="p-3.5 sticky top-0 left-0 z-30 sticky-col-header border-r border-slate-800/70">
+                    Karyawan
+                  </th>
+                  <th className="p-3.5 sticky-col-header">Penempatan</th>
+                  <th className="p-3.5 sticky-col-header">Shift Kerja</th>
+                  <th className="p-3.5 sticky-col-header">Kontak</th>
+                  <th className="p-3.5 sticky-col-header">Status &amp; QR</th>
+                  <th className="p-3.5 text-center sticky top-0 right-0 sticky-col-header z-30 border-l border-slate-800/70 shadow-md">
                     Aksi
                   </th>
                 </tr>
@@ -932,201 +1172,215 @@ export default function KaryawanPage() {
                 {karyawanTampil.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={canManage ? 19 : 18}
+                      colSpan={canManage ? 7 : 6}
                       className="p-12 text-center text-slate-500"
                     >
                       Tidak ada data karyawan yang sesuai dengan filter.
                     </td>
                   </tr>
                 ) : (
-                  karyawanTampil.map((row) => (
-                    <tr
-                      key={String(row.id_unik)}
-                      className="hover:bg-slate-800/40 transition"
-                    >
-                      {canManage ? (
-                        <td className="w-10 p-3.5">
-                          <input
-                            type="checkbox"
-                            aria-label={`Pilih ${String(row.nama || row.id_unik)}`}
-                            className="size-4 accent-sky-400"
-                            checked={terpilih.includes(String(row.id_unik))}
-                            onChange={() =>
-                              setTerpilih((prev) =>
-                                alihkanSatu(prev, String(row.id_unik)),
-                              )
-                            }
-                          />
-                        </td>
-                      ) : null}
-                      <td className="p-3.5">
-                        <PersonnelAvatar
-                          idUnik={String(row.id_unik)}
-                          nama={String(row.nama || "")}
-                          punyaFoto={punyaFoto.has(String(row.id_unik))}
-                        />
-                      </td>
-                      {/* 1. ID Unik */}
-                      <td className="p-3.5 text-sky-400 font-bold whitespace-nowrap">
-                        {String(row.id_unik)}
-                      </td>
-                      {/* 2. Kode Karyawan */}
-                      <td className="p-3.5 text-slate-300 whitespace-nowrap">
-                        {String(row.kode_karyawan || "-")}
-                      </td>
-                      {/* 3. Nama */}
-                      <td className="p-3.5 text-white font-bold whitespace-nowrap">
-                        {String(row.nama)}
-                      </td>
-                      {/* 4. Divisi */}
-                      <td className="p-3.5 text-slate-300 whitespace-nowrap">
-                        {String(row.divisi || "-")}
-                      </td>
-                      <td className="p-3.5 whitespace-nowrap">
-                        {row.unit ? (
-                          <span className="inline-flex items-center rounded-lg bg-violet-500/10 px-2 py-0.5 text-xs font-semibold text-violet-300 border border-violet-500/20">
-                            {String(row.unit)}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-500">—</span>
-                        )}
-                      </td>
-                      {/* 5. Jabatan */}
-                      <td className="p-3.5 text-slate-400 whitespace-nowrap">
-                        {String(row.jabatan_status || "Staff")}
-                      </td>
-                      {/* 6. No HP */}
-                      <td className="p-3.5 text-slate-300 whitespace-nowrap">
-                        {String(row.no_hp || "-")}
-                      </td>
-                      {/* 7. L/P */}
-                      <td className="p-3.5 text-center whitespace-nowrap">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            row.lp === "P"
-                              ? "bg-fuchsia-950 text-fuchsia-300 border border-fuchsia-800"
-                              : "bg-blue-950 text-blue-300 border border-blue-800"
-                          }`}
-                        >
-                          {String(row.lp || "L")}
-                        </span>
-                      </td>
-                      {/* 8. Shift */}
-                      <td className="p-3.5 text-amber-300 font-semibold whitespace-nowrap">
-                        {String(row.nama_shift || "Shift 1 Pagi")}
-                      </td>
-                      {/* 9. Status Aktif */}
-                      <td className="p-3.5 whitespace-nowrap">
-                        {row.id_keluar ? (
-                          <span
-                            title={PESAN_SUDAH_KELUAR}
-                            className="px-2 py-0.5 rounded text-[10px] font-bold text-rose-300"
-                          >
-                            Keluar{" "}
-                            {formatDisplayDate(row.tanggal_selesai_aktif)}
-                          </span>
-                        ) : canManage ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleToggleStatus(
-                                String(row.id_unik),
-                                String(row.status_aktif),
-                              )
-                            }
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
-                              row.status_aktif === "Aktif"
-                                ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30"
-                                : "bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30"
-                            }`}
-                          >
-                            {String(row.status_aktif || "Aktif")}
-                          </button>
-                        ) : (
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              row.status_aktif === "Aktif"
-                                ? "text-emerald-400"
-                                : "text-rose-400"
-                            }`}
-                          >
-                            {String(row.status_aktif || "Aktif")}
-                          </span>
-                        )}
-                      </td>
-                      {/* 10. Tgl Daftar */}
-                      <td className="p-3.5 text-slate-400 whitespace-nowrap">
-                        {formatDisplayDate(row.tanggal_daftar)}
-                      </td>
-                      {/* 11. Catatan */}
-                      <td
-                        className="p-3.5 text-slate-400 max-w-[160px] truncate"
-                        title={String(row.catatan || "")}
+                  karyawanTampil.map((row) => {
+                    const idUnik = String(row.id_unik);
+                    const nama = String(row.nama || "-");
+                    const qrSiap =
+                      String(row.status_qr || "Belum") === "Generated" ||
+                      Boolean(row.token_absensi);
+                    const isAktif =
+                      String(row.status_aktif || "Aktif") === "Aktif";
+                    const isBackup =
+                      String(row.status_backup || "NORMAL") === "BACKUP";
+
+                    return (
+                      <tr
+                        key={idUnik}
+                        className="hover:bg-slate-800/40 transition"
                       >
-                        {String(row.catatan || "-")}
-                      </td>
-                      {/* 12. Jenis Personil */}
-                      <td className="p-3.5 text-slate-300 whitespace-nowrap">
-                        <span className="px-2 py-0.5 bg-slate-800 text-slate-300 border border-slate-700 rounded text-[10px]">
-                          {String(row.jenis_personil || "Pegawai")}
-                        </span>
-                      </td>
-                      {/* 13. Mulai Aktif */}
-                      <td className="p-3.5 text-emerald-400 whitespace-nowrap">
-                        {formatDisplayDate(row.tanggal_mulai_aktif)}
-                      </td>
-                      {/* 14. Selesai Aktif */}
-                      <td className="p-3.5 text-amber-400 whitespace-nowrap">
-                        {formatDisplayDate(row.tanggal_selesai_aktif)}
-                      </td>
-                      {/* 15. Status QR */}
-                      <td className="p-3.5 whitespace-nowrap">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
-                            String(row.status_qr || "Belum") === "Generated" ||
-                            Boolean(row.token_absensi)
-                              ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                              : "bg-amber-500/10 text-amber-300 border-amber-500/30"
-                          }`}
-                        >
-                          {String(row.status_qr || "Belum") === "Generated" ||
-                          Boolean(row.token_absensi)
-                            ? "Generated"
-                            : "Belum"}
-                        </span>
-                      </td>
-                      {/* 16. Aksi */}
-                      <td className="p-3.5 text-center whitespace-nowrap sticky right-0 bg-slate-900/95 z-10 border-l border-slate-800/80 min-w-[220px]">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setDetailKaryawan(row)}
-                            className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 rounded-lg text-xs transition flex items-center gap-1"
-                          >
-                            Detail
-                          </button>
-                          {canManage ? (
-                            <>
+                        {canManage ? (
+                          <td className="w-10 p-3.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Pilih ${nama}`}
+                              className="size-4 accent-sky-400"
+                              checked={terpilih.includes(idUnik)}
+                              onChange={() =>
+                                setTerpilih((prev) => alihkanSatu(prev, idUnik))
+                              }
+                            />
+                          </td>
+                        ) : null}
+
+                        {/* 1. Karyawan (sticky left) */}
+                        <td className="p-3.5 sticky left-0 z-10 sticky-col-surface border-r border-slate-800/60">
+                          <div className="flex items-center gap-3 min-w-[210px]">
+                            <PersonnelAvatar
+                              idUnik={idUnik}
+                              nama={nama}
+                              punyaFoto={punyaFoto.has(idUnik)}
+                            />
+                            <div className="min-w-0">
                               <button
                                 type="button"
-                                onClick={() => void handleShowQr(row)}
-                                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 rounded-lg text-xs transition flex items-center gap-1"
+                                onClick={() => setDetailKaryawan(row)}
+                                className="block max-w-[220px] truncate text-left text-xs font-bold text-white transition hover:text-sky-400 hover:underline focus-visible:outline-none focus-visible:underline"
                               >
-                                QR
+                                {nama}
                               </button>
+                              <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                                {idUnik} · {String(row.kode_karyawan || "-")}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* 2. Penempatan */}
+                        <td className="p-3.5">
+                          <div className="font-semibold text-slate-200 whitespace-nowrap">
+                            {String(row.divisi || "-")}
+                            {row.unit ? (
+                              <span className="text-slate-400 font-normal">
+                                {" "}
+                                · {String(row.unit)}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-400 whitespace-nowrap">
+                            {String(row.jabatan_status || "Staff")} ·{" "}
+                            {String(row.jenis_personil || "Pegawai")}
+                          </div>
+                        </td>
+
+                        {/* 3. Shift Kerja */}
+                        <td className="p-3.5 font-medium text-slate-200 whitespace-nowrap">
+                          {String(row.nama_shift || "Shift 1 Pagi")}
+                        </td>
+
+                        {/* 4. Kontak */}
+                        <td className="p-3.5 font-mono text-slate-300 whitespace-nowrap">
+                          {String(row.no_hp || "-")}
+                        </td>
+
+                        {/* 5. Status & QR */}
+                        <td className="p-3.5 whitespace-nowrap">
+                          <div className="flex flex-col items-start gap-1">
+                            {row.id_keluar ? (
+                              <span
+                                title={PESAN_SUDAH_KELUAR}
+                                className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-rose-500/30 bg-rose-500/10 text-rose-300"
+                              >
+                                Keluar{" "}
+                                {formatDisplayDate(row.tanggal_selesai_aktif)}
+                              </span>
+                            ) : canManage ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleToggleStatus(
+                                    idUnik,
+                                    String(row.status_aktif),
+                                  )
+                                }
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition ${
+                                  isAktif
+                                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30"
+                                    : "bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30"
+                                }`}
+                              >
+                                {String(row.status_aktif || "Aktif")}
+                              </button>
+                            ) : (
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  isAktif
+                                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                                    : "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                                }`}
+                              >
+                                {String(row.status_aktif || "Aktif")}
+                              </span>
+                            )}
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                              <span
+                                className={`inline-flex items-center gap-1 ${
+                                  qrSiap ? "text-emerald-400" : "text-amber-400"
+                                }`}
+                              >
+                                {qrSiap ? (
+                                  <Icon name="check" className="size-3" />
+                                ) : null}
+                                {qrSiap ? "QR Siap" : "Belum QR"}
+                              </span>
+                              {isBackup ? (
+                                <span className="text-amber-300 font-semibold">
+                                  · Backup
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* 6. Aksi (sticky right) */}
+                        <td className="p-3.5 text-center whitespace-nowrap sticky right-0 z-10 sticky-col-surface border-l border-slate-800/60">
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleShowQr(row)}
+                              aria-label={`Lihat QR ${nama}`}
+                              title="Lihat QR"
+                              className="grid size-8 place-items-center rounded-lg border border-slate-700 bg-slate-800 text-emerald-300 transition hover:bg-slate-700"
+                            >
+                              <Icon name="scanner" className="size-4" />
+                            </button>
+                            {canManage ? (
                               <button
                                 type="button"
                                 onClick={() => openEditModal(row)}
-                                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-lg text-xs transition flex items-center gap-1"
+                                aria-label={`Edit ${nama}`}
+                                title="Edit data"
+                                className="grid size-8 place-items-center rounded-lg border border-slate-700 bg-slate-800 text-amber-300 transition hover:bg-slate-700"
                               >
-                                Edit
+                                <Icon name="edit" className="size-4" />
                               </button>
-                            </>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                            ) : null}
+                            <MenuDropdown
+                              triggerAriaLabel={`Aksi lainnya untuk ${nama}`}
+                              triggerIcon="more-vertical"
+                              showChevron={false}
+                              triggerClassName="grid size-8 place-items-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 transition hover:bg-slate-700"
+                              items={[
+                                {
+                                  id: "detail",
+                                  label: "Lihat Detail",
+                                  icon: "eye",
+                                  onClick: () => setDetailKaryawan(row),
+                                },
+                                ...(canManage && !row.id_keluar
+                                  ? [
+                                      {
+                                        id: "toggle-status",
+                                        label: isAktif
+                                          ? "Nonaktifkan"
+                                          : "Aktifkan",
+                                        icon: isAktif
+                                          ? ("x" as const)
+                                          : ("check" as const),
+                                        tone: isAktif
+                                          ? ("danger" as const)
+                                          : ("accent" as const),
+                                        onClick: () =>
+                                          void handleToggleStatus(
+                                            idUnik,
+                                            String(row.status_aktif),
+                                          ),
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1134,198 +1388,26 @@ export default function KaryawanPage() {
         )}
       </div>
 
-      {canManage ? (
-        <div className="text-right">
-          <Link
-            href="/id-cards"
-            className="text-xs font-bold text-sky-300 hover:text-sky-200"
-          >
-            Buka pembuatan dan cetak ID card
-          </Link>
-        </div>
-      ) : null}
+      {/* DRAWER DETAIL KARYAWAN */}
+      <DrawerDetailKaryawan
+        karyawan={detailKaryawan}
+        canManage={canManage}
+        onClose={() => setDetailKaryawan(null)}
+        onShowQr={(row) => void handleShowQr(row)}
+        onEdit={(row) => openEditModal(row)}
+        onToggleStatus={(idUnik, status) =>
+          void handleToggleStatus(idUnik, status)
+        }
+      />
 
-      {/* DETAIL KARYAWAN MODAL */}
-      {detailKaryawan ? (
-        <Modal
-          title={`Profil Lengkap: ${String(detailKaryawan.nama || "")}`}
-          titleId="detail-employee-title"
-          onClose={() => setDetailKaryawan(null)}
-        >
-          <div className="space-y-4 text-xs font-mono">
-            {/* Profile Header Box */}
-            <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <PersonnelPortrait
-                  idUnik={String(detailKaryawan.id_unik || "")}
-                  nama={String(detailKaryawan.nama || "")}
-                />
-                <div>
-                  <h3 className="text-sm font-bold text-white">
-                    {String(detailKaryawan.nama || "-")}
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    {String(detailKaryawan.divisi || "-")} •{" "}
-                    {String(detailKaryawan.jabatan_status || "Staff")}
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-col items-end gap-1">
-                <span
-                  className={`px-3 py-1 rounded-full text-[10px] font-bold border ${
-                    detailKaryawan.status_aktif === "Aktif"
-                      ? "bg-emerald-950 text-emerald-300 border-emerald-800"
-                      : "bg-rose-950 text-rose-300 border-rose-800"
-                  }`}
-                >
-                  {String(detailKaryawan.status_aktif || "Aktif")}
-                </span>
-                <span className="text-[10px] text-slate-500">
-                  {String(detailKaryawan.jenis_personil || "Pegawai")}
-                </span>
-              </div>
-            </div>
-
-            {/* 14 Attributes Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  ID Unik / NIK
-                </span>
-                <span className="text-white font-bold">
-                  {String(detailKaryawan.id_unik || "-")}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  Kode Karyawan
-                </span>
-                <span className="text-white font-bold">
-                  {String(detailKaryawan.kode_karyawan || "-")}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  Nomor HP
-                </span>
-                <span className="text-white font-bold">
-                  {String(detailKaryawan.no_hp || "-")}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  Email
-                </span>
-                <span className="text-white font-bold break-all">
-                  {String(detailKaryawan.email || "-")}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  Jenis Kelamin
-                </span>
-                <span className="text-white font-bold">
-                  {detailKaryawan.lp === "P" ? "Perempuan" : "Laki-laki"}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  Shift Kerja
-                </span>
-                <span className="text-amber-300 font-bold">
-                  {String(detailKaryawan.nama_shift || "Shift 1 Pagi")}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  Tanggal Daftar
-                </span>
-                <span className="text-slate-300 font-bold">
-                  {formatDisplayDate(detailKaryawan.tanggal_daftar)}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  Mulai Aktif
-                </span>
-                <span className="text-emerald-400 font-bold">
-                  {formatDisplayDate(detailKaryawan.tanggal_mulai_aktif)}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  Selesai Aktif
-                </span>
-                <span className="text-amber-400 font-bold">
-                  {formatDisplayDate(detailKaryawan.tanggal_selesai_aktif)}
-                </span>
-              </div>
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 block uppercase">
-                  Status QR Token
-                </span>
-                <span
-                  className={`font-bold text-xs ${
-                    String(detailKaryawan.status_qr || "Belum") ===
-                      "Generated" || Boolean(detailKaryawan.token_absensi)
-                      ? "text-emerald-400"
-                      : "text-amber-400"
-                  }`}
-                >
-                  {String(detailKaryawan.status_qr || "Belum") ===
-                    "Generated" || Boolean(detailKaryawan.token_absensi)
-                    ? "Generated"
-                    : "Belum"}
-                </span>
-              </div>
-            </div>
-
-            {/* Catatan */}
-            <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
-              <span className="text-[10px] text-slate-500 block uppercase mb-1">
-                Catatan Karyawan
-              </span>
-              <p className="text-slate-300">
-                {String(detailKaryawan.catatan || "Tidak ada catatan khusus.")}
-              </p>
-            </div>
-
-            {/* Modal Bottom Actions */}
-            <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleShowQr(detailKaryawan)}
-                  className="px-3 py-1.5 bg-emerald-950 hover:bg-emerald-900 text-emerald-300 rounded-xl font-bold border border-emerald-700/60 flex items-center gap-1.5"
-                >
-                  Lihat QR
-                </button>
-                {canManage ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const row = detailKaryawan;
-                      setDetailKaryawan(null);
-                      openEditModal(row);
-                    }}
-                    className="px-3 py-1.5 bg-sky-950 hover:bg-sky-900 text-sky-300 rounded-xl font-bold border border-sky-700/60 flex items-center gap-1.5"
-                  >
-                    Edit Data
-                  </button>
-                ) : null}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setDetailKaryawan(null)}
-                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </Modal>
-      ) : null}
+      {/* MODAL IMPORT EXCEL */}
+      <ModalImportKaryawan
+        isOpen={showImportModal}
+        bulkWorking={bulkWorking}
+        onClose={() => setShowImportModal(false)}
+        onDownloadTemplate={() => void handleDownloadTemplate()}
+        onSelectFile={(file) => void handleImport(file)}
+      />
 
       {/* QR PREVIEW MODAL */}
       {qrPreview ? (
@@ -1458,7 +1540,7 @@ export default function KaryawanPage() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-sky-700 text-white rounded-xl font-bold hover:bg-sky-800 shadow-md shadow-sky-950 transition"
+                className="px-5 py-2 bg-sky-700 text-on-accent rounded-xl font-bold hover:bg-sky-800 shadow-md shadow-sky-950 transition"
               >
                 {isEditing ? "Simpan Perubahan" : "Tambah Karyawan"}
               </button>

@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { KelolaBerkas } from "@/components/berkas/KelolaBerkas";
 import {
   INPUT,
@@ -574,13 +581,11 @@ function BerkasSiswa({
  * semua yang tampil bila tidak ada yang dicentang. Data DAPODIK dibaca ulang
  * dari cloud supaya berkasnya memuat perubahan terakhir perangkat lain.
  */
-export function TombolEksporDapodikSiswa({
+export function useEksporDapodikSiswa({
   siswa,
-  className,
   onSelesai,
 }: {
   siswa: readonly Siswa[];
-  className: string;
   onSelesai: (hasil: { tone: "success" | "error"; message: string }) => void;
 }) {
   const [proses, setProses] = useState(false);
@@ -659,6 +664,20 @@ export function TombolEksporDapodikSiswa({
     }
   }
 
+  return { proses, ekspor };
+}
+
+export function TombolEksporDapodikSiswa({
+  siswa,
+  className,
+  onSelesai,
+}: {
+  siswa: readonly Siswa[];
+  className: string;
+  onSelesai: (hasil: { tone: "success" | "error"; message: string }) => void;
+}) {
+  const { proses, ekspor } = useEksporDapodikSiswa({ siswa, onSelesai });
+
   return (
     <button
       className={className}
@@ -678,21 +697,22 @@ interface PratinjauImpor {
 }
 
 /**
- * Impor massal berkas daftar_pd DAPODIK atau hasil Ekspor DAPODIK ke data
- * DAPODIK siswa. Pemanggil menampilkannya hanya bagi pemegang `pmb.manage` +
- * `students.manage`, izin yang sama dengan mengubah satu siswa.
+ * Hook impor massal berkas daftar_pd DAPODIK atau hasil Ekspor DAPODIK ke data
+ * DAPODIK siswa.
  */
-export function TombolImporDapodikSiswa({
+export function useImporDapodikSiswa({
   siswa,
-  className,
   onSelesai,
   onTersimpan,
 }: {
   siswa: readonly Siswa[];
-  className: string;
   onSelesai: (hasil: { tone: "success" | "error"; message: string }) => void;
   onTersimpan: (ids: string[]) => void;
-}) {
+}): {
+  membaca: boolean;
+  pilihBerkas: () => void;
+  elemenImpor: ReactNode;
+} {
   const inputRef = useRef<HTMLInputElement>(null);
   const [membaca, setMembaca] = useState(false);
   const [pratinjau, setPratinjau] = useState<PratinjauImpor | null>(null);
@@ -727,7 +747,7 @@ export function TombolImporDapodikSiswa({
     }
   }
 
-  return (
+  const elemenImpor = (
     <>
       <input
         accept=".csv,.xlsx"
@@ -741,14 +761,6 @@ export function TombolImporDapodikSiswa({
         ref={inputRef}
         type="file"
       />
-      <button
-        className={className}
-        disabled={membaca}
-        onClick={() => inputRef.current?.click()}
-        type="button"
-      >
-        {membaca ? "Membaca..." : "Impor DAPODIK"}
-      </button>
       {pratinjau ? (
         <ModalImporDapodik
           onClose={() => setPratinjau(null)}
@@ -757,6 +769,49 @@ export function TombolImporDapodikSiswa({
           pratinjau={pratinjau}
         />
       ) : null}
+    </>
+  );
+
+  return {
+    membaca,
+    pilihBerkas: () => inputRef.current?.click(),
+    elemenImpor,
+  };
+}
+
+/**
+ * Impor massal berkas daftar_pd DAPODIK atau hasil Ekspor DAPODIK ke data
+ * DAPODIK siswa. Pemanggil menampilkannya hanya bagi pemegang `pmb.manage` +
+ * `students.manage`, izin yang sama dengan mengubah satu siswa.
+ */
+export function TombolImporDapodikSiswa({
+  siswa,
+  className,
+  onSelesai,
+  onTersimpan,
+}: {
+  siswa: readonly Siswa[];
+  className: string;
+  onSelesai: (hasil: { tone: "success" | "error"; message: string }) => void;
+  onTersimpan: (ids: string[]) => void;
+}) {
+  const { membaca, pilihBerkas, elemenImpor } = useImporDapodikSiswa({
+    siswa,
+    onSelesai,
+    onTersimpan,
+  });
+
+  return (
+    <>
+      <button
+        className={className}
+        disabled={membaca}
+        onClick={pilihBerkas}
+        type="button"
+      >
+        {membaca ? "Membaca..." : "Impor DAPODIK"}
+      </button>
+      {elemenImpor}
     </>
   );
 }

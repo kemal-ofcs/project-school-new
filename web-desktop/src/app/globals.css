@@ -878,6 +878,16 @@ html.light .hover\:text-slate-950:hover {
   color: #0f172a !important;
 }
 
+/* Zebra stripe tabel spreadsheet & tombol aktif netral di halaman Penilaian */
+html[data-theme="light"] .odd\:bg-slate-950\/30:nth-child(odd),
+html.light .odd\:bg-slate-950\/30:nth-child(odd) {
+  background-color: #f8fafc !important;
+}
+html[data-theme="light"] .bg-slate-600.text-white,
+html.light .bg-slate-600.text-white {
+  color: #ffffff !important;
+}
+
 /* 6. Action Buttons, Card Buttons, Links & Labels (CSV, Refresh, Upload, Pilihan Kartu) */
 html[data-theme="light"]
 :is(button, a, label):is(
@@ -1454,6 +1464,7 @@ html[data-theme="light"] .bg-rose-900,
 html[data-theme="light"] .bg-rose-900\/60,
 html[data-theme="light"] .bg-rose-900\/40,
 html[data-theme="light"] .bg-rose-500\/20,
+html[data-theme="light"] .bg-rose-500\/15,
 html[data-theme="light"] .bg-rose-500\/10,
 html[data-theme="light"] .bg-rose-400\/25,
 html[data-theme="light"] .bg-rose-400\/20,
@@ -1468,6 +1479,7 @@ html.light .bg-rose-900,
 html.light .bg-rose-900\/60,
 html.light .bg-rose-900\/40,
 html.light .bg-rose-500\/20,
+html.light .bg-rose-500\/15,
 html.light .bg-rose-500\/10,
 html.light .bg-rose-400\/25,
 html.light .bg-rose-400\/20,
@@ -1479,9 +1491,13 @@ html.light .bg-rose-400\/10 {
 html[data-theme="light"] .bg-rose-950:hover,
 html[data-theme="light"] .bg-rose-950\/80:hover,
 html[data-theme="light"] .bg-rose-950\/40:hover,
+html[data-theme="light"] [class*="hover:bg-rose-950"]:hover,
+html[data-theme="light"] [class*="hover:bg-rose-900"]:hover,
 html.light .bg-rose-950:hover,
 html.light .bg-rose-950\/80:hover,
-html.light .bg-rose-950\/40:hover {
+html.light .bg-rose-950\/40:hover,
+html.light [class*="hover:bg-rose-950"]:hover,
+html.light [class*="hover:bg-rose-900"]:hover {
   background-color: #fecdd3 !important;
   color: #9f1239 !important;
 }
@@ -1495,19 +1511,31 @@ html.light .bg-rose-950\/80 * {
 /* GREEN / EMERALD TONE (Masuk, Hadir, Berhasil) */
 html[data-theme="light"] .bg-emerald-950,
 html[data-theme="light"] .bg-emerald-950\/80,
+html[data-theme="light"] .bg-emerald-950\/60,
+html[data-theme="light"] .bg-emerald-950\/50,
 html[data-theme="light"] .bg-emerald-950\/40,
+html[data-theme="light"] .bg-emerald-950\/30,
 html[data-theme="light"] .bg-emerald-950\/10,
 html[data-theme="light"] .bg-emerald-900,
+html[data-theme="light"] .bg-emerald-900\/60,
+html[data-theme="light"] .bg-emerald-900\/40,
 html[data-theme="light"] .bg-emerald-500\/20,
+html[data-theme="light"] .bg-emerald-500\/15,
 html[data-theme="light"] .bg-emerald-500\/10,
 html[data-theme="light"] .bg-emerald-400\/25,
 html[data-theme="light"] .bg-emerald-400\/10,
 html.light .bg-emerald-950,
 html.light .bg-emerald-950\/80,
+html.light .bg-emerald-950\/60,
+html.light .bg-emerald-950\/50,
 html.light .bg-emerald-950\/40,
+html.light .bg-emerald-950\/30,
 html.light .bg-emerald-950\/10,
 html.light .bg-emerald-900,
+html.light .bg-emerald-900\/60,
+html.light .bg-emerald-900\/40,
 html.light .bg-emerald-500\/20,
+html.light .bg-emerald-500\/15,
 html.light .bg-emerald-500\/10,
 html.light .bg-emerald-400\/25,
 html.light .bg-emerald-400\/10 {
@@ -1517,8 +1545,12 @@ html.light .bg-emerald-400\/10 {
 }
 html[data-theme="light"] .bg-emerald-950:hover,
 html[data-theme="light"] .bg-emerald-950\/80:hover,
+html[data-theme="light"] [class*="hover:bg-emerald-950"]:hover,
+html[data-theme="light"] [class*="hover:bg-emerald-900"]:hover,
 html.light .bg-emerald-950:hover,
-html.light .bg-emerald-950\/80:hover {
+html.light .bg-emerald-950\/80:hover,
+html.light [class*="hover:bg-emerald-950"]:hover,
+html.light [class*="hover:bg-emerald-900"]:hover {
   background-color: #bbf7d0 !important;
   color: #166534 !important;
 }
@@ -1533,10 +1565,15 @@ html.light .bg-emerald-950\/80 * {
 html[data-theme="light"] .bg-sky-950,
 html[data-theme="light"] .bg-sky-950\/80,
 html[data-theme="light"] .bg-sky-950\/60,
+html[data-theme="light"] .bg-sky-950\/50,
 html[data-theme="light"] .bg-sky-950\/40,
+html[data-theme="light"] .bg-sky-950\/30,
 html[data-theme="light"] .bg-sky-950\/20,
 html[data-theme="light"] .bg-sky-900,
+html[data-theme="light"] .bg-sky-900\/60,
+html[data-theme="light"] .bg-sky-900\/40,
 html[data-theme="light"] .bg-sky-500\/20,
+html[data-theme="light"] .bg-sky-500\/15,
 html[data-theme="light"] .bg-sky-500\/10,
 html[data-theme="light"] .bg-sky-400\/25,
 html[data-theme="light"] .bg-sky-400\/20,
@@ -1545,10 +1582,15 @@ html[data-theme="light"] .bg-sky-400\/5,
 html.light .bg-sky-950,
 html.light .bg-sky-950\/80,
 html.light .bg-sky-950\/60,
+html.light .bg-sky-950\/50,
 html.light .bg-sky-950\/40,
+html.light .bg-sky-950\/30,
 html.light .bg-sky-950\/20,
 html.light .bg-sky-900,
+html.light .bg-sky-900\/60,
+html.light .bg-sky-900\/40,
 html.light .bg-sky-500\/20,
+html.light .bg-sky-500\/15,
 html.light .bg-sky-500\/10,
 html.light .bg-sky-400\/25,
 html.light .bg-sky-400\/20,
@@ -1560,8 +1602,14 @@ html.light .bg-sky-400\/5 {
 }
 html[data-theme="light"] .bg-sky-950:hover,
 html[data-theme="light"] .bg-sky-950\/80:hover,
+html[data-theme="light"] [class*="hover:bg-sky-950"]:hover,
+html[data-theme="light"] [class*="hover:bg-sky-900"]:hover,
+html[data-theme="light"] [class*="hover:bg-sky-500/25"]:hover,
 html.light .bg-sky-950:hover,
-html.light .bg-sky-950\/80:hover {
+html.light .bg-sky-950\/80:hover,
+html.light [class*="hover:bg-sky-950"]:hover,
+html.light [class*="hover:bg-sky-900"]:hover,
+html.light [class*="hover:bg-sky-500/25"]:hover {
   background-color: #bccbf3 !important;
   color: #0c2470 !important;
 }
@@ -1578,8 +1626,12 @@ html[data-theme="light"] .bg-amber-950\/80,
 html[data-theme="light"] .bg-amber-950\/60,
 html[data-theme="light"] .bg-amber-950\/50,
 html[data-theme="light"] .bg-amber-950\/40,
+html[data-theme="light"] .bg-amber-950\/30,
 html[data-theme="light"] .bg-amber-900,
+html[data-theme="light"] .bg-amber-900\/60,
+html[data-theme="light"] .bg-amber-900\/40,
 html[data-theme="light"] .bg-amber-500\/20,
+html[data-theme="light"] .bg-amber-500\/15,
 html[data-theme="light"] .bg-amber-500\/10,
 html[data-theme="light"] .bg-amber-400\/30,
 html[data-theme="light"] .bg-amber-400\/25,
@@ -1593,8 +1645,12 @@ html.light .bg-amber-950\/80,
 html.light .bg-amber-950\/60,
 html.light .bg-amber-950\/50,
 html.light .bg-amber-950\/40,
+html.light .bg-amber-950\/30,
 html.light .bg-amber-900,
+html.light .bg-amber-900\/60,
+html.light .bg-amber-900\/40,
 html.light .bg-amber-500\/20,
+html.light .bg-amber-500\/15,
 html.light .bg-amber-500\/10,
 html.light .bg-amber-400\/30,
 html.light .bg-amber-400\/25,
@@ -1609,8 +1665,12 @@ html.light .bg-amber-300\/10 {
 }
 html[data-theme="light"] .bg-amber-950:hover,
 html[data-theme="light"] .bg-amber-950\/80:hover,
+html[data-theme="light"] [class*="hover:bg-amber-950"]:hover,
+html[data-theme="light"] [class*="hover:bg-amber-900"]:hover,
 html.light .bg-amber-950:hover,
-html.light .bg-amber-950\/80:hover {
+html.light .bg-amber-950\/80:hover,
+html.light [class*="hover:bg-amber-950"]:hover,
+html.light [class*="hover:bg-amber-900"]:hover {
   background-color: #fde68a !important;
   color: #92400e !important;
 }
@@ -1661,6 +1721,10 @@ html.light .text-amber-200 {
 html[data-theme="light"] .text-amber-300,
 html.light .text-amber-300 {
   color: #b45309 !important;
+}
+html[data-theme="light"] .hover\:text-amber-200:hover,
+html.light .hover\:text-amber-200:hover {
+  color: #92400e !important;
 }
 
 /* Varian BEROPASITAS dari kelas teks amber di atas.
@@ -2470,6 +2534,48 @@ html.light select:not([multiple]) {
 }
 .pilih-cari-input {
   padding-right: 2.5rem !important;
+}
+.pilih-cari-input::placeholder {
+  color: #cbd5e1;
+  opacity: 1;
+}
+html[data-theme="light"] .pilih-cari-input::placeholder,
+html.light .pilih-cari-input::placeholder {
+  color: #1e293b !important;
+  opacity: 1;
+}
+.sticky-col-header {
+  background-color: #020617;
+}
+.sticky-col-surface {
+  background-color: #0f172a;
+}
+tr:hover .sticky-col-surface {
+  background-color: #172033;
+}
+html[data-theme="light"] .sticky-col-header,
+html.light .sticky-col-header {
+  background-color: #f1f5f9 !important;
+}
+html[data-theme="light"] .sticky-col-surface,
+html.light .sticky-col-surface {
+  background-color: #ffffff !important;
+}
+html[data-theme="light"] tr:hover .sticky-col-surface,
+html.light tr:hover .sticky-col-surface {
+  background-color: #f8fafc !important;
+}
+.personnel-surface-panel {
+  background-color: #0f172a;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+html[data-theme="light"] .personnel-surface-panel,
+html.light .personnel-surface-panel {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+  box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.2) !important;
 }
 .pilih-cari-tombol {
   border: none !important;

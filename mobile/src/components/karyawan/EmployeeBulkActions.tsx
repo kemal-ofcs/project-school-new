@@ -44,6 +44,8 @@ const REQUIRED_COLUMNS = [
 ];
 
 interface Props {
+  isOpen: boolean;
+  onClose: () => void;
   /** Baris karyawan yang sedang tampil — isi berkas Ekspor Excel. */
   exportRows: Record<string, unknown>[];
   /** Daftar shift perangkat ini: `kode_shift` di berkas diterjemahkan lewat sini. */
@@ -57,6 +59,8 @@ interface Props {
 }
 
 export function EmployeeBulkActions({
+  isOpen,
+  onClose,
   exportRows,
   shifts,
   onCompleted,
@@ -64,6 +68,7 @@ export function EmployeeBulkActions({
   onError,
 }: Props) {
   const isSubmittingRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [parsing, setParsing] = useState(false);
@@ -86,6 +91,7 @@ export function EmployeeBulkActions({
       // berkas, batas 500) terjadi di sini, SEBELUM apa pun ditulis.
       const baris = await readEmployeeWorkbook(file, shifts);
       triggerHaptic("light");
+      onClose();
       setImportPreview({
         fileName: file.name,
         drafts: baris.map((b) => b.draft),
@@ -146,6 +152,7 @@ export function EmployeeBulkActions({
           : await exportEmployees(exportRows, shifts);
       if (res.cancelled) return;
       triggerHaptic("success");
+      onClose();
       onInfo(
         kind === "template"
           ? "Template Excel karyawan tersimpan."
@@ -187,85 +194,102 @@ export function EmployeeBulkActions({
   };
 
   return (
-    <div className="mb-4 rounded-2xl border border-white/10 bg-slate-900/60 p-3">
-      <div className="grid grid-cols-2 gap-2">
-        <label
-          htmlFor="employee-import-file"
-          className={`flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-bold text-emerald-300 transition active:scale-95 ${
-            parsing || busy ? "pointer-events-none opacity-50" : ""
-          }`}
-        >
-          <Icon name="upload" className="size-4" />
-          {parsing ? "Membaca berkas..." : "Impor Excel/CSV"}
-          <input
-            id="employee-import-file"
-            type="file"
-            accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-            disabled={parsing || busy}
-            onChange={(event) => void handleFilePick(event)}
-            className="sr-only"
-          />
-        </label>
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic("light");
-            setConfirmGenerate(true);
-          }}
-          disabled={busy}
-          className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-2 text-[11px] font-bold text-amber-300 transition active:scale-95 disabled:opacity-50"
-        >
-          <Icon name="scanner" className="size-4" />
-          Generate QR Massal
-        </button>
-        <button
-          type="button"
-          onClick={() => void saveWorkbookFile("template")}
-          disabled={saving}
-          className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2 text-[11px] font-bold text-slate-300 transition active:scale-95 disabled:opacity-50"
-        >
-          <Icon name="document" className="size-4" />
-          Unduh template
-        </button>
-        <button
-          type="button"
-          onClick={() => void saveWorkbookFile("export")}
-          disabled={saving || exportRows.length === 0}
-          className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2 text-[11px] font-bold text-sky-300 transition active:scale-95 disabled:opacity-50"
-        >
-          <Icon name="download" className="size-4" />
-          {saving ? "Menyimpan..." : `Ekspor Excel (${exportRows.length})`}
-        </button>
-      </div>
+    <>
+      <input
+        ref={fileInputRef}
+        id="employee-import-file"
+        aria-label="Pilih berkas Excel atau CSV untuk impor karyawan"
+        type="file"
+        accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+        disabled={parsing || busy}
+        onChange={(event) => void handleFilePick(event)}
+        className="sr-only"
+      />
 
-      <button
-        type="button"
-        onClick={() => setShowHint((current) => !current)}
-        aria-expanded={showHint}
-        className="mt-2 min-h-9 w-full text-left text-[11px] font-semibold text-sky-300"
+      <Modal
+        isOpen={isOpen}
+        onClose={() => {
+          if (!parsing && !saving) onClose();
+        }}
+        title="Aksi Massal Karyawan"
+        titleId="employee-bulk-actions-title"
+        maxWidth="max-w-md"
+        hideFooter
       >
-        {showHint ? "▾" : "▸"} Format berkas impor
-      </button>
-      {showHint ? (
-        <div className="space-y-1.5 rounded-xl border border-white/10 bg-slate-950/60 p-2.5 text-[11px] leading-4 text-slate-400">
-          <p>
-            Baris pertama berisi judul kolom. Kolom wajib:{" "}
-            <span className="font-mono text-slate-200">
-              {REQUIRED_COLUMNS.join(", ")}
-            </span>
-            .
-          </p>
-          <p>
-            Kolom opsional: jabatan_status, no_hp, email, lp, status_aktif,
-            tanggal_daftar, catatan, jenis_personil, tanggal_mulai_aktif,
-            tanggal_selesai_aktif.
-          </p>
-          <p>
-            Paling mudah: tekan &quot;Unduh template&quot;, isi di aplikasi
-            spreadsheet, lalu impor kembali.
-          </p>
+        <div className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={parsing || busy}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-bold text-emerald-300 transition active:scale-95 disabled:opacity-50"
+            >
+              <Icon name="upload" className="size-4" />
+              {parsing ? "Membaca berkas..." : "Impor Excel/CSV"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                onClose();
+                setConfirmGenerate(true);
+              }}
+              disabled={busy}
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-2 text-[11px] font-bold text-amber-300 transition active:scale-95 disabled:opacity-50"
+            >
+              <Icon name="scanner" className="size-4" />
+              Generate QR Massal
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveWorkbookFile("template")}
+              disabled={saving}
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2 text-[11px] font-bold text-slate-300 transition active:scale-95 disabled:opacity-50"
+            >
+              <Icon name="document" className="size-4" />
+              Unduh template
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveWorkbookFile("export")}
+              disabled={saving || exportRows.length === 0}
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2 text-[11px] font-bold text-sky-300 transition active:scale-95 disabled:opacity-50"
+            >
+              <Icon name="download" className="size-4" />
+              {saving ? "Menyimpan..." : `Ekspor Excel (${exportRows.length})`}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowHint((current) => !current)}
+            aria-expanded={showHint}
+            className="min-h-9 w-full text-left text-[11px] font-semibold text-sky-300"
+          >
+            {showHint ? "▾" : "▸"} Format berkas impor
+          </button>
+          {showHint ? (
+            <div className="space-y-1.5 rounded-xl border border-white/10 bg-slate-950/60 p-2.5 text-[11px] leading-4 text-slate-400">
+              <p>
+                Baris pertama berisi judul kolom. Kolom wajib:{" "}
+                <span className="font-mono text-slate-200">
+                  {REQUIRED_COLUMNS.join(", ")}
+                </span>
+                .
+              </p>
+              <p>
+                Kolom opsional: jabatan_status, no_hp, email, lp, status_aktif,
+                tanggal_daftar, catatan, jenis_personil, tanggal_mulai_aktif,
+                tanggal_selesai_aktif.
+              </p>
+              <p>
+                Paling mudah: tekan &quot;Unduh template&quot;, isi di aplikasi
+                spreadsheet, lalu impor kembali.
+              </p>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </Modal>
 
       {/* Pratinjau impor */}
       <Modal
@@ -371,6 +395,6 @@ export function EmployeeBulkActions({
           </div>
         </div>
       </Modal>
-    </div>
+    </>
   );
 }

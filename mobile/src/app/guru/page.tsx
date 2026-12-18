@@ -2,6 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GuruBulkActionsModal } from "@/components/guru/GuruBulkActionsModal";
+import { GuruCard } from "@/components/guru/GuruCard";
+import { GuruDetailModal } from "@/components/guru/GuruDetailModal";
 import { MobileAppShell } from "@/components/MobileAppShell";
 import {
   jalankanBerurutan,
@@ -14,8 +17,11 @@ import {
   type KolomMassal,
   terapkanKolomMassal,
 } from "@/components/personnel/aturanUbahMassal";
+import {
+  ChipFilterAktif,
+  type FilterChipItem,
+} from "@/components/personnel/ChipFilterAktif";
 import { IsianOrganisasi } from "@/components/personnel/IsianOrganisasi";
-import { PersonnelAvatar } from "@/components/personnel/PersonnelAvatar";
 import {
   type TerapkanMassal,
   UbahMassal,
@@ -24,6 +30,7 @@ import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
+import { TabBar, type TabItem } from "@/components/ui/TabBar";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { triggerHaptic } from "@/lib/client/haptics";
 import {
@@ -33,7 +40,6 @@ import {
   readTeacherWorkbook,
   runPersonnelImport,
 } from "@/lib/client/personnel-workbook";
-import { createQrPng, employeeQrPayload } from "@/lib/client/qr-code";
 import { useAuth } from "@/lib/context/AuthContext";
 import { getDaftarUnit } from "@/lib/gateways/academic";
 import { simpanFotoPersonilBaru } from "@/lib/gateways/personnel-photo";
@@ -49,6 +55,7 @@ import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useHydrated } from "@/lib/hooks/useHydrated";
 import { useStatusFotoPersonil } from "@/lib/hooks/useStatusFotoPersonil";
+import { PESAN_SUDAH_KELUAR } from "@/lib/validations/hr-keluar";
 import {
   draftGuruDariBaris,
   opsiFilterUnit,
@@ -56,6 +63,9 @@ import {
   shiftLabel,
   TANPA_UNIT,
 } from "@/lib/validations/personnel";
+
+type FilterStatusAktif = "" | "Aktif" | "Nonaktif";
+type SortOrder = "terbaru" | "nama_asc" | "nama_desc";
 
 function emptyForm(idShift?: number): GuruInput {
   return {
@@ -99,22 +109,26 @@ export default function GuruMobilePage() {
   // tetapi pemilih jam scan menjelaskan kenapa ia kosong.
   const [shiftError, setShiftError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const hasLoadedOnceRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [bulkWorking, setBulkWorking] = useState(false);
-  const importInputRef = useRef<HTMLInputElement>(null);
 
   const [search, setSearch] = useState("");
-  const debouncedSearch = useDebounce(search, 200);
-  const [filterStatus, setFilterStatus] = useState("");
+  const debouncedSearch = useDebounce(search.trim(), 250);
+  const [filterStatusAktif, setFilterStatusAktif] =
+    useState<FilterStatusAktif>("");
+  const [filterKepegawaian, setFilterKepegawaian] = useState("");
   const [filterUnit, setFilterUnit] = useState("");
-  const [sortBy, setSortBy] = useState<"terbaru" | "nama_asc" | "nama_desc">(
-    "terbaru",
-  );
+  const [filterShift, setFilterShift] = useState("");
+  const [sortBy, setSortBy] = useState<SortOrder>("terbaru");
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [terpilih, setTerpilih] = useState<string[]>([]);
 
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
-  const [qrPng, setQrPng] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<GuruInput>(emptyForm());
   // Berdiri sendiri, bukan diturunkan dari `form.id_guru` — sejak ID bisa
@@ -122,6 +136,8 @@ export default function GuruMobilePage() {
   const [isEditing, setIsEditing] = useState(false);
   // Guru berkontrak: status mengikuti kontrak (dicatat di Web/Desktop).
   const [statusTerkunci, setStatusTerkunci] = useState(false);
+  // Pegawai keluar (HRIS 4b): status keaktifan diurus di Kepegawaian → Keluar.
+  const [sudahKeluar, setSudahKeluar] = useState(false);
   const [unitList, setUnitList] = useState<Record<string, unknown>[]>([]);
 
   const isSubmittingRef = useRef(false);
@@ -136,7 +152,10 @@ export default function GuruMobilePage() {
   }, [isHydrated, isAuthenticated, canView, router]);
 
   const loadData = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
+    if (!silent) {
+      if (!hasLoadedOnceRef.current) setLoading(true);
+      else setIsRefreshing(true);
+    }
     try {
       const [gData, uData] = await Promise.all([
         getDaftarGuru(),
@@ -146,6 +165,7 @@ export default function GuruMobilePage() {
       // Hanya unit aktif yang masuk dropdown; unit nonaktif tetap tersimpan
       // pada personil lama supaya datanya tidak hilang saat dipensiunkan.
       setUnitList(uData.filter((u) => Number(u.status_aktif) === 1));
+      hasLoadedOnceRef.current = true;
       setErrorMsg(null);
     } catch (err: unknown) {
       if (!silent) {
@@ -154,7 +174,10 @@ export default function GuruMobilePage() {
         );
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent) {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
     }
     try {
       setShifts(await getDaftarShift());
@@ -177,9 +200,10 @@ export default function GuruMobilePage() {
     return subscribeSyncCompleted(() => void loadData(true));
   }, [loadData]);
 
-  const filtered = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
-    const rows = guru.filter((item) => {
+  // Filter klien non-status agar counter tab Semua/Aktif/Nonaktif selalu akurat.
+  const guruWithoutStatus = useMemo(() => {
+    const q = debouncedSearch.toLowerCase();
+    return guru.filter((item) => {
       if (filterUnit) {
         const unitBaris = String(item.unit || "").trim();
         if (
@@ -190,22 +214,53 @@ export default function GuruMobilePage() {
           return false;
         }
       }
-      if (filterStatus && String(item.status_kepegawaian) !== filterStatus) {
+      if (
+        filterKepegawaian &&
+        String(item.status_kepegawaian) !== filterKepegawaian
+      ) {
+        return false;
+      }
+      if (filterShift && String(item.id_shift ?? "") !== filterShift) {
         return false;
       }
       if (!q) return true;
       return [
         item.nama,
+        item.gelar,
         item.nip,
         item.nuptk,
         item.spesialisasi_mapel,
         item.email,
+        item.id_guru,
+        item.kode_karyawan,
       ].some((field) =>
         String(field ?? "")
           .toLowerCase()
           .includes(q),
       );
     });
+  }, [guru, debouncedSearch, filterUnit, filterKepegawaian, filterShift]);
+
+  const tabCounts = useMemo(() => {
+    let aktif = 0;
+    let nonaktif = 0;
+    for (const item of guruWithoutStatus) {
+      if (String(item.status_aktif ?? "Aktif") === "Aktif") aktif++;
+      else nonaktif++;
+    }
+    return {
+      semua: guruWithoutStatus.length,
+      aktif,
+      nonaktif,
+    };
+  }, [guruWithoutStatus]);
+
+  const filtered = useMemo(() => {
+    const rows = filterStatusAktif
+      ? guruWithoutStatus.filter(
+          (item) => String(item.status_aktif ?? "Aktif") === filterStatusAktif,
+        )
+      : guruWithoutStatus;
     if (sortBy === "nama_asc") {
       return [...rows].sort((a, b) =>
         String(a.nama ?? "").localeCompare(String(b.nama ?? ""), "id", {
@@ -221,7 +276,7 @@ export default function GuruMobilePage() {
       );
     }
     return rows;
-  }, [guru, debouncedSearch, filterStatus, filterUnit, sortBy]);
+  }, [guruWithoutStatus, filterStatusAktif, sortBy]);
 
   // Daftar hanya butuh status "punya foto"; fotonya dimuat saat dibuka.
   const idTampil = useMemo(
@@ -238,26 +293,17 @@ export default function GuruMobilePage() {
     [unitList, guru],
   );
 
-  const handleShowQr = useCallback(async (item: Record<string, unknown>) => {
+  const handleOpenDetail = useCallback((item: Record<string, unknown>) => {
     setDetail(item);
-    setQrPng(null);
-    try {
-      const png = await createQrPng(
-        employeeQrPayload({ ...item, id_unik: item.id_guru }),
-        360,
-      );
-      setQrPng(png);
-    } catch {
-      setErrorMsg(
-        "Barcode belum tersedia. Simpan ulang data guru untuk menerbitkan token absensinya.",
-      );
-    }
+    setDetailOpen(true);
   }, []);
 
   const handleEdit = useCallback((item: Record<string, unknown>) => {
     setForm(draftGuruDariBaris(item));
     setIsEditing(true);
     setStatusTerkunci(Boolean(Number(item.berkontrak ?? 0)));
+    setSudahKeluar(String(item.id_keluar ?? "") !== "");
+    setDetailOpen(false);
     setFormOpen(true);
   }, []);
 
@@ -400,6 +446,7 @@ export default function GuruMobilePage() {
         await hapusGuru(id);
         setSuccessMsg("Profil guru berhasil dihapus.");
         triggerHaptic("success");
+        setDetailOpen(false);
         setDetail(null);
         await loadData(true);
       } catch (err: unknown) {
@@ -440,7 +487,6 @@ export default function GuruMobilePage() {
     } finally {
       isSubmittingRef.current = false;
       setBulkWorking(false);
-      if (importInputRef.current) importInputRef.current.value = "";
     }
   };
 
@@ -483,7 +529,7 @@ export default function GuruMobilePage() {
           {[1, 2, 3, 4].map((i) => (
             <div
               key={i}
-              className="h-24 rounded-2xl border border-white/5 bg-slate-900/40 animate-pulse"
+              className="h-24 animate-pulse rounded-2xl border border-white/5 bg-slate-900/40"
             />
           ))}
         </div>
@@ -491,58 +537,126 @@ export default function GuruMobilePage() {
     );
   }
 
+  const statusTabs: readonly TabItem<FilterStatusAktif>[] = [
+    {
+      id: "",
+      label: "Semua",
+      badge: (
+        <span className="ml-1 font-mono text-[11px] opacity-80">
+          ({tabCounts.semua})
+        </span>
+      ),
+    },
+    {
+      id: "Aktif",
+      label: "Aktif",
+      badge: (
+        <span className="ml-1 font-mono text-[11px] opacity-80">
+          ({tabCounts.aktif})
+        </span>
+      ),
+    },
+    {
+      id: "Nonaktif",
+      label: "Nonaktif",
+      badge: (
+        <span className="ml-1 font-mono text-[11px] opacity-80">
+          ({tabCounts.nonaktif})
+        </span>
+      ),
+    },
+  ];
+
+  const extraFilterCount = [
+    filterUnit,
+    filterKepegawaian,
+    filterShift,
+    sortBy !== "terbaru" ? sortBy : "",
+  ].filter(Boolean).length;
+
+  const resetAllFilters = () => {
+    setSearch("");
+    setFilterStatusAktif("");
+    setFilterKepegawaian("");
+    setFilterUnit("");
+    setFilterShift("");
+    setSortBy("terbaru");
+  };
+
+  const filterChips: FilterChipItem[] = [
+    ...(debouncedSearch
+      ? [
+          {
+            id: "search",
+            label: "Cari",
+            value: debouncedSearch,
+            onRemove: () => setSearch(""),
+          },
+        ]
+      : []),
+    ...(filterUnit
+      ? [
+          {
+            id: "unit",
+            label: "Unit",
+            value: filterUnit === TANPA_UNIT ? "(Tanpa unit)" : filterUnit,
+            onRemove: () => setFilterUnit(""),
+          },
+        ]
+      : []),
+    ...(filterKepegawaian
+      ? [
+          {
+            id: "kepegawaian",
+            label: "Kepegawaian",
+            value: filterKepegawaian,
+            onRemove: () => setFilterKepegawaian(""),
+          },
+        ]
+      : []),
+    ...(filterShift
+      ? [
+          {
+            id: "shift",
+            label: "Shift Kerja",
+            value: String(
+              shifts.find((s) => String(s.id_shift) === filterShift)
+                ?.nama_shift || filterShift,
+            ),
+            onRemove: () => setFilterShift(""),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <MobileAppShell>
-      <div className="mb-4 flex items-center justify-between">
-        <div>
+      {/* ── Header Halaman ── */}
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-lg font-black leading-tight text-white">
-            Guru &amp; Tenaga Kependidikan
+            Guru &amp; PTK
           </h1>
-          <p className="mt-0.5 text-[11px] text-slate-400">
-            {loading
-              ? "Memuat data..."
-              : `${filtered.length} dari ${guru.length} PTK`}
+          <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+            {loading ? "Memuat data..." : `${filtered.length} PTK`}
+            {isRefreshing ? (
+              <span className="inline-block size-2.5 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
+            ) : null}
           </p>
         </div>
         {canManage ? (
-          <div className="flex gap-2">
-            <input
-              type="file"
-              accept=".xlsx"
-              className="hidden"
-              aria-label="Pilih berkas Excel untuk diimpor"
-              ref={importInputRef}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleImport(file);
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={bulkWorking}
+              onClick={() => {
+                triggerHaptic("light");
+                setBulkMenuOpen(true);
               }}
-            />
-            <button
-              type="button"
-              disabled={bulkWorking}
-              onClick={handleDownloadTemplate}
-              aria-label="Unduh Template Excel"
-              className="grid size-10 place-items-center rounded-2xl bg-slate-800 text-slate-300 shadow-sm transition-all hover:bg-slate-700 active:scale-90 disabled:opacity-50"
+              aria-label="Menu aksi lainnya"
+              className="grid size-10 place-items-center rounded-2xl border border-white/10 bg-slate-900/70 text-slate-200 transition active:scale-90 disabled:opacity-50"
             >
-              <Icon name="document" className="size-5" />
-            </button>
-            <button
-              type="button"
-              disabled={bulkWorking}
-              onClick={() => importInputRef.current?.click()}
-              aria-label="Impor dari Excel"
-              className="grid size-10 place-items-center rounded-2xl bg-slate-800 text-slate-300 shadow-sm transition-all hover:bg-slate-700 active:scale-90 disabled:opacity-50"
-            >
-              <Icon name="upload" className="size-5" />
-            </button>
-            <button
-              type="button"
-              disabled={bulkWorking}
-              onClick={handleExport}
-              aria-label="Ekspor ke Excel"
-              className="grid size-10 place-items-center rounded-2xl bg-slate-800 text-slate-300 shadow-sm transition-all hover:bg-slate-700 active:scale-90 disabled:opacity-50"
-            >
-              <Icon name="download" className="size-5" />
+              <Icon name="more-vertical" className="size-5" />
             </button>
             <button
               type="button"
@@ -553,12 +667,13 @@ export default function GuruMobilePage() {
                 );
                 setIsEditing(false);
                 setStatusTerkunci(false);
+                setSudahKeluar(false);
                 setFotoBaru(null);
                 setFormOpen(true);
                 triggerHaptic("light");
               }}
               aria-label="Tambah guru baru"
-              className="grid size-10 place-items-center rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-600 text-on-accent shadow-lg shadow-indigo-500/30 transition-all hover:brightness-110 active:scale-90 disabled:opacity-50"
+              className="grid size-10 place-items-center rounded-2xl bg-sky-600 text-on-accent shadow-lg shadow-sky-500/30 transition-all hover:brightness-110 active:scale-90 disabled:opacity-50"
             >
               <Icon
                 name={bulkWorking ? "refresh" : "plus"}
@@ -568,6 +683,208 @@ export default function GuruMobilePage() {
           </div>
         ) : null}
       </div>
+
+      {/* ── Aksi Massal dalam Modal Sheet ── */}
+      {canManage ? (
+        <GuruBulkActionsModal
+          isOpen={bulkMenuOpen}
+          onClose={() => setBulkMenuOpen(false)}
+          bulkWorking={bulkWorking}
+          exportCount={filtered.length}
+          onImportFile={(file) => void handleImport(file)}
+          onDownloadTemplate={() => void handleDownloadTemplate()}
+          onExport={() => void handleExport()}
+        />
+      ) : null}
+
+      {/* ── Tab Status Keaktifan ── */}
+      <TabBar
+        tabs={statusTabs}
+        value={filterStatusAktif}
+        onChange={setFilterStatusAktif}
+        idPrefix="mobile-status-guru"
+        ariaLabel="Filter status keaktifan guru"
+        className="mb-3"
+      />
+
+      {/* ── Baris Pencarian + Tombol Filter ── */}
+      <div className="mb-3 flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Icon
+            name="search"
+            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+          />
+          <input
+            aria-label="Cari guru"
+            id="search-guru"
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari nama, NIP, NUPTK, mapel, atau email..."
+            className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-800/60 py-2 pl-9 pr-8 text-xs text-white placeholder-slate-400 outline-none transition focus:border-sky-500"
+          />
+          {search ? (
+            <button
+              type="button"
+              aria-label="Hapus pencarian"
+              onClick={() => setSearch("")}
+              className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-lg text-slate-400 hover:text-white"
+            >
+              <Icon name="x" className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic("light");
+            setFilterModalOpen(true);
+          }}
+          aria-label="Buka filter guru"
+          className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition active:scale-95 ${
+            extraFilterCount > 0
+              ? "border-sky-500/60 bg-sky-500/15 text-sky-300"
+              : "border-white/10 bg-slate-900/70 text-slate-200"
+          }`}
+        >
+          <Icon name="filter" className="size-3.5" />
+          <span>Filter</span>
+          {extraFilterCount > 0 ? (
+            <span className="inline-grid size-5 place-items-center rounded-full bg-sky-600 text-[10px] font-bold text-on-accent">
+              {extraFilterCount}
+            </span>
+          ) : null}
+        </button>
+      </div>
+
+      {/* ── Chip Filter Aktif ── */}
+      <ChipFilterAktif
+        chips={filterChips}
+        onResetAll={resetAllFilters}
+        className="mb-3"
+      />
+
+      {/* ── Modal Filter & Urutkan ── */}
+      <Modal
+        isOpen={filterModalOpen}
+        onClose={() => setFilterModalOpen(false)}
+        title="Filter & Urutkan"
+        titleId="mobile-filter-guru-title"
+        maxWidth="max-w-md"
+        footer={
+          <div className="flex w-full items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                resetAllFilters();
+                setFilterModalOpen(false);
+              }}
+              className="min-h-10 flex-1 rounded-xl border border-white/10 bg-white/5 text-xs font-bold text-slate-300 transition active:scale-95"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterModalOpen(false)}
+              className="min-h-10 flex-1 rounded-xl bg-sky-600 text-xs font-bold text-on-accent transition active:scale-95"
+            >
+              Terapkan
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div className="space-y-1">
+            <label
+              htmlFor="mobile-filter-unit-guru"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Unit
+            </label>
+            <PilihCari
+              id="mobile-filter-unit-guru"
+              value={filterUnit}
+              onChange={(e) => setFilterUnit(e.target.value)}
+              aria-label="Saring berdasarkan unit"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+            >
+              <option value="">Semua Unit</option>
+              <option value={TANPA_UNIT}>(Tanpa unit)</option>
+              {unitOptions.map((nama) => (
+                <option key={nama} value={nama}>
+                  {nama}
+                </option>
+              ))}
+            </PilihCari>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="mobile-filter-kepegawaian-guru"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Status Kepegawaian
+            </label>
+            <select
+              id="mobile-filter-kepegawaian-guru"
+              value={filterKepegawaian}
+              onChange={(e) => setFilterKepegawaian(e.target.value)}
+              aria-label="Saring berdasarkan status kepegawaian"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+            >
+              <option value="">Semua Kepegawaian</option>
+              {STATUS_KEPEGAWAIAN.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="mobile-filter-shift-guru"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Shift Kerja
+            </label>
+            <select
+              id="mobile-filter-shift-guru"
+              value={filterShift}
+              onChange={(e) => setFilterShift(e.target.value)}
+              aria-label="Saring berdasarkan shift kerja"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+            >
+              <option value="">Semua Shift</option>
+              {shifts.map((s) => (
+                <option key={String(s.id_shift)} value={String(s.id_shift)}>
+                  {shiftLabel(s)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="mobile-sort-guru"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Urutkan
+            </label>
+            <select
+              id="mobile-sort-guru"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOrder)}
+              aria-label="Urutkan daftar guru"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+            >
+              <option value="terbaru">Urut: Terbaru</option>
+              <option value="nama_asc">Urut: Nama A–Z</option>
+              <option value="nama_desc">Urut: Nama Z–A</option>
+            </select>
+          </div>
+        </div>
+      </Modal>
 
       {errorMsg ? (
         <FeedbackBanner
@@ -585,63 +902,6 @@ export default function GuruMobilePage() {
           onClose={() => setSuccessMsg(null)}
         />
       ) : null}
-
-      <div className="relative mb-3">
-        <Icon
-          name="user"
-          className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"
-        />
-        <input
-          aria-label="Cari guru"
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Cari nama, NIP, NUPTK, mapel, atau email..."
-          className="w-full rounded-xl border border-white/10 bg-slate-800/60 py-2.5 pl-9 pr-4 text-sm text-white placeholder-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-        />
-      </div>
-
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-2 scrollbar-none">
-        <PilihCari
-          value={filterUnit}
-          onChange={(e) => setFilterUnit(e.target.value)}
-          aria-label="Saring berdasarkan unit"
-          className="shrink-0 rounded-xl border border-white/10 bg-slate-800/60 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-indigo-500"
-        >
-          <option value="">Semua Unit</option>
-          <option value={TANPA_UNIT}>(Tanpa unit)</option>
-          {unitOptions.map((nama) => (
-            <option key={nama} value={nama}>
-              {nama}
-            </option>
-          ))}
-        </PilihCari>
-        <select
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-          aria-label="Saring berdasarkan status kepegawaian"
-          className="shrink-0 rounded-xl border border-white/10 bg-slate-800/60 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-indigo-500"
-        >
-          <option value="">Semua Kepegawaian</option>
-          {STATUS_KEPEGAWAIAN.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-        <select
-          value={sortBy}
-          onChange={(e) =>
-            setSortBy(e.target.value as "terbaru" | "nama_asc" | "nama_desc")
-          }
-          aria-label="Urutkan daftar guru"
-          className="shrink-0 rounded-xl border border-white/10 bg-slate-800/60 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-indigo-500"
-        >
-          <option value="terbaru">Urut: Terbaru</option>
-          <option value="nama_asc">Urut: Nama A–Z</option>
-          <option value="nama_desc">Urut: Nama Z–A</option>
-        </select>
-      </div>
 
       {canManage ? (
         <div className="mb-3">
@@ -677,128 +937,93 @@ export default function GuruMobilePage() {
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-24 rounded-2xl border border-white/5 bg-slate-900/40 animate-pulse"
+              className="h-24 animate-pulse rounded-2xl border border-white/5 bg-slate-900/40"
             />
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-6 text-center">
-          <p className="text-sm text-slate-300">Belum ada PTK yang cocok.</p>
-        </div>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {filtered.map((item) => {
-            const id = String(item.id_guru);
-            return (
-              <li
-                key={id}
-                className="rounded-2xl border border-white/10 bg-slate-900/60 p-3.5"
-              >
-                <div className="flex items-start gap-3">
-                  {canManage ? (
-                    <input
-                      type="checkbox"
-                      aria-label={`Pilih ${String(item.nama)}`}
-                      className="mt-3 size-5 shrink-0 accent-sky-400"
-                      checked={terpilih.includes(id)}
-                      onChange={() =>
-                        setTerpilih((prev) => alihkanSatu(prev, id))
-                      }
-                    />
-                  ) : null}
-                  <PersonnelAvatar
-                    idUnik={id}
-                    nama={String(item.nama ?? "")}
-                    punyaFoto={punyaFoto.has(id)}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold text-white">
-                      {String(item.nama)}
-                      {item.gelar ? `, ${String(item.gelar)}` : ""}
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
-                      NIP {String(item.nip || "-")} &middot;{" "}
-                      {String(item.spesialisasi_mapel || "Umum")}
-                    </p>
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      {item.unit ? (
-                        <span className="rounded-lg border border-violet-500/20 bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-300">
-                          {String(item.unit)}
-                        </span>
-                      ) : null}
-                      <span className="rounded-lg border border-white/10 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300">
-                        {String(item.status_kepegawaian || "Honorer")}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void handleShowQr(item)}
-                        className="rounded-lg border border-white/10 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-200 active:scale-95"
-                      >
-                        Barcode
-                      </button>
-                      {canManage ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleEdit(item)}
-                            className="rounded-lg border border-indigo-500/20 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-300 active:scale-95"
-                          >
-                            Ubah
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDelete(id)}
-                            className="rounded-lg border border-rose-500/20 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-300 active:scale-95"
-                          >
-                            Hapus
-                          </button>
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {detail ? (
-        <Modal
-          isOpen
-          onClose={() => setDetail(null)}
-          title="Barcode Absensi Guru"
-          subtitle={String(detail.nama ?? "")}
-        >
-          <div className="flex flex-col items-center gap-3 py-2">
-            {qrPng ? (
-              // biome-ignore lint/performance/noImgElement: data URI QR, bukan aset terkelola
-              <img
-                src={qrPng}
-                alt={`Barcode absensi ${String(detail.nama ?? "")}`}
-                className="size-56 rounded-2xl bg-white p-2"
-              />
-            ) : (
-              <div className="grid size-56 place-items-center rounded-2xl border border-white/10 bg-slate-900/60 text-xs text-slate-400">
-                Menyiapkan barcode...
-              </div>
-            )}
-            <div className="text-center font-mono text-xs space-y-0.5">
-              <p className="text-sky-400">
-                ID Unik: {String(detail.id_guru ?? "-")}
-              </p>
-              <p className="text-slate-400">
-                Kode Karyawan:{" "}
-                {String(detail.kode_karyawan ?? detail.nip ?? "-")}
-              </p>
-            </div>
-            <p className="text-center text-[11px] text-slate-400">
-              Arahkan barcode ini ke kamera terminal pemindai saat tiba dan
-              pulang.
+        <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-white/10 bg-slate-900/40 py-12 text-center">
+          <div className="grid size-14 place-items-center rounded-2xl bg-slate-800/60 text-slate-500">
+            <Icon name="users" className="size-7" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-slate-300">
+              {search ||
+              filterStatusAktif ||
+              filterKepegawaian ||
+              filterUnit ||
+              filterShift
+                ? "Tidak ada guru yang sesuai filter"
+                : "Belum ada data guru"}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              {search ||
+              filterStatusAktif ||
+              filterKepegawaian ||
+              filterUnit ||
+              filterShift
+                ? "Coba ubah filter atau kata kunci pencarian"
+                : canManage
+                  ? "Tambah lewat tombol + atau impor dari berkas Excel/CSV"
+                  : "Belum ada PTK yang terdaftar"}
             </p>
           </div>
-        </Modal>
-      ) : null}
+          {search ||
+          filterStatusAktif ||
+          filterKepegawaian ||
+          filterUnit ||
+          filterShift ? (
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="mt-1 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-bold text-slate-300 transition hover:bg-white/10 active:scale-95"
+            >
+              Reset Filter
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {filtered.map((item) => {
+            const id = String(item.id_guru);
+            const kartu = (
+              <GuruCard
+                key={id}
+                guru={item}
+                shifts={shifts}
+                onOpenDetail={handleOpenDetail}
+                punyaFoto={punyaFoto.has(id)}
+              />
+            );
+            return canManage ? (
+              <div key={id} className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  aria-label={`Pilih ${String(item.nama)}`}
+                  className="mt-5 size-5 shrink-0 accent-sky-400"
+                  checked={terpilih.includes(id)}
+                  onChange={() => setTerpilih((prev) => alihkanSatu(prev, id))}
+                />
+                <div className="min-w-0 flex-1">{kartu}</div>
+              </div>
+            ) : (
+              <div key={id}>{kartu}</div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── Modal Detail Guru ── */}
+      <GuruDetailModal
+        guru={detail}
+        shifts={shifts}
+        canManage={canManage}
+        isOpen={detailOpen}
+        onClose={() => setDetailOpen(false)}
+        onEdit={handleEdit}
+        onDelete={(id) => void handleDelete(id)}
+        onPhotoChanged={() => void muatUlangStatusFoto()}
+      />
 
       {formOpen ? (
         <Modal
@@ -813,7 +1038,7 @@ export default function GuruMobilePage() {
             }}
             className="flex flex-col gap-3 py-1"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="text-[11px] font-semibold text-slate-300">
                 ID Unik
                 <input
@@ -843,7 +1068,7 @@ export default function GuruMobilePage() {
                   className="mt-1 w-full rounded-xl border border-white/10 bg-slate-800/60 px-3 py-2 font-mono text-sm text-white outline-none focus:border-indigo-500"
                 />
                 <span className="mt-1 block text-[10px] font-normal text-slate-500">
-                  Kode personil di data induk & kartu.
+                  Kode personil di data induk &amp; kartu.
                 </span>
               </label>
             </div>
@@ -1005,15 +1230,22 @@ export default function GuruMobilePage() {
             <label className="text-[11px] font-semibold text-slate-300">
               Status Keaktifan
               <select
+                disabled={sudahKeluar}
+                title={sudahKeluar ? PESAN_SUDAH_KELUAR : undefined}
                 value={form.status_aktif ?? "Aktif"}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, status_aktif: e.target.value }))
                 }
-                className="mt-1 w-full rounded-xl border border-white/10 bg-slate-800/60 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500"
+                className="mt-1 w-full rounded-xl border border-white/10 bg-slate-800/60 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <option value="Aktif">Aktif</option>
                 <option value="Nonaktif">Nonaktif</option>
               </select>
+              {sudahKeluar ? (
+                <span className="mt-1 block font-normal text-amber-300">
+                  {PESAN_SUDAH_KELUAR}
+                </span>
+              ) : null}
             </label>
             <label className="text-[11px] font-semibold text-slate-300">
               Shift / Jam Scan

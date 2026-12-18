@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import { PersonnelPhotoDialog } from "@/components/personnel/PersonnelPhotoDialog";
+import { Icon } from "@/components/ui/Icon";
 import { inisialNama, ronaAvatar } from "@/lib/utils/personnel-initials";
 
 /**
- * Isi kolom Foto di daftar personil: tombol "Lihat Foto" bila personil punya
- * foto, singkatan nama berwarna bila tidak.
+ * Isi kolom Foto di daftar personil: avatar inisial 36px seragam, dengan lencana
+ * kamera kecil di sudut kanan bawah bila personil punya foto (klik tetap
+ * memuat foto secara malas di PersonnelPhotoDialog).
  *
  * Daftar personil tidak berhalaman, jadi fotonya sengaja TIDAK dimuat di sini:
  * ratusan foto penuh untuk satu tabel akan berukuran puluhan MB. Status "punya
@@ -23,19 +25,21 @@ export function PersonnelAvatar({
   punyaFoto: boolean;
 }) {
   const [buka, setBuka] = useState(false);
+  const rona = ronaAvatar(nama);
+  const gayaLatar = {
+    background: `linear-gradient(135deg, hsl(${rona},70%,35%) 0%, hsl(${rona},50%,22%) 100%)`,
+  };
+  const inisial = inisialNama(nama);
 
   if (!punyaFoto) {
-    const rona = ronaAvatar(nama);
     return (
       <span
         role="img"
         aria-label={`Belum ada foto ${nama}`}
-        className="inline-grid size-9 shrink-0 place-items-center rounded-xl border border-white/15 text-xs font-black text-white"
-        style={{
-          background: `linear-gradient(135deg, hsl(${rona},70%,35%) 0%, hsl(${rona},50%,22%) 100%)`,
-        }}
+        className="inline-grid size-9 shrink-0 place-items-center rounded-xl border border-white/15 text-xs font-black text-on-accent"
+        style={gayaLatar}
       >
-        {inisialNama(nama)}
+        {inisial}
       </span>
     );
   }
@@ -51,9 +55,17 @@ export function PersonnelAvatar({
           setBuka(true);
         }}
         aria-label={`Lihat foto ${nama}`}
-        className="shrink-0 whitespace-nowrap rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-bold text-sky-300 transition hover:bg-sky-500/20 active:scale-95"
+        title="Lihat foto"
+        className="relative inline-grid size-9 shrink-0 place-items-center rounded-xl border border-sky-400/50 text-xs font-black text-on-accent transition hover:brightness-110 active:scale-95"
+        style={gayaLatar}
       >
-        Lihat Foto
+        <span>{inisial}</span>
+        <span
+          aria-hidden="true"
+          className="absolute -bottom-1 -right-1 grid size-4 place-items-center rounded-full border border-slate-900 bg-sky-600 text-on-accent shadow-sm"
+        >
+          <Icon name="camera" className="size-2.5" />
+        </span>
       </button>
       {buka ? (
         <PersonnelPhotoDialog

@@ -13,21 +13,9 @@ interface EmployeeCardProps {
 }
 
 /**
- * Menghasilkan warna HSL yang konsisten dari sebuah string (nama karyawan).
- * Digunakan untuk warna avatar inisial tanpa gambar.
- */
-function getAvatarHue(name: string): number {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
-    hash |= 0;
-  }
-  return Math.abs(hash) % 360;
-}
-
-/**
  * Kartu ringkas karyawan untuk daftar halaman Master Karyawan.
- * Menampilkan data identitas utama, badge status, dan satu tombol aksi detail terpadu.
+ * Ketuk kartu membuka detail; avatar ber-kamera membuka pratinjau foto tanpa
+ * ikut memicu detail.
  */
 export function EmployeeCard({
   employee,
@@ -44,15 +32,6 @@ export function EmployeeCard({
   const statusAktif = String(employee.status_aktif ?? "Aktif");
   const statusBackup = String(employee.status_backup ?? "NORMAL");
 
-  const inisial = nama
-    .split(" ")
-    .map((n) => n.charAt(0))
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-
-  const avatarHue = getAvatarHue(nama);
-  const isAktif = statusAktif === "Aktif";
   const isBackup = statusBackup === "BACKUP";
 
   const handleCardClick = () => {
@@ -61,86 +40,62 @@ export function EmployeeCard({
   };
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-slate-900/80 p-4 backdrop-blur-md shadow-sm transition-all">
-      {/* Baris Utama: Avatar + Identitas */}
-      <div className="flex items-start gap-3 min-w-0">
-        {/* Foto: tombol "Lihat Foto" bila ada, avatar inisial bila tidak. */}
-        {punyaFoto ? (
-          <PersonnelAvatar idUnik={idUnik} nama={nama} punyaFoto />
-        ) : (
-          <div className="relative shrink-0">
-            <div
-              className="grid size-11 place-items-center rounded-2xl text-sm font-black text-white shadow-md"
-              style={{
-                background: `linear-gradient(135deg, hsl(${avatarHue},70%,35%) 0%, hsl(${avatarHue},50%,22%) 100%)`,
-              }}
-            >
-              {inisial || "??"}
-            </div>
-            {/* Indikator status aktif sebagai titik di sudut avatar */}
-            <span
-              className={`absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-slate-900 ${
-                isAktif ? "bg-emerald-400" : "bg-slate-500"
-              }`}
+    <div className="relative rounded-2xl border border-white/10 bg-slate-900/80 p-3.5 backdrop-blur-md shadow-sm transition-all active:scale-[0.99]">
+      <button
+        type="button"
+        onClick={handleCardClick}
+        aria-label={`Lihat detail ${nama || "karyawan"}`}
+        className="absolute inset-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+      />
+
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <div className="relative z-10 shrink-0">
+            <PersonnelAvatar
+              idUnik={idUnik}
+              nama={nama}
+              punyaFoto={punyaFoto}
             />
           </div>
-        )}
 
-        {/* Identitas */}
-        <div className="flex flex-col min-w-0 flex-1">
-          <span className="text-sm font-bold text-white truncate leading-tight">
-            {nama || "(Tanpa Nama)"}
-          </span>
-          <span className="text-[11px] font-mono text-sky-400 truncate mt-0.5">
-            {kodeKaryawan} &bull; {idUnik.slice(0, 16)}
-            {idUnik.length > 16 ? "\u2026" : ""}
-          </span>
-          <span className="text-[11px] text-slate-400 truncate mt-0.5">
-            {divisi} &bull; {jabatan}
-          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-sm font-bold text-white leading-tight">
+                {nama || "(Tanpa Nama)"}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate font-mono text-[11px] text-sky-400">
+              {kodeKaryawan} · {idUnik.slice(0, 16)}
+              {idUnik.length > 16 ? "…" : ""}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-slate-300">
+              {divisi} · {jabatan}
+            </p>
+
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+              <span className="inline-flex items-center gap-1 truncate">
+                <Icon name="clock" className="size-3 shrink-0 text-slate-400" />
+                <span className="truncate">{namaShift}</span>
+              </span>
+              {unit ? <span className="truncate">Unit: {unit}</span> : null}
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <StatusBadge status={statusAktif} />
+              {isBackup ? (
+                <span className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                  Backup
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
-      </div>
 
-      {/* Baris Badge Status */}
-      <div className="flex items-center gap-2 mt-3 flex-wrap">
-        {/* Badge Unit — hanya muncul bila unitnya sudah diisi; baris lama yang
-            belum punya unit tidak perlu memamerkan kekosongannya di kartu. */}
-        {unit ? (
-          <span className="inline-flex items-center rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-violet-300">
-            {unit}
-          </span>
-        ) : null}
-        {/* Badge Shift */}
-        <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-sky-300">
-          <Icon name="clock" className="size-3" />
-          {namaShift}
-        </span>
-
-        {/* Badge Status Aktif */}
-        <StatusBadge status={statusAktif} />
-
-        {/* Badge Backup (hanya jika BACKUP) */}
-        {isBackup ? (
-          <span className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300">
-            Backup Pengganti
-          </span>
-        ) : null}
-      </div>
-
-      {/* Baris Aksi Bawah: Tombol Tunggal Terpadu */}
-      <div className="mt-3 pt-3 border-t border-white/[0.06]">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            handleCardClick();
-          }}
-          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 py-2 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20 active:scale-95 transition-all"
-        >
-          <Icon name="id-card" className="size-3.5" />
-          Detail Karyawan &amp; ID Card
-          <Icon name="chevron-right" className="size-3.5 ml-0.5" />
-        </button>
+        <Icon
+          name="chevron-right"
+          aria-hidden="true"
+          className="mt-2 size-4 shrink-0 text-slate-500"
+        />
       </div>
     </div>
   );

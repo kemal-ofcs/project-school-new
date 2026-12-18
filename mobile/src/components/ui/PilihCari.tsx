@@ -246,7 +246,7 @@ export function PilihCari({
           buka();
         }}
         onKeyDown={tekan}
-        className={`pilih-cari-input ${kelas.isian} min-w-0 w-full`}
+        className={`pilih-cari-input placeholder:text-slate-300 ${kelas.isian} min-w-0 w-full`}
       />
       <button
         type="button"

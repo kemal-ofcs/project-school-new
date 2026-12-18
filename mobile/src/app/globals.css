@@ -1011,6 +1011,16 @@ html.light .tab-bar-tab:not([aria-selected="true"]):hover {
 .pilih-cari-input {
   padding-right: 2.5rem;
 }
+.pilih-cari-input::placeholder {
+  color: #cbd5e1;
+  opacity: 1;
+}
+:root[data-theme="light"] .pilih-cari-input::placeholder,
+html[data-theme="light"] .pilih-cari-input::placeholder,
+html.light .pilih-cari-input::placeholder {
+  color: #1e293b !important;
+  opacity: 1;
+}
 .pilih-cari-tombol {
   border: none;
   background: transparent;

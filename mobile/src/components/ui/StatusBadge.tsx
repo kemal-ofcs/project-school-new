@@ -5,6 +5,11 @@ interface StatusBadgeProps {
 
 const statusStyles: Record<string, string> = {
   Aktif: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+  Lulus: "bg-sky-500/20 text-sky-300 border-sky-500/40",
+  Pindah: "bg-amber-500/20 text-amber-300 border-amber-500/40",
+  Keluar: "bg-rose-500/20 text-rose-300 border-rose-500/40",
+  "Drop Out": "bg-rose-500/20 text-rose-300 border-rose-500/40",
+  Nonaktif: "bg-rose-500/20 text-rose-300 border-rose-500/40",
   "Non-Aktif": "bg-rose-500/20 text-rose-300 border-rose-500/40",
   Berhasil: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
   Terlambat: "bg-amber-500/20 text-amber-300 border-amber-500/40",

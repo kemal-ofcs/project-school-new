@@ -170,6 +170,7 @@ const filesToCopy = [
   "components/personnel/PersonnelAvatar.tsx",
   "components/personnel/PersonnelPhotoDialog.tsx",
   "components/personnel/PersonnelPortrait.tsx",
+  "components/personnel/ChipFilterAktif.tsx",
   // UI lisensi. Satu gateway, satu aturan: layar aktivasi yang berbeda antara
   // Desktop dan Mobile hanya akan menerima teks lisensi dengan cara berbeda.
   // Hanya bergantung pada kontrak `Modal` yang sama dan `AuthContext` tersinkron.

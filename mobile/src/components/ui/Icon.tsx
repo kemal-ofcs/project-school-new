@@ -6,7 +6,9 @@ export type IconName =
   | "arrow-right"
   | "box"
   | "calendar"
+  | "camera"
   | "check"
+  | "chevron-down"
   | "chevron-right"
   | "clock"
   | "dashboard"
@@ -14,8 +16,10 @@ export type IconName =
   | "document"
   | "globe"
   | "download"
+  | "edit"
   | "eye"
   | "eye-off"
+  | "filter"
   | "history"
   | "home"
   | "id-card"
@@ -24,12 +28,14 @@ export type IconName =
   | "menu"
   | "monitor"
   | "moon"
+  | "more-vertical"
   | "palette"
   | "phone"
   | "plus"
   | "refresh"
   | "reset"
   | "scanner"
+  | "search"
   | "settings"
   | "share"
   | "sun"
@@ -66,7 +72,14 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M16 2v4M8 2v4M3 10h18" />
     </>
   ),
+  camera: (
+    <>
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+      <circle cx="12" cy="13" r="3" />
+    </>
+  ),
   check: <path d="m5 12 4 4L19 6" />,
+  "chevron-down": <path d="m6 9 6 6 6-6" />,
   "chevron-right": <path d="m9 18 6-6-6-6" />,
   clock: (
     <>
@@ -123,11 +136,18 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20" />
     </>
   ),
+  filter: <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />,
   download: (
     <>
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
       <polyline points="7 10 12 15 17 10" />
       <line x1="12" x2="12" y1="15" y2="3" />
+    </>
+  ),
+  edit: (
+    <>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
     </>
   ),
   "id-card": (
@@ -164,6 +184,13 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   moon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />,
+  "more-vertical": (
+    <>
+      <circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none" />
+    </>
+  ),
   palette: (
     <>
       <circle cx="13.5" cy="6.5" r="1" />
@@ -196,6 +223,12 @@ const paths: Record<IconName, ReactNode> = {
       <rect x="14" y="7" width="3" height="3" />
       <rect x="7" y="14" width="3" height="3" />
       <path d="M14 14h1v1h2v2h-3z" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="8" />
+      <path d="m21 21-4.3-4.3" />
     </>
   ),
   settings: (

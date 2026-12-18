@@ -15,23 +15,37 @@ import {
   type KolomMassal,
   terapkanKolomMassal,
 } from "@/components/personnel/aturanUbahMassal";
+import {
+  ChipFilterAktif,
+  type FilterChipItem,
+} from "@/components/personnel/ChipFilterAktif";
+import {
+  MenuDropdown,
+  type MenuDropdownItem,
+} from "@/components/personnel/MenuDropdown";
 import { PersonnelAvatar } from "@/components/personnel/PersonnelAvatar";
+import { PopoverFilter } from "@/components/personnel/PopoverFilter";
 import {
   type TerapkanMassal,
   UbahMassal,
 } from "@/components/personnel/UbahMassal";
 import {
-  LencanaDapodik,
   ModalDapodikSiswa,
-  TombolEksporDapodikSiswa,
-  TombolImporDapodikSiswa,
   useDapodikSiswa,
+  useEksporDapodikSiswa,
+  useImporDapodikSiswa,
 } from "@/components/siswa/DapodikSiswa";
+import {
+  DrawerDetailSiswa,
+  statusSiswaBadgeClass,
+} from "@/components/siswa/DrawerDetailSiswa";
+import { ModalImportSiswa } from "@/components/siswa/ModalImportSiswa";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PilihCari } from "@/components/ui/PilihCari";
+import { TabBar, type TabItem } from "@/components/ui/TabBar";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { openWhatsAppChat } from "@/lib/client/open-url";
 import {
@@ -74,6 +88,7 @@ import {
   type WaliSlipCredential,
 } from "@/lib/gateways/wali-credential";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
+import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useStatusFotoPersonil } from "@/lib/hooks/useStatusFotoPersonil";
 import { normalizeOperatorPhone } from "@/lib/operators/contact";
 import {
@@ -84,9 +99,28 @@ import {
   labelTahunAjaran,
   opsiFilterUnit,
   STATUS_SISWA,
+  type StatusSiswa,
   shiftLabel,
   TANPA_UNIT,
 } from "@/lib/validations/personnel";
+import { isianKurangDapodik } from "@/lib/validations/siswa-dapodik";
+
+type FilterStatusTab =
+  | "semua"
+  | "aktif"
+  | "lulus"
+  | "pindah"
+  | "keluar"
+  | "drop-out";
+
+const TAB_KE_STATUS: Record<FilterStatusTab, "" | StatusSiswa> = {
+  semua: "",
+  aktif: "Aktif",
+  lulus: "Lulus",
+  pindah: "Pindah",
+  keluar: "Keluar",
+  "drop-out": "Drop Out",
+};
 
 export default function SiswaPage() {
   const { konfirmasi, dialogKonfirmasi } = useConfirmDialog();
@@ -109,17 +143,21 @@ export default function SiswaPage() {
   // jalan, tetapi pemilih jam scan WAJIB menjelaskan kenapa ia kosong.
   const [shiftError, setShiftError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const hasLoadedOnceRef = useRef(false);
   const [bulkWorking, setBulkWorking] = useState(false);
-  const importInputRef = useRef<HTMLInputElement>(null);
   const isSubmittingRef = useRef(false);
 
   // Filters
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, 250);
+  const [instantSearch, setInstantSearch] = useState<string | null>(null);
   const [filterRombel, setFilterRombel] = useState("");
   // null = belum dimuat; sesudahnya bawaan tahun aktif (atau semua bila tidak ada).
   const [filterTahun, setFilterTahun] = useState<string | null>(null);
-  const [filterStatus, setFilterStatus] = useState("");
+  const [filterStatus, setFilterStatus] = useState<FilterStatusTab>("semua");
   const [filterUnit, setFilterUnit] = useState("");
+  const [filterShift, setFilterShift] = useState("");
   const [sortBy, setSortBy] = useState<"terbaru" | "nama_asc" | "nama_desc">(
     "terbaru",
   );
@@ -130,7 +168,12 @@ export default function SiswaPage() {
     message: string;
   } | null>(null);
 
-  // Modal State
+  // Modal & Drawer State
+  const [detailSiswa, setDetailSiswa] = useState<Record<
+    string,
+    unknown
+  > | null>(null);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   // Penanda mode edit BERDIRI SENDIRI, tidak diturunkan dari `formData.id_siswa`.
@@ -192,51 +235,62 @@ export default function SiswaPage() {
   const [bulkSiswaIssuing, setBulkSiswaIssuing] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [sData, rData, uData, tData] = await Promise.all([
-        getDaftarSiswa(filterRombel || undefined),
-        getDaftarRombel(),
-        getDaftarUnit(),
-        getDaftarTahunAjaran(),
-      ]);
-      setSiswaList(sData);
-      setRombelList(rData);
-      setTahunList(tData);
-      setFilterTahun(
-        (prev) =>
-          prev ??
-          String(
-            tData.find((t) => Number(t.is_aktif) === 1)?.id_tahun_ajaran ?? "",
-          ),
-      );
-      // Hanya unit aktif yang masuk dropdown; unit nonaktif tetap tersimpan
-      // pada personil lama supaya datanya tidak hilang saat unit dipensiunkan.
-      setUnitList(uData.filter((u) => Number(u.status_aktif) === 1));
-    } catch (err) {
-      setFeedback({
-        tone: "error",
-        message:
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        if (!hasLoadedOnceRef.current) setLoading(true);
+        else setIsRefreshing(true);
+      }
+      try {
+        const [sData, rData, uData, tData] = await Promise.all([
+          getDaftarSiswa(filterRombel || undefined),
+          getDaftarRombel(),
+          getDaftarUnit(),
+          getDaftarTahunAjaran(),
+        ]);
+        setSiswaList(sData);
+        setRombelList(rData);
+        setTahunList(tData);
+        setFilterTahun(
+          (prev) =>
+            prev ??
+            String(
+              tData.find((t) => Number(t.is_aktif) === 1)?.id_tahun_ajaran ??
+                "",
+            ),
+        );
+        // Hanya unit aktif yang masuk dropdown; unit nonaktif tetap tersimpan
+        // pada personil lama supaya datanya tidak hilang saat dipensiunkan.
+        setUnitList(uData.filter((u) => Number(u.status_aktif) === 1));
+        hasLoadedOnceRef.current = true;
+      } catch (err) {
+        setFeedback({
+          tone: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Gagal memuat data peserta didik.",
+        });
+      } finally {
+        if (!silent) {
+          setLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+      try {
+        setShiftList(await getDaftarShift());
+        setShiftError(null);
+      } catch (err) {
+        setShiftList([]);
+        setShiftError(
           err instanceof Error
-            ? err.message
-            : "Gagal memuat data peserta didik.",
-      });
-    } finally {
-      setLoading(false);
-    }
-    try {
-      setShiftList(await getDaftarShift());
-      setShiftError(null);
-    } catch (err) {
-      setShiftList([]);
-      setShiftError(
-        err instanceof Error
-          ? `Daftar shift tidak bisa dimuat: ${err.message}`
-          : "Daftar shift tidak bisa dimuat.",
-      );
-    }
-  }, [filterRombel]);
+            ? `Daftar shift tidak bisa dimuat: ${err.message}`
+            : "Daftar shift tidak bisa dimuat.",
+        );
+      }
+    },
+    [filterRombel],
+  );
 
   useEffect(() => {
     void loadData();
@@ -244,7 +298,7 @@ export default function SiswaPage() {
 
   useEffect(() => {
     return subscribeSyncCompleted(() => {
-      void loadData();
+      void loadData(true);
     });
   }, [loadData]);
 
@@ -254,8 +308,12 @@ export default function SiswaPage() {
   const tahunById = (id: unknown) =>
     tahunList.find((t) => t.id_tahun_ajaran === id);
 
-  const filteredStudents = useMemo(() => {
-    const filtered = siswaList.filter((item) => {
+  const effectiveSearch = (instantSearch ?? debouncedSearch).trim();
+
+  // Saring semua kriteria selain status agar counter tab Semua/Aktif/Lulus/dst akurat.
+  const studentsWithoutStatus = useMemo(() => {
+    const q = effectiveSearch.toLowerCase();
+    return siswaList.filter((item) => {
       if (!cocokFilterTahun(item, filterTahun ?? "", idTahunAktif)) {
         return false;
       }
@@ -263,7 +321,6 @@ export default function SiswaPage() {
       const nis = String(item.nis || "").toLowerCase();
       const nisn = String(item.nisn || "").toLowerCase();
       const wali = String(item.nama_wali || "").toLowerCase();
-      const q = search.toLowerCase().trim();
 
       if (
         q &&
@@ -272,9 +329,6 @@ export default function SiswaPage() {
         !nisn.includes(q) &&
         !wali.includes(q)
       ) {
-        return false;
-      }
-      if (filterStatus && String(item.status) !== filterStatus) {
         return false;
       }
       // "(Tanpa unit)" memang perlu bisa dipilih: tanpa itu baris yang unitnya
@@ -290,8 +344,47 @@ export default function SiswaPage() {
           return false;
         }
       }
+      if (filterShift && String(item.id_shift ?? "") !== filterShift) {
+        return false;
+      }
       return true;
     });
+  }, [
+    siswaList,
+    effectiveSearch,
+    filterUnit,
+    filterShift,
+    filterTahun,
+    idTahunAktif,
+  ]);
+
+  const tabCounts = useMemo(() => {
+    const counts: Record<FilterStatusTab, number> = {
+      semua: studentsWithoutStatus.length,
+      aktif: 0,
+      lulus: 0,
+      pindah: 0,
+      keluar: 0,
+      "drop-out": 0,
+    };
+    for (const item of studentsWithoutStatus) {
+      const s = String(item.status || "Aktif");
+      if (s === "Aktif") counts.aktif++;
+      else if (s === "Lulus") counts.lulus++;
+      else if (s === "Pindah") counts.pindah++;
+      else if (s === "Keluar") counts.keluar++;
+      else if (s === "Drop Out") counts["drop-out"]++;
+    }
+    return counts;
+  }, [studentsWithoutStatus]);
+
+  const filteredStudents = useMemo(() => {
+    const targetStatus = TAB_KE_STATUS[filterStatus];
+    const filtered = targetStatus
+      ? studentsWithoutStatus.filter(
+          (item) => String(item.status) === targetStatus,
+        )
+      : studentsWithoutStatus;
     if (sortBy === "nama_asc") {
       return [...filtered].sort((a, b) =>
         String(a.nama_lengkap || "").localeCompare(
@@ -309,15 +402,7 @@ export default function SiswaPage() {
       );
     }
     return filtered;
-  }, [
-    siswaList,
-    search,
-    filterStatus,
-    filterUnit,
-    filterTahun,
-    idTahunAktif,
-    sortBy,
-  ]);
+  }, [studentsWithoutStatus, filterStatus, sortBy]);
 
   // Kolom Foto hanya butuh status "punya foto"; fotonya dimuat saat dibuka.
   const idSiswaTampil = useMemo(
@@ -327,6 +412,18 @@ export default function SiswaPage() {
   const { punyaFoto, muatUlang: muatUlangStatusFoto } =
     useStatusFotoPersonil(idSiswaTampil);
   const dapodik = useDapodikSiswa(idSiswaTampil, canLihatDapodik);
+  const eksporDapodik = useEksporDapodikSiswa({
+    siswa:
+      terpilih.length > 0
+        ? siswaList.filter((item) => terpilih.includes(String(item.id_siswa)))
+        : filteredStudents,
+    onSelesai: setFeedback,
+  });
+  const imporDapodik = useImporDapodikSiswa({
+    siswa: siswaList,
+    onSelesai: setFeedback,
+    onTersimpan: (ids) => void dapodik.muatUlangBanyak(ids),
+  });
   // Foto yang dipilih di form Tambah, disimpan setelah siswanya tercipta.
   const [fotoBaru, setFotoBaru] = useState<string | null>(null);
 
@@ -483,6 +580,9 @@ export default function SiswaPage() {
         tone: "success",
         message: "Profil peserta didik berhasil dihapus.",
       });
+      setDetailSiswa((prev) =>
+        prev && String(prev.id_siswa) === id ? null : prev,
+      );
       void loadData();
     } catch (err) {
       setFeedback({
@@ -608,6 +708,7 @@ export default function SiswaPage() {
         tone: report.gagal.length > 0 || catatanSinkron ? "warning" : "success",
         message: describeImportReport(report, "peserta didik") + catatanSinkron,
       });
+      setShowImportModal(false);
       await loadData();
     } catch (err) {
       setFeedback({
@@ -617,7 +718,6 @@ export default function SiswaPage() {
     } finally {
       isSubmittingRef.current = false;
       setBulkWorking(false);
-      if (importInputRef.current) importInputRef.current.value = "";
     }
   };
 
@@ -990,109 +1090,264 @@ export default function SiswaPage() {
   if (!isAuthenticated) redirect("/login");
   if (!canAccessArea(user, "siswa")) redirect("/forbidden");
 
+  const statusTabs: readonly TabItem<FilterStatusTab>[] = [
+    {
+      id: "semua",
+      label: "Semua",
+      badge: (
+        <span className="ml-1.5 font-mono text-[11px] opacity-80">
+          ({tabCounts.semua})
+        </span>
+      ),
+    },
+    {
+      id: "aktif",
+      label: "Aktif",
+      badge: (
+        <span className="ml-1.5 font-mono text-[11px] opacity-80">
+          ({tabCounts.aktif})
+        </span>
+      ),
+    },
+    {
+      id: "lulus",
+      label: "Lulus",
+      badge: (
+        <span className="ml-1.5 font-mono text-[11px] opacity-80">
+          ({tabCounts.lulus})
+        </span>
+      ),
+    },
+    {
+      id: "pindah",
+      label: "Pindah",
+      badge: (
+        <span className="ml-1.5 font-mono text-[11px] opacity-80">
+          ({tabCounts.pindah})
+        </span>
+      ),
+    },
+    {
+      id: "keluar",
+      label: "Keluar",
+      badge: (
+        <span className="ml-1.5 font-mono text-[11px] opacity-80">
+          ({tabCounts.keluar})
+        </span>
+      ),
+    },
+    {
+      id: "drop-out",
+      label: "Drop Out",
+      badge: (
+        <span className="ml-1.5 font-mono text-[11px] opacity-80">
+          ({tabCounts["drop-out"]})
+        </span>
+      ),
+    },
+  ];
+
+  const extraFilterCount = [filterUnit, filterShift].filter(Boolean).length;
+
+  const resetExtraFilters = () => {
+    setFilterUnit("");
+    setFilterShift("");
+  };
+
+  const resetAllFilters = () => {
+    setSearch("");
+    setInstantSearch(null);
+    setFilterRombel("");
+    setFilterTahun(idTahunAktif);
+    setFilterStatus("semua");
+    resetExtraFilters();
+    setSortBy("terbaru");
+  };
+
+  const filterChips: FilterChipItem[] = [
+    ...(effectiveSearch
+      ? [
+          {
+            id: "search",
+            label: "Cari",
+            value: effectiveSearch,
+            onRemove: () => {
+              setSearch("");
+              setInstantSearch("");
+            },
+          },
+        ]
+      : []),
+    ...(filterTahun !== null && filterTahun !== idTahunAktif
+      ? [
+          {
+            id: "tahun",
+            label: "Tahun Ajaran",
+            value:
+              filterTahun === ""
+                ? "Semua Tahun"
+                : filterTahun === BELUM_TAHUN_AKTIF
+                  ? "Belum di tahun aktif"
+                  : labelTahunAjaran(tahunById(filterTahun)) || filterTahun,
+            onRemove: () => setFilterTahun(idTahunAktif),
+          },
+        ]
+      : []),
+    ...(filterRombel
+      ? [
+          {
+            id: "rombel",
+            label: "Rombel",
+            value: (() => {
+              const r = rombelList.find(
+                (item) => String(item.id_rombel) === filterRombel,
+              );
+              return r ? labelRombel(r, tahunList) : filterRombel;
+            })(),
+            onRemove: () => setFilterRombel(""),
+          },
+        ]
+      : []),
+    ...(filterUnit
+      ? [
+          {
+            id: "unit",
+            label: "Unit",
+            value: filterUnit === TANPA_UNIT ? "(Tanpa unit)" : filterUnit,
+            onRemove: () => setFilterUnit(""),
+          },
+        ]
+      : []),
+    ...(filterShift
+      ? [
+          {
+            id: "shift",
+            label: "Shift Kerja",
+            value: String(
+              shiftList.find((s) => String(s.id_shift) === filterShift)
+                ?.nama_shift || filterShift,
+            ),
+            onRemove: () => setFilterShift(""),
+          },
+        ]
+      : []),
+  ];
+
+  const importExportItems: MenuDropdownItem[] = [
+    ...(canManage
+      ? [
+          {
+            id: "import-excel",
+            label: bulkWorking ? "Memproses Impor…" : "Import Excel",
+            subtitle: "Impor data & unduh template .xlsx",
+            icon: "upload" as const,
+            disabled: bulkWorking,
+            onClick: () => setShowImportModal(true),
+          },
+        ]
+      : []),
+    {
+      id: "export-excel",
+      label: "Export Excel",
+      subtitle: `Ekspor ${filteredStudents.length} baris yang tampil`,
+      icon: "download",
+      onClick: () => void handleExport(),
+    },
+    ...(canLihatDapodik && canUbahDapodik
+      ? [
+          {
+            id: "import-dapodik",
+            label: imporDapodik.membaca ? "Membaca DAPODIK…" : "Impor DAPODIK",
+            subtitle: "Unggah daftar_pd atau format DAPODIK",
+            icon: "upload" as const,
+            disabled: imporDapodik.membaca,
+            onClick: () => imporDapodik.pilihBerkas(),
+          },
+        ]
+      : []),
+    ...(canLihatDapodik
+      ? [
+          {
+            id: "export-dapodik",
+            label: eksporDapodik.proses
+              ? "Menyiapkan DAPODIK…"
+              : "Ekspor DAPODIK",
+            subtitle:
+              terpilih.length > 0
+                ? `Ekspor ${terpilih.length} siswa terpilih`
+                : `Ekspor ${filteredStudents.length} baris yang tampil`,
+            icon: "download" as const,
+            disabled: eksporDapodik.proses,
+            onClick: () => void eksporDapodik.ekspor(),
+          },
+        ]
+      : []),
+  ];
+
+  const aksiLainnyaItems: MenuDropdownItem[] = [
+    ...(canResetWali
+      ? [
+          {
+            id: "akun-portal",
+            label: "Akun Portal & Cetak Slip",
+            subtitle: "Kelola & cetak slip akun wali serta kartu ujian",
+            icon: "lock" as const,
+            onClick: () => void handleOpenBulkSlips("wali"),
+          },
+        ]
+      : []),
+    {
+      id: "muat-ulang",
+      label: "Muat Ulang",
+      subtitle: "Segarkan daftar peserta didik dari database",
+      icon: "refresh",
+      onClick: () => void loadData(),
+    },
+    {
+      id: "cetak-id-card",
+      label: "Cetak ID Card",
+      subtitle: "Buka halaman cetak kartu personil",
+      icon: "document",
+      href: "/id-cards",
+    },
+  ];
+
   return (
     <AppShell>
-      <div className="flex w-full flex-1 flex-col gap-6">
+      <div className="flex w-full flex-1 flex-col gap-5">
         <PageHeader
           eyebrow="Kesiswaan"
           title="Peserta Didik"
           description="Direktori peserta didik, rombel/kelas, kontak wali, dan penerbitan token QR."
-        />
-        {/* Di luar `PageHeader`: di baris yang sama, deretan tombol ini
-            menjepit judul dan deskripsi menjadi satu kata per baris. */}
-        <div className="-mt-2 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadData()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/10"
-          >
-            <Icon name="refresh" className="size-4" />
-            <span>Muat Ulang</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExport()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sky-500/40 bg-slate-800 px-4 py-2 text-sm font-semibold text-sky-300 transition hover:bg-slate-700"
-          >
-            <Icon name="download" className="size-4" />
-            <span>Export Excel</span>
-          </button>
-          {canLihatDapodik ? (
-            <TombolEksporDapodikSiswa
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sky-500/40 bg-slate-800 px-4 py-2 text-sm font-semibold text-sky-300 transition hover:bg-slate-700 disabled:opacity-50"
-              onSelesai={setFeedback}
-              siswa={
-                terpilih.length > 0
-                  ? siswaList.filter((item) =>
-                      terpilih.includes(String(item.id_siswa)),
-                    )
-                  : filteredStudents
-              }
-            />
-          ) : null}
-          {/* Impor membaca isian lama lebih dulu, jadi ikut butuh `pmb.view`. */}
-          {canLihatDapodik && canUbahDapodik ? (
-            <TombolImporDapodikSiswa
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-500/40 bg-slate-800 px-4 py-2 text-sm font-semibold text-emerald-300 transition hover:bg-slate-700 disabled:opacity-50"
-              onSelesai={setFeedback}
-              onTersimpan={(ids) => void dapodik.muatUlangBanyak(ids)}
-              siswa={siswaList}
-            />
-          ) : null}
-          {canManage ? (
-            <>
-              <input
-                aria-label="Berkas Excel untuk impor peserta didik"
-                ref={importInputRef}
-                type="file"
-                accept=".xlsx,.csv"
-                className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) void handleImport(file);
-                }}
+          actions={
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+              <MenuDropdown
+                triggerLabel="Import / Export"
+                triggerAriaLabel="Menu Import dan Export"
+                triggerIcon="upload"
+                items={importExportItems}
               />
-              <button
-                type="button"
-                disabled={bulkWorking}
-                onClick={() => importInputRef.current?.click()}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-500/40 bg-slate-800 px-4 py-2 text-sm font-semibold text-emerald-300 transition hover:bg-slate-700 disabled:opacity-50"
-              >
-                <Icon name="upload" className="size-4" />
-                <span>{bulkWorking ? "Memproses…" : "Import Excel"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDownloadTemplate()}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-300 transition hover:bg-slate-700"
-              >
-                <Icon name="document" className="size-4" />
-                <span>Template</span>
-              </button>
-            </>
-          ) : null}
-          {canResetWali ? (
-            <button
-              type="button"
-              onClick={() => void handleOpenBulkSlips("wali")}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sky-500/40 bg-slate-800 px-4 py-2 text-sm font-semibold text-sky-300 transition hover:bg-slate-700"
-              title="Kelola dan cetak slip akun Portal Wali & Kartu Ujian Siswa"
-            >
-              <Icon name="lock" className="size-4" />
-              <span>Akun Portal & Cetak Slip</span>
-            </button>
-          ) : null}
-          {canManage ? (
-            <button
-              type="button"
-              onClick={handleOpenAdd}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-sky-700 px-4 py-2 text-sm font-bold text-on-accent shadow-lg shadow-sky-500/20 transition hover:bg-sky-600"
-            >
-              <Icon name="add" className="size-4" />
-              <span>Tambah Peserta Didik</span>
-            </button>
-          ) : null}
-        </div>
+              <MenuDropdown
+                triggerLabel="Aksi Lainnya"
+                triggerAriaLabel="Menu Aksi Lainnya"
+                triggerIcon="more-vertical"
+                items={aksiLainnyaItems}
+              />
+              {canManage ? (
+                <button
+                  type="button"
+                  onClick={handleOpenAdd}
+                  className="flex items-center gap-1.5 rounded-xl bg-sky-700 px-4 py-2 text-xs font-bold text-on-accent shadow-lg shadow-sky-950/60 transition hover:bg-sky-600 active:scale-95"
+                >
+                  <span>+ Tambah Peserta Didik</span>
+                </button>
+              ) : null}
+            </div>
+          }
+        />
+
+        {canLihatDapodik && canUbahDapodik ? imporDapodik.elemenImpor : null}
+
         {canLihatDapodik && dapodik.galat ? (
           <p className="text-xs text-amber-300">
             Data DAPODIK belum bisa dimuat: {dapodik.galat}
@@ -1108,111 +1363,90 @@ export default function SiswaPage() {
           </FeedbackBanner>
         ) : null}
 
-        {/* Filter Toolbar */}
-        <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-slate-900/60 p-4 shadow-xl backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1">
-            <input
-              aria-label="Cari peserta didik"
-              type="text"
-              placeholder="Cari peserta didik berdasarkan nama, NIPD, NISN, atau nama orang tua/wali..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-white/10 bg-slate-950/60 px-4 py-2.5 pl-10 text-sm text-slate-100 placeholder-slate-500 shadow-inner focus:border-sky-500 focus:outline-none"
-            />
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-              <Icon name="users" className="size-4" />
+        {/* Tab Status Peserta Didik */}
+        <TabBar
+          tabs={statusTabs}
+          value={filterStatus}
+          onChange={setFilterStatus}
+          idPrefix="status-siswa"
+          ariaLabel="Filter status peserta didik"
+          panelId="panel-siswa-table"
+        />
+
+        {/* Bar Filter 1 Baris + Chip Filter Aktif */}
+        <div className="space-y-2.5">
+          <form
+            data-tanpa-konfirmasi
+            onSubmit={(event) => {
+              event.preventDefault();
+              setInstantSearch(search.trim());
+            }}
+            className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-800 bg-slate-900/80 p-3.5 font-sans text-xs shadow-md"
+          >
+            <div className="relative min-w-[220px] flex-1">
+              <Icon
+                name="search"
+                className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                aria-label="Cari peserta didik"
+                type="text"
+                placeholder="Cari nama, NIPD, NISN, atau nama wali..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setInstantSearch(null);
+                }}
+                className="min-h-10 w-full rounded-xl border border-slate-800 bg-slate-950 pl-10 pr-9 text-xs text-white outline-none transition placeholder:text-slate-400 focus:border-sky-500"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  aria-label="Hapus pencarian"
+                  onClick={() => {
+                    setSearch("");
+                    setInstantSearch("");
+                  }}
+                  className="absolute right-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  <Icon name="x" className="size-3.5" />
+                </button>
+              ) : null}
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+
             <PilihCari
               value={filterTahun ?? ""}
               onChange={(e) => setFilterTahun(e.target.value)}
               aria-label="Filter berdasarkan tahun ajaran"
-              className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
             >
-              <option value="" className="bg-slate-900 text-slate-100">
-                Semua Tahun Ajaran
-              </option>
-              <option
-                value={BELUM_TAHUN_AKTIF}
-                className="bg-slate-900 text-slate-100"
-              >
-                Belum di tahun aktif
-              </option>
+              <option value="">Semua Tahun Ajaran</option>
+              <option value={BELUM_TAHUN_AKTIF}>Belum di tahun aktif</option>
               {tahunList.map((t) => (
                 <option
                   key={String(t.id_tahun_ajaran)}
                   value={String(t.id_tahun_ajaran)}
-                  className="bg-slate-900 text-slate-100"
                 >
                   {labelTahunAjaran(t)}
                   {Number(t.is_aktif) === 1 ? " (aktif)" : ""}
                 </option>
               ))}
             </PilihCari>
+
             <PilihCari
               value={filterRombel}
               onChange={(e) => setFilterRombel(e.target.value)}
               aria-label="Filter berdasarkan rombel"
-              className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
             >
-              <option value="" className="bg-slate-900 text-slate-100">
-                Semua Rombel
-              </option>
+              <option value="">Semua Rombel</option>
               {rombelList.map((r) => (
-                <option
-                  key={String(r.id_rombel)}
-                  value={String(r.id_rombel)}
-                  className="bg-slate-900 text-slate-100"
-                >
+                <option key={String(r.id_rombel)} value={String(r.id_rombel)}>
                   {labelRombel(r, tahunList)}
                 </option>
               ))}
             </PilihCari>
-            <PilihCari
-              value={filterUnit}
-              onChange={(e) => setFilterUnit(e.target.value)}
-              aria-label="Filter berdasarkan unit"
-              className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-            >
-              <option value="" className="bg-slate-900 text-slate-100">
-                Semua Unit
-              </option>
-              <option
-                value={TANPA_UNIT}
-                className="bg-slate-900 text-slate-100"
-              >
-                (Tanpa unit)
-              </option>
-              {unitOptions.map((nama) => (
-                <option
-                  key={nama}
-                  value={nama}
-                  className="bg-slate-900 text-slate-100"
-                >
-                  {nama}
-                </option>
-              ))}
-            </PilihCari>
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              aria-label="Filter status peserta didik"
-              className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-            >
-              <option value="" className="bg-slate-900 text-slate-100">
-                Semua Status
-              </option>
-              {STATUS_SISWA.map((status) => (
-                <option
-                  key={status}
-                  value={status}
-                  className="bg-slate-900 text-slate-100"
-                >
-                  {status}
-                </option>
-              ))}
-            </select>
+
             <select
               value={sortBy}
               onChange={(e) =>
@@ -1221,28 +1455,68 @@ export default function SiswaPage() {
                 )
               }
               aria-label="Urutkan daftar peserta didik"
-              className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="min-h-10 rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
             >
-              <option value="terbaru" className="bg-slate-900 text-slate-100">
-                Urut: Terbaru
-              </option>
-              <option value="nama_asc" className="bg-slate-900 text-slate-100">
-                Urut: Nama A–Z
-              </option>
-              <option value="nama_desc" className="bg-slate-900 text-slate-100">
-                Urut: Nama Z–A
-              </option>
+              <option value="terbaru">Urut: Terbaru</option>
+              <option value="nama_asc">Urut: Nama A–Z</option>
+              <option value="nama_desc">Urut: Nama Z–A</option>
             </select>
-          </div>
-        </div>
 
-        {canManage ? (
-          <p className="text-xs text-slate-400">
-            Centang beberapa peserta didik untuk mengubah satu kolom sekaligus.
-            Untuk mengubah banyak kolom, pakai Export Excel, ubah di Excel, lalu
-            Import Excel: baris dengan id_siswa yang sudah ada akan diperbarui.
-          </p>
-        ) : null}
+            <PopoverFilter
+              activeCount={extraFilterCount}
+              onReset={resetExtraFilters}
+            >
+              <div className="space-y-1">
+                <label
+                  htmlFor="filter-unit-siswa"
+                  className="block text-[11px] font-semibold text-slate-300"
+                >
+                  Unit
+                </label>
+                <PilihCari
+                  id="filter-unit-siswa"
+                  value={filterUnit}
+                  onChange={(e) => setFilterUnit(e.target.value)}
+                  aria-label="Filter berdasarkan unit"
+                  className="min-h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+                >
+                  <option value="">Semua Unit</option>
+                  <option value={TANPA_UNIT}>(Tanpa unit)</option>
+                  {unitOptions.map((nama) => (
+                    <option key={nama} value={nama}>
+                      {nama}
+                    </option>
+                  ))}
+                </PilihCari>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="filter-shift-siswa"
+                  className="block text-[11px] font-semibold text-slate-300"
+                >
+                  Shift / Jam Scan
+                </label>
+                <select
+                  id="filter-shift-siswa"
+                  aria-label="Filter shift kerja"
+                  value={filterShift}
+                  onChange={(e) => setFilterShift(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+                >
+                  <option value="">Semua Shift</option>
+                  {shiftList.map((s) => (
+                    <option key={String(s.id_shift)} value={String(s.id_shift)}>
+                      {shiftLabel(s)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </PopoverFilter>
+          </form>
+
+          <ChipFilterAktif chips={filterChips} onResetAll={resetAllFilters} />
+        </div>
 
         {canManage ? (
           <UbahMassal
@@ -1257,235 +1531,298 @@ export default function SiswaPage() {
           />
         ) : null}
 
-        {/* Directory Table */}
-        <div className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60 shadow-xl backdrop-blur-xl">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-200">
-              <thead className="border-b border-white/10 bg-white/[0.03] text-xs uppercase tracking-wider text-slate-400">
-                <tr>
-                  {canManage ? (
-                    <th className="w-12 px-4 py-4">
-                      <input
-                        type="checkbox"
-                        aria-label="Pilih semua peserta didik yang tampil"
-                        className="size-4 accent-sky-400"
-                        checked={
-                          idSiswaTampil.length > 0 &&
-                          idSiswaTampil.every((id) => terpilih.includes(id))
-                        }
-                        onChange={() =>
-                          setTerpilih((prev) =>
-                            alihkanSemuaTampil(prev, idSiswaTampil),
-                          )
-                        }
-                      />
-                    </th>
-                  ) : null}
-                  <th className="px-6 py-4">Foto</th>
-                  <th className="px-6 py-4">Peserta Didik</th>
-                  <th className="px-6 py-4">NIPD / NISN</th>
-                  <th className="px-6 py-4">Kelas / Rombel</th>
-                  <th className="px-6 py-4">Unit</th>
-                  <th className="px-6 py-4">Orang Tua / Wali</th>
-                  <th className="px-6 py-4">Status</th>
-                  <th className="px-6 py-4 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {loading ? (
-                  <tr>
-                    <td
-                      colSpan={canManage ? 9 : 8}
-                      className="px-6 py-8 text-center text-slate-400"
-                    >
-                      Memuat direktori peserta didik...
-                    </td>
-                  </tr>
-                ) : filteredStudents.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={canManage ? 9 : 8}
-                      className="px-6 py-8 text-center text-slate-400"
-                    >
-                      Tidak ada data peserta didik yang cocok dengan filter
-                      pencarian.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredStudents.map((item) => {
-                    const id = String(item.id_siswa);
-                    const isAktif = String(item.status) === "Aktif";
-                    // Nomor sudah tersimpan kanonik `+62…` oleh backend lewat
-                    // `normalizeOperatorPhone`; jangan menulis ulang aturannya
-                    // di sini. `wa.me` hanya menerima digit, jadi `+`-nya
-                    // dilepas. Baris lama yang belum ternormalisasi tetap
-                    // dinormalkan sekali di sini agar tautannya tidak rusak.
-                    const waNumber = normalizeOperatorPhone(
-                      String(item.no_whatsapp_wali || ""),
-                    ).replace(/^\+/, "");
+        {/* Directory Table (Compact 5 Columns + Checkbox) */}
+        <div
+          id="panel-siswa-table"
+          className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/40 px-5 py-3 font-sans text-xs text-slate-400">
+            <span>
+              Menampilkan{" "}
+              <strong className="font-mono text-slate-200">
+                {filteredStudents.length}
+              </strong>{" "}
+              peserta didik
+              {TAB_KE_STATUS[filterStatus]
+                ? ` (${TAB_KE_STATUS[filterStatus]})`
+                : ""}
+            </span>
+            {isRefreshing ? (
+              <span className="inline-flex items-center gap-1.5 text-sky-400">
+                <span className="size-2.5 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
+                Memperbarui…
+              </span>
+            ) : effectiveSearch ? (
+              <span className="text-sky-400">
+                Pencarian: &quot;{effectiveSearch}&quot;
+              </span>
+            ) : null}
+          </div>
 
-                    return (
-                      <tr key={id} className="transition hover:bg-white/[0.02]">
-                        {canManage ? (
-                          <td className="w-12 px-4 py-4">
-                            <input
-                              type="checkbox"
-                              aria-label={`Pilih ${String(item.nama_lengkap)}`}
-                              className="size-4 accent-sky-400"
-                              checked={terpilih.includes(id)}
-                              onChange={() =>
-                                setTerpilih((prev) => alihkanSatu(prev, id))
-                              }
-                            />
+          {loading ? (
+            <div className="flex flex-col items-center justify-center space-y-3 py-20">
+              <div className="size-8 animate-spin rounded-full border-4 border-sky-500 border-t-transparent" />
+              <p className="font-mono text-xs text-slate-400">
+                Memuat direktori peserta didik...
+              </p>
+            </div>
+          ) : (
+            <div className="max-h-[65vh] overflow-x-auto">
+              <table className="w-full min-w-[920px] border-collapse text-left font-sans text-xs">
+                <thead className="sticky-col-header sticky top-0 z-20 border-b border-slate-800 text-slate-400 shadow-md">
+                  <tr>
+                    {canManage ? (
+                      <th className="sticky-col-header w-10 p-3.5">
+                        <input
+                          type="checkbox"
+                          aria-label="Pilih semua peserta didik yang tampil"
+                          className="size-4 accent-sky-400"
+                          checked={
+                            idSiswaTampil.length > 0 &&
+                            idSiswaTampil.every((id) => terpilih.includes(id))
+                          }
+                          onChange={() =>
+                            setTerpilih((prev) =>
+                              alihkanSemuaTampil(prev, idSiswaTampil),
+                            )
+                          }
+                        />
+                      </th>
+                    ) : null}
+                    <th className="sticky-col-header sticky left-0 top-0 z-30 border-r border-slate-800/70 p-3.5">
+                      Peserta Didik
+                    </th>
+                    <th className="sticky-col-header p-3.5">
+                      Kelas &amp; Unit
+                    </th>
+                    <th className="sticky-col-header p-3.5">
+                      Orang Tua / Wali
+                    </th>
+                    <th className="sticky-col-header p-3.5">Status</th>
+                    <th className="sticky-col-header sticky right-0 top-0 z-30 border-l border-slate-800/70 p-3.5 text-center shadow-md">
+                      Aksi
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60 text-slate-300">
+                  {filteredStudents.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={canManage ? 6 : 5}
+                        className="p-12 text-center text-slate-500"
+                      >
+                        Tidak ada data peserta didik yang cocok dengan filter
+                        pencarian.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredStudents.map((item) => {
+                      const id = String(item.id_siswa);
+                      const nama = String(item.nama_lengkap || "-");
+                      const status = String(item.status || "Aktif");
+                      const waNumber = normalizeOperatorPhone(
+                        String(item.no_whatsapp_wali || ""),
+                      ).replace(/^\+/, "");
+                      const shift = shiftById(item.id_shift);
+                      const shiftText = shift
+                        ? shiftLabel(shift)
+                        : `Shift #${String(item.id_shift ?? "-")}`;
+                      const tahunText =
+                        labelTahunAjaran(tahunById(item.id_tahun_ajaran)) ||
+                        "-";
+                      const dapodikBaris = dapodik.peta.get(id);
+                      const dapodikKurang =
+                        dapodikBaris !== undefined
+                          ? isianKurangDapodik(dapodikBaris).length
+                          : null;
+
+                      return (
+                        <tr
+                          key={id}
+                          className="transition hover:bg-slate-800/40"
+                        >
+                          {canManage ? (
+                            <td className="w-10 p-3.5">
+                              <input
+                                type="checkbox"
+                                aria-label={`Pilih ${nama}`}
+                                className="size-4 accent-sky-400"
+                                checked={terpilih.includes(id)}
+                                onChange={() =>
+                                  setTerpilih((prev) => alihkanSatu(prev, id))
+                                }
+                              />
+                            </td>
+                          ) : null}
+
+                          {/* 1. Peserta Didik (sticky left) */}
+                          <td className="sticky-col-surface sticky left-0 z-10 border-r border-slate-800/60 p-3.5">
+                            <div className="flex min-w-[210px] items-center gap-3">
+                              <PersonnelAvatar
+                                idUnik={id}
+                                nama={nama}
+                                punyaFoto={punyaFoto.has(id)}
+                              />
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailSiswa(item)}
+                                  className="block max-w-[220px] truncate text-left text-xs font-bold text-white transition hover:text-sky-400 hover:underline focus-visible:underline focus-visible:outline-none"
+                                >
+                                  {nama}
+                                </button>
+                                <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                                  NIPD {String(item.nis || "-")} · NISN{" "}
+                                  {String(item.nisn || "-")}
+                                </div>
+                              </div>
+                            </div>
                           </td>
-                        ) : null}
-                        <td className="px-6 py-4">
-                          <PersonnelAvatar
-                            idUnik={id}
-                            nama={String(item.nama_lengkap || "")}
-                            punyaFoto={punyaFoto.has(id)}
-                          />
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            <div>
-                              <div className="font-bold text-white">
-                                {String(item.nama_lengkap)}
-                              </div>
-                              <div className="text-xs text-slate-400">
-                                {item.jenis_kelamin === "P"
-                                  ? "Perempuan"
-                                  : "Laki-laki"}{" "}
-                                | Angkatan {String(item.angkatan || "-")}
-                              </div>
-                              {canLihatDapodik ? (
-                                <LencanaDapodik
-                                  baris={dapodik.peta.get(id)}
-                                  onBuka={() => setDapodikSiswa(item)}
-                                />
+
+                          {/* 2. Kelas & Unit */}
+                          <td className="p-3.5">
+                            <div className="whitespace-nowrap font-semibold text-slate-200">
+                              Kelas {String(item.tingkat || 10)} -{" "}
+                              {String(item.nama_rombel || "-")}
+                              {item.unit ? ` · ${String(item.unit)}` : ""}
+                            </div>
+                            <div className="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">
+                              {tahunText} · {shiftText}
+                            </div>
+                          </td>
+
+                          {/* 3. Orang Tua / Wali */}
+                          <td className="p-3.5">
+                            <div className="max-w-[190px] truncate font-semibold text-slate-200">
+                              {String(item.nama_wali || "Belum dicatat")}
+                            </div>
+                            {item.no_whatsapp_wali ? (
+                              <a
+                                href={`https://wa.me/${waNumber}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-emerald-400 hover:underline"
+                              >
+                                <Icon name="whatsapp" className="size-3" />
+                                <span>{String(item.no_whatsapp_wali)}</span>
+                              </a>
+                            ) : (
+                              <span className="mt-0.5 block text-[11px] text-slate-400">
+                                No WA belum ada
+                              </span>
+                            )}
+                          </td>
+
+                          {/* 4. Status */}
+                          <td className="whitespace-nowrap p-3.5">
+                            <div className="flex flex-col items-start gap-1">
+                              <span
+                                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusSiswaBadgeClass(status)}`}
+                              >
+                                {status}
+                              </span>
+                              {canLihatDapodik && dapodikKurang !== null ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setDapodikSiswa(item)}
+                                  className={`inline-flex items-center gap-1 text-[11px] font-semibold hover:underline ${
+                                    dapodikKurang === 0
+                                      ? "text-emerald-400"
+                                      : "text-amber-400"
+                                  }`}
+                                >
+                                  {dapodikKurang === 0 ? (
+                                    <>
+                                      <Icon name="check" className="size-3" />
+                                      <span>DAPODIK</span>
+                                    </>
+                                  ) : (
+                                    <span>DAPODIK -{dapodikKurang}</span>
+                                  )}
+                                </button>
                               ) : null}
                             </div>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 font-mono text-xs text-slate-300">
-                          <div>NIPD: {String(item.nis || "-")}</div>
-                          <div className="text-slate-400">
-                            NISN: {String(item.nisn || "-")}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <span className="inline-flex items-center rounded-lg bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-400 border border-sky-500/20">
-                            Kelas {String(item.tingkat || 10)} -{" "}
-                            {String(item.nama_rombel || "-")}
-                          </span>
-                          <div className="mt-1 text-[11px] text-slate-400">
-                            Tahun ajaran:{" "}
-                            {labelTahunAjaran(
-                              tahunById(item.id_tahun_ajaran),
-                            ) || "-"}
-                          </div>
-                          <div className="mt-1 text-[11px] text-slate-400">
-                            Jam scan: {(() => {
-                              const shift = shiftById(item.id_shift);
-                              return shift
-                                ? shiftLabel(shift)
-                                : `Shift #${String(item.id_shift ?? "-")}`;
-                            })()}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          {item.unit ? (
-                            <span className="inline-flex items-center rounded-lg bg-violet-500/10 px-2.5 py-1 text-xs font-semibold text-violet-300 border border-violet-500/20">
-                              {String(item.unit)}
-                            </span>
-                          ) : (
-                            <span className="text-xs text-slate-500">—</span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 text-xs text-slate-300">
-                          <div className="font-semibold text-slate-200">
-                            {String(item.nama_wali || "Belum dicatat")}
-                          </div>
-                          {item.no_whatsapp_wali ? (
-                            <a
-                              href={`https://wa.me/${waNumber}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-emerald-400 hover:underline"
-                            >
-                              <Icon name="whatsapp" className="size-3" />
-                              <span>{String(item.no_whatsapp_wali)}</span>
-                            </a>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">
-                              No WA belum ada
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4">
-                          {isAktif ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-400">
-                              <span className="size-1.5 rounded-full bg-emerald-400" />
-                              Aktif
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-400">
-                              <span className="size-1.5 rounded-full bg-slate-500" />
-                              {String(item.status)}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => void handleShowQr(item)}
-                              className="rounded-lg bg-white/5 p-2 text-sky-400 hover:bg-white/10"
-                              title="Tampilkan Barcode QR Absensi"
-                            >
-                              <Icon name="scanner" className="size-4" />
-                            </button>
-                            {canResetWali ? (
+                          </td>
+
+                          {/* 5. Aksi (sticky right) */}
+                          <td className="sticky-col-surface sticky right-0 z-10 whitespace-nowrap border-l border-slate-800/60 p-3.5 text-center">
+                            <div className="flex items-center justify-center gap-1">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  void handleOpenWaliCredential(item)
-                                }
-                                className="rounded-lg bg-amber-500/10 p-2 text-amber-400 hover:bg-amber-500/20"
-                                title="Kelola & Reset Sandi Akun Wali"
+                                onClick={() => void handleShowQr(item)}
+                                aria-label={`Lihat QR ${nama}`}
+                                title="Tampilkan Barcode QR Absensi"
+                                className="grid size-8 place-items-center rounded-lg border border-slate-700 bg-slate-800 text-emerald-300 transition hover:bg-slate-700"
                               >
-                                <Icon name="lock" className="size-4" />
+                                <Icon name="scanner" className="size-4" />
                               </button>
-                            ) : null}
-                            {canManage ? (
-                              <>
+                              {canManage ? (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEdit(item)}
-                                  className="rounded-lg bg-white/5 p-2 text-slate-300 hover:bg-white/10 hover:text-white"
+                                  aria-label={`Edit ${nama}`}
                                   title="Edit Profil"
+                                  className="grid size-8 place-items-center rounded-lg border border-slate-700 bg-slate-800 text-amber-300 transition hover:bg-slate-700"
                                 >
-                                  <Icon name="tools" className="size-4" />
+                                  <Icon name="edit" className="size-4" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDelete(id)}
-                                  className="rounded-lg bg-rose-500/10 p-2 text-rose-400 hover:bg-rose-500/20"
-                                  title="Hapus Peserta Didik"
-                                >
-                                  <Icon name="trash" className="size-4" />
-                                </button>
-                              </>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                              ) : null}
+                              <MenuDropdown
+                                triggerAriaLabel={`Aksi lainnya untuk ${nama}`}
+                                triggerIcon="more-vertical"
+                                showChevron={false}
+                                triggerClassName="grid size-8 place-items-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 transition hover:bg-slate-700"
+                                items={[
+                                  {
+                                    id: "detail",
+                                    label: "Lihat Detail",
+                                    icon: "eye",
+                                    onClick: () => setDetailSiswa(item),
+                                  },
+                                  ...(canResetWali
+                                    ? [
+                                        {
+                                          id: "wali",
+                                          label: "Akun Portal Wali & Ujian",
+                                          icon: "lock" as const,
+                                          onClick: () =>
+                                            void handleOpenWaliCredential(item),
+                                        },
+                                      ]
+                                    : []),
+                                  ...(canLihatDapodik
+                                    ? [
+                                        {
+                                          id: "dapodik",
+                                          label: "Data DAPODIK",
+                                          icon: "document" as const,
+                                          onClick: () => setDapodikSiswa(item),
+                                        },
+                                      ]
+                                    : []),
+                                  ...(canManage
+                                    ? [
+                                        {
+                                          id: "hapus",
+                                          label: "Hapus Peserta Didik",
+                                          icon: "trash" as const,
+                                          tone: "danger" as const,
+                                          onClick: () => void handleDelete(id),
+                                        },
+                                      ]
+                                    : []),
+                                ]}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Modal Form Tambah/Edit Siswa */}
@@ -2679,6 +3016,32 @@ export default function SiswaPage() {
             siswa={dapodikSiswa}
           />
         ) : null}
+        <DrawerDetailSiswa
+          siswa={detailSiswa}
+          tahunList={tahunList}
+          shiftList={shiftList}
+          canManage={canManage}
+          canResetWali={canResetWali}
+          canLihatDapodik={canLihatDapodik}
+          dapodikBaris={
+            detailSiswa
+              ? dapodik.peta.get(String(detailSiswa.id_siswa))
+              : undefined
+          }
+          onClose={() => setDetailSiswa(null)}
+          onShowQr={(row) => void handleShowQr(row)}
+          onEdit={handleOpenEdit}
+          onDelete={(id) => void handleDelete(id)}
+          onOpenWali={(row) => void handleOpenWaliCredential(row)}
+          onOpenDapodik={(row) => setDapodikSiswa(row)}
+        />
+        <ModalImportSiswa
+          isOpen={showImportModal}
+          bulkWorking={bulkWorking}
+          onClose={() => setShowImportModal(false)}
+          onDownloadTemplate={() => void handleDownloadTemplate()}
+          onSelectFile={(file) => void handleImport(file)}
+        />
       </div>
       {dialogKonfirmasi}
     </AppShell>

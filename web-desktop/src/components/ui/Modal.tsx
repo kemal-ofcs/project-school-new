@@ -22,6 +22,7 @@ export interface ModalProps {
   subtitle?: string;
   title: string;
   titleId?: string;
+  variant?: "center" | "drawer";
 }
 
 export function Modal({
@@ -36,6 +37,7 @@ export function Modal({
   subtitle,
   title,
   titleId = "modal-title",
+  variant = "center",
 }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -74,10 +76,16 @@ export function Modal({
     }
   };
 
+  const isDrawer = variant === "drawer";
+
   return createPortal(
     <div
       data-no-pull-refresh
-      className="visual-modal-backdrop fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 md:p-8 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150"
+      className={`visual-modal-backdrop fixed inset-0 z-[100] flex bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150 ${
+        isDrawer
+          ? "items-stretch justify-end p-0"
+          : "items-center justify-center p-4 sm:p-6 md:p-8"
+      }`}
     >
       <div
         ref={dialogRef}
@@ -87,8 +95,12 @@ export function Modal({
         aria-describedby={descriptionId}
         tabIndex={-1}
         onKeyDown={handleContainerKeyDown}
-        className={`app-modal-panel visual-modal-panel relative flex w-full ${maxWidth} flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl shadow-black/80 backdrop-blur-2xl transition-all animate-in zoom-in-95 duration-150 focus:outline-none ${className}`}
-        style={{ maxHeight: "calc(100vh - 4rem)" }}
+        className={
+          isDrawer
+            ? `app-modal-panel app-modal-drawer visual-modal-panel relative flex h-full max-h-screen w-full ${maxWidth} flex-col overflow-hidden rounded-none sm:rounded-l-3xl border-l border-white/15 bg-slate-900 shadow-2xl shadow-black/80 backdrop-blur-2xl transition-all animate-in slide-in-from-right duration-200 focus:outline-none ${className}`
+            : `app-modal-panel visual-modal-panel relative flex w-full ${maxWidth} flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl shadow-black/80 backdrop-blur-2xl transition-all animate-in zoom-in-95 duration-150 focus:outline-none ${className}`
+        }
+        style={isDrawer ? undefined : { maxHeight: "calc(100vh - 4rem)" }}
       >
         {/* Sticky Modal Header */}
         <div className="app-modal-header flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-slate-900/95 px-5 py-3.5 sm:px-6 sm:py-4 backdrop-blur-sm">

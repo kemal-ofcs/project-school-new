@@ -18,12 +18,18 @@ import {
   terapkanKolomMassal,
 } from "@/components/personnel/aturanUbahMassal";
 import {
+  ChipFilterAktif,
+  type FilterChipItem,
+} from "@/components/personnel/ChipFilterAktif";
+import {
   type TerapkanMassal,
   UbahMassal,
 } from "@/components/personnel/UbahMassal";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
+import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
+import { TabBar, type TabItem } from "@/components/ui/TabBar";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { triggerHaptic } from "@/lib/client/haptics";
 import { useAuth } from "@/lib/context/AuthContext";
@@ -78,18 +84,22 @@ export default function KaryawanPage() {
   const [shifts, setShifts] = useState<Record<string, unknown>[]>([]);
   const [units, setUnits] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const hasLoadedOnceRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // ─── Filter & Pencarian ─────────────────────────────────────────────────────
   const [search, setSearch] = useState("");
-  const debouncedSearch = useDebounce(search, 200);
+  const debouncedSearch = useDebounce(search.trim(), 250);
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("");
   const [filterBackup, setFilterBackup] = useState<FilterBackup>("");
   const [filterUnit, setFilterUnit] = useState<string>("");
   const [filterJenis, setFilterJenis] = useState<string>("");
   const [filterShift, setFilterShift] = useState<string>("");
   const [sortBy, setSortBy] = useState<SortOrder>("terbaru");
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
 
   // ─── Modal State ────────────────────────────────────────────────────────────
   const [detailEmployee, setDetailEmployee] = useState<Record<
@@ -123,24 +133,34 @@ export default function KaryawanPage() {
   }, [isHydrated, isAuthenticated, canView, router]);
 
   // ─── Load Data ───────────────────────────────────────────────────────────────
+  const loadMaster = useCallback(async () => {
+    try {
+      const [shiftData, unitData] = await Promise.all([
+        getDaftarShift(),
+        getDaftarUnit(),
+      ]);
+      setShifts(shiftData);
+      // Hanya unit aktif yang masuk dropdown; unit nonaktif tetap tersimpan
+      // pada personil lama supaya datanya tidak hilang saat dipensiunkan.
+      setUnits(unitData.filter((u) => Number(u.status_aktif) === 1));
+    } catch {
+      // Ditangani bersama saat data karyawan dimuat.
+    }
+  }, []);
+
   const loadData = useCallback(
     async (silent = false) => {
-      if (!silent) setLoading(true);
+      if (!silent) {
+        if (!hasLoadedOnceRef.current) setLoading(true);
+        else setIsRefreshing(true);
+      }
       try {
-        const [empData, shiftData, unitData] = await Promise.all([
-          getDaftarKaryawan({
-            search: debouncedSearch || undefined,
-            status_aktif: filterStatus || undefined,
-            hanya_pegawai: true,
-          }),
-          getDaftarShift(),
-          getDaftarUnit(),
-        ]);
+        const empData = await getDaftarKaryawan({
+          search: debouncedSearch || undefined,
+          hanya_pegawai: true,
+        });
         setEmployees(empData);
-        setShifts(shiftData);
-        // Hanya unit aktif yang masuk dropdown; unit nonaktif tetap tersimpan
-        // pada personil lama supaya datanya tidak hilang saat dipensiunkan.
-        setUnits(unitData.filter((u) => Number(u.status_aktif) === 1));
+        hasLoadedOnceRef.current = true;
         setErrorMsg(null);
       } catch (err: unknown) {
         if (!silent) {
@@ -151,13 +171,22 @@ export default function KaryawanPage() {
           );
         }
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent) {
+          setLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
-    [debouncedSearch, filterStatus],
+    [debouncedSearch],
   );
 
   // Load awal saat hydrated & terautentikasi
+  useEffect(() => {
+    if (isHydrated && isAuthenticated && canView) {
+      void loadMaster();
+    }
+  }, [isHydrated, isAuthenticated, canView, loadMaster]);
+
   useEffect(() => {
     if (isHydrated && isAuthenticated && canView) {
       void loadData();
@@ -166,8 +195,11 @@ export default function KaryawanPage() {
 
   // Reaktivitas sinkronisasi real-time (Rule 4.16)
   useEffect(() => {
-    return subscribeSyncCompleted(() => void loadData(true));
-  }, [loadData]);
+    return subscribeSyncCompleted(() => {
+      void loadMaster();
+      void loadData(true);
+    });
+  }, [loadData, loadMaster]);
 
   const jenisOptions = useMemo(() => {
     const set = new Set<string>(["Pegawai", "Kontrak", "Magang", "Harian"]);
@@ -178,9 +210,9 @@ export default function KaryawanPage() {
     return Array.from(set);
   }, [employees]);
 
-  // Filter klien + pengurutan (bawaan "terbaru" mempertahankan urutan terbaru dari backend).
-  const filteredEmployees = useMemo(() => {
-    const rows = employees.filter((emp) => {
+  // Filter klien non-status agar counter tab Semua/Aktif/Nonaktif selalu akurat.
+  const employeesWithoutStatus = useMemo(() => {
+    return employees.filter((emp) => {
       if (
         filterBackup &&
         String(emp.status_backup ?? "NORMAL") !== filterBackup
@@ -208,6 +240,28 @@ export default function KaryawanPage() {
       }
       return true;
     });
+  }, [employees, filterBackup, filterUnit, filterJenis, filterShift]);
+
+  const tabCounts = useMemo(() => {
+    let aktif = 0;
+    let nonaktif = 0;
+    for (const emp of employeesWithoutStatus) {
+      if (String(emp.status_aktif ?? "Aktif") === "Aktif") aktif++;
+      else nonaktif++;
+    }
+    return {
+      semua: employeesWithoutStatus.length,
+      aktif,
+      nonaktif,
+    };
+  }, [employeesWithoutStatus]);
+
+  const filteredEmployees = useMemo(() => {
+    const rows = filterStatus
+      ? employeesWithoutStatus.filter(
+          (emp) => String(emp.status_aktif ?? "Aktif") === filterStatus,
+        )
+      : employeesWithoutStatus;
     if (sortBy === "nama_asc") {
       return [...rows].sort((a, b) =>
         String(a.nama ?? "").localeCompare(String(b.nama ?? ""), "id", {
@@ -223,7 +277,7 @@ export default function KaryawanPage() {
       );
     }
     return rows;
-  }, [employees, filterBackup, filterUnit, filterJenis, filterShift, sortBy]);
+  }, [employeesWithoutStatus, filterStatus, sortBy]);
 
   // Kartu hanya butuh status "punya foto"; fotonya dimuat saat dibuka.
   const idKaryawanTampil = useMemo(
@@ -434,48 +488,161 @@ export default function KaryawanPage() {
     );
   }
 
+  const statusTabs: readonly TabItem<FilterStatus>[] = [
+    {
+      id: "",
+      label: "Semua",
+      badge: (
+        <span className="ml-1 font-mono text-[11px] opacity-80">
+          ({tabCounts.semua})
+        </span>
+      ),
+    },
+    {
+      id: "Aktif",
+      label: "Aktif",
+      badge: (
+        <span className="ml-1 font-mono text-[11px] opacity-80">
+          ({tabCounts.aktif})
+        </span>
+      ),
+    },
+    {
+      id: "Nonaktif",
+      label: "Nonaktif",
+      badge: (
+        <span className="ml-1 font-mono text-[11px] opacity-80">
+          ({tabCounts.nonaktif})
+        </span>
+      ),
+    },
+  ];
+
+  const extraFilterCount = [
+    filterUnit,
+    filterJenis,
+    filterShift,
+    filterBackup,
+    sortBy !== "terbaru" ? sortBy : "",
+  ].filter(Boolean).length;
+
+  const resetAllFilters = () => {
+    setSearch("");
+    setFilterStatus("");
+    setFilterBackup("");
+    setFilterUnit("");
+    setFilterJenis("");
+    setFilterShift("");
+    setSortBy("terbaru");
+  };
+
+  const filterChips: FilterChipItem[] = [
+    ...(debouncedSearch
+      ? [
+          {
+            id: "search",
+            label: "Cari",
+            value: debouncedSearch,
+            onRemove: () => setSearch(""),
+          },
+        ]
+      : []),
+    ...(filterUnit
+      ? [
+          {
+            id: "unit",
+            label: "Unit",
+            value: filterUnit === TANPA_UNIT ? "(Tanpa unit)" : filterUnit,
+            onRemove: () => setFilterUnit(""),
+          },
+        ]
+      : []),
+    ...(filterJenis
+      ? [
+          {
+            id: "jenis",
+            label: "Jenis Personil",
+            value: filterJenis,
+            onRemove: () => setFilterJenis(""),
+          },
+        ]
+      : []),
+    ...(filterShift
+      ? [
+          {
+            id: "shift",
+            label: "Shift Kerja",
+            value: String(
+              shifts.find((s) => String(s.id_shift) === filterShift)
+                ?.nama_shift || filterShift,
+            ),
+            onRemove: () => setFilterShift(""),
+          },
+        ]
+      : []),
+    ...(filterBackup
+      ? [
+          {
+            id: "backup",
+            label: "Mode Penugasan",
+            value:
+              filterBackup === "BACKUP"
+                ? "Sedang Jadi Backup"
+                : "Karyawan Utama",
+            onRemove: () => setFilterBackup(""),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <MobileAppShell>
       {/* ── Header Halaman ── */}
-      <div className="flex items-center justify-between mb-4">
-        <div>
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <div className="min-w-0">
           <h1 className="text-lg font-black text-white leading-tight">
             Data Karyawan
           </h1>
-          <p className="text-[11px] text-slate-400 mt-0.5">
+          <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1.5">
             {loading
               ? "Memuat data..."
-              : `${filteredEmployees.length} dari ${employees.length} karyawan`}
+              : `${filteredEmployees.length} karyawan`}
+            {isRefreshing ? (
+              <span className="inline-block size-2.5 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
+            ) : null}
           </p>
         </div>
-        {/* Tombol Tambah Karyawan — hanya jika canManage */}
         {canManage ? (
-          <button
-            type="button"
-            id="btn-tambah-karyawan"
-            onClick={handleAddNew}
-            aria-label="Tambah karyawan baru"
-            className="grid size-10 place-items-center rounded-2xl bg-gradient-to-tr from-sky-500 to-blue-600 text-on-accent shadow-lg shadow-sky-500/30 hover:brightness-110 active:scale-90 transition-all"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="size-5"
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                setBulkMenuOpen(true);
+              }}
+              aria-label="Menu aksi lainnya"
+              className="grid size-10 place-items-center rounded-2xl border border-white/10 bg-slate-900/70 text-slate-200 transition active:scale-90"
             >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
+              <Icon name="more-vertical" className="size-5" />
+            </button>
+            <button
+              type="button"
+              id="btn-tambah-karyawan"
+              onClick={handleAddNew}
+              aria-label="Tambah karyawan baru"
+              className="grid size-10 place-items-center rounded-2xl bg-sky-600 text-on-accent shadow-lg shadow-sky-500/30 hover:brightness-110 active:scale-90 transition-all"
+            >
+              <Icon name="plus" className="size-5" />
+            </button>
+          </div>
         ) : null}
       </div>
 
-      {/* ── Aksi Massal: impor Excel & generate QR (employees.manage) ── */}
+      {/* ── Aksi Massal dalam Modal Sheet ── */}
       {canManage ? (
         <EmployeeBulkActions
+          isOpen={bulkMenuOpen}
+          onClose={() => setBulkMenuOpen(false)}
           exportRows={filteredEmployees}
           shifts={shifts}
           onCompleted={(message) => {
@@ -494,131 +661,214 @@ export default function KaryawanPage() {
         />
       ) : null}
 
-      {/* ── Kolom Pencarian ── */}
-      <div className="relative mb-3">
-        <Icon
-          name="users"
-          className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-400"
-        />
-        <input
-          aria-label="Cari karyawan"
-          id="search-karyawan"
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Cari nama, kode, ID, divisi, atau email..."
-          className="w-full rounded-xl border border-white/10 bg-slate-800/60 py-2.5 pl-9 pr-4 text-sm text-white placeholder-slate-500 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition"
-        />
+      {/* ── Tab Status Keaktifan ── */}
+      <TabBar
+        tabs={statusTabs}
+        value={filterStatus}
+        onChange={setFilterStatus}
+        idPrefix="mobile-status-karyawan"
+        ariaLabel="Filter status keaktifan karyawan"
+        className="mb-3"
+      />
+
+      {/* ── Baris Pencarian + Tombol Filter ── */}
+      <div className="flex items-center gap-2 mb-3">
+        <div className="relative flex-1 min-w-0">
+          <Icon
+            name="search"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-400"
+          />
+          <input
+            aria-label="Cari karyawan"
+            id="search-karyawan"
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari ID, Kode, Nama, Divisi, Email..."
+            className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-800/60 py-2 pl-9 pr-8 text-xs text-white placeholder-slate-400 outline-none focus:border-sky-500 transition"
+          />
+          {search ? (
+            <button
+              type="button"
+              aria-label="Hapus pencarian"
+              onClick={() => setSearch("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 grid size-6 place-items-center rounded-lg text-slate-400 hover:text-white"
+            >
+              <Icon name="x" className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic("light");
+            setFilterModalOpen(true);
+          }}
+          aria-label="Buka filter karyawan"
+          className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition active:scale-95 ${
+            extraFilterCount > 0
+              ? "border-sky-500/60 bg-sky-500/15 text-sky-300"
+              : "border-white/10 bg-slate-900/70 text-slate-200"
+          }`}
+        >
+          <Icon name="filter" className="size-3.5" />
+          <span>Filter</span>
+          {extraFilterCount > 0 ? (
+            <span className="inline-grid size-5 place-items-center rounded-full bg-sky-600 text-[10px] font-bold text-on-accent">
+              {extraFilterCount}
+            </span>
+          ) : null}
+        </button>
       </div>
 
-      {/* ── Filter Chips (horizontal scroll) ── */}
-      <div className="flex gap-2 overflow-x-auto pb-2 mb-4 scrollbar-none">
-        {/* Filter Status */}
-        {(
-          [
-            { label: "Semua", status: "" as FilterStatus },
-            { label: "Aktif", status: "Aktif" as FilterStatus },
-            { label: "Nonaktif", status: "Nonaktif" as FilterStatus },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            onClick={() => setFilterStatus(item.status)}
-            className={`shrink-0 rounded-full border px-3.5 py-1.5 text-[11px] font-bold transition-all active:scale-95 ${
-              filterStatus === item.status
-                ? "border-sky-500 bg-sky-500/20 text-sky-300"
-                : "border-white/10 bg-white/[0.04] text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+      {/* ── Chip Filter Aktif ── */}
+      <ChipFilterAktif
+        chips={filterChips}
+        onResetAll={resetAllFilters}
+        className="mb-3"
+      />
 
-        {/* Pemisah visual */}
-        <div className="shrink-0 w-px bg-white/10 self-stretch" />
+      {/* ── Modal Filter & Urutkan ── */}
+      <Modal
+        isOpen={filterModalOpen}
+        onClose={() => setFilterModalOpen(false)}
+        title="Filter & Urutkan"
+        titleId="mobile-filter-karyawan-title"
+        maxWidth="max-w-md"
+        footer={
+          <div className="flex w-full items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                resetAllFilters();
+                setFilterModalOpen(false);
+              }}
+              className="min-h-10 flex-1 rounded-xl border border-white/10 bg-white/5 text-xs font-bold text-slate-300 transition active:scale-95"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterModalOpen(false)}
+              className="min-h-10 flex-1 rounded-xl bg-sky-600 text-xs font-bold text-on-accent transition active:scale-95"
+            >
+              Terapkan
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div className="space-y-1">
+            <label
+              htmlFor="mobile-filter-unit"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Unit
+            </label>
+            <PilihCari
+              id="mobile-filter-unit"
+              value={filterUnit}
+              onChange={(e) => setFilterUnit(e.target.value)}
+              aria-label="Saring berdasarkan unit"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+            >
+              <option value="">Semua Unit</option>
+              <option value={TANPA_UNIT}>(Tanpa unit)</option>
+              {unitOptions.map((nama) => (
+                <option key={nama} value={nama}>
+                  {nama}
+                </option>
+              ))}
+            </PilihCari>
+          </div>
 
-        {/* Filter Backup */}
-        {(
-          [
-            { label: "Semua Tipe", backup: "" as FilterBackup },
-            { label: "Karyawan Utama", backup: "NORMAL" as FilterBackup },
-            { label: "Backup", backup: "BACKUP" as FilterBackup },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            onClick={() => setFilterBackup(item.backup)}
-            className={`shrink-0 rounded-full border px-3.5 py-1.5 text-[11px] font-bold transition-all active:scale-95 ${
-              filterBackup === item.backup
-                ? "border-amber-500 bg-amber-500/20 text-amber-300"
-                : "border-white/10 bg-white/[0.04] text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+          <div className="space-y-1">
+            <label
+              htmlFor="mobile-filter-jenis"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Jenis Personil
+            </label>
+            <select
+              id="mobile-filter-jenis"
+              value={filterJenis}
+              onChange={(e) => setFilterJenis(e.target.value)}
+              aria-label="Saring berdasarkan jenis personil"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+            >
+              <option value="">Semua Jenis Personil</option>
+              {jenisOptions.map((jenis) => (
+                <option key={jenis} value={jenis}>
+                  {jenis}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        {/* Pemisah visual */}
-        <div className="shrink-0 w-px bg-white/10 self-stretch" />
+          <div className="space-y-1">
+            <label
+              htmlFor="mobile-filter-shift"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Shift Kerja
+            </label>
+            <select
+              id="mobile-filter-shift"
+              value={filterShift}
+              onChange={(e) => setFilterShift(e.target.value)}
+              aria-label="Saring berdasarkan shift kerja"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+            >
+              <option value="">Semua Shift</option>
+              {shifts.map((s) => (
+                <option key={String(s.id_shift)} value={String(s.id_shift)}>
+                  {shiftLabel(s)}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        {/* Filter Unit — dropdown, bukan chip: jumlah unitnya ditentukan
-            sekolah dan bisa jauh lebih banyak daripada tiga pilihan tetap. */}
-        <PilihCari
-          value={filterUnit}
-          onChange={(e) => setFilterUnit(e.target.value)}
-          aria-label="Saring berdasarkan unit"
-          className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-300 outline-none focus:border-sky-500"
-        >
-          <option value="">Semua Unit</option>
-          <option value={TANPA_UNIT}>(Tanpa unit)</option>
-          {unitOptions.map((nama) => (
-            <option key={nama} value={nama}>
-              {nama}
-            </option>
-          ))}
-        </PilihCari>
+          <div className="space-y-1">
+            <label
+              htmlFor="mobile-filter-backup"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Mode Penugasan
+            </label>
+            <select
+              id="mobile-filter-backup"
+              value={filterBackup}
+              onChange={(e) => setFilterBackup(e.target.value as FilterBackup)}
+              aria-label="Saring berdasarkan mode penugasan"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+            >
+              <option value="">Semua Mode Penugasan</option>
+              <option value="NORMAL">Karyawan Utama</option>
+              <option value="BACKUP">Sedang Jadi Backup</option>
+            </select>
+          </div>
 
-        <select
-          value={filterJenis}
-          onChange={(e) => setFilterJenis(e.target.value)}
-          aria-label="Saring berdasarkan jenis personil"
-          className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-300 outline-none focus:border-sky-500"
-        >
-          <option value="">Semua Jenis</option>
-          {jenisOptions.map((jenis) => (
-            <option key={jenis} value={jenis}>
-              {jenis}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={filterShift}
-          onChange={(e) => setFilterShift(e.target.value)}
-          aria-label="Saring berdasarkan shift kerja"
-          className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-300 outline-none focus:border-sky-500"
-        >
-          <option value="">Semua Shift</option>
-          {shifts.map((s) => (
-            <option key={String(s.id_shift)} value={String(s.id_shift)}>
-              {shiftLabel(s)}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value as SortOrder)}
-          aria-label="Urutkan daftar karyawan"
-          className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-300 outline-none focus:border-sky-500"
-        >
-          <option value="terbaru">Urut: Terbaru</option>
-          <option value="nama_asc">Urut: Nama A–Z</option>
-          <option value="nama_desc">Urut: Nama Z–A</option>
-        </select>
-      </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="mobile-sort-karyawan"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Urutkan
+            </label>
+            <select
+              id="mobile-sort-karyawan"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOrder)}
+              aria-label="Urutkan daftar karyawan"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-xs text-slate-200 outline-none focus:border-sky-500"
+            >
+              <option value="terbaru">Urut: Terbaru</option>
+              <option value="nama_asc">Urut: Nama A–Z</option>
+              <option value="nama_desc">Urut: Nama Z–A</option>
+            </select>
+          </div>
+        </div>
+      </Modal>
 
       {/* ── Feedback Banners ── */}
       {successMsg ? (

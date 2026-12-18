@@ -57,11 +57,13 @@ function fmtDate(val: unknown): string {
 function InfoRow({
   label,
   value,
+  mono = false,
   onCopy,
   copyTooltip,
 }: {
   label: string;
   value: string;
+  mono?: boolean;
   onCopy?: () => void;
   copyTooltip?: string;
 }) {
@@ -71,7 +73,11 @@ function InfoRow({
         {label}
       </span>
       <div className="flex items-center gap-1.5 min-w-0 justify-end">
-        <span className="text-[12px] font-semibold text-slate-200 text-right break-words min-w-0">
+        <span
+          className={`text-[12px] font-semibold text-slate-200 text-right break-words min-w-0 ${
+            mono ? "font-mono" : "font-sans"
+          }`}
+        >
           {value || "-"}
         </span>
         {onCopy && value && value !== "-" ? (
@@ -122,6 +128,7 @@ export function EmployeeDetailModal({
   const kodeKaryawan = String(employee.kode_karyawan ?? "-");
   const idUnik = String(employee.id_unik ?? "-");
   const divisi = String(employee.divisi ?? "-");
+  const unit = String(employee.unit ?? "").trim();
   const jabatan = String(employee.jabatan_status ?? "-");
   const noHp = String(employee.no_hp ?? "");
   const email = String(employee.email ?? "");
@@ -309,7 +316,7 @@ export function EmployeeDetailModal({
               }}
               className={`min-w-0 flex-1 rounded-xl py-2 px-2 text-center text-xs font-bold transition-all truncate ${
                 isActive
-                  ? "bg-gradient-to-r from-sky-500 to-blue-600 text-slate-950 shadow-md shadow-sky-500/25"
+                  ? "bg-sky-600 text-on-accent shadow-md shadow-sky-500/25"
                   : "text-slate-400 hover:text-slate-200 hover:bg-white/5"
               }`}
             >
@@ -364,12 +371,14 @@ export function EmployeeDetailModal({
             <InfoRow
               label="ID Unik / NIK"
               value={idUnik}
+              mono
               onCopy={() => void handleCopyText(idUnik, "ID Unik")}
               copyTooltip="Salin ID Unik"
             />
             <InfoRow
               label="Kode Karyawan"
               value={kodeKaryawan}
+              mono
               onCopy={() => void handleCopyText(kodeKaryawan, "Kode Karyawan")}
               copyTooltip="Salin Kode"
             />
@@ -390,6 +399,7 @@ export function EmployeeDetailModal({
                 Penugasan &amp; Shift
               </p>
             </div>
+            <InfoRow label="Unit" value={unit || "-"} />
             <InfoRow label="Divisi" value={divisi} />
             <InfoRow label="Jabatan / Status" value={jabatan} />
             <InfoRow label="Shift Kerja" value={namaShift} />
@@ -419,11 +429,12 @@ export function EmployeeDetailModal({
                 Periode Keaktifan
               </p>
             </div>
-            <InfoRow label="Tanggal Masuk" value={tglDaftar} />
-            <InfoRow label="Mulai Aktif" value={mulaiAktif} />
+            <InfoRow label="Tanggal Masuk" value={tglDaftar} mono />
+            <InfoRow label="Mulai Aktif" value={mulaiAktif} mono />
             <InfoRow
               label="Selesai Aktif"
               value={selesaiAktif === "-" ? "Tidak Terbatas" : selesaiAktif}
+              mono
             />
             <div className="py-2">
               <div className="flex items-center justify-between gap-4">
@@ -451,7 +462,7 @@ export function EmployeeDetailModal({
               {isValidPhone ? (
                 <div className="flex items-center gap-2 min-w-0 justify-end">
                   <span
-                    className="text-[12px] font-semibold text-slate-200 truncate max-w-[110px] xs:max-w-[140px]"
+                    className="font-mono text-[12px] font-semibold text-slate-200 truncate max-w-[110px] xs:max-w-[140px]"
                     title={rawNoHp}
                   >
                     {rawNoHp}
