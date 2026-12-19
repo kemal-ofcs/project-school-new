@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useRef, useState } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import {
   type BarisJenis,
@@ -18,7 +19,16 @@ import {
   KELOMPOK,
   SATUAN_MAKS,
 } from "@/lib/validations/hr-pengajuan";
-import { INPUT, LABEL, pesanGalat, TOMBOL, TOMBOL_UTAMA } from "./gaya";
+import { AksiBarisOrganisasi } from "./AksiBarisOrganisasi";
+import {
+  INPUT,
+  LABEL,
+  pesanGalat,
+  TOMBOL,
+  TOMBOL_SEKUNDER_BIRU,
+  TOMBOL_UTAMA,
+} from "./gaya";
+import { KartuSeksiOrganisasi } from "./KartuSeksiOrganisasi";
 
 const NAMA_PEMUTUS: Record<string, string> = {
   "hr.request.decide": "Kepala Sekolah / Kepala TU",
@@ -103,101 +113,111 @@ export function JenisPengajuanOrganisasi({
     jalankan(() => simpanJenisPengajuan(draft), berhasil);
 
   return (
-    <section aria-labelledby="judul-jenis-pengajuan" className="space-y-3">
-      {dialogKonfirmasi}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          id="judul-jenis-pengajuan"
-          className="text-base font-semibold text-white"
-        >
-          Jenis pengajuan cuti dan izin
-        </h2>
-        {bolehUbah ? (
+    <KartuSeksiOrganisasi
+      idSeksi="seksi-jenis-pengajuan"
+      idJudul="judul-jenis-pengajuan"
+      judul="Jenis pengajuan cuti dan izin"
+      jumlah={org.jenis_pengajuan.length}
+      deskripsi="Pengajuan lama menyimpan salinan jenisnya, jadi mengubah jenis di sini hanya berlaku untuk pengajuan berikutnya."
+      aksiHeader={
+        bolehUbah ? (
           <button
             type="button"
-            className={TOMBOL_UTAMA}
+            className={TOMBOL_SEKUNDER_BIRU}
             onClick={() => setSunting(KOSONG)}
           >
-            Tambah jenis pengajuan
+            <Icon name="plus" className="size-4" />
+            <span>Tambah jenis pengajuan</span>
           </button>
-        ) : null}
-      </div>
-      <p className="text-sm text-slate-400">
-        Pengajuan lama menyimpan salinan jenisnya, jadi mengubah jenis di sini
-        hanya berlaku untuk pengajuan berikutnya.
-      </p>
-      <ul className="space-y-2">
-        {org.jenis_pengajuan.map((j) => (
-          <li
-            key={j.id_jenis}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm"
-          >
-            <div>
-              <span className="font-semibold text-white">{j.nama}</span>
-              {j.is_aktif === 1 ? null : (
-                <span className="text-slate-400"> · nonaktif</span>
-              )}
-              <span className="block text-xs text-slate-400">{ringkas(j)}</span>
-            </div>
-            {bolehUbah ? (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={TOMBOL}
-                  onClick={() => setSunting(draftDari(j))}
-                >
-                  Ubah
-                </button>
-                <button
-                  type="button"
-                  className={TOMBOL}
-                  disabled={menyimpan}
-                  onClick={() =>
-                    void simpan(
-                      { ...draftDari(j), is_aktif: j.is_aktif !== 1 },
-                      j.is_aktif === 1
-                        ? `"${j.nama}" dinonaktifkan.`
-                        : `"${j.nama}" diaktifkan.`,
-                    )
-                  }
-                >
-                  {j.is_aktif === 1 ? "Nonaktifkan" : "Aktifkan"}
-                </button>
-                {JENIS_BAWAAN.some((b) => b.id_jenis === j.id_jenis) ? null : (
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    disabled={menyimpan}
-                    onClick={async () => {
-                      const setuju = await konfirmasi({
-                        title: `Hapus "${j.nama}"?`,
-                        description:
-                          "Hanya bisa bila belum pernah dipakai pengajuan mana pun, termasuk riwayat. Tidak bisa dibatalkan.",
-                        confirmLabel: "Hapus",
-                        tone: "danger",
-                      });
-                      if (setuju)
-                        await jalankan(
-                          () =>
-                            hapusMasterOrganisasi(
-                              "jenis_pengajuan",
-                              j.id_jenis,
-                            ),
-                          `"${j.nama}" dihapus.`,
-                        );
-                    }}
-                  >
-                    Hapus
-                  </button>
-                )}
-              </div>
-            ) : null}
-          </li>
-        ))}
-        {org.jenis_pengajuan.length === 0 ? (
-          <li className="text-sm text-slate-400">Belum ada jenis pengajuan.</li>
-        ) : null}
-      </ul>
+        ) : null
+      }
+    >
+      {dialogKonfirmasi}
+      {org.jenis_pengajuan.length === 0 ? (
+        <p className="text-sm text-slate-400">Belum ada jenis pengajuan.</p>
+      ) : (
+        <ul className="-my-2 divide-y divide-white/5">
+          {org.jenis_pengajuan.map((j) => {
+            const bawaan = JENIS_BAWAAN.some((b) => b.id_jenis === j.id_jenis);
+            return (
+              <li
+                key={j.id_jenis}
+                className="flex items-center justify-between gap-3 py-3 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span className="font-semibold text-white">{j.nama}</span>
+                    {j.is_aktif === 1 ? null : (
+                      <span className="rounded-full border border-white/10 bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+                        nonaktif
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-400">{ringkas(j)}</p>
+                </div>
+                {bolehUbah ? (
+                  <AksiBarisOrganisasi
+                    namaItem={j.nama}
+                    aksiAman={[
+                      {
+                        id: "edit",
+                        label: "Ubah",
+                        icon: "edit",
+                        onClick: () => setSunting(draftDari(j)),
+                      },
+                    ]}
+                    aksiBerisiko={[
+                      {
+                        id: "toggle",
+                        label: j.is_aktif === 1 ? "Nonaktifkan" : "Aktifkan",
+                        icon: "power",
+                        disabled: menyimpan,
+                        onClick: () =>
+                          void simpan(
+                            { ...draftDari(j), is_aktif: j.is_aktif !== 1 },
+                            j.is_aktif === 1
+                              ? `"${j.nama}" dinonaktifkan.`
+                              : `"${j.nama}" diaktifkan.`,
+                          ),
+                      },
+                      ...(bawaan
+                        ? []
+                        : [
+                            {
+                              id: "delete",
+                              label: "Hapus",
+                              icon: "trash" as const,
+                              tone: "danger" as const,
+                              pemisahSebelum: true,
+                              disabled: menyimpan,
+                              onClick: async () => {
+                                const setuju = await konfirmasi({
+                                  title: `Hapus "${j.nama}"?`,
+                                  description:
+                                    "Hanya bisa bila belum pernah dipakai pengajuan mana pun, termasuk riwayat. Tidak bisa dibatalkan.",
+                                  confirmLabel: "Hapus",
+                                  tone: "danger",
+                                });
+                                if (setuju)
+                                  await jalankan(
+                                    () =>
+                                      hapusMasterOrganisasi(
+                                        "jenis_pengajuan",
+                                        j.id_jenis,
+                                      ),
+                                    `"${j.nama}" dihapus.`,
+                                  );
+                              },
+                            },
+                          ]),
+                    ]}
+                  />
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {sunting ? (
         <ModalJenisPengajuan
           awal={sunting}
@@ -208,7 +228,7 @@ export function JenisPengajuanOrganisasi({
           }
         />
       ) : null}
-    </section>
+    </KartuSeksiOrganisasi>
   );
 }
 

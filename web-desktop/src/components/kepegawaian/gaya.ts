@@ -6,9 +6,22 @@ export const TOMBOL =
   "min-h-10 rounded-xl border border-white/10 px-3 text-sm font-semibold text-slate-200 transition hover:bg-slate-800 disabled:opacity-50";
 export const TOMBOL_UTAMA =
   "min-h-10 rounded-xl bg-sky-700 px-4 text-sm font-semibold text-on-accent transition hover:bg-sky-600 disabled:opacity-50";
+export const TOMBOL_SEKUNDER_BIRU =
+  "hris-btn-soft-blue inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-sm font-semibold text-sky-200 transition hover:bg-sky-500/20 disabled:opacity-50";
+export const KARTU_SEKSI = "rounded-2xl border border-white/10 bg-slate-900/70";
 export const LABEL = "mb-1 block text-sm font-semibold text-slate-300";
 export const PERINGATAN =
   "rounded-xl border border-amber-300/25 bg-amber-300/10 px-3 py-2 text-sm text-amber-100";
+
+const COLLATOR_ID = new Intl.Collator("id-ID", {
+  numeric: true,
+  sensitivity: "base",
+});
+
+/** Urutan nama alami bahasa Indonesia (`Guru 1, Guru 2, ..., Guru 10`). */
+export function bandingNamaNatural(a: string, b: string): number {
+  return COLLATOR_ID.compare(a, b);
+}
 
 const WARNA_UNIT = [
   "border-sky-500/30 bg-sky-500/10 text-sky-300",

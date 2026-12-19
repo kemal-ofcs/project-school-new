@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import {
   muatTemplateKinerja,
@@ -25,7 +26,15 @@ import {
   TOTAL_BOBOT,
   validasiTemplate,
 } from "@/lib/validations/hr-kinerja";
-import { INPUT, LABEL, pesanGalat, TOMBOL, TOMBOL_UTAMA } from "./gaya";
+import {
+  INPUT,
+  KARTU_SEKSI,
+  LABEL,
+  pesanGalat,
+  TOMBOL,
+  TOMBOL_SEKUNDER_BIRU,
+  TOMBOL_UTAMA,
+} from "./gaya";
 import { DaftarPenilaianKinerja } from "./PenilaianKinerja";
 
 /**
@@ -54,6 +63,10 @@ export function TabKinerja({
   onGalat: (pesan: string) => void;
   onBersihGalat?: () => void;
 }) {
+  const punyaAksesPenilaian = bolehNilai || bolehPutus || bolehLihat;
+  const [subTab, setSubTab] = useState<"penilaian" | "pengaturan">(
+    punyaAksesPenilaian ? "penilaian" : "pengaturan",
+  );
   const [data, setData] = useState<DataTemplateKinerja | null>(null);
   const [sunting, setSunting] = useState<TemplateKinerja | "baru" | null>(null);
 
@@ -72,9 +85,48 @@ export function TabKinerja({
   if (!data)
     return <p className="text-sm text-slate-400">Memuat template kinerja…</p>;
 
+  const tabAktif = punyaAksesPenilaian ? subTab : "pengaturan";
+
   return (
-    <div className="space-y-8">
-      {bolehNilai || bolehPutus || bolehLihat ? (
+    <div className="space-y-5">
+      {punyaAksesPenilaian ? (
+        <div
+          role="tablist"
+          aria-label="Bagian modul kinerja"
+          className="inline-flex rounded-xl border border-white/10 bg-slate-900/70 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            id="subtab-kinerja-penilaian"
+            aria-selected={tabAktif === "penilaian"}
+            onClick={() => setSubTab("penilaian")}
+            className={`inline-flex min-h-8 items-center rounded-lg px-3.5 text-xs font-semibold transition ${
+              tabAktif === "penilaian"
+                ? "bg-sky-700 text-on-accent"
+                : "text-slate-300 hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            Penilaian
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="subtab-kinerja-pengaturan"
+            aria-selected={tabAktif === "pengaturan"}
+            onClick={() => setSubTab("pengaturan")}
+            className={`inline-flex min-h-8 items-center rounded-lg px-3.5 text-xs font-semibold transition ${
+              tabAktif === "pengaturan"
+                ? "bg-sky-700 text-on-accent"
+                : "text-slate-300 hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            Template &amp; Pengaturan
+          </button>
+        </div>
+      ) : null}
+
+      {tabAktif === "penilaian" ? (
         <DaftarPenilaianKinerja
           template={data.template}
           bolehNilai={bolehNilai}
@@ -83,56 +135,69 @@ export function TabKinerja({
           onGalat={onGalat}
           onBersihGalat={onBersihGalat}
         />
-      ) : null}
-      <section aria-labelledby="judul-template-kinerja" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            id="judul-template-kinerja"
-            className="text-base font-semibold text-white"
+      ) : (
+        <div className="space-y-5">
+          <section
+            aria-labelledby="judul-template-kinerja"
+            className={`${KARTU_SEKSI} overflow-hidden`}
           >
-            Template penilaian
-          </h2>
-          {bolehAtur ? (
-            <button
-              type="button"
-              className={TOMBOL_UTAMA}
-              onClick={() => setSunting("baru")}
-            >
-              Tambah template
-            </button>
-          ) : null}
-        </div>
-        <p className="text-sm text-slate-400">
-          Satu template bawaan per kelompok dipakai saat penilaian dibuat;
-          penilai boleh memilih template aktif lain dari kelompok yang sama.
-          Bobot aspek aktif berjumlah 100. Mengubah template tidak mengubah
-          penilaian yang sudah dibuat.
-        </p>
-        {KELOMPOK_KINERJA.map((kelompok) => (
-          <div key={kelompok} className="space-y-2">
-            <h3 className="text-sm font-semibold text-slate-300">{kelompok}</h3>
-            {data.template
-              .filter((t) => t.kelompok === kelompok)
-              .map((t) => (
-                <KartuTemplate
-                  key={t.id_template}
-                  template={t}
-                  onUbah={bolehAtur ? () => setSunting(t) : undefined}
-                />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-3.5 sm:px-5">
+              <div>
+                <h2
+                  id="judul-template-kinerja"
+                  className="text-base font-semibold text-white"
+                >
+                  Template penilaian
+                </h2>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
+                  Satu template bawaan per kelompok dipakai saat penilaian
+                  dibuat; penilai boleh memilih template aktif lain dari
+                  kelompok yang sama. Bobot aspek aktif berjumlah 100. Mengubah
+                  template tidak mengubah penilaian yang sudah dibuat.
+                </p>
+              </div>
+              {bolehAtur ? (
+                <button
+                  type="button"
+                  className={TOMBOL_SEKUNDER_BIRU}
+                  onClick={() => setSunting("baru")}
+                >
+                  <Icon name="plus" className="size-4" />
+                  <span>Tambah template</span>
+                </button>
+              ) : null}
+            </div>
+            <div className="space-y-5 p-4 sm:p-5">
+              {KELOMPOK_KINERJA.map((kelompok) => (
+                <div key={kelompok} className="space-y-2">
+                  <h3 className="text-sm font-semibold text-slate-300">
+                    {kelompok}
+                  </h3>
+                  {data.template
+                    .filter((t) => t.kelompok === kelompok)
+                    .map((t) => (
+                      <KartuTemplate
+                        key={t.id_template}
+                        template={t}
+                        onUbah={bolehAtur ? () => setSunting(t) : undefined}
+                      />
+                    ))}
+                </div>
               ))}
-          </div>
-        ))}
-      </section>
+            </div>
+          </section>
 
-      <PengaturanKinerjaForm
-        awal={data.pengaturan}
-        bolehAtur={bolehAtur}
-        onTersimpan={(pengaturan) => {
-          setData((lama) => (lama ? { ...lama, pengaturan } : lama));
-          onPesan("Pengaturan kinerja disimpan.");
-        }}
-        onGalat={onGalat}
-      />
+          <PengaturanKinerjaForm
+            awal={data.pengaturan}
+            bolehAtur={bolehAtur}
+            onTersimpan={(pengaturan) => {
+              setData((lama) => (lama ? { ...lama, pengaturan } : lama));
+              onPesan("Pengaturan kinerja disimpan.");
+            }}
+            onGalat={onGalat}
+          />
+        </div>
+      )}
 
       {sunting ? (
         <ModalTemplate
@@ -593,14 +658,19 @@ function PengaturanKinerjaForm({
   };
 
   return (
-    <section aria-labelledby="judul-pengaturan-kinerja" className="space-y-3">
-      <h2
-        id="judul-pengaturan-kinerja"
-        className="text-base font-semibold text-white"
-      >
-        Pengaturan kinerja
-      </h2>
-      <form className="space-y-6" onSubmit={kirim}>
+    <section
+      aria-labelledby="judul-pengaturan-kinerja"
+      className={`${KARTU_SEKSI} overflow-hidden`}
+    >
+      <div className="border-b border-white/10 px-4 py-3.5 sm:px-5">
+        <h2
+          id="judul-pengaturan-kinerja"
+          className="text-base font-semibold text-white"
+        >
+          Pengaturan kinerja
+        </h2>
+      </div>
+      <form className="space-y-6 p-4 sm:p-5" onSubmit={kirim}>
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold text-slate-300">
             Ambang skor aspek otomatis

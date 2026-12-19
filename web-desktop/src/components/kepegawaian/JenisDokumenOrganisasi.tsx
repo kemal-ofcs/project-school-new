@@ -7,13 +7,23 @@ import {
   useRef,
   useState,
 } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import {
   type JenisDokumen,
   muatDokumen,
   simpanJenisDokumen,
 } from "@/lib/gateways/hris";
-import { INPUT, LABEL, pesanGalat, TOMBOL, TOMBOL_UTAMA } from "./gaya";
+import { AksiBarisOrganisasi } from "./AksiBarisOrganisasi";
+import {
+  INPUT,
+  LABEL,
+  pesanGalat,
+  TOMBOL,
+  TOMBOL_SEKUNDER_BIRU,
+  TOMBOL_UTAMA,
+} from "./gaya";
+import { KartuSeksiOrganisasi } from "./KartuSeksiOrganisasi";
 
 /**
  * Jenis dokumen kepegawaian di tab Organisasi (`hr.org.manage`). Tabelnya
@@ -23,9 +33,11 @@ import { INPUT, LABEL, pesanGalat, TOMBOL, TOMBOL_UTAMA } from "./gaya";
 export function JenisDokumenOrganisasi({
   bolehUbah,
   onPesan,
+  onJumlahBerubah,
 }: {
   bolehUbah: boolean;
   onPesan: (pesan: string) => void;
+  onJumlahBerubah?: (jumlah: number) => void;
 }) {
   const [jenis, setJenis] = useState<JenisDokumen[] | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
@@ -35,12 +47,14 @@ export function JenisDokumenOrganisasi({
 
   const muat = useCallback(async () => {
     try {
-      setJenis((await muatDokumen()).jenis);
+      const hasil = (await muatDokumen()).jenis;
+      setJenis(hasil);
+      onJumlahBerubah?.(hasil.length);
       setGalat(null);
     } catch (error) {
       setGalat(pesanGalat(error));
     }
-  }, []);
+  }, [onJumlahBerubah]);
 
   useEffect(() => {
     void muat();
@@ -67,26 +81,26 @@ export function JenisDokumenOrganisasi({
   };
 
   return (
-    <section aria-labelledby="judul-jenis-dokumen" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          id="judul-jenis-dokumen"
-          className="text-base font-semibold text-white"
-        >
-          Jenis dokumen pegawai
-        </h2>
-        {bolehUbah && jenis ? (
+    <KartuSeksiOrganisasi
+      idSeksi="seksi-jenis-dokumen"
+      idJudul="judul-jenis-dokumen"
+      judul="Jenis dokumen pegawai"
+      jumlah={jenis?.length ?? null}
+      aksiHeader={
+        bolehUbah && jenis ? (
           <button
             type="button"
-            className={TOMBOL_UTAMA}
+            className={TOMBOL_SEKUNDER_BIRU}
             onClick={() => setSunting("baru")}
           >
-            Tambah jenis dokumen
+            <Icon name="plus" className="size-4" />
+            <span>Tambah jenis dokumen</span>
           </button>
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
       {galat ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <p className="text-sm text-rose-300" role="alert">
             {galat}
           </p>
@@ -99,51 +113,61 @@ export function JenisDokumenOrganisasi({
         <p className="text-sm text-slate-400">Memuat jenis dokumen…</p>
       ) : null}
       {jenis ? (
-        <ul className="space-y-2">
-          {jenis.map((j) => (
-            <li
-              key={j.id_jenis}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm"
-            >
-              <span>
-                <span className="font-semibold text-white">{j.nama}</span>
-                {j.is_aktif === 1 ? null : (
-                  <span className="text-slate-400"> · nonaktif</span>
-                )}
-              </span>
-              {bolehUbah ? (
-                <span className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    onClick={() => setSunting(j)}
-                  >
-                    Ganti nama
-                  </button>
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    disabled={menyimpan}
-                    onClick={() =>
-                      void simpan(
-                        {
-                          id: j.id_jenis,
-                          nama: j.nama,
-                          is_aktif: j.is_aktif === 1 ? 0 : 1,
-                        },
-                        j.is_aktif === 1
-                          ? `"${j.nama}" dinonaktifkan.`
-                          : `"${j.nama}" diaktifkan.`,
-                      )
-                    }
-                  >
-                    {j.is_aktif === 1 ? "Nonaktifkan" : "Aktifkan"}
-                  </button>
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+        jenis.length === 0 ? (
+          <p className="text-sm text-slate-400">Belum ada jenis dokumen.</p>
+        ) : (
+          <ul className="-my-2 divide-y divide-white/5">
+            {jenis.map((j) => (
+              <li
+                key={j.id_jenis}
+                className="flex items-center justify-between gap-3 py-3 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span className="font-semibold text-white">{j.nama}</span>
+                    {j.is_aktif === 1 ? null : (
+                      <span className="rounded-full border border-white/10 bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+                        nonaktif
+                      </span>
+                    )}
+                  </p>
+                </div>
+                {bolehUbah ? (
+                  <AksiBarisOrganisasi
+                    namaItem={j.nama}
+                    aksiAman={[
+                      {
+                        id: "rename",
+                        label: "Ganti nama",
+                        icon: "edit",
+                        onClick: () => setSunting(j),
+                      },
+                    ]}
+                    aksiBerisiko={[
+                      {
+                        id: "toggle",
+                        label: j.is_aktif === 1 ? "Nonaktifkan" : "Aktifkan",
+                        icon: "power",
+                        disabled: menyimpan,
+                        onClick: () =>
+                          void simpan(
+                            {
+                              id: j.id_jenis,
+                              nama: j.nama,
+                              is_aktif: j.is_aktif === 1 ? 0 : 1,
+                            },
+                            j.is_aktif === 1
+                              ? `"${j.nama}" dinonaktifkan.`
+                              : `"${j.nama}" diaktifkan.`,
+                          ),
+                      },
+                    ]}
+                  />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )
       ) : null}
       {sunting ? (
         <ModalJenisDokumen
@@ -162,7 +186,7 @@ export function JenisDokumenOrganisasi({
           }
         />
       ) : null}
-    </section>
+    </KartuSeksiOrganisasi>
   );
 }
 

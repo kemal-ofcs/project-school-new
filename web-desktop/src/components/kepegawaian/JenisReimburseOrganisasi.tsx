@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { muatJenisReimburse, simpanJenisReimburse } from "@/lib/gateways/hris";
 import {
@@ -14,7 +15,16 @@ import {
   MAKS_NAMA_JENIS_REIMBURSE,
   MAKS_NOMINAL_REIMBURSE,
 } from "@/lib/validations/hr-reimburse";
-import { INPUT, LABEL, pesanGalat, TOMBOL, TOMBOL_UTAMA } from "./gaya";
+import { AksiBarisOrganisasi } from "./AksiBarisOrganisasi";
+import {
+  INPUT,
+  LABEL,
+  pesanGalat,
+  TOMBOL,
+  TOMBOL_SEKUNDER_BIRU,
+  TOMBOL_UTAMA,
+} from "./gaya";
+import { KartuSeksiOrganisasi } from "./KartuSeksiOrganisasi";
 
 const IDR = new Intl.NumberFormat("id-ID", {
   style: "currency",
@@ -26,9 +36,11 @@ const IDR = new Intl.NumberFormat("id-ID", {
 export function JenisReimburseOrganisasi({
   bolehUbah,
   onPesan,
+  onJumlahBerubah,
 }: {
   bolehUbah: boolean;
   onPesan: (pesan: string) => void;
+  onJumlahBerubah?: (jumlah: number) => void;
 }) {
   const [jenis, setJenis] = useState<JenisReimburse[] | null>(null);
   const [sunting, setSunting] = useState<JenisReimburse | "baru" | null>(null);
@@ -36,72 +48,96 @@ export function JenisReimburseOrganisasi({
 
   const muat = useCallback(async () => {
     try {
-      setJenis((await muatJenisReimburse()).jenis);
+      const hasil = (await muatJenisReimburse()).jenis;
+      setJenis(hasil);
+      onJumlahBerubah?.(hasil.length);
       setGalat(null);
     } catch (error) {
       setGalat(pesanGalat(error));
     }
-  }, []);
+  }, [onJumlahBerubah]);
 
   useEffect(() => {
     void muat();
   }, [muat]);
 
   return (
-    <section aria-labelledby="judul-jenis-reimburse" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          id="judul-jenis-reimburse"
-          className="text-base font-semibold text-white"
-        >
-          Jenis reimbursement
-        </h2>
-        {bolehUbah ? (
+    <KartuSeksiOrganisasi
+      idSeksi="seksi-jenis-reimburse"
+      idJudul="judul-jenis-reimburse"
+      judul="Jenis reimbursement"
+      jumlah={jenis?.length ?? null}
+      aksiHeader={
+        bolehUbah ? (
           <button
             type="button"
-            className={TOMBOL_UTAMA}
+            className={TOMBOL_SEKUNDER_BIRU}
             onClick={() => setSunting("baru")}
           >
-            Tambah jenis
+            <Icon name="plus" className="size-4" />
+            <span>Tambah jenis</span>
           </button>
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
       {galat ? (
-        <p className="text-sm text-rose-300" role="alert">
+        <p className="mb-3 text-sm text-rose-300" role="alert">
           {galat}
         </p>
       ) : null}
       {!jenis && !galat ? (
         <p className="text-sm text-slate-400">Memuat…</p>
       ) : null}
-      <ul className="space-y-2">
-        {(jenis ?? []).map((j) => (
-          <li
-            key={j.id_jenis}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm"
-          >
-            <span>
-              <span className="font-semibold text-white">{j.nama}</span>
-              <span className="text-slate-400">
-                {j.wajib_nota ? " · wajib nota" : ""}
-                {j.batas_bulanan !== null
-                  ? ` · batas ${IDR.format(j.batas_bulanan)}/bulan`
-                  : ""}
-                {j.is_aktif ? "" : " · nonaktif"}
-              </span>
-            </span>
-            {bolehUbah ? (
-              <button
-                type="button"
-                className={TOMBOL}
-                onClick={() => setSunting(j)}
-              >
-                Ubah
-              </button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+      {jenis && jenis.length === 0 ? (
+        <p className="text-sm text-slate-400">Belum ada jenis reimbursement.</p>
+      ) : null}
+      {jenis && jenis.length > 0 ? (
+        <ul className="-my-2 divide-y divide-white/5">
+          {jenis.map((j) => (
+            <li
+              key={j.id_jenis}
+              className="flex items-center justify-between gap-3 py-3 text-sm"
+            >
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <span className="font-semibold text-white">{j.nama}</span>
+                  {j.is_aktif ? null : (
+                    <span className="rounded-full border border-white/10 bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+                      nonaktif
+                    </span>
+                  )}
+                </p>
+                {j.wajib_nota || j.batas_bulanan !== null ? (
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    {[
+                      j.wajib_nota ? "Wajib nota" : "",
+                      j.batas_bulanan !== null
+                        ? `Batas ${IDR.format(j.batas_bulanan)}/bulan`
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                ) : null}
+              </div>
+              {bolehUbah ? (
+                <AksiBarisOrganisasi
+                  namaItem={j.nama}
+                  aksiAman={[
+                    {
+                      id: "edit",
+                      label: "Ubah",
+                      icon: "edit",
+                      onClick: () => setSunting(j),
+                    },
+                  ]}
+                  aksiBerisiko={[]}
+                />
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {sunting ? (
         <ModalJenis
           awal={sunting === "baru" ? null : sunting}
@@ -113,7 +149,7 @@ export function JenisReimburseOrganisasi({
           }}
         />
       ) : null}
-    </section>
+    </KartuSeksiOrganisasi>
   );
 }
 

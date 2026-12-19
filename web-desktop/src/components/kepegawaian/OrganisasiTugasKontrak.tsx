@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useRef, useState } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import {
   hapusMasterOrganisasi,
@@ -20,7 +21,16 @@ import {
   ATURAN_SP_MASA,
   JENIS_TUGAS_BAWAAN,
 } from "@/lib/validations/hris";
-import { INPUT, LABEL, pesanGalat, TOMBOL, TOMBOL_UTAMA } from "./gaya";
+import { AksiBarisOrganisasi } from "./AksiBarisOrganisasi";
+import {
+  INPUT,
+  LABEL,
+  pesanGalat,
+  TOMBOL,
+  TOMBOL_SEKUNDER_BIRU,
+  TOMBOL_UTAMA,
+} from "./gaya";
+import { KartuSeksiOrganisasi } from "./KartuSeksiOrganisasi";
 
 /** Jenis tugas tambahan dan angka kontrak di tab Organisasi (`hr.org.manage`). */
 export function OrganisasiTugasKontrak({
@@ -83,128 +93,132 @@ export function OrganisasiTugasKontrak({
 
   return (
     <>
-      <section aria-labelledby="judul-jenis-tugas" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            id="judul-jenis-tugas"
-            className="text-base font-semibold text-white"
-          >
-            Jenis tugas tambahan
-          </h2>
-          {bolehUbah ? (
+      {dialogKonfirmasi}
+      <KartuSeksiOrganisasi
+        idSeksi="seksi-jenis-tugas"
+        idJudul="judul-jenis-tugas"
+        judul="Jenis tugas tambahan"
+        jumlah={org.jenis_tugas.length}
+        deskripsi='Tunjangan per tugas dibuat di Konfigurasi Gaji dengan sasaran "Tugas tambahan". Ekuivalen JP mengikuti Permendikbud 15/2018; periksa ulang angkanya.'
+        aksiHeader={
+          bolehUbah ? (
             <button
               type="button"
-              className={TOMBOL_UTAMA}
+              className={TOMBOL_SEKUNDER_BIRU}
               onClick={() => setSunting("baru")}
             >
-              Tambah jenis
+              <Icon name="plus" className="size-4" />
+              <span>Tambah jenis</span>
             </button>
-          ) : null}
-        </div>
-        <p className="text-sm text-slate-400">
-          Tunjangan per tugas dibuat di Konfigurasi Gaji dengan sasaran "Tugas
-          tambahan". Ekuivalen JP mengikuti Permendikbud 15/2018; periksa ulang
-          angkanya.
-        </p>
-        {dialogKonfirmasi}
-        <ul className="space-y-2">
-          {org.jenis_tugas.map((j) => (
-            <li
-              key={j.id_jenis}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm"
-            >
-              <span>
-                <span className="font-semibold text-white">{j.nama}</span>
-                <span className="text-slate-400">
-                  {" "}
-                  · {j.ekuivalen_jp} JP/minggu
-                  {j.is_aktif === 1 ? "" : " · nonaktif"}
-                </span>
-              </span>
-              {bolehUbah ? (
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    onClick={() => setSunting(j)}
-                  >
-                    Ubah
-                  </button>
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    disabled={menyimpan}
-                    onClick={() =>
-                      jalankan(
-                        () =>
-                          simpanJenisTugas({
-                            id: j.id_jenis,
-                            nama: j.nama,
-                            ekuivalen_jp: j.ekuivalen_jp,
-                            is_aktif: j.is_aktif === 1 ? 0 : 1,
-                          }),
-                        j.is_aktif === 1
-                          ? `"${j.nama}" dinonaktifkan.`
-                          : `"${j.nama}" diaktifkan.`,
-                      )
-                    }
-                  >
-                    {j.is_aktif === 1 ? "Nonaktifkan" : "Aktifkan"}
-                  </button>
-                  {(JENIS_TUGAS_BAWAAN as readonly string[]).includes(
-                    j.id_jenis,
-                  ) ? null : (
-                    <button
-                      type="button"
-                      className={TOMBOL}
-                      disabled={menyimpan}
-                      onClick={async () => {
-                        const setuju = await konfirmasi({
-                          title: `Hapus "${j.nama}"?`,
-                          description:
-                            "Hanya bisa bila belum pernah dipakai tugas tambahan mana pun, termasuk riwayat. Tidak bisa dibatalkan.",
-                          confirmLabel: "Hapus",
-                          tone: "danger",
-                        });
-                        if (setuju)
-                          await jalankan(
-                            () =>
-                              hapusMasterOrganisasi("jenis_tugas", j.id_jenis),
-                            `"${j.nama}" dihapus.`,
-                          );
-                      }}
-                    >
-                      Hapus
-                    </button>
-                  )}
-                </div>
-              ) : null}
-            </li>
-          ))}
-          {org.jenis_tugas.length === 0 ? (
-            <li className="text-sm text-slate-400">
-              Belum ada jenis tugas. Jenis bawaan datang dari database cloud
-              saat sinkron.
-            </li>
-          ) : null}
-        </ul>
-      </section>
+          ) : null
+        }
+      >
+        {org.jenis_tugas.length === 0 ? (
+          <p className="text-sm text-slate-400">
+            Belum ada jenis tugas. Jenis bawaan datang dari database cloud saat
+            sinkron.
+          </p>
+        ) : (
+          <ul className="-my-2 divide-y divide-white/5">
+            {org.jenis_tugas.map((j) => {
+              const bawaan = (JENIS_TUGAS_BAWAAN as readonly string[]).includes(
+                j.id_jenis,
+              );
+              return (
+                <li
+                  key={j.id_jenis}
+                  className="flex items-center justify-between gap-3 py-3 text-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span className="font-semibold text-white">{j.nama}</span>
+                      <span className="text-slate-400 tabular-nums">
+                        · {j.ekuivalen_jp} JP/minggu
+                      </span>
+                      {j.is_aktif === 1 ? null : (
+                        <span className="rounded-full border border-white/10 bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+                          nonaktif
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  {bolehUbah ? (
+                    <AksiBarisOrganisasi
+                      namaItem={j.nama}
+                      aksiAman={[
+                        {
+                          id: "edit",
+                          label: "Ubah",
+                          icon: "edit",
+                          onClick: () => setSunting(j),
+                        },
+                      ]}
+                      aksiBerisiko={[
+                        {
+                          id: "toggle",
+                          label: j.is_aktif === 1 ? "Nonaktifkan" : "Aktifkan",
+                          icon: "power",
+                          disabled: menyimpan,
+                          onClick: () =>
+                            void jalankan(
+                              () =>
+                                simpanJenisTugas({
+                                  id: j.id_jenis,
+                                  nama: j.nama,
+                                  ekuivalen_jp: j.ekuivalen_jp,
+                                  is_aktif: j.is_aktif === 1 ? 0 : 1,
+                                }),
+                              j.is_aktif === 1
+                                ? `"${j.nama}" dinonaktifkan.`
+                                : `"${j.nama}" diaktifkan.`,
+                            ),
+                        },
+                        ...(bawaan
+                          ? []
+                          : [
+                              {
+                                id: "delete",
+                                label: "Hapus",
+                                icon: "trash" as const,
+                                tone: "danger" as const,
+                                pemisahSebelum: true,
+                                disabled: menyimpan,
+                                onClick: async () => {
+                                  const setuju = await konfirmasi({
+                                    title: `Hapus "${j.nama}"?`,
+                                    description:
+                                      "Hanya bisa bila belum pernah dipakai tugas tambahan mana pun, termasuk riwayat. Tidak bisa dibatalkan.",
+                                    confirmLabel: "Hapus",
+                                    tone: "danger",
+                                  });
+                                  if (setuju)
+                                    await jalankan(
+                                      () =>
+                                        hapusMasterOrganisasi(
+                                          "jenis_tugas",
+                                          j.id_jenis,
+                                        ),
+                                      `"${j.nama}" dihapus.`,
+                                    );
+                                },
+                              },
+                            ]),
+                      ]}
+                    />
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </KartuSeksiOrganisasi>
 
-      <section aria-labelledby="judul-angka-kontrak" className="space-y-3">
-        <h2
-          id="judul-angka-kontrak"
-          className="text-base font-semibold text-white"
-        >
-          Angka kontrak, beban mengajar, SP, KGB, dan pensiun
-        </h2>
-        <p className="text-sm text-slate-400">
-          Dipakai untuk menandai kontrak di tab Kontrak dan guru di tab Beban
-          Mengajar, tidak untuk menolak. Kosongkan untuk memakai angka bawaan.
-          Batas JP per minggu mengikuti Permendikbud 15/2018; periksa ulang
-          angkanya. Masa SP berlaku untuk SP yang dibuat sesudah disimpan.
-          Siklus KGB dihitung dari TMT pegawai GTY/PTY, usia pensiun dari
-          tanggal lahir di data pribadi; keduanya hanya untuk pengingat.
-        </p>
+      <KartuSeksiOrganisasi
+        idSeksi="seksi-angka-kontrak"
+        idJudul="judul-angka-kontrak"
+        judul="Angka kontrak, beban mengajar, SP, KGB, dan pensiun"
+        deskripsi="Dipakai untuk menandai kontrak di tab Kontrak dan guru di tab Beban Mengajar, tidak untuk menolak. Kosongkan untuk memakai angka bawaan. Batas JP per minggu mengikuti Permendikbud 15/2018; periksa ulang angkanya. Masa SP berlaku untuk SP yang dibuat sesudah disimpan. Siklus KGB dihitung dari TMT pegawai GTY/PTY, usia pensiun dari tanggal lahir di data pribadi; keduanya hanya untuk pengingat."
+      >
         <form
           className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end"
           onSubmit={simpanAngka}
@@ -313,7 +327,7 @@ export function OrganisasiTugasKontrak({
             </button>
           ) : null}
         </form>
-      </section>
+      </KartuSeksiOrganisasi>
 
       {sunting ? (
         <ModalJenis

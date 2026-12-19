@@ -13,6 +13,7 @@ import {
 } from "@/lib/validations/hr-beban";
 import bawaan from "@/lib/validations/hr-surat-bawaan.json";
 import { INPUT, LABEL, pesanGalat, TOMBOL, TOMBOL_UTAMA } from "./gaya";
+import { KartuSeksiOrganisasi } from "./KartuSeksiOrganisasi";
 import { KODE_SURAT, NAMA_SURAT, POLA_BAWAAN } from "./suratKepegawaian";
 
 const isi = (dari: Record<string, string>) =>
@@ -50,7 +51,17 @@ export function PengaturanSurat({
     };
   }, [onGalat]);
 
-  if (!nilai) return null;
+  if (!nilai) {
+    return (
+      <KartuSeksiOrganisasi
+        idSeksi="seksi-pengaturan-surat"
+        idJudul="judul-pengaturan-surat"
+        judul="Pengaturan surat"
+      >
+        <p className="text-sm text-slate-400">Memuat pengaturan surat…</p>
+      </KartuSeksiOrganisasi>
+    );
+  }
 
   const ubah = (kunci: string, teks: string) =>
     setNilai((lama) => (lama ? { ...lama, [kunci]: teks } : lama));
@@ -89,20 +100,12 @@ export function PengaturanSurat({
   );
 
   return (
-    <section aria-labelledby="judul-pengaturan-surat" className="space-y-3">
-      <h2
-        id="judul-pengaturan-surat"
-        className="text-base font-semibold text-white"
-      >
-        Pengaturan surat
-      </h2>
-      <p className="text-sm text-slate-400">
-        Dipakai saat mencetak SK dan surat dari tab Surat. Kosongkan untuk
-        memakai bawaan. Nomor urut diketik dari buku agenda surat keluar saat
-        mencetak; token pola: {"{urut}"} {"{kode}"} {"{unit}"} {"{romawi}"}{" "}
-        {"{tahun}"}. Teks Menimbang dan Mengingat bawaan perlu diperiksa ulang
-        sekolah atau konsultan.
-      </p>
+    <KartuSeksiOrganisasi
+      idSeksi="seksi-pengaturan-surat"
+      idJudul="judul-pengaturan-surat"
+      judul="Pengaturan surat"
+      deskripsi="Dipakai saat mencetak SK dan surat dari tab Surat. Kosongkan untuk memakai bawaan. Nomor urut diketik dari buku agenda surat keluar saat mencetak; token pola: {urut} {kode} {unit} {romawi} {tahun}. Teks Menimbang dan Mengingat bawaan perlu diperiksa ulang sekolah atau konsultan."
+    >
       <form onSubmit={simpan} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           {teks(KUNCI_SURAT_KOTA, "Tempat penetapan (kota)", 60)}
@@ -197,6 +200,6 @@ export function PengaturanSurat({
           </button>
         ) : null}
       </form>
-    </section>
+    </KartuSeksiOrganisasi>
   );
 }

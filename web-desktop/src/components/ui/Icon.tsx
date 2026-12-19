@@ -20,17 +20,23 @@ export type IconName =
   | "eye"
   | "eye-off"
   | "filter"
+  | "git-merge"
   | "history"
   | "home"
+  | "info"
+  | "list-tree"
   | "logout"
   | "lock"
   | "menu"
   | "monitor"
   | "moon"
   | "more-vertical"
+  | "network"
   | "palette"
   | "phone"
   | "plus"
+  | "power"
+  | "printer"
   | "refresh"
   | "reset"
   | "scanner"
@@ -47,7 +53,9 @@ export type IconName =
   | "whatsapp"
   | "wifi"
   | "wifi-off"
-  | "x";
+  | "x"
+  | "zoom-in"
+  | "zoom-out";
 
 const paths: Record<IconName, ReactNode> = {
   add: <path d="M12 5v14M5 12h14" />,
@@ -150,10 +158,33 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   filter: <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />,
+  "git-merge": (
+    <>
+      <circle cx="18" cy="18" r="3" />
+      <circle cx="6" cy="6" r="3" />
+      <path d="M6 21V9a9 9 0 0 0 9 9" />
+    </>
+  ),
   home: (
     <>
       <path d="m3 11 9-8 9 8" />
       <path d="M5 10v10h14V10M9 20v-6h6v6" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" x2="12" y1="16" y2="12" />
+      <line x1="12" x2="12.01" y1="8" y2="8" />
+    </>
+  ),
+  "list-tree": (
+    <>
+      <path d="M21 12h-8" />
+      <path d="M21 6H8" />
+      <path d="M21 18h-8" />
+      <path d="M3 6v4c0 1.1.9 2 2 2h3" />
+      <path d="M3 10v6c0 1.1.9 2 2 2h3" />
     </>
   ),
   logout: (
@@ -184,6 +215,15 @@ const paths: Record<IconName, ReactNode> = {
       <circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none" />
     </>
   ),
+  network: (
+    <>
+      <rect x="16" y="16" width="6" height="6" rx="1" />
+      <rect x="2" y="16" width="6" height="6" rx="1" />
+      <rect x="9" y="2" width="6" height="6" rx="1" />
+      <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
+      <path d="M12 12V8" />
+    </>
+  ),
   palette: (
     <>
       <circle cx="13.5" cy="6.5" r="1" />
@@ -195,6 +235,19 @@ const paths: Record<IconName, ReactNode> = {
   ),
   phone: (
     <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />
+  ),
+  power: (
+    <>
+      <path d="M12 2v10" />
+      <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
+    </>
+  ),
+  printer: (
+    <>
+      <path d="M6 9V2h12v7" />
+      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+      <rect width="12" height="8" x="6" y="14" />
+    </>
   ),
   reset: (
     <>
@@ -294,6 +347,21 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="m3 3 18 18M8.5 16a5 5 0 0 1 4.8-1.3M5 12.5a10 10 0 0 1 3-1.9M2 9a15 15 0 0 1 2.4-1.5M14.5 8.2A15 15 0 0 1 22 9M16.8 12a10 10 0 0 1 2.2.5" />
       <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "zoom-in": (
+    <>
+      <circle cx="11" cy="11" r="8" />
+      <line x1="21" x2="16.65" y1="21" y2="16.65" />
+      <line x1="11" x2="11" y1="8" y2="14" />
+      <line x1="8" x2="14" y1="11" y2="11" />
+    </>
+  ),
+  "zoom-out": (
+    <>
+      <circle cx="11" cy="11" r="8" />
+      <line x1="21" x2="16.65" y1="21" y2="16.65" />
+      <line x1="8" x2="14" y1="11" y2="11" />
     </>
   ),
 };

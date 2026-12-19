@@ -12,6 +12,7 @@ import {
   type KelompokCuti,
 } from "@/lib/validations/hr-pengajuan";
 import { INPUT, LABEL, pesanGalat, TOMBOL, TOMBOL_UTAMA } from "./gaya";
+import { KartuSeksiOrganisasi } from "./KartuSeksiOrganisasi";
 
 const NAMA_KELOMPOK: Record<KelompokCuti, string> = {
   guru: "Guru",
@@ -135,7 +136,15 @@ export function AturanCutiOrganisasi({
   }, []);
 
   if (!aturan || !awal) {
-    return <p className="text-sm text-slate-400">Memuat aturan cuti…</p>;
+    return (
+      <KartuSeksiOrganisasi
+        idSeksi="seksi-aturan-cuti"
+        idJudul="judul-aturan-cuti"
+        judul="Aturan cuti"
+      >
+        <p className="text-sm text-slate-400">Memuat aturan cuti…</p>
+      </KartuSeksiOrganisasi>
+    );
   }
 
   const ubah = (k: KelompokCuti, sebagian: Partial<AturanCuti>) =>
@@ -183,16 +192,12 @@ export function AturanCutiOrganisasi({
   };
 
   return (
-    <section aria-labelledby="judul-aturan-cuti" className="space-y-3">
-      <h2 id="judul-aturan-cuti" className="text-base font-semibold text-white">
-        Aturan cuti
-      </h2>
-      <p className="text-sm text-slate-400">
-        Guru = personil yang punya data guru; selain itu tendik. Jabatan yang
-        diberi aturan sendiri menimpa aturan Guru/Tendik untuk pegawai
-        berjabatan itu. Jatah dihitung dari TMT, tidak disimpan, jadi perubahan
-        di sini berlaku untuk semua periode termasuk yang sudah lewat.
-      </p>
+    <KartuSeksiOrganisasi
+      idSeksi="seksi-aturan-cuti"
+      idJudul="judul-aturan-cuti"
+      judul="Aturan cuti"
+      deskripsi="Guru = personil yang punya data guru; selain itu tendik. Jabatan yang diberi aturan sendiri menimpa aturan Guru/Tendik untuk pegawai berjabatan itu. Jatah dihitung dari TMT, tidak disimpan, jadi perubahan di sini berlaku untuk semua periode termasuk yang sudah lewat."
+    >
       <form className="space-y-4" onSubmit={(e) => void kirim(e)}>
         <div className="grid gap-4 md:grid-cols-2">
           {KELOMPOK_CUTI.map((k) => (
@@ -310,6 +315,6 @@ export function AturanCutiOrganisasi({
           </div>
         ) : null}
       </form>
-    </section>
+    </KartuSeksiOrganisasi>
   );
 }

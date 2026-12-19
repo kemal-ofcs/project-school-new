@@ -4170,6 +4170,132 @@ html.light .hris-kpi-active {
   border-radius: 9999px;
 }
 
+/* Sub-modul Struktur, Organisasi, & Kinerja (HRIS) */
+html[data-theme="light"] .hris-btn-soft-blue,
+html.light .hris-btn-soft-blue {
+  background-color: #eff6ff !important;
+  border-color: #bfdbfe !important;
+  color: #10308a !important;
+}
+html[data-theme="light"] .hris-btn-soft-blue:hover:not(:disabled),
+html.light .hris-btn-soft-blue:hover:not(:disabled) {
+  background-color: #dbeafe !important;
+  border-color: #93c5fd !important;
+}
+
+.hris-scrollspy-track {
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+}
+html[data-theme="light"] .hris-scrollspy-track,
+html.light .hris-scrollspy-track {
+  border-left-color: #cbd5e1;
+}
+.hris-scrollspy-dot {
+  background-color: rgba(148, 163, 184, 0.45);
+}
+html[data-theme="light"] .hris-scrollspy-dot,
+html.light .hris-scrollspy-dot {
+  background-color: #cbd5e1;
+}
+.hris-scrollspy-item {
+  color: #94a3b8;
+}
+.hris-scrollspy-item:hover {
+  color: #f1f5f9;
+}
+html[data-theme="light"] .hris-scrollspy-item,
+html.light .hris-scrollspy-item {
+  color: #475569;
+}
+html[data-theme="light"] .hris-scrollspy-item:hover,
+html.light .hris-scrollspy-item:hover {
+  color: #0f172a;
+}
+.hris-scrollspy-item[data-active="true"] {
+  color: #e0f2fe;
+}
+.hris-scrollspy-item[data-active="true"] .hris-scrollspy-dot {
+  background-color: #f6c453;
+  box-shadow: 0 0 0 3px rgba(246, 196, 83, 0.22);
+}
+html[data-theme="light"] .hris-scrollspy-item[data-active="true"],
+html.light .hris-scrollspy-item[data-active="true"] {
+  color: #10308a !important;
+}
+html[data-theme="light"]
+  .hris-scrollspy-item[data-active="true"]
+  .hris-scrollspy-dot,
+html.light .hris-scrollspy-item[data-active="true"] .hris-scrollspy-dot {
+  background-color: #10308a !important;
+  box-shadow: 0 0 0 3px rgba(16, 48, 138, 0.16);
+}
+
+.hris-org-connector {
+  border-color: rgba(148, 163, 184, 0.28);
+}
+html[data-theme="light"] .hris-org-connector,
+html.light .hris-org-connector {
+  border-color: #cbd5e1 !important;
+}
+
+.hris-bulk-bar {
+  background-color: rgba(15, 23, 42, 0.96);
+  border-color: rgba(56, 189, 248, 0.35);
+  box-shadow: 0 18px 40px -12px rgba(2, 6, 23, 0.65);
+}
+html[data-theme="light"] .hris-bulk-bar,
+html.light .hris-bulk-bar {
+  background-color: rgba(255, 255, 255, 0.98) !important;
+  border-color: #93c5fd !important;
+  box-shadow: 0 16px 36px -12px rgba(15, 23, 42, 0.22) !important;
+}
+
+.hris-tooltip {
+  background-color: #020617;
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #f8fafc;
+}
+html[data-theme="light"] .hris-tooltip,
+html.light .hris-tooltip {
+  background-color: #0f172a !important;
+  border-color: #0f172a !important;
+  color: #ffffff !important;
+}
+
+.hris-popover {
+  background-color: #0f172a;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+html[data-theme="light"] .hris-popover,
+html.light .hris-popover {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+  box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.2) !important;
+}
+
+@media print {
+  body:has(#hris-bagan-print-area) {
+    background: #ffffff !important;
+  }
+  body:has(#hris-bagan-print-area) * {
+    visibility: hidden;
+  }
+  #hris-bagan-print-area,
+  #hris-bagan-print-area * {
+    visibility: visible;
+  }
+  #hris-bagan-print-area {
+    position: absolute;
+    inset: 0;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 16px !important;
+  }
+}
+
 /* Isolasi cetak dokumen dari dalam Modal (Slip Wali/Ujian, Slip Gaji, Surat BK):
    lepas pembungkus modal (`fixed`, `flex`, `overflow`, `max-height`, `backdrop-filter`)
    dan pulihkan `overflow: visible` yang dikunci `useDialogFocus`, agar dokumen

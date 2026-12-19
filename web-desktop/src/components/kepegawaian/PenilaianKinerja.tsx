@@ -8,6 +8,11 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  MenuDropdown,
+  type MenuDropdownItem,
+} from "@/components/personnel/MenuDropdown";
+import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import {
   salinIsianManualDari,
@@ -23,7 +28,9 @@ import {
   simpanPenilaianKinerja,
 } from "@/lib/gateways/hris";
 import { syncNow } from "@/lib/gateways/sync-status";
+import { useDebounce } from "@/lib/hooks/useDebounce";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
+import { inisialNama, ronaAvatar } from "@/lib/utils/personnel-initials";
 import type { SetupSurat } from "@/lib/validations/hr-beban";
 import {
   type BarisNilai,
@@ -58,6 +65,7 @@ import {
 } from "@/lib/validations/hr-kinerja";
 import {
   INPUT,
+  KARTU_SEKSI,
   LABEL,
   PERINGATAN,
   pesanGalat,
@@ -65,11 +73,18 @@ import {
   TOMBOL_UTAMA,
 } from "./gaya";
 import {
+  hitungRingkasanKinerja,
+  type SaringanKinerja,
+  statusPillTerlihat,
+  susunCatatanBelumDinilai,
+} from "./kinerjaHelper";
+import {
   cetakSurat,
   lembarKinerja,
   lembarKinerjaBanyak,
   tanggalWibDari,
 } from "./suratKepegawaian";
+import { PopoverCepat } from "./TooltipCepat";
 
 /**
  * Alur penilaian kinerja (HRIS Fase 5b, §23.2.2–23.2.6): daftar per periode,
@@ -97,15 +112,20 @@ const WARNA_STATUS: Record<StatusKinerja, string> = {
   Dibatalkan: "bg-rose-400/15 text-rose-100",
 };
 
-type Saringan = "Semua" | "Belum dinilai" | StatusKinerja;
-const SARINGAN: Saringan[] = [
-  "Semua",
-  "Belum dinilai",
-  STATUS_DRAF,
-  STATUS_DIAJUKAN,
-  STATUS_FINAL,
-  STATUS_DIBATALKAN,
-];
+function AvatarInisial({ nama }: { nama: string }) {
+  const rona = ronaAvatar(nama);
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-grid size-9 shrink-0 place-items-center rounded-xl border border-white/15 text-xs font-black text-on-accent"
+      style={{
+        background: `linear-gradient(135deg, hsl(${rona},70%,35%) 0%, hsl(${rona},50%,22%) 100%)`,
+      }}
+    >
+      {inisialNama(nama)}
+    </span>
+  );
+}
 
 type TahunPilihan = TahunAjaran & { aktif: boolean };
 
@@ -217,7 +237,9 @@ export function DaftarPenilaianKinerja({
   // Hanya untuk `Rentang Tanggal`; kunci = `mulai_selesai` begitu keduanya sah.
   const [rentang, setRentang] = useState({ mulai: "", selesai: "" });
   const [data, setData] = useState<DaftarKinerja | null>(null);
-  const [saring, setSaring] = useState<Saringan>("Semua");
+  const [saring, setSaring] = useState<SaringanKinerja>("Semua");
+  const [cari, setCari] = useState("");
+  const cariDebounced = useDebounce(cari, 200);
   const [perluSaya, setPerluSaya] = useState(false);
   const [buka, setBuka] = useState<string | null>(null);
   const [pilihFinal, setPilihFinal] = useState<string[]>([]);
@@ -333,15 +355,28 @@ export function DaftarPenilaianKinerja({
       .catch((error) => onGalat(pesanGalat(error)));
   };
 
-  const penilaian = (data?.penilaian ?? []).filter(
-    (p) =>
-      (saring === "Semua" || saring === p.status) &&
-      (!perluSaya || p.perlu_saya),
+  const ringkasan = useMemo(
+    () => hitungRingkasanKinerja(data, perluSaya, cariDebounced),
+    [data, perluSaya, cariDebounced],
   );
-  const belum = (data?.belum_dinilai ?? []).filter(
-    (b) =>
-      (saring === "Semua" || saring === "Belum dinilai") &&
-      (!perluSaya || b.perlu_saya),
+  const pillTerlihat = useMemo(
+    () => statusPillTerlihat(ringkasan.hitungan, saring),
+    [ringkasan.hitungan, saring],
+  );
+
+  const penilaian = useMemo(
+    () =>
+      ringkasan.penilaianTersaring.filter(
+        (p) => saring === "Semua" || saring === p.status,
+      ),
+    [ringkasan.penilaianTersaring, saring],
+  );
+  const belum = useMemo(
+    () =>
+      saring === "Semua" || saring === "Belum dinilai"
+        ? ringkasan.belumTersaring
+        : [],
+    [ringkasan.belumTersaring, saring],
   );
 
   const penilaianFinal = penilaian.filter((p) => p.status === STATUS_FINAL);
@@ -357,6 +392,7 @@ export function DaftarPenilaianKinerja({
     targetCepat[0]?.kelompok ?? null;
   const belumGuru = belum.filter((b) => b.kelompok === "Guru");
   const belumTendik = belum.filter((b) => b.kelompok === "Tendik");
+  const totalTerpilih = idFinalTerpilih.length + targetCepat.length;
 
   const toggleFinal = (id: string) =>
     setPilihFinal((lama) =>
@@ -371,6 +407,55 @@ export function DaftarPenilaianKinerja({
       if (kelompokCepat && b.kelompok !== kelompokCepat) return lama;
       return [...lama, b.id_karyawan];
     });
+
+  const batalPilihSemua = () => {
+    setPilihFinal([]);
+    setPilihCepat([]);
+  };
+
+  const menuPilihCepat: MenuDropdownItem[] = [
+    ...(penilaianFinal.length > 0
+      ? [
+          {
+            id: "pilih-final",
+            label: `Pilih semua Final (${penilaianFinal.length})`,
+            icon: "printer" as const,
+            onClick: () =>
+              setPilihFinal(penilaianFinal.map((p) => p.id_penilaian)),
+          },
+        ]
+      : []),
+    ...(bolehNilai && belumGuru.length > 0
+      ? [
+          {
+            id: "pilih-guru",
+            label: `Pilih semua Guru (${belumGuru.length})`,
+            icon: "users" as const,
+            onClick: () => setPilihCepat(belumGuru.map((b) => b.id_karyawan)),
+          },
+        ]
+      : []),
+    ...(bolehNilai && belumTendik.length > 0
+      ? [
+          {
+            id: "pilih-tendik",
+            label: `Pilih semua Tendik (${belumTendik.length})`,
+            icon: "user" as const,
+            onClick: () => setPilihCepat(belumTendik.map((b) => b.id_karyawan)),
+          },
+        ]
+      : []),
+    ...(totalTerpilih > 0
+      ? [
+          {
+            id: "batal-pilih",
+            label: "Batal pilih",
+            icon: "x" as const,
+            onClick: batalPilihSemua,
+          },
+        ]
+      : []),
+  ];
 
   const cetakTerpilih = async () => {
     if (isSubmittingRef.current || idFinalTerpilih.length === 0) return;
@@ -408,110 +493,259 @@ export function DaftarPenilaianKinerja({
     }
   };
 
-  return (
-    <section aria-labelledby="judul-penilaian-kinerja" className="space-y-3">
-      <h2
-        id="judul-penilaian-kinerja"
-        className="text-base font-semibold text-white"
-      >
-        Penilaian
-      </h2>
-      <div className="grid gap-3 sm:grid-cols-[10rem_1fr_12rem]">
-        <div>
-          <label htmlFor="kinerja-jenis-periode" className={LABEL}>
-            Periode
-          </label>
-          <select
-            id="kinerja-jenis-periode"
-            value={jenis}
-            onChange={(e) => gantiJenis(e.target.value as JenisPeriode)}
-            className={INPUT}
-          >
-            {JENIS_PERIODE.map((j) => (
-              <option key={j} value={j}>
-                {j}
-              </option>
+  const renderCatatanPenilaian = (p: PenilaianDaftar) => (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {p.perlu_saya ? (
+        <span className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-200">
+          Perlu Anda nilai
+        </span>
+      ) : null}
+      {p.tanda.length > 0 ? (
+        <PopoverCepat
+          triggerAriaLabel={`Lihat ${p.tanda.length} catatan audit untuk ${p.nama}`}
+          triggerClassName="inline-flex items-center gap-1 rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-300/20"
+          trigger={
+            <>
+              <Icon name="alert" className="size-3 shrink-0" />
+              <span>{p.tanda.length} catatan</span>
+              <Icon name="chevron-down" className="size-3 shrink-0" />
+            </>
+          }
+        >
+          <p className="mb-1.5 font-semibold">Catatan audit</p>
+          <ul className="list-disc space-y-1 pl-4">
+            {p.tanda.map((t) => (
+              <li key={t}>{LABEL_TANDA[t]}</li>
             ))}
-          </select>
+          </ul>
+        </PopoverCepat>
+      ) : !p.perlu_saya ? (
+        <span className="text-xs text-slate-500">-</span>
+      ) : null}
+    </div>
+  );
+
+  const renderCatatanBelum = (b: BelumDinilai) => {
+    const info = susunCatatanBelumDinilai(b);
+    if (info.daftar.length === 0) {
+      return <span className="text-xs text-slate-500">-</span>;
+    }
+    return (
+      <PopoverCepat
+        triggerAriaLabel={`Lihat catatan status penilai untuk ${b.nama}`}
+        triggerClassName={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${
+          !b.penilai_bawaan
+            ? "border-amber-300/30 bg-amber-300/10 text-amber-100 hover:bg-amber-300/20"
+            : b.perlu_saya
+              ? "border-sky-400/35 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20"
+              : "border-white/10 bg-slate-800/70 text-slate-300 hover:bg-slate-800"
+        }`}
+        trigger={
+          <>
+            {!b.penilai_bawaan ? (
+              <Icon name="alert" className="size-3 shrink-0" />
+            ) : null}
+            <span>{info.ringkas}</span>
+            <span className="opacity-75">· {info.daftar.length}</span>
+            <Icon name="chevron-down" className="size-3 shrink-0" />
+          </>
+        }
+      >
+        <p className="mb-1.5 font-semibold">Status penilai</p>
+        <ul className="list-disc space-y-1 pl-4">
+          {info.daftar.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </PopoverCepat>
+    );
+  };
+
+  return (
+    <section aria-labelledby="judul-penilaian-kinerja" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2
+            id="judul-penilaian-kinerja"
+            className="text-base font-semibold text-white"
+          >
+            Penilaian Kinerja
+          </h2>
+          {data ? (
+            <>
+              <span className="rounded-full border border-white/10 bg-slate-800/80 px-2.5 py-0.5 text-xs font-semibold text-slate-200">
+                {data.periode.nama}
+              </span>
+              <PopoverCepat
+                triggerAriaLabel="Lihat informasi aturan periode penilaian"
+                triggerClassName="inline-grid size-7 place-items-center rounded-full border border-white/10 text-slate-300 transition hover:bg-white/10 hover:text-white"
+                trigger={<Icon name="info" className="size-3.5" />}
+              >
+                <p className="font-semibold">{data.periode.nama}</p>
+                <p className="mt-1">
+                  {data.periode.mulai} s.d. {data.periode.selesai}. Penilaian
+                  bisa diajukan sejak periode dimulai; angka otomatis dihitung
+                  sampai hari pengajuan.
+                </p>
+              </PopoverCepat>
+            </>
+          ) : null}
         </div>
+
+        {data ? (
+          <div className="flex min-w-[12rem] flex-col gap-1 sm:items-end">
+            <p className="text-xs font-semibold text-slate-300 tabular-nums">
+              {ringkasan.sudahDinilai} dari {ringkasan.totalPegawai} dinilai ·{" "}
+              {ringkasan.persen}%
+            </p>
+            <div className="h-1.5 w-full max-w-[14rem] overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-all"
+                style={{ width: `${ringkasan.persen}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {data ? (
+        <fieldset
+          aria-label="Filter status penilaian"
+          className="hris-scroll flex gap-1.5 overflow-x-auto border-0 p-0 pb-1"
+        >
+          {pillTerlihat.map((s) => {
+            const aktif = saring === s;
+            return (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={aktif}
+                onClick={() => setSaring(s)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                  aktif
+                    ? "border-sky-600 bg-sky-700 text-on-accent"
+                    : "border-white/10 bg-slate-900/70 text-slate-300 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                <span>{s}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+                    aktif
+                      ? "bg-white/20 text-on-accent"
+                      : "bg-white/10 text-slate-300"
+                  }`}
+                >
+                  {ringkasan.hitungan[s]}
+                </span>
+              </button>
+            );
+          })}
+        </fieldset>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[14rem] flex-1">
+          <Icon
+            name="search"
+            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+          />
+          <input
+            type="search"
+            aria-label="Cari pegawai"
+            placeholder="Cari pegawai..."
+            value={cari}
+            onChange={(e) => setCari(e.target.value)}
+            className={`${INPUT} pl-9 pr-8`}
+          />
+          {cari ? (
+            <button
+              type="button"
+              aria-label="Hapus pencarian pegawai"
+              onClick={() => setCari("")}
+              className="absolute right-2 top-1/2 inline-grid size-6 -translate-y-1/2 place-items-center rounded-md text-slate-400 transition hover:bg-white/10 hover:text-white"
+            >
+              <Icon name="x" className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
+
+        <select
+          id="kinerja-jenis-periode"
+          aria-label="Jenis periode"
+          value={jenis}
+          onChange={(e) => gantiJenis(e.target.value as JenisPeriode)}
+          className={`${INPUT} w-auto`}
+        >
+          {JENIS_PERIODE.map((j) => (
+            <option key={j} value={j}>
+              {j}
+            </option>
+          ))}
+        </select>
+
         {jenis === PERIODE_RENTANG ? (
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label htmlFor="kinerja-rentang-mulai" className={LABEL}>
-                Dari tanggal
-              </label>
-              <input
-                id="kinerja-rentang-mulai"
-                type="date"
-                value={rentang.mulai}
-                max={rentang.selesai || undefined}
-                onChange={(e) => ubahRentang({ mulai: e.target.value })}
-                className={INPUT}
-              />
-            </div>
-            <div>
-              <label htmlFor="kinerja-rentang-selesai" className={LABEL}>
-                Sampai tanggal
-              </label>
-              <input
-                id="kinerja-rentang-selesai"
-                type="date"
-                value={rentang.selesai}
-                min={rentang.mulai || undefined}
-                onChange={(e) => ubahRentang({ selesai: e.target.value })}
-                className={INPUT}
-              />
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id="kinerja-rentang-mulai"
+              type="date"
+              aria-label="Dari tanggal"
+              value={rentang.mulai}
+              max={rentang.selesai || undefined}
+              onChange={(e) => ubahRentang({ mulai: e.target.value })}
+              className={`${INPUT} w-auto`}
+            />
+            <span className="text-xs text-slate-400">s.d.</span>
+            <input
+              id="kinerja-rentang-selesai"
+              type="date"
+              aria-label="Sampai tanggal"
+              value={rentang.selesai}
+              min={rentang.mulai || undefined}
+              onChange={(e) => ubahRentang({ selesai: e.target.value })}
+              className={`${INPUT} w-auto`}
+            />
           </div>
         ) : (
-          <div>
-            <label htmlFor="kinerja-kunci-periode" className={LABEL}>
-              {jenis === "Semester" ? "Semester" : "Tahun ajaran"}
-            </label>
-            <select
-              id="kinerja-kunci-periode"
-              value={kunci}
-              onChange={(e) => {
-                setKunci(e.target.value);
-                setPilihFinal([]);
-                setPilihCepat([]);
-              }}
-              className={INPUT}
-            >
-              {pilihan.map((p) => (
-                <option key={p.nilai} value={p.nilai}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div>
-          <label htmlFor="kinerja-saring" className={LABEL}>
-            Status
-          </label>
           <select
-            id="kinerja-saring"
-            value={saring}
-            onChange={(e) => setSaring(e.target.value as Saringan)}
-            className={INPUT}
+            id="kinerja-kunci-periode"
+            aria-label={
+              jenis === "Semester" ? "Pilih semester" : "Pilih tahun ajaran"
+            }
+            value={kunci}
+            onChange={(e) => {
+              setKunci(e.target.value);
+              batalPilihSemua();
+            }}
+            className={`${INPUT} w-auto max-w-[18rem]`}
           >
-            {SARINGAN.map((s) => (
-              <option key={s} value={s}>
-                {s}
+            {pilihan.map((p) => (
+              <option key={p.nilai} value={p.nilai}>
+                {p.label}
               </option>
             ))}
           </select>
-        </div>
+        )}
+
+        <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-slate-900/70 px-3 text-xs font-semibold text-slate-200 transition hover:bg-white/5">
+          <input
+            type="checkbox"
+            checked={perluSaya}
+            onChange={(e) => setPerluSaya(e.target.checked)}
+          />
+          <span>Hanya yg saya nilai</span>
+        </label>
+
+        {menuPilihCepat.length > 0 ? (
+          <MenuDropdown
+            triggerLabel="Pilih cepat"
+            triggerAriaLabel="Pilih cepat pegawai"
+            align="right"
+            items={menuPilihCepat}
+            triggerClassName="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/70 px-3 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+          />
+        ) : null}
       </div>
-      <label className="flex items-center gap-2 text-sm text-slate-200">
-        <input
-          type="checkbox"
-          checked={perluSaya}
-          onChange={(e) => setPerluSaya(e.target.checked)}
-        />
-        Hanya yang perlu saya nilai
-      </label>
+
       {jenis !== PERIODE_RENTANG && tahun.length === 0 ? (
         <p className="text-sm text-slate-400">
           Belum ada tahun ajaran. Tambahkan dulu di menu Akademik.
@@ -522,116 +756,157 @@ export function DaftarPenilaianKinerja({
         </p>
       ) : !data ? (
         <p className="text-sm text-slate-400">Memuat penilaian…</p>
+      ) : penilaian.length === 0 && belum.length === 0 ? (
+        <div
+          className={`${KARTU_SEKSI} px-4 py-8 text-center text-sm text-slate-400`}
+        >
+          Tidak ada pegawai untuk saringan ini.
+        </div>
       ) : (
         <>
-          <p className="text-sm text-slate-400">
-            {data.periode.nama}: {data.periode.mulai} s.d.{" "}
-            {data.periode.selesai}. Penilaian bisa diajukan sejak periode
-            dimulai; angka otomatis dihitung sampai hari pengajuan.
-          </p>
-          {penilaianFinal.length > 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-900/60 p-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-                <span className="font-semibold text-white">
-                  Cetak &amp; Ekspor Final ({idFinalTerpilih.length}/
-                  {penilaianFinal.length})
-                </span>
-                <button
-                  type="button"
-                  className={TOMBOL}
-                  onClick={() =>
-                    setPilihFinal(penilaianFinal.map((p) => p.id_penilaian))
-                  }
-                >
-                  Pilih semua Final
-                </button>
-                {idFinalTerpilih.length > 0 ? (
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    onClick={() => setPilihFinal([])}
-                  >
-                    Bersihkan
-                  </button>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  className={TOMBOL}
-                  disabled={mengekspor || idFinalTerpilih.length === 0}
-                  onClick={() => void cetakTerpilih()}
-                >
-                  {mengekspor
-                    ? "Menyiapkan…"
-                    : `Cetak / PDF terpilih (${idFinalTerpilih.length})`}
-                </button>
-                <button
-                  type="button"
-                  className={TOMBOL}
-                  disabled={mengekspor || idFinalTerpilih.length === 0}
-                  onClick={() => void eksporTerpilih()}
-                >
-                  Ekspor Excel terpilih ({idFinalTerpilih.length})
-                </button>
-              </div>
-            </div>
-          ) : null}
-          {bolehNilai && belum.length > 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/20 bg-sky-950/20 p-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-                <span className="font-semibold text-white">
-                  Penilaian cepat ({targetCepat.length} dipilih
-                  {kelompokCepat ? ` · ${kelompokCepat}` : ""})
-                </span>
-                {belumGuru.length > 0 ? (
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    onClick={() =>
-                      setPilihCepat(belumGuru.map((b) => b.id_karyawan))
-                    }
-                  >
-                    Pilih semua Guru ({belumGuru.length})
-                  </button>
-                ) : null}
-                {belumTendik.length > 0 ? (
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    onClick={() =>
-                      setPilihCepat(belumTendik.map((b) => b.id_karyawan))
-                    }
-                  >
-                    Pilih semua Tendik ({belumTendik.length})
-                  </button>
-                ) : null}
-                {targetCepat.length > 0 ? (
-                  <button
-                    type="button"
-                    className={TOMBOL}
-                    onClick={() => setPilihCepat([])}
-                  >
-                    Bersihkan
-                  </button>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                className={TOMBOL_UTAMA}
-                disabled={targetCepat.length === 0 || menyimpan}
-                onClick={() => setBukaCepat(true)}
-              >
-                Penilaian cepat ({targetCepat.length})
-              </button>
-            </div>
-          ) : null}
-          {penilaian.length === 0 && belum.length === 0 ? (
-            <p className="text-sm text-slate-400">
-              Tidak ada pegawai untuk saringan ini.
-            </p>
-          ) : null}
-          <ul className="space-y-2">
+          <div className={`${KARTU_SEKSI} hidden overflow-x-auto md:block`}>
+            <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <th className="px-4 py-3">Pegawai</th>
+                  <th className="px-4 py-3">Status &amp; Nilai</th>
+                  <th className="px-4 py-3">Catatan / Penilai</th>
+                  <th className="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {penilaian.map((p) => {
+                  const bisaPilihFinal = p.status === STATUS_FINAL;
+                  const terpilihFinal =
+                    bisaPilihFinal && idFinalTerpilih.includes(p.id_penilaian);
+                  return (
+                    <tr
+                      key={p.id_penilaian}
+                      className="transition hover:bg-white/5"
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          {bisaPilihFinal ? (
+                            <input
+                              type="checkbox"
+                              className="size-4 shrink-0"
+                              aria-label={`Pilih cetak atau ekspor ${p.nama}`}
+                              checked={terpilihFinal}
+                              onChange={() => toggleFinal(p.id_penilaian)}
+                            />
+                          ) : (
+                            <span
+                              className="inline-block size-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <AvatarInisial nama={p.nama} />
+                          <div className="min-w-0">
+                            <p className="flex flex-wrap items-center gap-1.5 font-semibold text-white">
+                              <span className="truncate">{p.nama}</span>
+                              {p.id_ref ? (
+                                <span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                                  koreksi
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="truncate text-xs text-slate-400">
+                              {p.jabatan || p.kelompok}
+                              {p.unit ? ` · ${p.unit}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Lencana status={p.status} />
+                          <span className="font-semibold text-white tabular-nums">
+                            {nilaiTampil(p.nilai_akhir, p.predikat)}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">{renderCatatanPenilaian(p)}</td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          className={`${TOMBOL} min-h-8 px-3 text-xs`}
+                          onClick={() => setBuka(p.id_penilaian)}
+                        >
+                          Buka
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {belum.map((b) => {
+                  const terpilihCepat = pilihCepat.includes(b.id_karyawan);
+                  const bedaKelompok =
+                    kelompokCepat !== null && b.kelompok !== kelompokCepat;
+                  return (
+                    <tr
+                      key={b.id_karyawan}
+                      className="transition hover:bg-white/5"
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          {bolehNilai ? (
+                            <input
+                              type="checkbox"
+                              className="size-4 shrink-0"
+                              aria-label={`Pilih penilaian cepat ${b.nama}`}
+                              checked={terpilihCepat}
+                              disabled={bedaKelompok}
+                              title={
+                                bedaKelompok
+                                  ? "Penilaian cepat hanya untuk satu kelompok (Guru atau Tendik) sekaligus."
+                                  : undefined
+                              }
+                              onChange={() => toggleCepat(b)}
+                            />
+                          ) : (
+                            <span
+                              className="inline-block size-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <AvatarInisial nama={b.nama} />
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-white">
+                              {b.nama}
+                            </p>
+                            <p className="truncate text-xs text-slate-400">
+                              {b.jabatan || b.kelompok}
+                              {b.unit ? ` · ${b.unit}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="rounded-full border border-white/10 bg-slate-800/80 px-2 py-0.5 text-xs font-semibold text-slate-300">
+                          Belum dinilai
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">{renderCatatanBelum(b)}</td>
+                      <td className="px-4 py-3 text-right">
+                        {bolehNilai ? (
+                          <button
+                            type="button"
+                            className={`${TOMBOL} min-h-8 px-3 text-xs`}
+                            disabled={menyimpan}
+                            onClick={() => void mulaiMenilai(b.id_karyawan)}
+                          >
+                            Mulai nilai
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <ul className="space-y-2.5 md:hidden">
             {penilaian.map((p) => {
               const bisaPilihFinal = p.status === STATUS_FINAL;
               const terpilihFinal =
@@ -639,50 +914,46 @@ export function DaftarPenilaianKinerja({
               return (
                 <li
                   key={p.id_penilaian}
-                  className="rounded-2xl border border-white/10 bg-slate-900 p-3"
+                  className={`${KARTU_SEKSI} space-y-2.5 p-3.5`}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-start gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       {bisaPilihFinal ? (
                         <input
                           type="checkbox"
-                          className="mt-1"
+                          className="size-4 shrink-0"
                           aria-label={`Pilih cetak atau ekspor ${p.nama}`}
                           checked={terpilihFinal}
                           onChange={() => toggleFinal(p.id_penilaian)}
                         />
                       ) : null}
-                      <div className="min-w-0 space-y-1">
-                        <p className="font-semibold text-white">
-                          {p.nama}{" "}
-                          <span className="text-sm font-normal text-slate-400">
-                            {p.kelompok}
-                            {p.unit ? ` · ${p.unit}` : ""}
-                            {p.id_ref ? " · koreksi" : ""}
-                          </span>
+                      <AvatarInisial nama={p.nama} />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-white">
+                          {p.nama}
                         </p>
-                        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-                          <Lencana status={p.status} />
-                          <span className="tabular-nums">
-                            {nilaiTampil(p.nilai_akhir, p.predikat)}
-                          </span>
-                          {p.perlu_saya ? (
-                            <span className="text-xs text-sky-200">
-                              Perlu Anda nilai
-                            </span>
-                          ) : null}
-                        </div>
-                        <DaftarTanda tanda={p.tanda} />
+                        <p className="truncate text-xs text-slate-400">
+                          {p.jabatan || p.kelompok}
+                          {p.unit ? ` · ${p.unit}` : ""}
+                          {p.id_ref ? " · koreksi" : ""}
+                        </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className={TOMBOL}
-                      onClick={() => setBuka(p.id_penilaian)}
-                    >
-                      Buka
-                    </button>
+                    <Lencana status={p.status} />
                   </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-white tabular-nums">
+                      {nilaiTampil(p.nilai_akhir, p.predikat)}
+                    </span>
+                    {renderCatatanPenilaian(p)}
+                  </div>
+                  <button
+                    type="button"
+                    className={`${TOMBOL} w-full`}
+                    onClick={() => setBuka(p.id_penilaian)}
+                  >
+                    Buka
+                  </button>
                 </li>
               );
             })}
@@ -693,62 +964,116 @@ export function DaftarPenilaianKinerja({
               return (
                 <li
                   key={b.id_karyawan}
-                  className="rounded-2xl border border-dashed border-white/10 p-3"
+                  className={`${KARTU_SEKSI} space-y-2.5 p-3.5`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-start gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       {bolehNilai ? (
                         <input
                           type="checkbox"
-                          className="mt-1"
+                          className="size-4 shrink-0"
                           aria-label={`Pilih penilaian cepat ${b.nama}`}
                           checked={terpilihCepat}
                           disabled={bedaKelompok}
-                          title={
-                            bedaKelompok
-                              ? "Penilaian cepat hanya untuk satu kelompok (Guru atau Tendik) sekaligus."
-                              : undefined
-                          }
                           onChange={() => toggleCepat(b)}
                         />
                       ) : null}
+                      <AvatarInisial nama={b.nama} />
                       <div className="min-w-0">
-                        <p className="font-semibold text-white">
-                          {b.nama}{" "}
-                          <span className="text-sm font-normal text-slate-400">
-                            {b.kelompok}
-                            {b.unit ? ` · ${b.unit}` : ""}
-                          </span>
+                        <p className="truncate text-sm font-semibold text-white">
+                          {b.nama}
                         </p>
-                        <p className="text-sm text-slate-400">
-                          Belum dinilai
-                          {b.perlu_saya ? " · perlu Anda nilai" : ""}
-                          {b.penilai_bawaan
-                            ? ""
-                            : " · belum ada penilai bawaan"}
-                          {b.periode_tidak_penuh
-                            ? " · tidak aktif sepanjang periode"
-                            : ""}
+                        <p className="truncate text-xs text-slate-400">
+                          {b.jabatan || b.kelompok}
+                          {b.unit ? ` · ${b.unit}` : ""}
                         </p>
                       </div>
                     </div>
-                    {bolehNilai ? (
-                      <button
-                        type="button"
-                        className={TOMBOL}
-                        disabled={menyimpan}
-                        onClick={() => void mulaiMenilai(b.id_karyawan)}
-                      >
-                        Mulai menilai
-                      </button>
-                    ) : null}
+                    <span className="shrink-0 rounded-full border border-white/10 bg-slate-800/80 px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+                      Belum dinilai
+                    </span>
                   </div>
+                  <div>{renderCatatanBelum(b)}</div>
+                  {bolehNilai ? (
+                    <button
+                      type="button"
+                      className={`${TOMBOL} w-full`}
+                      disabled={menyimpan}
+                      onClick={() => void mulaiMenilai(b.id_karyawan)}
+                    >
+                      Mulai nilai
+                    </button>
+                  ) : null}
                 </li>
               );
             })}
           </ul>
         </>
       )}
+
+      {totalTerpilih > 0 ? (
+        <section
+          aria-label="Aksi massal penilaian terpilih"
+          className="hris-bulk-bar sticky bottom-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 backdrop-blur"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-semibold text-white tabular-nums">
+              {totalTerpilih} dipilih
+            </span>
+            {kelompokCepat ? (
+              <span className="rounded-full border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-200">
+                {kelompokCepat}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {bolehNilai && targetCepat.length > 0 ? (
+              <button
+                type="button"
+                className={`${TOMBOL_UTAMA} min-h-9 px-3.5 text-xs`}
+                disabled={menyimpan}
+                onClick={() => setBukaCepat(true)}
+              >
+                Penilaian cepat ({targetCepat.length})
+              </button>
+            ) : null}
+            {idFinalTerpilih.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  className={`${TOMBOL} inline-flex min-h-9 items-center gap-1.5 text-xs`}
+                  disabled={mengekspor}
+                  onClick={() => void cetakTerpilih()}
+                >
+                  <Icon name="printer" className="size-3.5" />
+                  <span>
+                    {mengekspor
+                      ? "Menyiapkan…"
+                      : `Cetak / PDF (${idFinalTerpilih.length})`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`${TOMBOL} inline-flex min-h-9 items-center gap-1.5 text-xs`}
+                  disabled={mengekspor}
+                  onClick={() => void eksporTerpilih()}
+                >
+                  <Icon name="download" className="size-3.5" />
+                  <span>Ekspor Excel ({idFinalTerpilih.length})</span>
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              className={`${TOMBOL} min-h-9 text-xs`}
+              onClick={batalPilihSemua}
+            >
+              Batal
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       {buka ? (
         <ModalPenilaian
           idAwal={buka}

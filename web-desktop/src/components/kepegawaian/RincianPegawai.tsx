@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   type FormEvent,
   type HTMLAttributes,
@@ -8,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
 import { TabBar } from "@/components/ui/TabBar";
@@ -280,7 +282,16 @@ export function RincianPegawai({
           aria-labelledby={`tab-rincian-${tab}`}
         >
           {tab === "kerja" ? (
-            <Kerja pegawai={pegawai} org={org} hariIni={hariIni} />
+            <Kerja
+              pegawai={pegawai}
+              org={org}
+              hariIni={hariIni}
+              bolehAturAtasan={
+                pegawai.kelompok === "Guru"
+                  ? boleh("teachers.manage")
+                  : boleh("employees.manage")
+              }
+            />
           ) : tab === "kontrak" ? (
             <Kontrak idKaryawan={id} />
           ) : tab === "cuti" ? (
@@ -334,10 +345,12 @@ function Kerja({
   pegawai: p,
   org,
   hariIni,
+  bolehAturAtasan,
 }: {
   pegawai: PegawaiKepegawaian;
   org: OrgKepegawaian;
   hariIni: string;
+  bolehAturAtasan: boolean;
 }) {
   const atasan = org.pegawai.find((x) => x.id_unik === p.id_atasan)?.nama;
   const baris: [string, string][] = [
@@ -352,12 +365,26 @@ function Kerja({
     ["Masa kerja", masaKerja(p.tmt, hariIni)],
     ["Status aktif", p.status_aktif],
   ];
+  const tautanAtasan = p.kelompok === "Guru" ? "/guru" : "/karyawan";
+  const labelTautanAtasan =
+    p.kelompok === "Guru" ? "Atur di Data Guru" : "Atur di Data Karyawan";
   return (
     <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
       {baris.map(([label, nilai]) => (
         <div key={label}>
           <dt className="text-xs text-slate-400">{label}</dt>
-          <dd className="text-white">{nilai}</dd>
+          <dd className="flex flex-wrap items-center gap-2 text-white">
+            <span>{nilai}</span>
+            {label === "Atasan langsung" && bolehAturAtasan ? (
+              <Link
+                href={tautanAtasan}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/20"
+              >
+                <span>{labelTautanAtasan}</span>
+                <Icon name="arrow-right" className="size-3" />
+              </Link>
+            ) : null}
+          </dd>
         </div>
       ))}
     </dl>
