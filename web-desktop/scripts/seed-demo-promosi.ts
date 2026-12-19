@@ -1,6 +1,9 @@
 import { createClient } from "@libsql/client";
 import { resolveServerDatabaseConfig } from "../src/lib/server/database-config";
 
+const errMsg = (err: unknown) =>
+  err instanceof Error ? err.message : String(err);
+
 async function main() {
   const config = resolveServerDatabaseConfig(process.env);
   const client = createClient(config);
@@ -170,8 +173,8 @@ async function main() {
               VALUES (?, ?, 'Masuk', 'Pengadaan', '2026-10-15', ?, ?, 'Baik', ?, 'Pengadaan Sarana & Prasarana Sekolah', 'superadmin', '2026-10-15 08:30:00')`,
         args: [`mut_${it.id}`, it.id, it.jumlah, it.tempat, it.harga],
       });
-    } catch (err: any) {
-      console.log(`Error insert barang ${it.id}:`, err.message);
+    } catch (err: unknown) {
+      console.log(`Error insert barang ${it.id}:`, errMsg(err));
     }
   }
   console.log("Inventaris berhasil diisi.");
@@ -226,8 +229,8 @@ async function main() {
               VALUES (?, ?, '', NULL, ?, '2026-07-01 08:00:00', '2026-11-01 08:00:00')`,
         args: [`trf_${jt.id}`, jt.id, jt.nominal],
       });
-    } catch (err: any) {
-      console.log(`Error insert jenis tagihan ${jt.id}:`, err.message);
+    } catch (err: unknown) {
+      console.log(`Error insert jenis tagihan ${jt.id}:`, errMsg(err));
     }
   }
 
@@ -252,8 +255,8 @@ async function main() {
               VALUES (?, ?, ?, 'tag_spp_2627', 'SPP November 2026', '2026-11', 250000, 0, '2026-11-10', 'superadmin', '2026-11-01 08:00:00')`,
         args: [idTagSpp, idSiswa, namaSiswa],
       });
-    } catch (err: any) {
-      console.log("Error insert tagihan SPP:", err.message);
+    } catch (err: unknown) {
+      console.log("Error insert tagihan SPP:", errMsg(err));
     }
 
     // Tagihan DSP Uang Gedung
@@ -265,8 +268,8 @@ async function main() {
               VALUES (?, ?, ?, 'tag_dsp_2627', 'DSP / Uang Gedung 2026/2027', '2026/2027', 1500000, 0, '2026-12-15', 'superadmin', '2026-07-15 08:00:00')`,
         args: [idTagDsp, idSiswa, namaSiswa],
       });
-    } catch (err: any) {
-      console.log("Error insert tagihan DSP:", err.message);
+    } catch (err: unknown) {
+      console.log("Error insert tagihan DSP:", errMsg(err));
     }
 
     // Jika i < 15, siswa ini sudah membayar SPP (Lunas)
@@ -301,8 +304,8 @@ async function main() {
           args: [`alo_${idPembayaran}`, idPembayaran, idTagSpp],
         });
         nomorUrut++;
-      } catch (err: any) {
-        console.log("Error insert pembayaran:", err.message);
+      } catch (err: unknown) {
+        console.log("Error insert pembayaran:", errMsg(err));
       }
     }
   }
@@ -403,8 +406,8 @@ async function main() {
               VALUES (?, ?, ?, 0, ?, ?, 2)`,
         args: [`${j.id}_k`, j.id, j.kreditAkun, j.nominal, j.keterangan],
       });
-    } catch (err: any) {
-      console.log(`Error insert jurnal ${j.id}:`, err.message);
+    } catch (err: unknown) {
+      console.log(`Error insert jurnal ${j.id}:`, errMsg(err));
     }
   }
   console.log("Keuangan & Pembukuan berhasil diisi.");
@@ -427,8 +430,8 @@ async function main() {
             VALUES (?, 'payroll-run-2026-10', '2026-10-01', '2026-10-31', 'PAID', 67200000, 62450000, ?, 'superadmin', '2026-10-31 16:00:00', '2026-11-02 09:00:00')`,
       args: [run1Id, teachers.length],
     });
-  } catch (err: any) {
-    console.log("Error insert payroll run 1:", err.message);
+  } catch (err: unknown) {
+    console.log("Error insert payroll run 1:", errMsg(err));
   }
 
   // Run 2: November 2026 (APPROVED)
@@ -440,8 +443,8 @@ async function main() {
             VALUES (?, 'payroll-run-2026-11', '2026-11-01', '2026-11-30', 'APPROVED', 69850000, 64920000, ?, 'superadmin', '2026-11-23 15:00:00', '2026-11-24 10:00:00')`,
       args: [run2Id, teachers.length],
     });
-  } catch (err: any) {
-    console.log("Error insert payroll run 2:", err.message);
+  } catch (err: unknown) {
+    console.log("Error insert payroll run 2:", errMsg(err));
   }
 
   // Items untuk masing-masing guru
@@ -500,8 +503,8 @@ async function main() {
           teachingSalary,
         ],
       });
-    } catch (err: any) {
-      console.log(`Error insert payroll item ${idGuru}:`, err.message);
+    } catch (err: unknown) {
+      console.log(`Error insert payroll item ${idGuru}:`, errMsg(err));
     }
   }
   console.log("Payroll Runs & Gaji berhasil diisi.");
@@ -591,8 +594,8 @@ async function main() {
           w.sent_at,
         ],
       });
-    } catch (err: any) {
-      console.log("Error insert WA:", err.message);
+    } catch (err: unknown) {
+      console.log("Error insert WA:", errMsg(err));
     }
   }
   console.log("Notifikasi WhatsApp berhasil diselaraskan.");
@@ -640,8 +643,8 @@ async function main() {
               VALUES (?, ?, ?, ?, 1, ?, '2026-11-24 06:00:00')`,
         args: [tg.id, tg.kejadian, tg.isi, tg.status, tg.sent_at],
       });
-    } catch (err: any) {
-      console.log("Error insert Telegram:", err.message);
+    } catch (err: unknown) {
+      console.log("Error insert Telegram:", errMsg(err));
     }
   }
   console.log("Notifikasi Telegram berhasil diisi.");

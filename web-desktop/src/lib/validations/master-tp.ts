@@ -318,7 +318,7 @@ export function parseBarisImporTp(rows: string[][]): {
     };
   }
   const idxUrutan = header.findIndex((h) => h === "urutan" || h === "no");
-  const idxFase = header.findIndex((h) => h === "fase");
+  const idxFase = header.indexOf("fase");
   const idxTingkat = header.findIndex((h) => h === "tingkat" || h === "kelas");
   const idxAktif = header.findIndex(
     (h) => h === "is_aktif" || h === "aktif" || h === "status",

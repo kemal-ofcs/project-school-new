@@ -38,6 +38,7 @@ import {
   TOMBOL,
   TOMBOL_UTAMA,
 } from "./gaya";
+import { kodeTerbaca } from "./navigasiKepegawaian";
 import { PendidikPegawai } from "./PendidikPegawai";
 import { KinerjaPegawai } from "./PenilaianKinerja";
 import { SuratPeringatanPegawai } from "./SuratPeringatanPegawai";
@@ -246,9 +247,20 @@ export function RincianPegawai({
     );
   };
 
+  const subJudul = [
+    pegawai.kelompok,
+    pegawai.unit,
+    pegawai.jabatan_status,
+    pegawai.status_kepegawaian,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <Modal
+      variant="drawer"
       title={pegawai.nama}
+      subtitle={subJudul || undefined}
       onClose={onClose}
       hideFooter
       maxWidth="max-w-3xl"
@@ -330,7 +342,7 @@ function Kerja({
   const atasan = org.pegawai.find((x) => x.id_unik === p.id_atasan)?.nama;
   const baris: [string, string][] = [
     ["Kelompok", p.kelompok],
-    ["Kode", p.kode_karyawan || "-"],
+    ["NIP / Kode", kodeTerbaca(p) || "Belum ada NIP/kode"],
     ["Unit", p.unit || "-"],
     ["Bagian", p.divisi || "-"],
     ["Jabatan", p.jabatan_status || "-"],

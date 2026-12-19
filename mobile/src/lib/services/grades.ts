@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Client } from "@libsql/client";
 import { JENIS_EFEKTIF_SQL } from "@/lib/services/nilai-akhir";
+import { pastikanRombelTidakBeku } from "@/lib/services/rapor-beku";
 import {
   idTautanPenilaianTp,
   turunkanPeranKurikulum,
@@ -22,7 +23,6 @@ import type {
   SimpanNilaiDraft,
 } from "@/types/grades";
 import { JENIS_PENILAIAN, SEMESTER_LIST } from "@/types/grades";
-import { pastikanRombelTidakBeku } from "@/lib/services/rapor-beku";
 
 /**
  * Sisi Web modul nilai, cerminan TypeScript dari `grades.rs`.

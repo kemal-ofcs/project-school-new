@@ -1,4 +1,3 @@
-import type { Semester } from "@/types/grades";
 import type { SkalaKokurikuler } from "@/lib/validations/kokurikuler";
 import type {
   KategoriPrestasi,
@@ -10,6 +9,7 @@ import type {
   KeputusanSemesterGenap,
   StatusSiklusRapor,
 } from "@/lib/validations/rapor-beku";
+import type { Semester } from "@/types/grades";
 
 export interface KokurikulerProjekItem {
   id_projek: string;

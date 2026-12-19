@@ -53,7 +53,6 @@ import type {
   NilaiFormatifItem,
   PenilaianConfigItem,
   PenilaianItem,
-  Semester,
   WorkspacePenilaianKelas,
 } from "@/types/grades";
 

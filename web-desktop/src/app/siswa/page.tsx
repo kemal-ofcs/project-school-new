@@ -2833,94 +2833,92 @@ export default function SiswaPage() {
                       filter rombel atau pencarian.
                     </div>
                   ) : (
-                    <>
-                      <div
-                        id="printable-wali-slips"
-                        className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[60vh] overflow-y-auto p-1"
-                      >
-                        {bulkSiswaSlips.map((slip) => (
-                          <div
-                            key={slip.idSiswa}
-                            className="slip-card flex flex-col justify-between rounded-2xl border border-dashed border-white/20 bg-slate-950/80 p-4 transition"
-                          >
-                            <div>
-                              <div className="flex items-start justify-between border-b border-white/10 pb-2.5">
-                                <div>
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
-                                    KARTU PESERTA UJIAN
-                                  </span>
-                                  <h5 className="font-bold text-white text-sm">
-                                    {slip.namaSiswa}
-                                  </h5>
-                                </div>
-                                <span className="rounded-md bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
-                                  {slip.unit || "Umum"}
+                    <div
+                      id="printable-wali-slips"
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[60vh] overflow-y-auto p-1"
+                    >
+                      {bulkSiswaSlips.map((slip) => (
+                        <div
+                          key={slip.idSiswa}
+                          className="slip-card flex flex-col justify-between rounded-2xl border border-dashed border-white/20 bg-slate-950/80 p-4 transition"
+                        >
+                          <div>
+                            <div className="flex items-start justify-between border-b border-white/10 pb-2.5">
+                              <div>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                                  KARTU PESERTA UJIAN
                                 </span>
+                                <h5 className="font-bold text-white text-sm">
+                                  {slip.namaSiswa}
+                                </h5>
                               </div>
+                              <span className="rounded-md bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                                {slip.unit || "Umum"}
+                              </span>
+                            </div>
 
-                              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                                <div>
-                                  <span className="text-slate-400 text-[11px]">
-                                    NIPD / NISN:
-                                  </span>
-                                  <p className="font-mono font-medium text-slate-200">
-                                    {slip.nis || "-"}
-                                    {slip.nisn ? ` / ${slip.nisn}` : ""}
-                                  </p>
-                                </div>
-                                <div>
-                                  <span className="text-slate-400 text-[11px]">
-                                    Kelas / Rombel:
-                                  </span>
-                                  <p className="font-medium text-slate-200">
-                                    {slip.rombel || "-"}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="mt-3">
+                            <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                              <div>
                                 <span className="text-slate-400 text-[11px]">
-                                  Alamat Portal Ujian:
+                                  NIPD / NISN:
                                 </span>
-                                <p className="font-mono text-xs text-sky-300">
-                                  /siswa
+                                <p className="font-mono font-medium text-slate-200">
+                                  {slip.nis || "-"}
+                                  {slip.nisn ? ` / ${slip.nisn}` : ""}
                                 </p>
                               </div>
-
-                              <div className="slip-password-box mt-3 rounded-xl border border-white/10 bg-slate-900/90 p-2.5">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[11px] font-semibold text-slate-400">
-                                    Kata Sandi Ujian:
-                                  </span>
-                                  <span className="text-[10px] text-amber-400">
-                                    {slip.status === "terbit"
-                                      ? "(Sudah terbit)"
-                                      : "(Belum ada)"}
-                                  </span>
-                                </div>
-                                {slip.password ? (
-                                  <div className="mt-1 font-mono text-sm font-black text-amber-300 select-all tracking-wider">
-                                    {slip.password}
-                                  </div>
-                                ) : (
-                                  <p className="mt-1 text-[11px] text-slate-400">
-                                    {slip.status === "terbit"
-                                      ? "Kata sandi tersimpan aman. Gunakan Terbitkan Ulang Semua bila perlu mencetak ulang."
-                                      : "Tekan Terbitkan Belum Punya untuk membuat kata sandi ujian."}
-                                  </p>
-                                )}
+                              <div>
+                                <span className="text-slate-400 text-[11px]">
+                                  Kelas / Rombel:
+                                </span>
+                                <p className="font-medium text-slate-200">
+                                  {slip.rombel || "-"}
+                                </p>
                               </div>
                             </div>
 
-                            <div className="mt-3 border-t border-dashed border-white/10 pt-2 text-[10px] text-slate-400">
-                              * Masuk menggunakan NIPD/NISN dan kata sandi di
-                              atas. Simpan kartu ini untuk mengikuti ujian
-                              sekolah.
+                            <div className="mt-3">
+                              <span className="text-slate-400 text-[11px]">
+                                Alamat Portal Ujian:
+                              </span>
+                              <p className="font-mono text-xs text-sky-300">
+                                /siswa
+                              </p>
+                            </div>
+
+                            <div className="slip-password-box mt-3 rounded-xl border border-white/10 bg-slate-900/90 p-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-semibold text-slate-400">
+                                  Kata Sandi Ujian:
+                                </span>
+                                <span className="text-[10px] text-amber-400">
+                                  {slip.status === "terbit"
+                                    ? "(Sudah terbit)"
+                                    : "(Belum ada)"}
+                                </span>
+                              </div>
+                              {slip.password ? (
+                                <div className="mt-1 font-mono text-sm font-black text-amber-300 select-all tracking-wider">
+                                  {slip.password}
+                                </div>
+                              ) : (
+                                <p className="mt-1 text-[11px] text-slate-400">
+                                  {slip.status === "terbit"
+                                    ? "Kata sandi tersimpan aman. Gunakan Terbitkan Ulang Semua bila perlu mencetak ulang."
+                                    : "Tekan Terbitkan Belum Punya untuk membuat kata sandi ujian."}
+                                </p>
+                              )}
                             </div>
                           </div>
-                        ))}
-                      </div>
-                    </>
+
+                          <div className="mt-3 border-t border-dashed border-white/10 pt-2 text-[10px] text-slate-400">
+                            * Masuk menggunakan NIPD/NISN dan kata sandi di
+                            atas. Simpan kartu ini untuk mengikuti ujian
+                            sekolah.
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   )}
 
                   <div className="mt-2 flex items-center justify-end border-t border-white/10 pt-4 print:hidden">

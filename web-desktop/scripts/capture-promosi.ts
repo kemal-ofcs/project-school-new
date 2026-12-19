@@ -1,5 +1,5 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import { chromium, type Page } from "playwright";
 
 const OUTPUT_DIR = path.resolve(__dirname, "../../screenshots/promosi");
@@ -220,8 +220,11 @@ async function capture() {
         });
         console.log(`  ✓ Berhasil (Mobile): ${t.name}_mobile.png`);
       }
-    } catch (err: any) {
-      console.log(`  ✗ Gagal pada ${t.url}:`, err.message);
+    } catch (err: unknown) {
+      console.log(
+        `  ✗ Gagal pada ${t.url}:`,
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 

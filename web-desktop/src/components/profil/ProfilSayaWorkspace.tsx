@@ -158,6 +158,7 @@ export function ProfilSayaWorkspace({
           <div className="flex items-center gap-4">
             <div className="relative size-16 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-slate-950 sm:size-20">
               {foto ? (
+                /* biome-ignore lint/performance/noImgElement: foto profil berupa data URI dari database */
                 <img
                   src={`data:${foto.fotoMime};base64,${foto.fotoBase64}`}
                   alt={`Foto ${namaUtama}`}

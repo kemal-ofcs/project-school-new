@@ -40,6 +40,8 @@ export function TabKontrak({
   org,
   bolehUbah,
   bolehCetak,
+  cariAwal,
+  onCariAwalTerpakai,
   onPesan,
   onGalat,
 }: {
@@ -47,6 +49,8 @@ export function TabKontrak({
   bolehUbah: boolean;
   /** `hr.duty.manage`: SK Pengangkatan untuk kontrak GTY/PTY sah (§21.5). */
   bolehCetak: boolean;
+  cariAwal?: string;
+  onCariAwalTerpakai?: () => void;
   onPesan: (pesan: string) => void;
   onGalat: (pesan: string) => void;
 }) {
@@ -70,6 +74,21 @@ export function TabKontrak({
   useEffect(() => {
     void muat();
   }, [muat]);
+
+  useEffect(() => {
+    if (!cariAwal || !data) return;
+    setCari(cariAwal);
+    const kunciAwal = cariAwal.trim().toLowerCase();
+    const cocok = org.pegawai.filter(
+      (p) =>
+        p.nama.toLowerCase().includes(kunciAwal) ||
+        p.kode_karyawan.toLowerCase().includes(kunciAwal),
+    );
+    if (cocok.length === 1) {
+      setBuka(cocok[0].id_unik);
+    }
+    onCariAwalTerpakai?.();
+  }, [cariAwal, data, org.pegawai, onCariAwalTerpakai]);
 
   const jalankan = async (aksi: () => Promise<unknown>, berhasil: string) => {
     if (isSubmittingRef.current) return;

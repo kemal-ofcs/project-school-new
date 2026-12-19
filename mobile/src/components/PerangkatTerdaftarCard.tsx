@@ -337,7 +337,7 @@ export function PerangkatTerdaftarCard() {
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
             {qrDataUrl ? (
               <div className="shrink-0 rounded-2xl bg-white p-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {/* biome-ignore lint/performance/noImgElement: QR code berupa data URL client-side */}
                 <img
                   src={qrDataUrl}
                   alt="QR Code Koneksi Perangkat"

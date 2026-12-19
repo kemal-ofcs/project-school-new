@@ -30,11 +30,11 @@ import {
   PESAN_NILAI_TERKUNCI,
   semesterTerkunci,
 } from "@/lib/validations/kunci-nilai";
+import type { Semester } from "@/types/grades";
 import type {
   KokurikulerProjectScoresData,
   KokurikulerProjekItem,
 } from "@/types/rapor";
-import type { Semester } from "@/types/grades";
 
 /**
  * Layanan Web Kokurikuler / Projek P5 (Fase 2A, FR-15..FR-16),

@@ -551,10 +551,7 @@ export function NonIntrakurikulerWorkspace({
         </div>
       )}
       {kabar && (
-        <div
-          className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-950/60 px-4 py-3 text-sm text-emerald-100"
-          role="status"
-        >
+        <output className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-950/60 px-4 py-3 text-sm text-emerald-100">
           <span>{kabar}</span>
           <button
             className="text-xs underline"
@@ -563,7 +560,7 @@ export function NonIntrakurikulerWorkspace({
           >
             Tutup
           </button>
-        </div>
+        </output>
       )}
 
       <div className="flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-900 p-2">
