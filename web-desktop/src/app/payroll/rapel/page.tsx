@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { PayrollNavTabs } from "@/components/payroll/PayrollNavTabs";
 import { RapelWorkspace } from "@/components/payroll/RapelWorkspace";
-import { Icon } from "@/components/ui/Icon";
 import { MemuatHalaman } from "@/components/ui/MemuatHalaman";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { canAccessArea } from "@/lib/auth/access";
@@ -30,16 +29,8 @@ export default function RapelPage() {
           eyebrow="Penggajian"
           title="Rapel Gaji"
           description="Selisih gaji bulan yang sudah dibayar ketika tarif per jam dinaikkan dengan tanggal berlaku mundur."
-          actions={
-            <Link
-              href="/payroll"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:bg-slate-700"
-            >
-              <Icon name="arrow-left" className="h-4 w-4" />
-              Kembali
-            </Link>
-          }
         />
+        <PayrollNavTabs active="rapel" />
         <RapelWorkspace />
       </div>
     </AppShell>

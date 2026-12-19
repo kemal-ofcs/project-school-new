@@ -452,6 +452,7 @@ mod tests {
                 "erapor_sma_2026",
                 "erapor_smk_2026",
                 "erapor_generik_v1",
+                "erapor_kemendikdasmen_2026",
             ]
         );
         assert_eq!(

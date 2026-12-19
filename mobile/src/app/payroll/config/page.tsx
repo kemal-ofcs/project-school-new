@@ -17,6 +17,7 @@ import {
   PayrollConfigHeader,
   todayLocal,
 } from "@/components/payroll/ConfigShared";
+import { PayrollNavTabs } from "@/components/payroll/PayrollNavTabs";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { PilihCari } from "@/components/ui/PilihCari";
@@ -621,6 +622,8 @@ export default function MobilePayrollConfigPage() {
           onReload={() => void loadData()}
         />
 
+        <PayrollNavTabs active="config" modeMobile />
+
         {feedback ? (
           <FeedbackBanner
             type={feedback.type}
@@ -629,25 +632,21 @@ export default function MobilePayrollConfigPage() {
           />
         ) : null}
 
-        <nav aria-label="Aturan tarif payroll" className="flex flex-col gap-2">
+        <nav
+          aria-label="Aturan tarif payroll"
+          className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5"
+        >
           {RULE_LINKS.map((link) => (
             <Link
               key={link.href}
               href={link.href}
               onClick={() => triggerHaptic("light")}
-              className="flex min-h-14 items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-900/80 px-3.5 py-2.5 transition active:scale-[0.98]"
+              className="payroll-preset-btn inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/70 px-3 text-xs font-semibold text-slate-200 whitespace-nowrap transition active:scale-[0.98]"
             >
-              <span className="min-w-0">
-                <span className="block truncate text-xs font-bold text-slate-100">
-                  {link.title}
-                </span>
-                <span className="block truncate text-[10px] text-slate-500">
-                  {link.subtitle}
-                </span>
-              </span>
+              <span>{link.title}</span>
               <Icon
                 name="chevron-right"
-                className="size-4 shrink-0 text-slate-500"
+                className="size-3.5 shrink-0 text-slate-500"
               />
             </Link>
           ))}

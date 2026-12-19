@@ -4307,6 +4307,7 @@ impl TursoClient {
                     is_aktif INTEGER NOT NULL DEFAULT 1 CHECK (is_aktif IN (0, 1)),
                     id_unit TEXT,
                     kode_mapel_dapodik TEXT,
+                    nama_mapel_dapodik TEXT,
                     urutan_cetak_rapor INTEGER NOT NULL DEFAULT 0
                 );"#,
                 vec![],
@@ -6716,6 +6717,11 @@ impl TursoClient {
                 "akademik_mapel",
                 "kode_mapel_dapodik",
                 "ALTER TABLE akademik_mapel ADD COLUMN kode_mapel_dapodik TEXT;",
+            ),
+            (
+                "akademik_mapel",
+                "nama_mapel_dapodik",
+                "ALTER TABLE akademik_mapel ADD COLUMN nama_mapel_dapodik TEXT;",
             ),
             (
                 "akademik_mapel",
@@ -16800,6 +16806,12 @@ async fn apply_event_to_turso(
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|v| !v.is_empty());
+                let ada_nama_dapodik = row.get("nama_mapel_dapodik").is_some();
+                let nama_dapodik = row
+                    .get("nama_mapel_dapodik")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty());
                 let ada_urutan_rapor = row.get("urutan_cetak_rapor").is_some();
                 let urutan_rapor = row
                     .get("urutan_cetak_rapor")
@@ -16808,8 +16820,8 @@ async fn apply_event_to_turso(
 
                 turso.query_one(
                     r#"INSERT INTO akademik_mapel (
-                        id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit, kode_mapel_dapodik, urutan_cetak_rapor
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit, kode_mapel_dapodik, nama_mapel_dapodik, urutan_cetak_rapor
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id_mapel) DO UPDATE SET
                         kode_mapel = excluded.kode_mapel,
                         nama_mapel = excluded.nama_mapel,
@@ -16820,12 +16832,13 @@ async fn apply_event_to_turso(
                         is_aktif = excluded.is_aktif,
                         id_unit = CASE WHEN ? THEN excluded.id_unit ELSE akademik_mapel.id_unit END,
                         kode_mapel_dapodik = CASE WHEN ? THEN excluded.kode_mapel_dapodik ELSE akademik_mapel.kode_mapel_dapodik END,
+                        nama_mapel_dapodik = CASE WHEN ? THEN excluded.nama_mapel_dapodik ELSE akademik_mapel.nama_mapel_dapodik END,
                         urutan_cetak_rapor = CASE WHEN ? THEN excluded.urutan_cetak_rapor ELSE akademik_mapel.urutan_cetak_rapor END;"#,
                     vec![
                         json!(id), json!(kode), json!(nama), json!(tingkat),
                         json!(kelompok), json!(beban), json!(kkm), json!(is_aktif),
-                        json!(id_unit), json!(kode_dapodik), json!(urutan_rapor),
-                        json!(i64::from(ada_unit)), json!(i64::from(ada_dapodik)), json!(i64::from(ada_urutan_rapor))
+                        json!(id_unit), json!(kode_dapodik), json!(nama_dapodik), json!(urutan_rapor),
+                        json!(i64::from(ada_unit)), json!(i64::from(ada_dapodik)), json!(i64::from(ada_nama_dapodik)), json!(i64::from(ada_urutan_rapor))
                     ],
                 ).await?;
             }

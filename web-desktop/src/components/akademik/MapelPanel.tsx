@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { Icon } from "@/components/ui/Icon";
 import type { MapelInput } from "@/lib/gateways/academic";
 import { labelKelompokMapel } from "@/lib/validations/jenjang";
+import { cariSaranMapelDapodik } from "@/lib/validations/referensi-mapel-dapodik";
 
 type TabKey =
   | "tahun_ajaran"
@@ -89,8 +90,29 @@ export function MapelPanel({
                         </div>
                       ) : null}
                     </td>
-                    <td className="px-6 py-4 font-bold text-white">
-                      {String(item.nama_mapel)}
+                    <td className="px-6 py-4">
+                      <div className="font-bold text-white">
+                        {String(item.nama_mapel)}
+                      </div>
+                      {item.nama_mapel_dapodik ? (
+                        <div className="mt-0.5 text-[11px] font-normal text-emerald-300">
+                          Baku Dapodik: {String(item.nama_mapel_dapodik)}
+                        </div>
+                      ) : (
+                        (() => {
+                          const saran = cariSaranMapelDapodik(
+                            String(item.nama_mapel),
+                            item.jenjang_unit
+                              ? String(item.jenjang_unit)
+                              : null,
+                          );
+                          return saran ? (
+                            <div className="mt-0.5 text-[11px] font-normal text-amber-300">
+                              Saran Dapodik: {saran.nama_baku}
+                            </div>
+                          ) : null;
+                        })()
+                      )}
                     </td>
                     <td className="px-6 py-4 text-xs text-slate-300">
                       {item.id_unit
@@ -146,6 +168,9 @@ export function MapelPanel({
                                   : null,
                                 kode_mapel_dapodik: item.kode_mapel_dapodik
                                   ? String(item.kode_mapel_dapodik)
+                                  : "",
+                                nama_mapel_dapodik: item.nama_mapel_dapodik
+                                  ? String(item.nama_mapel_dapodik)
                                   : "",
                                 urutan_cetak_rapor: Number(
                                   item.urutan_cetak_rapor ?? 0,

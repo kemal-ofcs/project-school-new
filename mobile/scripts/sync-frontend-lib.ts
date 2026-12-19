@@ -58,6 +58,7 @@ const filesToCopy = [
   "components/ui/Sakelar.tsx",
   // Baris tab navy + emas; dipakai Inventaris, Keuangan, Tagihan, Libur Massal.
   "components/ui/TabBar.tsx",
+  "components/ui/TooltipCepat.tsx",
   // Daftar dan kelompok menu sidebar, dipakai ulang halaman Menu Mobile.
   // Ikonnya wajib ada di `Icon` Mobile (komponen itu tidak ikut disalin).
   "components/navigation-items.ts",
@@ -99,6 +100,7 @@ const filesToCopy = [
   // Kasbon (K2) dan pemilih akun kas/bank yang dipakai juga halaman payroll.
   "components/keuangan/KasbonWorkspace.tsx",
   // Rapel gaji (v51): satu UI untuk Web/Desktop dan Mobile.
+  "components/payroll/PayrollNavTabs.tsx",
   "components/payroll/RapelWorkspace.tsx",
   // Tinjauan sesi mengajar di luar jadwal & berkas transfer gaji bank (A2-63).
   "components/payroll/SesiLuarJadwalPanel.tsx",
@@ -128,6 +130,9 @@ const filesToCopy = [
   // Jurnal pengadaan dan hibah inventaris (v62), tab "Dari Inventaris".
   "components/keuangan/JurnalInventaris.tsx",
   // Nilai akhir (N2a): tab Pengaturan Nilai dan Rekap Nilai Akhir.
+  "components/nilai/aturanNavigasiNilai.ts",
+  "components/nilai/NavigasiNilai.tsx",
+  "components/nilai/AksiBarisPenilaian.tsx",
   "components/nilai/PengaturanNilai.tsx",
   "components/nilai/MasterTpWorkspace.tsx",
   "components/nilai/FormatifTpPanel.tsx",

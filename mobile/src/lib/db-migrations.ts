@@ -1462,6 +1462,7 @@ export async function runDatabaseMigrations(client: Client) {
       is_aktif INTEGER NOT NULL DEFAULT 1 CHECK (is_aktif IN (0, 1)),
       id_unit TEXT,
       kode_mapel_dapodik TEXT,
+      nama_mapel_dapodik TEXT,
       urutan_cetak_rapor INTEGER NOT NULL DEFAULT 0
     );
   `);
@@ -4990,6 +4991,11 @@ export async function runDatabaseMigrations(client: Client) {
       "akademik_mapel",
       "kode_mapel_dapodik",
       "ALTER TABLE akademik_mapel ADD COLUMN kode_mapel_dapodik TEXT;",
+    ],
+    [
+      "akademik_mapel",
+      "nama_mapel_dapodik",
+      "ALTER TABLE akademik_mapel ADD COLUMN nama_mapel_dapodik TEXT;",
     ],
     [
       "akademik_mapel",

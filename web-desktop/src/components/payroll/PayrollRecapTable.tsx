@@ -131,7 +131,74 @@ export function PayrollRecapTable({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60 shadow-lg">
+      {/* Mobile Card List */}
+      <div className="space-y-2.5 md:hidden">
+        {isLoading ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 py-8 text-center text-sm text-slate-500">
+            Memuat data rekap payroll...
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 py-8 text-center text-sm text-slate-500">
+            Tidak ada data karyawan yang cocok.
+          </div>
+        ) : (
+          barisTampil.map((row) => (
+            <div
+              key={row.id_karyawan}
+              className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-bold text-slate-100">
+                    {row.nama_karyawan}
+                  </div>
+                  <div className="truncate text-xs text-slate-400">
+                    {row.divisi} · {row.ptkp_status}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right font-mono text-sm font-bold text-emerald-400">
+                  {IDR.format(row.est_net_salary)}
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/5 bg-slate-950/60 p-2 text-center text-[11px]">
+                <div>
+                  <div className="text-[10px] text-slate-500">Reguler</div>
+                  <div className="font-mono font-semibold text-slate-200">
+                    {row.total_regular_hours.toFixed(1)} j
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-500">Lembur</div>
+                  <div className="font-mono font-semibold text-amber-400">
+                    {row.total_overtime_hours.toFixed(1)} j
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-500">Hadir</div>
+                  <div className="font-semibold text-slate-200">
+                    {row.total_hadir} hr
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-mono text-[10px] text-slate-500">
+                  {row.id_karyawan}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRow(row)}
+                  className="px-3 py-1.5 text-xs font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 rounded-lg border border-sky-500/30 transition active:scale-95"
+                >
+                  Detail / Slip
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60 shadow-lg">
         <table className="w-full text-left text-sm text-slate-300">
           <thead className="bg-slate-800/80 text-xs font-semibold uppercase text-slate-400 border-b border-slate-700/60">
             <tr>

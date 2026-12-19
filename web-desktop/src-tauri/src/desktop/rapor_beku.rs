@@ -839,10 +839,12 @@ fn kumpulkan_lokal_bundle_dan_preflight(
         let mut stmt = connection
             .prepare(
                 "SELECT r.id_rombel, r.nama_rombel, r.tingkat, r.fase, r.id_unit,
-                        u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas
+                        u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas,
+                        COALESCE(NULLIF(TRIM(g.nip), ''), NULLIF(TRIM(g.nuptk), '')) AS nip_wali_kelas
                  FROM akademik_rombel r
                  LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
                  LEFT JOIN master_data m ON m.id_unik = r.id_wali_kelas
+                 LEFT JOIN guru_data g ON g.id_guru = r.id_wali_kelas
                  WHERE r.id_rombel = ?1 LIMIT 1;",
             )
             .map_err(db_error)?;
@@ -857,6 +859,7 @@ fn kumpulkan_lokal_bundle_dan_preflight(
                 "jenjang": r.get::<_, Option<String>>(6)?,
                 "id_wali_kelas": r.get::<_, Option<String>>(7)?,
                 "nama_wali_kelas": r.get::<_, Option<String>>(8)?,
+                "nip_wali_kelas": r.get::<_, Option<String>>(9)?,
             }))
         })
         .optional()
@@ -880,9 +883,30 @@ fn kumpulkan_lokal_bundle_dan_preflight(
         .map_err(db_error)?
         .unwrap_or_else(|| ta.to_owned());
 
+    let yayasan_nama: Option<String> = connection
+        .query_row(
+            "SELECT value FROM setting_gex_system WHERE key = 'hr_surat_yayasan_nama' LIMIT 1;",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(db_error)?
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let rapor_npsn: Option<String> = connection
+        .query_row(
+            "SELECT value FROM setting_gex_system WHERE key = 'rapor_npsn' LIMIT 1;",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(db_error)?
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+
     let company: Value = connection
         .query_row(
-            "SELECT company_name, address, leader_name, leader_nip FROM company_profile LIMIT 1;",
+            "SELECT company_name, address, leader_name, leader_nip, logo_url, phone, email, website, branch_name FROM company_profile LIMIT 1;",
             [],
             |r| {
                 Ok(json!({
@@ -890,12 +914,22 @@ fn kumpulkan_lokal_bundle_dan_preflight(
                     "address": r.get::<_, Option<String>>(1)?,
                     "leader_name": r.get::<_, Option<String>>(2)?,
                     "leader_nip": r.get::<_, Option<String>>(3)?,
+                    "logo_url": r.get::<_, Option<String>>(4)?,
+                    "phone": r.get::<_, Option<String>>(5)?,
+                    "email": r.get::<_, Option<String>>(6)?,
+                    "website": r.get::<_, Option<String>>(7)?,
+                    "branch_name": r.get::<_, Option<String>>(8)?,
+                    "yayasan_nama": yayasan_nama,
+                    "npsn": rapor_npsn,
                 }))
             },
         )
         .optional()
         .map_err(db_error)?
-        .unwrap_or_else(|| json!({}));
+        .unwrap_or_else(|| json!({
+            "yayasan_nama": yayasan_nama,
+            "npsn": rapor_npsn,
+        }));
 
     let cfg_row: Option<(String, i64, i64, String, String, String, String, String, i64, i64)> =
         if let Some(ref uid) = id_unit {
@@ -995,7 +1029,7 @@ fn kumpulkan_lokal_bundle_dan_preflight(
         let mut stmt = connection
             .prepare(
                 "SELECT DISTINCT m.id_mapel, COALESCE(m.kelompok, 'Wajib') AS kelompok,
-                        m.kode_mapel, m.kode_mapel_dapodik,
+                        m.kode_mapel, m.kode_mapel_dapodik, m.nama_mapel_dapodik,
                         COALESCE(m.urutan_cetak_rapor, 0) AS urutan_cetak_rapor,
                         m.nama_mapel
                  FROM akademik_mapel m
@@ -1015,8 +1049,9 @@ fn kumpulkan_lokal_bundle_dan_preflight(
                     r.get::<_, String>(1)?,
                     r.get::<_, Option<String>>(2)?,
                     r.get::<_, Option<String>>(3)?,
-                    r.get::<_, i64>(4)?,
-                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, String>(6)?,
                 ))
             })
             .map_err(db_error)?;
@@ -1073,8 +1108,9 @@ fn kumpulkan_lokal_bundle_dan_preflight(
     let mut pf_nilai = Vec::new();
     let mut pf_deskripsi = Vec::new();
     let mut mapel_tanpa_sts_sas = Vec::new();
+    let mut mapel_belum_mapping_dapodik = Vec::new();
 
-    for (id_mapel, kelompok, kode_mapel, kode_dapodik, urutan, nama_mapel) in mapel_assigned {
+    for (id_mapel, kelompok, kode_mapel, kode_dapodik, nama_dapodik, urutan, nama_mapel) in mapel_assigned {
         if kelompok == "Wajib" {
             mapel_wajib_ids.push(id_mapel.clone());
         }
@@ -1094,10 +1130,19 @@ fn kumpulkan_lokal_bundle_dan_preflight(
         if !has_sts || !has_sas {
             mapel_tanpa_sts_sas.push(nama_mapel.clone());
         }
+        if kode_dapodik
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+        {
+            mapel_belum_mapping_dapodik.push(nama_mapel.clone());
+        }
         mapel_list.push(json!({
             "id_mapel": id_mapel,
             "kode_mapel": kode_mapel,
             "kode_mapel_dapodik": kode_dapodik,
+            "nama_mapel_dapodik": nama_dapodik,
             "kelompok": kelompok,
             "urutan_cetak_rapor": urutan,
             "nama_mapel": nama_mapel,
@@ -1419,6 +1464,8 @@ fn kumpulkan_lokal_bundle_dan_preflight(
         total_tp_aktif: total_tp_aktif.max(0) as usize,
         total_tp_formatif_terisi: total_tp_formatif.max(0) as usize,
         mapel_tanpa_sts_sas,
+        nama_tahun: Some(nama_tahun.clone()),
+        mapel_belum_mapping_dapodik,
     });
 
     let siswa_count = siswa_rows.len();
@@ -1430,7 +1477,11 @@ fn kumpulkan_lokal_bundle_dan_preflight(
         "jenjang": jenjang,
         "sekolah": company,
         "config": {
-            "tempat_terbit": tempat_terbit,
+            "tempat_terbit": if tempat_terbit.trim().is_empty() {
+                company["branch_name"].as_str().unwrap_or("").trim().to_owned()
+            } else {
+                tempat_terbit
+            },
             "tanggal_rapor_sts": tanggal_rapor_sts,
             "tanggal_rapor_akhir": tanggal_rapor_akhir,
             "nama_kepsek": if nama_kepsek.is_empty() { company["leader_name"].as_str().unwrap_or("").to_owned() } else { nama_kepsek },
@@ -1770,10 +1821,12 @@ pub async fn freeze_rapor_rombel(
     let rombel_row = turso
         .query_one(
             "SELECT r.id_rombel, r.nama_rombel, r.tingkat, r.fase, r.id_unit,
-                    u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas
+                    u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas,
+                    COALESCE(NULLIF(TRIM(g.nip), ''), NULLIF(TRIM(g.nuptk), '')) AS nip_wali_kelas
              FROM akademik_rombel r
              LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
              LEFT JOIN master_data m ON m.id_unik = r.id_wali_kelas
+             LEFT JOIN guru_data g ON g.id_guru = r.id_wali_kelas
              WHERE r.id_rombel = ?1 LIMIT 1;",
             vec![json!(rombel)],
         )
@@ -1859,9 +1912,9 @@ pub async fn freeze_rapor_rombel(
         }
     }
 
-    let company = turso
+    let mut company = turso
         .query_one(
-            "SELECT company_name, address, leader_name, leader_nip FROM company_profile LIMIT 1;",
+            "SELECT company_name, address, leader_name, leader_nip, logo_url, phone, email, website, branch_name FROM company_profile LIMIT 1;",
             vec![],
         )
         .await?
@@ -1869,6 +1922,32 @@ pub async fn freeze_rapor_rombel(
         .into_iter()
         .next()
         .unwrap_or_default();
+    let setting_rows = turso
+        .query_one(
+            "SELECT key, value FROM setting_gex_system WHERE key IN ('hr_surat_yayasan_nama', 'rapor_npsn');",
+            vec![],
+        )
+        .await?
+        .to_objects();
+    for s in setting_rows {
+        let key = s.get("key").and_then(Value::as_str).unwrap_or("");
+        let val = s
+            .get("value")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        if key == "hr_surat_yayasan_nama" {
+            company.insert(
+                "yayasan_nama".to_owned(),
+                val.map(|v| json!(v)).unwrap_or(Value::Null),
+            );
+        } else if key == "rapor_npsn" {
+            company.insert(
+                "npsn".to_owned(),
+                val.map(|v| json!(v)).unwrap_or(Value::Null),
+            );
+        }
+    }
 
     let deskripsi_rows = turso
         .query_one(
@@ -1955,6 +2034,21 @@ pub async fn freeze_rapor_rombel(
         )));
     }
     payload["sekolah"] = json!(company);
+    if payload["config"]["tempat_terbit"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .is_empty()
+    {
+        if let Some(branch) = company
+            .get("branch_name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            payload["config"]["tempat_terbit"] = json!(branch);
+        }
+    }
     payload["rombel"] = json!(rombel_row);
     payload["siswa"] = json!(siswa_rows);
     payload["deskripsi_mapel"] = json!(deskripsi_rows);

@@ -11,6 +11,13 @@ export interface RaporBundleSekolah {
   address: string | null;
   leader_name: string | null;
   leader_nip: string | null;
+  logo_url?: string | null;
+  yayasan_nama?: string | null;
+  npsn?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  website?: string | null;
+  branch_name?: string | null;
 }
 
 export interface RaporBundleConfig {
@@ -35,6 +42,7 @@ export interface RaporBundleRombel {
   jenjang: string | null;
   id_wali_kelas: string | null;
   nama_wali_kelas: string | null;
+  nip_wali_kelas?: string | null;
 }
 
 export interface RaporBundleSiswa {
@@ -49,6 +57,7 @@ export interface RaporBundleMapel {
   id_mapel: string;
   kode_mapel: string | null;
   kode_mapel_dapodik: string | null;
+  nama_mapel_dapodik?: string | null;
   kelompok: string;
   urutan_cetak_rapor: number;
   nama_mapel: string;
@@ -212,6 +221,7 @@ export function normalisasiPayloadRapor(
     id_mapel: str(m.id_mapel),
     kode_mapel: optStr(m.kode_mapel),
     kode_mapel_dapodik: optStr(m.kode_mapel_dapodik),
+    nama_mapel_dapodik: optStr(m.nama_mapel_dapodik),
     kelompok: str(m.kelompok, "Wajib"),
     urutan_cetak_rapor: Number(m.urutan_cetak_rapor ?? 0),
     nama_mapel: str(m.nama_mapel, str(m.id_mapel)),
@@ -283,6 +293,13 @@ export function normalisasiPayloadRapor(
       address: optStr(sek.address),
       leader_name: optStr(sek.leader_name),
       leader_nip: optStr(sek.leader_nip),
+      logo_url: optStr(sek.logo_url),
+      yayasan_nama: optStr(sek.yayasan_nama),
+      npsn: optStr(sek.npsn),
+      phone: optStr(sek.phone),
+      email: optStr(sek.email),
+      website: optStr(sek.website),
+      branch_name: optStr(sek.branch_name),
     },
     config: {
       tempat_terbit: str(cfg.tempat_terbit),
@@ -307,6 +324,7 @@ export function normalisasiPayloadRapor(
       jenjang: optStr(rmb.jenjang),
       id_wali_kelas: optStr(rmb.id_wali_kelas),
       nama_wali_kelas: optStr(rmb.nama_wali_kelas),
+      nip_wali_kelas: optStr(rmb.nip_wali_kelas),
     },
     siswa: asArray(p.siswa).map((s) => ({
       id_siswa: str(s.id_siswa),

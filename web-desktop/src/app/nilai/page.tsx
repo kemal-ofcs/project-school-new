@@ -10,22 +10,31 @@ import {
   useState,
 } from "react";
 import { AppShell } from "@/components/AppShell";
+import { AksiBarisPenilaian } from "@/components/nilai/AksiBarisPenilaian";
 import { DeskripsiCapaianPanel } from "@/components/nilai/DeskripsiCapaianPanel";
 import { FormatifTpPanel } from "@/components/nilai/FormatifTpPanel";
 import { GridSumatifSpreadsheet } from "@/components/nilai/GridSumatifSpreadsheet";
 import { JembatanEraporWorkspace } from "@/components/nilai/JembatanEraporWorkspace";
 import { KokurikulerWorkspace } from "@/components/nilai/KokurikulerWorkspace";
 import { MasterTpWorkspace } from "@/components/nilai/MasterTpWorkspace";
+import { NavigasiNilai } from "@/components/nilai/NavigasiNilai";
+import {
+  filterKontekstualUntukTab,
+  jumlahFilterAktif,
+  type ModeSumatif,
+  type SubTabPenilaian,
+  type TabNilai,
+} from "@/components/nilai/aturanNavigasiNilai";
 import { NonIntrakurikulerWorkspace } from "@/components/nilai/NonIntrakurikulerWorkspace";
 import { PengaturanNilai } from "@/components/nilai/PengaturanNilai";
 import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import { RekapNilai } from "@/components/nilai/RekapNilai";
 import { RekapWaliWorkspace } from "@/components/nilai/RekapWaliWorkspace";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
+import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PilihCari } from "@/components/ui/PilihCari";
-import { TabBar } from "@/components/ui/TabBar";
 import { formatTanggalOperasional } from "@/lib/attendance/time-policy";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { useAuth } from "@/lib/context/AuthContext";
@@ -118,20 +127,10 @@ export default function NilaiPage() {
   const [siswaRombel, setSiswaRombel] = useState<
     Array<{ id_siswa: string; nama_lengkap: string; nis?: string | null }>
   >([]);
-  const [tab, setTab] = useState<
-    | "penilaian"
-    | "master-tp"
-    | "kokurikuler"
-    | "non-intra"
-    | "rekap-wali"
-    | "jembatan-erapor"
-    | "rekap"
-    | "pengaturan"
-  >("penilaian");
-  const [subTabPenilaian, setSubTabPenilaian] = useState<
-    "sumatif" | "formatif" | "deskripsi"
-  >("sumatif");
-  const [modeSumatif, setModeSumatif] = useState<"daftar" | "grid">("daftar");
+  const [tab, setTab] = useState<TabNilai>("penilaian");
+  const [subTabPenilaian, setSubTabPenilaian] =
+    useState<SubTabPenilaian>("sumatif");
+  const [modeSumatif, setModeSumatif] = useState<ModeSumatif>("daftar");
   const [draftTpIds, setDraftTpIds] = useState<string[]>([]);
   const [opsiTpModal, setOpsiTpModal] = useState<MasterTpItem[]>([]);
 
@@ -875,7 +874,7 @@ export default function NilaiPage() {
           actions={
             tab === "penilaian" && bolehKelola && idTahunAjaran && idMapel ? (
               <button
-                className="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950 text-sm"
+                className="rounded-xl bg-sky-700 px-4 py-2 font-semibold text-on-accent text-sm shadow-sm transition hover:bg-sky-600"
                 onClick={bukaModalBaru}
                 type="button"
               >
@@ -904,131 +903,145 @@ export default function NilaiPage() {
           </output>
         ) : null}
 
-        <section className="grid gap-3 rounded-xl border border-white/10 bg-slate-900/95 p-4 sm:grid-cols-3 lg:grid-cols-5">
-          <div>
-            <label
-              className="block text-slate-400 text-xs"
-              htmlFor={`${id}-ta`}
-            >
-              Tahun ajaran
-            </label>
-            <PilihCari
-              className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-              id={`${id}-ta`}
-              onChange={(e) => setIdTahunAjaran(e.target.value)}
-              value={idTahunAjaran}
-            >
-              <option value="">Pilih tahun ajaran</option>
-              {tahunAjaran.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.nama}
-                </option>
-              ))}
-            </PilihCari>
-          </div>
-          <div>
-            <label
-              className="block text-slate-400 text-xs"
-              htmlFor={`${id}-semester`}
-            >
-              Semester
-            </label>
-            <select
-              className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-              id={`${id}-semester`}
-              onChange={(e) => setSemester(e.target.value as Semester)}
-              value={semester}
-            >
-              {SEMESTER_LIST.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label
-              className="block text-slate-400 text-xs"
-              htmlFor={`${id}-rombel`}
-            >
-              Rombel
-            </label>
-            <PilihCari
-              className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-              id={`${id}-rombel`}
-              onChange={(e) => setIdRombel(e.target.value)}
-              value={idRombel}
-            >
-              <option value="">Semua rombel</option>
-              {rombel.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.nama}
-                </option>
-              ))}
-            </PilihCari>
-          </div>
-          <div>
-            <label
-              className="block text-slate-400 text-xs"
-              htmlFor={`${id}-mapel`}
-            >
-              Mata pelajaran
-            </label>
-            <PilihCari
-              className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-              id={`${id}-mapel`}
-              onChange={(e) => setIdMapel(e.target.value)}
-              value={idMapel}
-            >
-              <option value="">Semua mata pelajaran</option>
-              {mapelTersaring.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.nama}
-                </option>
-              ))}
-            </PilihCari>
-          </div>
-          <div>
-            <label
-              className="block text-slate-400 text-xs"
-              htmlFor={`${id}-filter-jenis`}
-            >
-              Jenis penilaian
-            </label>
-            <PilihCari
-              className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-              id={`${id}-filter-jenis`}
-              onChange={(e) => setJenis(e.target.value)}
-              value={jenis}
-            >
-              <option value="">Semua jenis</option>
-              {daftarJenis.map((item) => (
-                <option key={item.id_jenis} value={item.id_jenis}>
-                  {item.nama}
-                  {item.is_aktif === 1 ? "" : " (nonaktif)"}
-                </option>
-              ))}
-            </PilihCari>
-          </div>
-        </section>
+        <NavigasiNilai onPilihTab={setTab} tabAktif={tab} />
 
-        <TabBar
-          ariaLabel="Bagian nilai"
-          idPrefix="nilai"
-          panelId="panel-nilai"
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { id: "penilaian", label: "Penilaian" },
-            { id: "master-tp", label: "Master TP" },
-            { id: "kokurikuler", label: "Kokurikuler / P5" },
-            { id: "non-intra", label: "Ekskul & Khusus Jenjang" },
-            { id: "rekap-wali", label: "Rekap Wali & Rapor Beku" },
-            { id: "jembatan-erapor", label: "e-Rapor & Cetak" },
-            { id: "rekap", label: "Rekap Nilai Akhir" },
-            { id: "pengaturan", label: "Pengaturan Nilai" },
-          ]}
-        />
+        {(() => {
+          const filterAktif = filterKontekstualUntukTab(
+            tab,
+            subTabPenilaian,
+            modeSumatif,
+          );
+          const jumlahFilter = jumlahFilterAktif(filterAktif);
+          if (jumlahFilter === 0) return null;
+          const gridClass =
+            jumlahFilter === 5
+              ? "sm:grid-cols-3 lg:grid-cols-5"
+              : jumlahFilter === 4
+                ? "sm:grid-cols-2 lg:grid-cols-4"
+                : "sm:grid-cols-3";
+          return (
+            <section
+              aria-label="Filter nilai kontekstual"
+              className={`grid gap-3 rounded-xl border border-white/10 bg-slate-900/95 p-4 ${gridClass}`}
+            >
+              {filterAktif.tahunAjaran ? (
+                <div>
+                  <label
+                    className="block text-slate-400 text-xs"
+                    htmlFor={`${id}-ta`}
+                  >
+                    Tahun ajaran
+                  </label>
+                  <PilihCari
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                    id={`${id}-ta`}
+                    onChange={(e) => setIdTahunAjaran(e.target.value)}
+                    value={idTahunAjaran}
+                  >
+                    <option value="">Pilih tahun ajaran</option>
+                    {tahunAjaran.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nama}
+                      </option>
+                    ))}
+                  </PilihCari>
+                </div>
+              ) : null}
+              {filterAktif.semester ? (
+                <div>
+                  <label
+                    className="block text-slate-400 text-xs"
+                    htmlFor={`${id}-semester`}
+                  >
+                    Semester
+                  </label>
+                  <select
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                    id={`${id}-semester`}
+                    onChange={(e) => setSemester(e.target.value as Semester)}
+                    value={semester}
+                  >
+                    {SEMESTER_LIST.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              {filterAktif.rombel ? (
+                <div>
+                  <label
+                    className="block text-slate-400 text-xs"
+                    htmlFor={`${id}-rombel`}
+                  >
+                    Rombel
+                  </label>
+                  <PilihCari
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                    id={`${id}-rombel`}
+                    onChange={(e) => setIdRombel(e.target.value)}
+                    value={idRombel}
+                  >
+                    <option value="">Semua rombel</option>
+                    {rombel.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nama}
+                      </option>
+                    ))}
+                  </PilihCari>
+                </div>
+              ) : null}
+              {filterAktif.mapel ? (
+                <div>
+                  <label
+                    className="block text-slate-400 text-xs"
+                    htmlFor={`${id}-mapel`}
+                  >
+                    Mata pelajaran
+                  </label>
+                  <PilihCari
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                    id={`${id}-mapel`}
+                    onChange={(e) => setIdMapel(e.target.value)}
+                    value={idMapel}
+                  >
+                    <option value="">Semua mata pelajaran</option>
+                    {mapelTersaring.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nama}
+                      </option>
+                    ))}
+                  </PilihCari>
+                </div>
+              ) : null}
+              {filterAktif.jenisPenilaian ? (
+                <div>
+                  <label
+                    className="block text-slate-400 text-xs"
+                    htmlFor={`${id}-filter-jenis`}
+                  >
+                    Jenis penilaian
+                  </label>
+                  <PilihCari
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                    id={`${id}-filter-jenis`}
+                    onChange={(e) => setJenis(e.target.value)}
+                    value={jenis}
+                  >
+                    <option value="">Semua jenis</option>
+                    {daftarJenis.map((item) => (
+                      <option key={item.id_jenis} value={item.id_jenis}>
+                        {item.nama}
+                        {item.is_aktif === 1 ? "" : " (nonaktif)"}
+                      </option>
+                    ))}
+                  </PilihCari>
+                </div>
+              ) : null}
+            </section>
+          );
+        })()}
 
         <div
           aria-labelledby={`tab-nilai-${tab}`}
@@ -1138,8 +1151,12 @@ export default function NilaiPage() {
             />
           ) : (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/95 p-3">
-                <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-0">
+                <div
+                  aria-label="Sub-bagian penilaian"
+                  className="no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto"
+                  role="tablist"
+                >
                   {(
                     [
                       ["sumatif", "Sumatif"],
@@ -1148,13 +1165,11 @@ export default function NilaiPage() {
                     ] as const
                   ).map(([kode, label]) => (
                     <button
-                      className={`min-h-11 rounded-lg px-3 py-1.5 text-sm font-medium ${
-                        subTabPenilaian === kode
-                          ? "bg-amber-500 text-slate-950"
-                          : "border border-white/15 text-slate-300"
-                      }`}
+                      aria-selected={subTabPenilaian === kode}
+                      className="nilai-sub-tab min-h-10 shrink-0 px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition"
                       key={kode}
                       onClick={() => setSubTabPenilaian(kode)}
+                      role="tab"
                       type="button"
                     >
                       {label}
@@ -1162,28 +1177,24 @@ export default function NilaiPage() {
                   ))}
                 </div>
                 {subTabPenilaian === "sumatif" ? (
-                  <div className="flex gap-2">
+                  <div className="app-segment-track mb-1.5 flex items-center gap-1 rounded-xl p-1">
                     <button
-                      className={`min-h-11 rounded-lg px-3 py-1.5 text-xs font-medium ${
-                        modeSumatif === "daftar"
-                          ? "bg-sky-500 text-slate-950"
-                          : "border border-white/15 text-slate-300"
-                      }`}
+                      aria-pressed={modeSumatif === "daftar"}
+                      className="nilai-mode-toggle inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition"
                       onClick={() => setModeSumatif("daftar")}
                       type="button"
                     >
-                      Mode Daftar
+                      <Icon name="document" className="size-3.5 shrink-0" />
+                      <span>Mode Daftar</span>
                     </button>
                     <button
-                      className={`min-h-11 rounded-lg px-3 py-1.5 text-xs font-medium ${
-                        modeSumatif === "grid"
-                          ? "bg-sky-500 text-slate-950"
-                          : "border border-white/15 text-slate-300"
-                      }`}
+                      aria-pressed={modeSumatif === "grid"}
+                      className="nilai-mode-toggle inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition"
                       onClick={() => setModeSumatif("grid")}
                       type="button"
                     >
-                      Mode Grid Spreadsheet
+                      <Icon name="dashboard" className="size-3.5 shrink-0" />
+                      <span>Mode Grid Spreadsheet</span>
                     </button>
                   </div>
                 ) : null}
@@ -1251,121 +1262,177 @@ export default function NilaiPage() {
                       Belum ada penilaian yang cocok dengan filter ini.
                     </p>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-sm">
-                        <thead className="text-slate-400 text-xs uppercase">
-                          <tr>
-                            <th className="py-2">Tanggal</th>
-                            {semuaRombel ? (
-                              <th className="py-2">Kelas</th>
-                            ) : null}
-                            <th className="py-2">Penilaian</th>
-                            <th className="py-2">Jenis</th>
-                            <th className="py-2">Bobot</th>
-                            <th className="py-2">Mapel</th>
-                            <th className="py-2">Dinilai</th>
-                            <th className="py-2">Rata-rata</th>
-                            <th className="py-2">Aksi</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {penilaian.map((item) => (
-                            <tr
-                              className="border-white/5 border-t"
+                    <>
+                      {/* Mobile Card List */}
+                      <div className="space-y-2.5 md:hidden">
+                        {penilaian.map((item) => {
+                          const dalamCakupan = apakahPenilaianDalamCakupan({
+                            idMapel: item.id_mapel,
+                            idRombel: item.id_rombel,
+                            idTahunAjaran: item.id_tahun_ajaran,
+                            assignments: penugasanRows,
+                            idGuruAkun,
+                            semuaGuru: cakupanSemua,
+                          });
+                          return (
+                            <div
+                              className="space-y-2 rounded-xl border border-white/10 bg-slate-950/60 p-3.5"
                               key={item.id_penilaian}
                             >
-                              <td className="py-2 text-slate-400">
-                                {item.tanggal}
-                              </td>
-                              {semuaRombel ? (
-                                <td className="py-2 text-slate-300">
-                                  {item.nama_rombel}
-                                </td>
-                              ) : null}
-                              <td className="py-2 text-white">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span>{item.nama_penilaian}</span>
-                                  {item.id_penilaian.startsWith("pnl-ujn-") ||
-                                  (item.catatan ?? "")
-                                    .trim()
-                                    .startsWith("[Ujian Online]") ? (
-                                    <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
-                                      Ujian Online
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-sm font-semibold text-white">
+                                      {item.nama_penilaian}
                                     </span>
-                                  ) : null}
+                                    {item.id_penilaian.startsWith("pnl-ujn-") ||
+                                    (item.catatan ?? "")
+                                      .trim()
+                                      .startsWith("[Ujian Online]") ? (
+                                      <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                        Ujian Online
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <p className="mt-0.5 text-xs text-slate-400">
+                                    {semuaRombel
+                                      ? `${item.nama_rombel} · `
+                                      : ""}
+                                    {item.nama_jenis} · Bobot {item.bobot}% ·{" "}
+                                    {item.nama_mapel} · {item.tanggal}
+                                  </p>
                                 </div>
-                              </td>
-                              <td className="py-2 text-slate-400">
-                                {item.nama_jenis}
-                              </td>
-                              <td className="py-2 font-mono text-slate-200">
-                                {item.bobot}%
-                              </td>
-                              <td className="py-2 text-slate-400">
-                                {item.nama_mapel}
-                              </td>
-                              <td className="py-2 text-slate-300">
-                                {item.jumlah_dinilai} / {item.jumlah_siswa}
-                              </td>
-                              <td className="py-2 text-slate-300">
-                                {/* `null` = belum ada satu pun skor. Menampilkan "0"
-                            di sini akan membuat kelas yang belum dinilai
-                            tampak gagal total. */}
-                                {item.rata_rata === null
-                                  ? "—"
-                                  : item.rata_rata.toFixed(1)}
-                              </td>
-                              <td className="py-2">
-                                <div className="flex gap-2">
-                                  <button
-                                    className="rounded-md border border-white/15 px-2 py-1 text-white text-xs"
-                                    onClick={() =>
-                                      void bukaDetail(item.id_penilaian)
-                                    }
-                                    type="button"
-                                  >
-                                    Input Nilai
-                                  </button>
-                                  {bolehKelola &&
-                                  apakahPenilaianDalamCakupan({
-                                    idMapel: item.id_mapel,
-                                    idRombel: item.id_rombel,
-                                    idTahunAjaran: item.id_tahun_ajaran,
-                                    assignments: penugasanRows,
-                                    idGuruAkun,
-                                    semuaGuru: cakupanSemua,
-                                  }) ? (
-                                    <button
-                                      className="rounded-md border border-sky-500/40 px-2 py-1 text-sky-300 text-xs"
-                                      onClick={() => bukaModalUbah(item)}
-                                      type="button"
-                                    >
-                                      Ubah
-                                    </button>
-                                  ) : null}
-                                  {bolehHapus &&
-                                  apakahPenilaianDalamCakupan({
-                                    idMapel: item.id_mapel,
-                                    idRombel: item.id_rombel,
-                                    idTahunAjaran: item.id_tahun_ajaran,
-                                    assignments: penugasanRows,
-                                    idGuruAkun,
-                                    semuaGuru: cakupanSemua,
-                                  }) ? (
-                                    <button
-                                      className="rounded-md border border-rose-500/40 px-2 py-1 text-rose-300 text-xs"
-                                      onClick={() => void hapus(item)}
-                                      type="button"
-                                    >
-                                      Hapus
-                                    </button>
-                                  ) : null}
-                                </div>
-                              </td>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2">
+                                <span className="text-xs text-slate-300">
+                                  {item.jumlah_dinilai}/{item.jumlah_siswa} ·
+                                  Rata{" "}
+                                  {item.rata_rata === null
+                                    ? "—"
+                                    : item.rata_rata.toFixed(1)}
+                                </span>
+                                <AksiBarisPenilaian
+                                  namaItem={item.nama_penilaian}
+                                  onHapus={
+                                    bolehHapus && dalamCakupan
+                                      ? () => void hapus(item)
+                                      : undefined
+                                  }
+                                  onInputNilai={() =>
+                                    void bukaDetail(item.id_penilaian)
+                                  }
+                                  onUbah={
+                                    bolehKelola && dalamCakupan
+                                      ? () => bukaModalUbah(item)
+                                      : undefined
+                                  }
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Desktop Table */}
+                      <div className="hidden overflow-x-auto md:block">
+                        <table className="w-full text-left text-sm">
+                          <thead className="text-slate-400 text-xs uppercase">
+                            <tr>
+                              <th className="py-2">Tanggal</th>
+                              {semuaRombel ? (
+                                <th className="py-2">Kelas</th>
+                              ) : null}
+                              <th className="py-2">Penilaian</th>
+                              <th className="py-2">Jenis</th>
+                              <th className="py-2">Bobot</th>
+                              <th className="py-2">Mapel</th>
+                              <th className="py-2">Dinilai</th>
+                              <th className="py-2">Rata-rata</th>
+                              <th className="py-2">Aksi</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {penilaian.map((item) => {
+                              const dalamCakupan = apakahPenilaianDalamCakupan({
+                                idMapel: item.id_mapel,
+                                idRombel: item.id_rombel,
+                                idTahunAjaran: item.id_tahun_ajaran,
+                                assignments: penugasanRows,
+                                idGuruAkun,
+                                semuaGuru: cakupanSemua,
+                              });
+                              return (
+                                <tr
+                                  className="border-white/5 border-t"
+                                  key={item.id_penilaian}
+                                >
+                                  <td className="py-2 text-slate-400">
+                                    {item.tanggal}
+                                  </td>
+                                  {semuaRombel ? (
+                                    <td className="py-2 text-slate-300">
+                                      {item.nama_rombel}
+                                    </td>
+                                  ) : null}
+                                  <td className="py-2 text-white">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span>{item.nama_penilaian}</span>
+                                      {item.id_penilaian.startsWith(
+                                        "pnl-ujn-",
+                                      ) ||
+                                      (item.catatan ?? "")
+                                        .trim()
+                                        .startsWith("[Ujian Online]") ? (
+                                        <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                          Ujian Online
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                  </td>
+                                  <td className="py-2 text-slate-400">
+                                    {item.nama_jenis}
+                                  </td>
+                                  <td className="py-2 font-mono text-slate-200">
+                                    {item.bobot}%
+                                  </td>
+                                  <td className="py-2 text-slate-400">
+                                    {item.nama_mapel}
+                                  </td>
+                                  <td className="py-2 text-slate-300">
+                                    {item.jumlah_dinilai} / {item.jumlah_siswa}
+                                  </td>
+                                  <td className="py-2 text-slate-300">
+                                    {/* `null` = belum ada satu pun skor. Menampilkan "0"
+                              di sini akan membuat kelas yang belum dinilai
+                              tampak gagal total. */}
+                                    {item.rata_rata === null
+                                      ? "—"
+                                      : item.rata_rata.toFixed(1)}
+                                  </td>
+                                  <td className="py-2">
+                                    <AksiBarisPenilaian
+                                      namaItem={item.nama_penilaian}
+                                      onHapus={
+                                        bolehHapus && dalamCakupan
+                                          ? () => void hapus(item)
+                                          : undefined
+                                      }
+                                      onInputNilai={() =>
+                                        void bukaDetail(item.id_penilaian)
+                                      }
+                                      onUbah={
+                                        bolehKelola && dalamCakupan
+                                          ? () => bukaModalUbah(item)
+                                          : undefined
+                                      }
+                                    />
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
                       {penilaian.length >= BATAS_DAFTAR_PENILAIAN ? (
                         <p className="mt-3 text-slate-400 text-xs">
                           Hanya {BATAS_DAFTAR_PENILAIAN} penilaian terbaru yang
@@ -1373,7 +1440,7 @@ export default function NilaiPage() {
                           untuk mempersempit daftar.
                         </p>
                       ) : null}
-                    </div>
+                    </>
                   )}
                 </section>
               )}

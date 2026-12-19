@@ -231,4 +231,25 @@ describe("ekspor e-Rapor", () => {
     expect(zipText).toContain("01-informatika.xlsx");
     expect(zipText).toContain("ringkasan-ekspor.txt");
   });
+
+  test("profil erapor_kemendikdasmen_2026 mendukung semester_id, nama_mapel_dapodik fallback, dan nilai bulat", () => {
+    const profiles = defaultEraporProfiles();
+    const profil = profiles.find(
+      (p) => p.kode_profile === "erapor_kemendikdasmen_2026",
+    );
+    expect(profil).toBeDefined();
+    if (!profil) return;
+
+    const b = bahan();
+    b.tahun_ajaran = "2026/2027";
+    b.semester = "Ganjil";
+    if (b.mapel[0]) {
+      b.mapel[0].kode_mapel_dapodik = "7001";
+      b.mapel[0].nama_mapel_dapodik = "";
+    }
+    const lembar = susunLembarEraporProfil(b, profil, PEMETAAN_BAWAAN);
+    expect(lembar.prefixRows?.[0]).toContain("20261");
+    expect(lembar.rows[0]?.[4]).toBe("20261");
+    expect(lembar.rows[0]?.[7]).toBe("Informatika");
+  });
 });

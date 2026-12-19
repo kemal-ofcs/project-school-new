@@ -209,30 +209,66 @@ function findPdfTextY(pdf: string, target: string): number {
   return lastYPos;
 }
 
-describe("Generator PDF Resmi & Leger Nilai (Fase 3C)", () => {
-  test("menghasilkan 4 PDF valid dengan watermark draf vs beku", async () => {
+describe("Generator PDF Resmi & Leger Nilai (Standar Desember 2026)", () => {
+  test("menghasilkan 4 PDF valid dengan badge draf halus vs beku tanpa kolom Predikat di intrakurikuler", async () => {
     const drafSd = sampleBundle("SD", false);
     const bekuSmk = sampleBundle("SMK", true);
+    bekuSmk.sekolah.npsn = "20101234";
+    bekuSmk.sekolah.yayasan_nama = "Yayasan Pendidikan Kemal";
+    bekuSmk.rombel.nip_wali_kelas = "198501012010011005";
 
     const sts = pdfText(await buatPdfRaporSts(drafSd));
     expect(sts.startsWith("%PDF-")).toBe(true);
-    expect(sts).toContain("DRAF - BELUM DIBEKUKAN");
+    expect(sts).toContain("DRAFT - BELUM FINAL");
+    expect(sts).toContain("Halaman 1 dari 1");
 
-    const akhirSmk = pdfText(await buatPdfRaporAkhir(bekuSmk));
+    const akhirSmk = pdfText(
+      await buatPdfRaporAkhir(bekuSmk, null, {
+        gaya: "modern_digital",
+        kertas: "f4",
+      }),
+    );
     expect(akhirSmk.startsWith("%PDF-")).toBe(true);
-    expect(akhirSmk).not.toContain("DRAF - BELUM DIBEKUKAN");
+    expect(akhirSmk).not.toContain("DRAFT - BELUM FINAL");
     expect(akhirSmk).toContain("PT Nusantara Tech");
+    expect(akhirSmk).toContain("NPSN: 20101234");
+    expect(akhirSmk).toContain("YAYASAN PENDIDIKAN KEMAL");
+    expect(akhirSmk).toContain("NIP. 198501012010011005");
+    expect(akhirSmk).toContain("Alamat Sekolah");
+    expect(akhirSmk).toContain("Catatan Wali Kelas");
+    expect(akhirSmk).toContain("Tanggapan Orang Tua / Wali");
+    expect(akhirSmk).toContain("Keputusan Semester Genap:");
+    expect(akhirSmk).toContain("B. KOKURIKULER / PROJEK \\(P5\\)");
+    const intraSection = akhirSmk.slice(
+      akhirSmk.indexOf("A. INTRAKURIKULER"),
+      akhirSmk.indexOf("B. KOKURIKULER"),
+    );
+    expect(intraSection).not.toContain("(Predikat)");
 
     const kokurikuler = pdfText(await buatPdfRaporKokurikuler(drafSd, "s1"));
     expect(kokurikuler.startsWith("%PDF-")).toBe(true);
     expect(kokurikuler).toContain("Kompos Sekolah");
 
-    const legerPdf = pdfText(await buatPdfLegerNilai(bekuSmk));
+    const legerPdf = pdfText(
+      await buatPdfLegerNilai(bekuSmk, { gaya: "resmi_dinas", kertas: "a4" }),
+    );
     expect(legerPdf.startsWith("%PDF-")).toBe(true);
     expect(legerPdf).toContain("LEGER NILAI KELAS");
   });
 
-  test("Rapor Akhir Semester Ganjil tidak menumpuk tanda tangan di atas tabel Ketidakhadiran dan tidak menggandakan kop unit", async () => {
+  test("PAUD / Fase Fondasi merender tabel narasi tanpa kolom angka Nilai Akhir", async () => {
+    const paud = sampleBundle("SD", false);
+    paud.jenjang = "PAUD";
+    paud.rombel.fase = "Fondasi";
+    paud.fisik_sd = [];
+    const pdf = pdfText(await buatPdfRaporAkhir(paud, "s1"));
+    expect(pdf.startsWith("%PDF-")).toBe(true);
+    expect(pdf).toContain("Elemen Capaian Pembelajaran");
+    expect(pdf).toContain("Deskripsi Perkembangan");
+    expect(pdf).not.toContain("Nilai Akhir");
+  });
+
+  test("Rapor Akhir Semester Ganjil tidak menumpuk tanda tangan di atas tabel Ketidakhadiran, tanpa keputusan kenaikan kelas, dan tanpa menggandakan kop unit", async () => {
     const ganjilSmp = sampleBundle("SD", false);
     ganjilSmp.semester = "Ganjil";
     ganjilSmp.jenjang = "SMP";
@@ -244,10 +280,16 @@ describe("Generator PDF Resmi & Leger Nilai (Fase 3C)", () => {
 
     const akhirGanjil = pdfText(await buatPdfRaporAkhir(ganjilSmp, "s1"));
     expect(akhirGanjil).not.toContain("SMP (SMP)");
+    expect(akhirGanjil).not.toContain("Keputusan Semester Genap:");
 
-    const yAlfa = findPdfTextY(akhirGanjil, "Tanpa Keterangan (Alfa)");
-    const yOrangTua = findPdfTextY(akhirGanjil, "Orang Tua / Wali,");
-    expect(yAlfa - yOrangTua).toBeGreaterThanOrEqual(25);
+    if (akhirGanjil.includes("Halaman 2 dari 2")) {
+      expect(akhirGanjil).toContain("Orang Tua / Wali,");
+      expect(akhirGanjil).toContain("Tanpa Keterangan \\(Alfa\\)");
+    } else {
+      const yAlfa = findPdfTextY(akhirGanjil, "Tanpa Keterangan (Alfa)");
+      const yOrangTua = findPdfTextY(akhirGanjil, "Orang Tua / Wali,");
+      expect(yAlfa - yOrangTua).toBeGreaterThanOrEqual(25);
+    }
   });
 
   test("Leger Excel menjaga nol depan NISN dan menyertakan sheet Daftar Mapel", () => {

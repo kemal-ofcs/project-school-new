@@ -29,6 +29,8 @@ import {
   buatPdfRaporAkhir,
   buatPdfRaporKokurikuler,
   buatPdfRaporSts,
+  type GayaCetakRapor,
+  type UkuranKertasRapor,
 } from "@/lib/rapor/rapor-pdf";
 import {
   buatBufferXlsxProfil,
@@ -42,6 +44,7 @@ import {
   type EraporExportProfileItem,
   pilihProfilUntukJenjang,
 } from "@/lib/validations/erapor-profile";
+import { hitungSemesterIdDapodik } from "@/lib/validations/jenjang";
 import type { HasilPreflightRapor } from "@/lib/validations/rapor-preflight";
 import type { Semester } from "@/types/grades";
 
@@ -80,6 +83,8 @@ export function JembatanEraporWorkspace({
   const [pemetaan, setPemetaan] = useState<PemetaanErapor>(PEMETAAN_BAWAAN);
   const [idMapelEkspor, setIdMapelEkspor] = useState("");
   const [idSiswaCetak, setIdSiswaCetak] = useState("");
+  const [gayaCetak, setGayaCetak] = useState<GayaCetakRapor>("resmi_dinas");
+  const [ukuranKertas, setUkuranKertas] = useState<UkuranKertasRapor>("a4");
 
   const [memuat, setMemuat] = useState(false);
   const [sibuk, setSibuk] = useState(false);
@@ -256,8 +261,9 @@ export function JembatanEraporWorkspace({
     setKabar(null);
     try {
       const targetSiswa = idSiswaCetak || null;
+      const opsiCetak = { gaya: gayaCetak, kertas: ukuranKertas };
       if (jenis === "sts") {
-        const pdf = await buatPdfRaporSts(bundle, targetSiswa);
+        const pdf = await buatPdfRaporSts(bundle, targetSiswa, opsiCetak);
         await unduhBlob(
           pdf,
           namaAman("rapor-sts", bundle, "pdf"),
@@ -266,7 +272,7 @@ export function JembatanEraporWorkspace({
           ".pdf",
         );
       } else if (jenis === "akhir") {
-        const pdf = await buatPdfRaporAkhir(bundle, targetSiswa);
+        const pdf = await buatPdfRaporAkhir(bundle, targetSiswa, opsiCetak);
         await unduhBlob(
           pdf,
           namaAman("rapor-akhir", bundle, "pdf"),
@@ -275,7 +281,11 @@ export function JembatanEraporWorkspace({
           ".pdf",
         );
       } else if (jenis === "kokurikuler") {
-        const pdf = await buatPdfRaporKokurikuler(bundle, targetSiswa);
+        const pdf = await buatPdfRaporKokurikuler(
+          bundle,
+          targetSiswa,
+          opsiCetak,
+        );
         await unduhBlob(
           pdf,
           namaAman("rapor-kokurikuler", bundle, "pdf"),
@@ -284,7 +294,7 @@ export function JembatanEraporWorkspace({
           ".pdf",
         );
       } else if (jenis === "leger-pdf") {
-        const pdf = await buatPdfLegerNilai(bundle);
+        const pdf = await buatPdfLegerNilai(bundle, opsiCetak);
         await unduhBlob(
           pdf,
           namaAman("leger-nilai", bundle, "pdf"),
@@ -647,13 +657,20 @@ export function JembatanEraporWorkspace({
 
         <div className="flex flex-wrap gap-2">
           <button
-            className="min-h-11 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-on-accent hover:bg-sky-500 disabled:opacity-50"
+            className="min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-on-accent hover:bg-sky-600 disabled:opacity-50"
             disabled={sibuk || !bahan || !profilDipilih}
             onClick={() => void handleEksporErapor("xlsx")}
             type="button"
           >
-            Unduh Excel e-Rapor (.xlsx)
+            Ekspor Jembatan e-Rapor (.xlsx)
           </button>
+          {bundle?.nama_tahun ? (
+            <span className="inline-flex min-h-11 items-center rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-200">
+              Semester ID:{" "}
+              {hitungSemesterIdDapodik(bundle.nama_tahun, semester) ??
+                "Belum valid"}
+            </span>
+          ) : null}
           <button
             className="min-h-11 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-on-accent hover:bg-indigo-500 disabled:opacity-50"
             disabled={sibuk || !bahan || !profilDipilih}
@@ -718,9 +735,60 @@ export function JembatanEraporWorkspace({
           </div>
         </div>
 
+        <div className="grid gap-3 rounded-lg border border-white/10 bg-slate-950/50 p-3 sm:grid-cols-2">
+          <div>
+            <span className="block text-xs font-medium text-slate-300">
+              Gaya Cetak PDF
+            </span>
+            <div className="app-segment-track mt-1.5 flex gap-1 rounded-lg p-1">
+              {(
+                [
+                  ["resmi_dinas", "Resmi Dinas — Hemat Tinta"],
+                  ["modern_digital", "Modern Digital"],
+                ] as const
+              ).map(([kode, label]) => (
+                <button
+                  key={kode}
+                  type="button"
+                  aria-pressed={gayaCetak === kode}
+                  data-active={gayaCetak === kode ? "true" : undefined}
+                  onClick={() => setGayaCetak(kode)}
+                  className="payroll-preset-btn min-h-9 flex-1 rounded-md px-2.5 text-xs font-semibold transition"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="block text-xs font-medium text-slate-300">
+              Ukuran Kertas
+            </span>
+            <div className="app-segment-track mt-1.5 flex gap-1 rounded-lg p-1">
+              {(
+                [
+                  ["a4", "A4 (210×297 mm)"],
+                  ["f4", "F4 (215×330 mm)"],
+                ] as const
+              ).map(([kode, label]) => (
+                <button
+                  key={kode}
+                  type="button"
+                  aria-pressed={ukuranKertas === kode}
+                  data-active={ukuranKertas === kode ? "true" : undefined}
+                  onClick={() => setUkuranKertas(kode)}
+                  className="payroll-preset-btn min-h-9 flex-1 rounded-md px-2.5 text-xs font-semibold transition"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
         <div className="flex flex-wrap gap-2">
           <button
-            className="min-h-11 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+            className="min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-on-accent hover:bg-sky-600 disabled:opacity-50"
             disabled={sibuk || !bundle || bundle.siswa.length === 0}
             onClick={() => void handleCetak("akhir")}
             type="button"

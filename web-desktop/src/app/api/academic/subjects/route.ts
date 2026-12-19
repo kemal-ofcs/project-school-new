@@ -34,6 +34,7 @@ export async function POST(request: NextRequest) {
         is_aktif?: number;
         id_unit?: string | null;
         kode_mapel_dapodik?: string | null;
+        nama_mapel_dapodik?: string | null;
         urutan_cetak_rapor?: number;
       };
       id?: string;

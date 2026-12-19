@@ -159,6 +159,7 @@ export interface KonfigurasiNilai {
   hari_sekolah: HariSekolah;
   unit: Array<{ id_unit: string; nama_unit: string; jenjang: string | null }>;
   unit_configs: PenilaianConfigItem[];
+  rapor_npsn?: string;
   /** Periode terkunci, `"id_tahun_ajaran|semester"` (T-40). */
   kunci_nilai: string[];
   tahun_ajaran: Array<{ id_tahun_ajaran: string; nama_tahun: string }>;
@@ -227,6 +228,7 @@ export interface BahanErapor {
     id_mapel: string;
     kode_mapel: string;
     kode_mapel_dapodik?: string;
+    nama_mapel_dapodik?: string;
     kelompok?: string;
     urutan_cetak_rapor?: number;
     nama_mapel: string;

@@ -68,6 +68,7 @@ export const penilaianConfigDraftSchema = z
     nama_kepsek: z.string().max(160).optional().nullable(),
     nip_kepsek: z.string().max(80).optional().nullable(),
     tampil_qr_verifikasi: z.union([z.boolean(), z.number().int()]).optional(),
+    rapor_npsn: z.string().max(40).optional().nullable(),
   })
   .strict();
 
@@ -96,6 +97,7 @@ export interface PenilaianConfigValid {
   nama_kepsek: string;
   nip_kepsek: string;
   tampil_qr_verifikasi: 0 | 1;
+  rapor_npsn?: string;
 }
 
 export interface PenilaianConfigRow extends PenilaianConfigValid {
@@ -377,6 +379,18 @@ export function validatePenilaianConfigDraft(
     };
   }
 
+  let raporNpsn: string | undefined;
+  if (draft.rapor_npsn !== undefined && draft.rapor_npsn !== null) {
+    const trimmed = draft.rapor_npsn.trim();
+    if (unicodeLength(trimmed) > 20) {
+      return {
+        ok: false,
+        error: "NPSN sekolah maksimal 20 karakter.",
+      };
+    }
+    raporNpsn = trimmed;
+  }
+
   return {
     ok: true,
     value: {
@@ -400,6 +414,7 @@ export function validatePenilaianConfigDraft(
       nama_kepsek: namaKepsek,
       nip_kepsek: nipKepsek,
       tampil_qr_verifikasi: tampilQrVerifikasi.value,
+      ...(raporNpsn !== undefined ? { rapor_npsn: raporNpsn } : {}),
     },
   };
 }

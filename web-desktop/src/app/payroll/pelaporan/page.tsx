@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { hariIniWib, INPUT, LABEL } from "@/components/inventory/gaya";
+import { PayrollNavTabs } from "@/components/payroll/PayrollNavTabs";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
-import { Icon } from "@/components/ui/Icon";
 import { MemuatHalaman } from "@/components/ui/MemuatHalaman";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { TabBar } from "@/components/ui/TabBar";
@@ -155,106 +154,102 @@ export default function PelaporanPage() {
 
   return (
     <AppShell>
-      <PageHeader
-        eyebrow="Penggajian"
-        title="Pelaporan PPh 21 dan BPJS"
-        description="Rekap dari slip gaji yang sudah dibayar. Angka sama dengan yang dipotong slip; melapor dan menyetor tetap dilakukan di portal DJP dan BPJS."
-        actions={
-          <Link
-            href="/payroll"
-            className="px-4 py-2 text-sm font-semibold rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 transition flex items-center gap-2 border border-slate-700"
-          >
-            <Icon name="arrow-left" className="w-4 h-4" />
-            Penggajian
-          </Link>
-        }
-      />
-      {galat ? (
-        <FeedbackBanner tone="error" onDismiss={() => setGalat(null)}>
-          {galat}
-        </FeedbackBanner>
-      ) : null}
-      <TabBar
-        ariaLabel="Jenis laporan"
-        idPrefix="lapor"
-        panelId="panel-lapor"
-        value={tab}
-        onChange={setTab}
-        tabs={TAB.map(({ kunci, label }) => ({ id: kunci, label }))}
-      />
-      <div
-        id="panel-lapor"
-        role="tabpanel"
-        aria-labelledby={`tab-lapor-${tab}`}
-        className="space-y-4"
-      >
-        <form
-          data-tanpa-konfirmasi
-          onSubmit={(e) => void muat(e)}
-          className="flex flex-wrap items-end gap-3"
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Penggajian"
+          title="Pelaporan PPh 21 dan BPJS"
+          description="Rekap dari slip gaji yang sudah dibayar. Angka sama dengan yang dipotong slip; melapor dan menyetor tetap dilakukan di portal DJP dan BPJS."
+        />
+        <PayrollNavTabs active="pelaporan" />
+        {galat ? (
+          <FeedbackBanner tone="error" onDismiss={() => setGalat(null)}>
+            {galat}
+          </FeedbackBanner>
+        ) : null}
+        <TabBar
+          ariaLabel="Jenis laporan"
+          idPrefix="lapor"
+          panelId="panel-lapor"
+          value={tab}
+          onChange={setTab}
+          tabs={TAB.map(({ kunci, label }) => ({ id: kunci, label }))}
+        />
+        <div
+          id="panel-lapor"
+          role="tabpanel"
+          aria-labelledby={`tab-lapor-${tab}`}
+          className="space-y-4"
         >
-          {tab === "a1" ? (
-            <div>
-              <label className={LABEL} htmlFor="lapor-tahun">
-                Tahun
-              </label>
-              <input
-                id="lapor-tahun"
-                type="number"
-                min={2000}
-                max={2100}
-                required
-                value={tahun}
-                onChange={(e) => setTahun(e.target.value)}
-                className={`${INPUT} w-32`}
-              />
-            </div>
-          ) : (
-            <div>
-              <label className={LABEL} htmlFor="lapor-masa">
-                Masa (bulan)
-              </label>
-              <input
-                id="lapor-masa"
-                type="month"
-                required
-                value={masa}
-                onChange={(e) => setMasa(e.target.value)}
-                className={`${INPUT} w-48`}
-              />
-            </div>
-          )}
-          <button type="submit" className={TOMBOL_UTAMA} disabled={proses}>
-            {proses ? "Memuat…" : "Tampilkan"}
-          </button>
-          {tampil ? (
-            <button
-              type="button"
-              className={TOMBOL}
-              onClick={() => void ekspor()}
-            >
-              Ekspor Excel
+          <form
+            data-tanpa-konfirmasi
+            onSubmit={(e) => void muat(e)}
+            className="flex flex-wrap items-end gap-3"
+          >
+            {tab === "a1" ? (
+              <div>
+                <label className={LABEL} htmlFor="lapor-tahun">
+                  Tahun
+                </label>
+                <input
+                  id="lapor-tahun"
+                  type="number"
+                  min={2000}
+                  max={2100}
+                  required
+                  value={tahun}
+                  onChange={(e) => setTahun(e.target.value)}
+                  className={`${INPUT} w-32`}
+                />
+              </div>
+            ) : (
+              <div>
+                <label className={LABEL} htmlFor="lapor-masa">
+                  Masa (bulan)
+                </label>
+                <input
+                  id="lapor-masa"
+                  type="month"
+                  required
+                  value={masa}
+                  onChange={(e) => setMasa(e.target.value)}
+                  className={`${INPUT} w-48`}
+                />
+              </div>
+            )}
+            <button type="submit" className={TOMBOL_UTAMA} disabled={proses}>
+              {proses ? "Memuat…" : "Tampilkan"}
             </button>
-          ) : null}
-        </form>
+            {tampil ? (
+              <button
+                type="button"
+                className={TOMBOL}
+                onClick={() => void ekspor()}
+              >
+                Ekspor Excel
+              </button>
+            ) : null}
+          </form>
 
-        {tampil ? (
-          <Peringatan
-            pemotong={tampil.data.pemotong}
-            belum={tampil.data.rekap.run_belum_dibayar}
-            bpjs={tampil.tab === "bpjs"}
-          />
-        ) : null}
-        {tampil?.tab === "pph" ? <TabelPph rekap={tampil.data.rekap} /> : null}
-        {tampil?.tab === "bpjs" ? (
-          <TabelBpjs rekap={tampil.data.rekap} />
-        ) : null}
-        {tampil?.tab === "a1" ? <TabelA1 rekap={tampil.data.rekap} /> : null}
-        {!tampil && !proses ? (
-          <p className="text-sm text-slate-400">
-            Pilih periode lalu tekan Tampilkan.
-          </p>
-        ) : null}
+          {tampil ? (
+            <Peringatan
+              pemotong={tampil.data.pemotong}
+              belum={tampil.data.rekap.run_belum_dibayar}
+              bpjs={tampil.tab === "bpjs"}
+            />
+          ) : null}
+          {tampil?.tab === "pph" ? (
+            <TabelPph rekap={tampil.data.rekap} />
+          ) : null}
+          {tampil?.tab === "bpjs" ? (
+            <TabelBpjs rekap={tampil.data.rekap} />
+          ) : null}
+          {tampil?.tab === "a1" ? <TabelA1 rekap={tampil.data.rekap} /> : null}
+          {!tampil && !proses ? (
+            <p className="text-sm text-slate-400">
+              Pilih periode lalu tekan Tampilkan.
+            </p>
+          ) : null}
+        </div>
       </div>
     </AppShell>
   );

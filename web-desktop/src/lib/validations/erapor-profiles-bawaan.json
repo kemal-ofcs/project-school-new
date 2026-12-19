@@ -434,5 +434,73 @@
         "lebar": 45
       }
     ]
+  },
+  {
+    "kode_profile": "erapor_kemendikdasmen_2026",
+    "nama_profile": "Jembatan e-Rapor Kemendikdasmen 2026 (Ringkas Dapodik)",
+    "jenjang": "UMUM",
+    "versi_template": "2026",
+    "nama_sheet": "Jembatan e-Rapor 2026",
+    "baris_header": 4,
+    "baris_mulai_data": 5,
+    "maks_karakter_deskripsi": 300,
+    "prefix_rows": [
+      [
+        "JEMBATAN EKSPOR e-RAPOR KEMENDIKDASMEN 2026",
+        "",
+        "Semester ID:",
+        "{semester_id}"
+      ],
+      ["Unit:", "{nama_unit}", "Tahun Ajaran:", "{tahun_ajaran}"],
+      ["Rombel:", "{rombel} ({fase})", "Semester:", "{semester}"]
+    ],
+    "kolom": [
+      { "judul": "No", "sumber": "no", "tipe": "angka", "lebar": 5 },
+      { "judul": "NISN", "sumber": "nisn", "tipe": "teks", "lebar": 14 },
+      { "judul": "NIPD/NIS", "sumber": "nis", "tipe": "teks", "lebar": 14 },
+      {
+        "judul": "Nama Siswa",
+        "sumber": "nama_siswa",
+        "tipe": "teks",
+        "lebar": 30
+      },
+      {
+        "judul": "Semester ID",
+        "sumber": "semester_id",
+        "tipe": "teks",
+        "lebar": 12
+      },
+      { "judul": "Rombel", "sumber": "rombel", "tipe": "teks", "lebar": 16 },
+      {
+        "judul": "Kode Mapel Dapodik",
+        "sumber": "kode_mapel_dapodik",
+        "tipe": "teks",
+        "lebar": 18
+      },
+      {
+        "judul": "Mata Pelajaran (Baku)",
+        "sumber": "nama_mapel_dapodik",
+        "tipe": "teks",
+        "lebar": 32
+      },
+      {
+        "judul": "Nilai Akhir",
+        "sumber": "nilai_akhir",
+        "tipe": "angka",
+        "lebar": 12
+      },
+      {
+        "judul": "Capaian Tertinggi",
+        "sumber": "deskripsi_tertinggi",
+        "tipe": "teks",
+        "lebar": 45
+      },
+      {
+        "judul": "Capaian Perlu Penguatan",
+        "sumber": "deskripsi_terendah",
+        "tipe": "teks",
+        "lebar": 45
+      }
+    ]
   }
 ]

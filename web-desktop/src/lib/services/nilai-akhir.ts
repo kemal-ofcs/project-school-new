@@ -217,6 +217,7 @@ export async function config(client: Client): Promise<KonfigurasiNilai> {
       jenjang: row.jenjang == null ? null : String(row.jenjang),
     })),
     unit_configs: unitConfigs,
+    rapor_npsn: (await setting(client, "rapor_npsn"))?.trim() ?? "",
     kunci_nilai: daftarKunci(await setting(client, KUNCI_NILAI_TERKUNCI)),
     tahun_ajaran: tahunAjaran.rows.map((row) => ({
       id_tahun_ajaran: String(row.id_tahun_ajaran),
@@ -422,11 +423,15 @@ export async function saveUnitConfig(
       sql: "SELECT created_at, updated_at FROM penilaian_config WHERE id_config = ?;",
       args: [idConfig],
     });
+    if (valid.rapor_npsn !== undefined) {
+      await tulisSetting(tx, "rapor_npsn", valid.rapor_npsn);
+    }
     const created_at = String(savedRes.rows[0]?.created_at ?? "");
     const updated_at = String(savedRes.rows[0]?.updated_at ?? "");
+    const { rapor_npsn: _raporNpsn, ...validConfig } = valid;
     const configItem: PenilaianConfigItem = {
       id_config: idConfig,
-      ...valid,
+      ...validConfig,
       created_at,
       updated_at,
     };
@@ -902,6 +907,7 @@ export async function erapor(
     client.execute({
       sql: `SELECT p.id_mapel, COALESCE(m.kode_mapel, '') AS kode_mapel,
                    COALESCE(m.kode_mapel_dapodik, '') AS kode_mapel_dapodik,
+                   COALESCE(m.nama_mapel_dapodik, '') AS nama_mapel_dapodik,
                    COALESCE(m.kelompok, 'Wajib') AS kelompok,
                    COALESCE(m.urutan_cetak_rapor, 0) AS urutan_cetak_rapor,
                    COALESCE(m.nama_mapel, p.id_mapel) AS nama_mapel
@@ -1047,6 +1053,7 @@ export async function erapor(
       id_mapel: idMapel,
       kode_mapel: String(item.kode_mapel ?? ""),
       kode_mapel_dapodik: String(item.kode_mapel_dapodik ?? ""),
+      nama_mapel_dapodik: String(item.nama_mapel_dapodik ?? ""),
       kelompok: String(item.kelompok ?? "Wajib"),
       urutan_cetak_rapor: Number(item.urutan_cetak_rapor ?? 0),
       nama_mapel: String(item.nama_mapel ?? idMapel),

@@ -152,4 +152,16 @@ describe("validasiPreflightRapor (vektor kembar Rust)", () => {
       "MAPEL_TANPA_STS_SAS",
     ]);
   });
+
+  test("vektor 10: peringatan mapping Dapodik & Semester ID", () => {
+    const inp = baseInput();
+    inp.nama_tahun = "TA Baru";
+    inp.mapel_belum_mapping_dapodik = ["Matematika"];
+    const res = validasiPreflightRapor(inp);
+    expect(res.lolos).toBe(true);
+    expect(res.warnings.map((w) => w.kode)).toEqual([
+      "MAPEL_BELUM_MAPPING_DAPODIK",
+      "SEMESTER_ID_TIDAK_TERDETEKSI",
+    ]);
+  });
 });

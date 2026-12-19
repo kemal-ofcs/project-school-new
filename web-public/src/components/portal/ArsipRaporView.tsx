@@ -5,6 +5,8 @@ import type { RaporBundleData } from "@/lib/rapor/rapor-bundle";
 import {
   buatPdfRaporAkhir,
   buatPdfRaporKokurikuler,
+  type GayaCetakRapor,
+  type UkuranKertasRapor,
 } from "@/lib/rapor/rapor-pdf";
 import type { LegerItem } from "@/lib/services/wali-data";
 import { labelKelompokMapel } from "@/lib/validations/jenjang";
@@ -34,6 +36,8 @@ export function ArsipRaporView({
 }: Props) {
   const [sibukKey, setSibukKey] = useState<string | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
+  const [gayaCetak, setGayaCetak] = useState<GayaCetakRapor>("resmi_dinas");
+  const [ukuranKertas, setUkuranKertas] = useState<UkuranKertasRapor>("a4");
 
   const periodeSudahAda = new Set(
     raporList.map((r) => `${r.nama_tahun}|${r.semester}`),
@@ -50,10 +54,11 @@ export function ArsipRaporView({
     setSibukKey(key);
     setGalat(null);
     try {
+      const opsiCetak = { gaya: gayaCetak, kertas: ukuranKertas };
       const buf =
         jenis === "akhir"
-          ? await buatPdfRaporAkhir(bundle, idSiswa)
-          : await buatPdfRaporKokurikuler(bundle, idSiswa);
+          ? await buatPdfRaporAkhir(bundle, idSiswa, opsiCetak)
+          : await buatPdfRaporKokurikuler(bundle, idSiswa, opsiCetak);
       const slug =
         `${jenis === "akhir" ? "rapor" : "rapor-kokurikuler"}-${bundle.nama_tahun}-${bundle.semester}`
           .toLowerCase()
@@ -123,7 +128,29 @@ export function ArsipRaporView({
                     : ""}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Gaya cetak PDF rapor"
+                  className="min-h-11 rounded-xl border border-[var(--portal-border)] bg-transparent px-3 text-xs font-medium text-foreground"
+                  onChange={(e) =>
+                    setGayaCetak(e.target.value as GayaCetakRapor)
+                  }
+                  value={gayaCetak}
+                >
+                  <option value="resmi_dinas">Resmi Dinas (Hemat Tinta)</option>
+                  <option value="modern_digital">Modern Digital</option>
+                </select>
+                <select
+                  aria-label="Ukuran kertas PDF rapor"
+                  className="min-h-11 rounded-xl border border-[var(--portal-border)] bg-transparent px-3 text-xs font-medium text-foreground"
+                  onChange={(e) =>
+                    setUkuranKertas(e.target.value as UkuranKertasRapor)
+                  }
+                  value={ukuranKertas}
+                >
+                  <option value="a4">A4 (210×297 mm)</option>
+                  <option value="f4">F4 (215×330 mm)</option>
+                </select>
                 <button
                   className="inline-flex min-h-11 items-center rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                   disabled={sibukKey !== null}

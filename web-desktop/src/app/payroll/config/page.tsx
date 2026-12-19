@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { PayrollNavTabs } from "@/components/payroll/PayrollNavTabs";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { MemuatHalaman } from "@/components/ui/MemuatHalaman";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PilihCari } from "@/components/ui/PilihCari";
-import { QuickActionGrid } from "@/components/ui/QuickActionGrid";
 import { TabBar } from "@/components/ui/TabBar";
 import { formatTanggalOperasional } from "@/lib/attendance/time-policy";
 import { hasPermission } from "@/lib/auth/access";
@@ -436,29 +436,22 @@ export default function PayrollConfigPage() {
           title="Konfigurasi Penggajian"
           description="Pengaturan rate gaji per jam karyawan, komponen tunjangan/potongan, aturan lembur & pajak."
           actions={
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void handleReload()}
-                disabled={isSyncing || loadingSalary || loadingComponents}
-                className="px-4 py-2 text-sm font-semibold rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 transition flex items-center gap-2 border border-slate-700 disabled:opacity-50"
-              >
-                <Icon
-                  name="refresh"
-                  className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`}
-                />
-                {isSyncing ? "Menyinkronkan..." : "Muat Ulang"}
-              </button>
-              <Link
-                href="/payroll"
-                className="px-4 py-2 text-sm font-semibold rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 transition flex items-center gap-2 border border-slate-700"
-              >
-                <Icon name="arrow-left" className="w-4 h-4" />
-                Kembali ke Dashboard
-              </Link>
-            </div>
+            <button
+              type="button"
+              onClick={() => void handleReload()}
+              disabled={isSyncing || loadingSalary || loadingComponents}
+              className="px-4 py-2 text-sm font-semibold rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 transition flex items-center gap-2 border border-slate-700 disabled:opacity-50"
+            >
+              <Icon
+                name="refresh"
+                className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`}
+              />
+              {isSyncing ? "Menyinkronkan..." : "Muat Ulang"}
+            </button>
           }
         />
+
+        <PayrollNavTabs active="config" />
 
         {feedback ? (
           <FeedbackBanner
@@ -469,35 +462,47 @@ export default function PayrollConfigPage() {
           </FeedbackBanner>
         ) : null}
 
-        {/* Sub-modul Navigasi */}
-        <QuickActionGrid
-          tiles={[
+        {/* Strip tautan aturan tarif kompak */}
+        <nav
+          aria-label="Aturan tarif penggajian"
+          className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5"
+        >
+          {[
             {
               href: "/payroll/config/overtime-rules",
-              icon: "clock",
-              title: "Jenjang Lembur PP 35/2021",
-              subtitle: "Pengali Hari Kerja vs Hari Libur",
+              icon: "clock" as const,
+              label: "Tarif Lembur",
             },
             {
               href: "/payroll/config/jp-rates",
-              icon: "calendar",
-              title: "Tarif Honor per Jam Pelajaran",
-              subtitle: "Tarif per mapel, dan tarif khusus per guru",
+              icon: "calendar" as const,
+              label: "Tarif JP",
             },
             {
               href: "/payroll/config/tax-rules",
-              icon: "document",
-              title: "PPh 21 (TER & Pasal 17)",
-              subtitle: "Tarif Efektif PMK 168/2023 & UU HPP",
+              icon: "document" as const,
+              label: "Tarif PPh 21",
             },
             {
               href: "/payroll/config/bpjs-rules",
-              icon: "users",
-              title: "Aturan Iuran BPJS",
-              subtitle: "JHT, JP, JKK, JKM, BPJS Kesehatan",
+              icon: "users" as const,
+              label: "Tarif BPJS",
             },
-          ]}
-        />
+          ].map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="payroll-preset-btn inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-slate-700/70 bg-slate-900/60 px-3 text-xs font-semibold text-slate-200 whitespace-nowrap transition hover:border-sky-500/40 hover:bg-slate-800"
+            >
+              <Icon name={item.icon} className="size-3.5 shrink-0" />
+              <span>{item.label}</span>
+              <Icon
+                name="chevron-right"
+                className="size-3 shrink-0 opacity-60"
+              />
+            </Link>
+          ))}
+        </nav>
 
         <TabBar
           ariaLabel="Data konfigurasi gaji"

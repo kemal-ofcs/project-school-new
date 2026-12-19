@@ -10,11 +10,19 @@ import {
   useState,
 } from "react";
 import { MobileAppShell } from "@/components/MobileAppShell";
+import { AksiBarisPenilaian } from "@/components/nilai/AksiBarisPenilaian";
 import { DeskripsiCapaianPanel } from "@/components/nilai/DeskripsiCapaianPanel";
 import { FormatifTpPanel } from "@/components/nilai/FormatifTpPanel";
 import { JembatanEraporWorkspace } from "@/components/nilai/JembatanEraporWorkspace";
 import { KokurikulerWorkspace } from "@/components/nilai/KokurikulerWorkspace";
 import { MasterTpWorkspace } from "@/components/nilai/MasterTpWorkspace";
+import { NavigasiNilai } from "@/components/nilai/NavigasiNilai";
+import {
+  filterKontekstualUntukTab,
+  jumlahFilterAktif,
+  type SubTabPenilaian,
+  type TabNilai,
+} from "@/components/nilai/aturanNavigasiNilai";
 import { NonIntrakurikulerWorkspace } from "@/components/nilai/NonIntrakurikulerWorkspace";
 import { PengaturanNilai } from "@/components/nilai/PengaturanNilai";
 import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
@@ -121,19 +129,9 @@ export default function NilaiMobilePage() {
   const [siswaRombel, setSiswaRombel] = useState<
     Array<{ id_siswa: string; nama_lengkap: string; nis?: string | null }>
   >([]);
-  const [tab, setTab] = useState<
-    | "penilaian"
-    | "master-tp"
-    | "kokurikuler"
-    | "non-intra"
-    | "rekap-wali"
-    | "jembatan-erapor"
-    | "rekap"
-    | "pengaturan"
-  >("penilaian");
-  const [subTabPenilaian, setSubTabPenilaian] = useState<
-    "sumatif" | "formatif" | "deskripsi"
-  >("sumatif");
+  const [tab, setTab] = useState<TabNilai>("penilaian");
+  const [subTabPenilaian, setSubTabPenilaian] =
+    useState<SubTabPenilaian>("sumatif");
   const [draftTpIds, setDraftTpIds] = useState<string[]>([]);
   const [opsiTpModal, setOpsiTpModal] = useState<MasterTpItem[]>([]);
 
@@ -882,7 +880,7 @@ export default function NilaiMobilePage() {
           </p>
           {tab === "penilaian" && bolehKelola && idTahunAjaran && idMapel ? (
             <button
-              className="mt-3 w-full rounded-xl bg-amber-500 px-4 py-2.5 font-semibold text-slate-950 text-sm"
+              className="mt-3 w-full rounded-xl bg-sky-700 px-4 py-2.5 font-semibold text-on-accent text-sm shadow-sm transition hover:bg-sky-600"
               onClick={bukaModalBaru}
               type="button"
             >
@@ -911,154 +909,153 @@ export default function NilaiMobilePage() {
           </output>
         ) : null}
 
-        <section className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/95 p-4">
-          <div>
-            <label
-              className="block text-slate-400 text-xs"
-              htmlFor={`${id}-ta`}
-            >
-              Tahun ajaran
-            </label>
-            <PilihCari
-              className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-              id={`${id}-ta`}
-              onChange={(e) => setIdTahunAjaran(e.target.value)}
-              value={idTahunAjaran}
-            >
-              <option value="">Pilih tahun ajaran</option>
-              {tahunAjaran.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.nama}
-                </option>
-              ))}
-            </PilihCari>
-          </div>
+        <NavigasiNilai onPilihTab={setTab} tabAktif={tab} />
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                className="block text-slate-400 text-xs"
-                htmlFor={`${id}-semester`}
-              >
-                Semester
-              </label>
-              <select
-                className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-                id={`${id}-semester`}
-                onChange={(e) => setSemester(e.target.value as Semester)}
-                value={semester}
-              >
-                {SEMESTER_LIST.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label
-                className="block text-slate-400 text-xs"
-                htmlFor={`${id}-rombel`}
-              >
-                Rombel
-              </label>
-              <PilihCari
-                className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-                id={`${id}-rombel`}
-                onChange={(e) => setIdRombel(e.target.value)}
-                value={idRombel}
-              >
-                <option value="">Semua rombel</option>
-                {rombel.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.nama}
-                  </option>
-                ))}
-              </PilihCari>
-            </div>
-          </div>
+        {(() => {
+          const filterAktif = filterKontekstualUntukTab(
+            tab,
+            subTabPenilaian,
+            "daftar",
+          );
+          if (jumlahFilterAktif(filterAktif) === 0) return null;
+          return (
+            <section
+              aria-label="Filter nilai kontekstual"
+              className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/95 p-4"
+            >
+              {filterAktif.tahunAjaran ? (
+                <div>
+                  <label
+                    className="block text-slate-400 text-xs"
+                    htmlFor={`${id}-ta`}
+                  >
+                    Tahun ajaran
+                  </label>
+                  <PilihCari
+                    className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                    id={`${id}-ta`}
+                    onChange={(e) => setIdTahunAjaran(e.target.value)}
+                    value={idTahunAjaran}
+                  >
+                    <option value="">Pilih tahun ajaran</option>
+                    {tahunAjaran.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nama}
+                      </option>
+                    ))}
+                  </PilihCari>
+                </div>
+              ) : null}
 
-          <div>
-            <label
-              className="block text-slate-400 text-xs"
-              htmlFor={`${id}-mapel`}
-            >
-              Mata pelajaran
-            </label>
-            <PilihCari
-              className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-              id={`${id}-mapel`}
-              onChange={(e) => setIdMapel(e.target.value)}
-              value={idMapel}
-            >
-              <option value="">Semua mata pelajaran</option>
-              {mapelTersaring.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.nama}
-                </option>
-              ))}
-            </PilihCari>
-          </div>
+              {filterAktif.semester || filterAktif.rombel ? (
+                <div
+                  className={`grid gap-3 ${
+                    filterAktif.semester && filterAktif.rombel
+                      ? "grid-cols-2"
+                      : "grid-cols-1"
+                  }`}
+                >
+                  {filterAktif.semester ? (
+                    <div>
+                      <label
+                        className="block text-slate-400 text-xs"
+                        htmlFor={`${id}-semester`}
+                      >
+                        Semester
+                      </label>
+                      <select
+                        className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                        id={`${id}-semester`}
+                        onChange={(e) =>
+                          setSemester(e.target.value as Semester)
+                        }
+                        value={semester}
+                      >
+                        {SEMESTER_LIST.map((item) => (
+                          <option key={item} value={item}>
+                            {item}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                  {filterAktif.rombel ? (
+                    <div>
+                      <label
+                        className="block text-slate-400 text-xs"
+                        htmlFor={`${id}-rombel`}
+                      >
+                        Rombel
+                      </label>
+                      <PilihCari
+                        className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                        id={`${id}-rombel`}
+                        onChange={(e) => setIdRombel(e.target.value)}
+                        value={idRombel}
+                      >
+                        <option value="">Semua rombel</option>
+                        {rombel.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.nama}
+                          </option>
+                        ))}
+                      </PilihCari>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
-          <div>
-            <label
-              className="block text-slate-400 text-xs"
-              htmlFor={`${id}-filter-jenis`}
-            >
-              Jenis penilaian
-            </label>
-            <PilihCari
-              className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
-              id={`${id}-filter-jenis`}
-              onChange={(e) => setJenis(e.target.value)}
-              value={jenis}
-            >
-              <option value="">Semua jenis</option>
-              {daftarJenis.map((item) => (
-                <option key={item.id_jenis} value={item.id_jenis}>
-                  {item.nama}
-                  {item.is_aktif === 1 ? "" : " (nonaktif)"}
-                </option>
-              ))}
-            </PilihCari>
-          </div>
-        </section>
+              {filterAktif.mapel ? (
+                <div>
+                  <label
+                    className="block text-slate-400 text-xs"
+                    htmlFor={`${id}-mapel`}
+                  >
+                    Mata pelajaran
+                  </label>
+                  <PilihCari
+                    className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                    id={`${id}-mapel`}
+                    onChange={(e) => setIdMapel(e.target.value)}
+                    value={idMapel}
+                  >
+                    <option value="">Semua mata pelajaran</option>
+                    {mapelTersaring.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nama}
+                      </option>
+                    ))}
+                  </PilihCari>
+                </div>
+              ) : null}
 
-        <div
-          aria-label="Bagian nilai"
-          className="flex gap-1 overflow-x-auto rounded-xl border border-white/10 bg-slate-900/60 p-1"
-          role="tablist"
-        >
-          {(
-            [
-              ["penilaian", "Penilaian"],
-              ["master-tp", "Master TP"],
-              ["kokurikuler", "Kokurikuler / P5"],
-              ["non-intra", "Ekskul & Khusus Jenjang"],
-              ["rekap-wali", "Rekap Wali & Rapor Beku"],
-              ["jembatan-erapor", "e-Rapor & Cetak"],
-              ["rekap", "Rekap Nilai Akhir"],
-              ["pengaturan", "Pengaturan Nilai"],
-            ] as const
-          ).map(([kunci, label]) => (
-            <button
-              aria-selected={tab === kunci}
-              className={`min-h-11 flex-1 whitespace-nowrap rounded-lg px-4 py-2 font-medium text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                tab === kunci
-                  ? "bg-amber-500 text-slate-950"
-                  : "text-slate-300 hover:bg-slate-800"
-              }`}
-              key={kunci}
-              aria-controls="panel-nilai"
-              id={`tab-nilai-${kunci}`}
-              onClick={() => setTab(kunci)}
-              role="tab"
-              type="button"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+              {filterAktif.jenisPenilaian ? (
+                <div>
+                  <label
+                    className="block text-slate-400 text-xs"
+                    htmlFor={`${id}-filter-jenis`}
+                  >
+                    Jenis penilaian
+                  </label>
+                  <PilihCari
+                    className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white"
+                    id={`${id}-filter-jenis`}
+                    onChange={(e) => setJenis(e.target.value)}
+                    value={jenis}
+                  >
+                    <option value="">Semua jenis</option>
+                    {daftarJenis.map((item) => (
+                      <option key={item.id_jenis} value={item.id_jenis}>
+                        {item.nama}
+                        {item.is_aktif === 1 ? "" : " (nonaktif)"}
+                      </option>
+                    ))}
+                  </PilihCari>
+                </div>
+              ) : null}
+            </section>
+          );
+        })()}
 
         <div
           aria-labelledby={`tab-nilai-${tab}`}
@@ -1168,7 +1165,11 @@ export default function NilaiMobilePage() {
             />
           ) : (
             <div className="space-y-3">
-              <div className="flex flex-wrap gap-1.5 rounded-2xl border border-white/10 bg-slate-900/95 p-2">
+              <div
+                aria-label="Sub-bagian penilaian"
+                className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-white/10 pb-0"
+                role="tablist"
+              >
                 {(
                   [
                     ["sumatif", "Sumatif"],
@@ -1177,13 +1178,11 @@ export default function NilaiMobilePage() {
                   ] as const
                 ).map(([kode, label]) => (
                   <button
-                    className={`min-h-11 flex-1 rounded-xl px-3 py-1.5 text-xs font-medium ${
-                      subTabPenilaian === kode
-                        ? "bg-amber-500 text-slate-950"
-                        : "border border-white/15 text-slate-300"
-                    }`}
+                    aria-selected={subTabPenilaian === kode}
+                    className="nilai-sub-tab min-h-10 shrink-0 px-3 py-2 text-xs font-semibold whitespace-nowrap transition"
                     key={kode}
                     onClick={() => setSubTabPenilaian(kode)}
+                    role="tab"
                     type="button"
                   >
                     {label}
@@ -1287,29 +1286,24 @@ export default function NilaiMobilePage() {
                             idGuruAkun,
                             semuaGuru: cakupanSemua,
                           });
-                          if (!(bolehKelola || bolehHapus) || !dalamCakupan) {
-                            return null;
-                          }
                           return (
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              {bolehKelola ? (
-                                <button
-                                  className="rounded-lg border border-sky-500/40 px-3 py-1.5 text-sky-300 text-xs"
-                                  onClick={() => bukaModalUbah(item)}
-                                  type="button"
-                                >
-                                  Ubah
-                                </button>
-                              ) : null}
-                              {bolehHapus ? (
-                                <button
-                                  className="rounded-lg border border-rose-500/40 px-3 py-1.5 text-rose-300 text-xs"
-                                  onClick={() => void hapus(item)}
-                                  type="button"
-                                >
-                                  Hapus penilaian
-                                </button>
-                              ) : null}
+                            <div className="mt-3 flex items-center justify-end border-t border-white/5 pt-2.5">
+                              <AksiBarisPenilaian
+                                namaItem={item.nama_penilaian}
+                                onHapus={
+                                  bolehHapus && dalamCakupan
+                                    ? () => void hapus(item)
+                                    : undefined
+                                }
+                                onInputNilai={() =>
+                                  void bukaDetail(item.id_penilaian)
+                                }
+                                onUbah={
+                                  bolehKelola && dalamCakupan
+                                    ? () => bukaModalUbah(item)
+                                    : undefined
+                                }
+                              />
                             </div>
                           );
                         })()}

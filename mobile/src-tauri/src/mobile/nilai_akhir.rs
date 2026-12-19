@@ -623,6 +623,7 @@ pub fn config(state: &MobileState) -> Result<Value, CommandError> {
         "hari_sekolah": parse_hari_sekolah(setting(&connection, KUNCI_HARI_SEKOLAH)?.as_deref()).to_json(),
         "unit": unit,
         "unit_configs": unit_configs,
+        "rapor_npsn": setting(&connection, "rapor_npsn")?.unwrap_or_default().trim().to_owned(),
         "kunci_nilai": super::grades::daftar_kunci(
             setting(&connection, super::grades::KUNCI_NILAI_TERKUNCI)?.as_deref()
         ),
@@ -1375,6 +1376,7 @@ pub fn erapor(
         &connection,
         "SELECT m.id_mapel, COALESCE(m.kode_mapel, '') AS kode_mapel,
                 COALESCE(m.kode_mapel_dapodik, '') AS kode_mapel_dapodik,
+                COALESCE(m.nama_mapel_dapodik, '') AS nama_mapel_dapodik,
                 COALESCE(m.kelompok, 'Wajib') AS kelompok,
                 COALESCE(m.urutan_cetak_rapor, 0) AS urutan_cetak_rapor,
                 COALESCE(m.nama_mapel, p.id_mapel) AS nama_mapel
@@ -1540,6 +1542,7 @@ pub fn erapor(
             "id_mapel": id_mapel,
             "kode_mapel": item["kode_mapel"],
             "kode_mapel_dapodik": item["kode_mapel_dapodik"],
+            "nama_mapel_dapodik": item["nama_mapel_dapodik"],
             "kelompok": item["kelompok"],
             "urutan_cetak_rapor": item["urutan_cetak_rapor"],
             "nama_mapel": item["nama_mapel"],
@@ -1670,6 +1673,8 @@ pub struct PenilaianConfigDraft {
     pub nip_kepsek: Option<String>,
     #[serde(default)]
     pub tampil_qr_verifikasi: Option<Value>,
+    #[serde(default)]
+    pub rapor_npsn: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1694,6 +1699,7 @@ pub struct ValidPenilaianConfig {
     pub nama_kepsek: String,
     pub nip_kepsek: String,
     pub tampil_qr_verifikasi: i64,
+    pub rapor_npsn: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1956,6 +1962,16 @@ pub fn validate_penilaian_config_draft(
         return Err("NIP/NIY kepala sekolah maksimal 60 karakter.".to_owned());
     }
 
+    let rapor_npsn = if let Some(ref raw) = draft.rapor_npsn {
+        let trimmed = raw.trim().to_owned();
+        if trimmed.chars().count() > 20 {
+            return Err("NPSN sekolah maksimal 20 karakter.".to_owned());
+        }
+        Some(trimmed)
+    } else {
+        None
+    };
+
     Ok(ValidPenilaianConfig {
         id_unit,
         mode_hitung: draft.mode_hitung.clone(),
@@ -1977,6 +1993,7 @@ pub fn validate_penilaian_config_draft(
         nama_kepsek,
         nip_kepsek,
         tampil_qr_verifikasi,
+        rapor_npsn,
     })
 }
 
@@ -2106,6 +2123,9 @@ pub fn save_unit_config(state: &MobileState, draft: Value) -> Result<Value, Comm
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(db_error)?;
+    if let Some(ref npsn) = valid.rapor_npsn {
+        tulis_setting(&transaction, &client_id, "rapor_npsn", npsn)?;
+    }
     let row_json = json!({
         "id_config": id_config,
         "id_unit": valid.id_unit,

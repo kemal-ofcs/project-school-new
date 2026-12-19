@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { PayrollNavTabs } from "@/components/payroll/PayrollNavTabs";
 import { RunStatusBadge } from "@/components/payroll/RunStatusBadge";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
@@ -82,18 +83,9 @@ export default function PayrollRunsListPage() {
           eyebrow="Penggajian"
           title="Daftar Batch Payroll"
           description="Riwayat eksekusi penggajian, alur approval bertingkat, dan arsip slip gaji resmi."
-          actions={
-            <div className="flex gap-2">
-              <Link
-                href="/payroll"
-                className="px-4 py-2 text-sm font-semibold rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 transition flex items-center gap-2 border border-slate-700"
-              >
-                <Icon name="arrow-left" className="w-4 h-4" />
-                Kembali ke Rekap
-              </Link>
-            </div>
-          }
         />
+
+        <PayrollNavTabs active="runs" />
 
         {feedback ? (
           <FeedbackBanner
@@ -105,7 +97,7 @@ export default function PayrollRunsListPage() {
         ) : null}
 
         <div className="flex flex-wrap gap-2 items-center justify-between">
-          <div className="flex flex-wrap gap-1.5">
+          <div className="app-segment-track no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto rounded-xl p-1">
             {[
               "",
               "DRAFT",
@@ -118,12 +110,10 @@ export default function PayrollRunsListPage() {
               <button
                 type="button"
                 key={st}
+                aria-pressed={statusFilter === st}
+                data-active={statusFilter === st ? "true" : undefined}
                 onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${
-                  statusFilter === st
-                    ? "bg-sky-700 border-sky-500 text-white"
-                    : "bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700 hover:text-slate-200"
-                }`}
+                className="payroll-preset-btn shrink-0 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition"
               >
                 {st === "" ? "Semua Status" : st}
               </button>
@@ -134,7 +124,73 @@ export default function PayrollRunsListPage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60 shadow-lg">
+        {/* Mobile Card List */}
+        <div className="space-y-2.5 md:hidden">
+          {loading ? (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 py-8 text-center text-sm text-slate-500">
+              Memuat daftar batch payroll...
+            </div>
+          ) : runs.length === 0 ? (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 py-8 text-center text-sm text-slate-500">
+              Belum ada batch payroll yang dibuat.
+            </div>
+          ) : (
+            runs.map((run) => (
+              <div
+                key={run.id}
+                className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate font-mono text-xs font-bold text-slate-100">
+                      {run.id}
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      {run.period_start} s.d. {run.period_end}
+                    </div>
+                  </div>
+                  <RunStatusBadge status={run.status} />
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/5 bg-slate-950/60 p-2 text-center text-[11px]">
+                  <div>
+                    <div className="text-[10px] text-slate-500">Karyawan</div>
+                    <div className="font-semibold text-slate-200">
+                      {run.total_employees} org
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-500">Gross</div>
+                    <div className="font-mono text-slate-300">
+                      {IDR.format(run.total_gross_payout)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-500">Net</div>
+                    <div className="font-mono font-bold text-emerald-400">
+                      {IDR.format(run.total_net_payout)}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[10px] text-slate-500">
+                    {run.created_by} ·{" "}
+                    {new Date(run.created_at).toLocaleDateString("id-ID")}
+                  </span>
+                  <Link
+                    href={`/payroll/runs/detail?id=${encodeURIComponent(run.id)}`}
+                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-400 hover:text-sky-300 rounded-lg border border-slate-700 text-xs font-semibold transition inline-flex items-center gap-1"
+                  >
+                    Detail & Slip
+                    <Icon name="arrow-right" className="w-3 h-3" />
+                  </Link>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60 shadow-lg">
           <table className="w-full text-left text-sm text-slate-300">
             <thead className="bg-slate-800/80 text-xs font-semibold uppercase text-slate-400 border-b border-slate-700/60">
               <tr>

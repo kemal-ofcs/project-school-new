@@ -21,6 +21,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PilihCari } from "@/components/ui/PilihCari";
 import { TabBar } from "@/components/ui/TabBar";
+import { daftarReferensiMapelDapodik } from "@/lib/validations/referensi-mapel-dapodik";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import {
   PRESET_TINGKAT_TEMPLATES,
@@ -477,6 +478,7 @@ export default function AkademikPage() {
     is_aktif: 1,
     id_unit: null,
     kode_mapel_dapodik: "",
+    nama_mapel_dapodik: "",
     urutan_cetak_rapor: 0,
   });
 
@@ -1092,6 +1094,7 @@ export default function AkademikPage() {
                         is_aktif: 1,
                         id_unit: null,
                         kode_mapel_dapodik: "",
+                        nama_mapel_dapodik: "",
                         urutan_cetak_rapor: 0,
                       });
                     } else if (activeTab === "penugasan") {
@@ -2277,6 +2280,87 @@ export default function AkademikPage() {
                             kkm: Number(e.target.value),
                           })
                         }
+                        className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-3 rounded-xl border border-white/10 bg-slate-950/40 p-3">
+                    <div>
+                      <label
+                        htmlFor="map-ref-dapodik"
+                        className="block text-xs font-semibold text-slate-300"
+                      >
+                        Pilih dari Referensi Dapodik (Opsional)
+                      </label>
+                      <select
+                        id="map-ref-dapodik"
+                        value=""
+                        onChange={(e) => {
+                          const kode = e.target.value;
+                          if (!kode) return;
+                          const unitAktif = unitList.find(
+                            (u) => String(u.id_unit) === formMapel.id_unit,
+                          );
+                          const ref = daftarReferensiMapelDapodik(
+                            unitAktif?.jenjang
+                              ? String(unitAktif.jenjang)
+                              : null,
+                          ).find((r) => r.kode_dapodik === kode);
+                          if (!ref) return;
+                          setFormMapel({
+                            ...formMapel,
+                            kode_mapel_dapodik: ref.kode_dapodik,
+                            nama_mapel_dapodik: ref.nama_baku,
+                            nama_mapel: formMapel.nama_mapel.trim()
+                              ? formMapel.nama_mapel
+                              : ref.nama_baku,
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                      >
+                        <option value="">
+                          — Pilih mata pelajaran baku Kemendikdasmen —
+                        </option>
+                        {daftarReferensiMapelDapodik(
+                          unitList.find(
+                            (u) => String(u.id_unit) === formMapel.id_unit,
+                          )?.jenjang
+                            ? String(
+                                unitList.find(
+                                  (u) =>
+                                    String(u.id_unit) === formMapel.id_unit,
+                                )?.jenjang,
+                              )
+                            : null,
+                        ).map((ref) => (
+                          <option
+                            key={ref.kode_dapodik}
+                            value={ref.kode_dapodik}
+                          >
+                            {ref.kode_dapodik} — {ref.nama_baku}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="map-nama-dapodik"
+                        className="block text-xs font-semibold text-slate-300"
+                      >
+                        Nama Baku Dapodik (Opsional)
+                      </label>
+                      <input
+                        id="map-nama-dapodik"
+                        type="text"
+                        maxLength={120}
+                        value={formMapel.nama_mapel_dapodik ?? ""}
+                        onChange={(e) =>
+                          setFormMapel({
+                            ...formMapel,
+                            nama_mapel_dapodik: e.target.value,
+                          })
+                        }
+                        placeholder="cth: Pendidikan Pancasila"
                         className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
                       />
                     </div>

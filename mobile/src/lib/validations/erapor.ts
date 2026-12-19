@@ -10,7 +10,7 @@ import type {
   SumberKolomErapor,
 } from "./erapor-profile";
 import { potongUnicode } from "./intrakurikuler";
-import { labelKelompokMapel } from "./jenjang";
+import { hitungSemesterIdDapodik, labelKelompokMapel } from "./jenjang";
 import { bulatAkhir } from "./nilai-akhir";
 
 /**
@@ -284,10 +284,13 @@ function isiTokenPrefix(
   bahan: BahanErapor,
   mapelDipilih: BahanErapor["mapel"][number] | null,
 ): string {
+  const semesterId =
+    hitungSemesterIdDapodik(bahan.tahun_ajaran, bahan.semester) ?? "";
   return teks
     .replaceAll("{nama_unit}", bahan.nama_unit?.trim() || "-")
     .replaceAll("{tahun_ajaran}", bahan.tahun_ajaran)
     .replaceAll("{semester}", bahan.semester)
+    .replaceAll("{semester_id}", semesterId || "-")
     .replaceAll("{rombel}", bahan.rombel)
     .replaceAll("{fase}", bahan.fase?.trim() || "-")
     .replaceAll(
@@ -316,6 +319,8 @@ export function susunLembarEraporProfil(
   const mapelTunggal = mapel.length === 1 ? (mapel[0] ?? null) : null;
   const tahunAwal = (/^\d{4}/.exec(bahan.tahun_ajaran) ?? [""])[0];
   const noSemester = bahan.semester === "Genap" ? 2 : 1;
+  const semesterId =
+    hitungSemesterIdDapodik(bahan.tahun_ajaran, bahan.semester) ?? "";
   const maksKarakter =
     profil.maks_karakter_deskripsi || bahan.maks_karakter_deskripsi || 300;
 
@@ -385,6 +390,8 @@ export function susunLembarEraporProfil(
             return bahan.tahun_ajaran;
           case "semester":
             return labelSemester(bahan.semester);
+          case "semester_id":
+            return semesterId;
           case "tingkat":
             return labelTingkat(bahan.tingkat);
           case "fase":
@@ -405,6 +412,8 @@ export function susunLembarEraporProfil(
             return m.kode_mapel_dapodik?.trim() || m.kode_mapel;
           case "nama_mapel":
             return m.nama_mapel;
+          case "nama_mapel_dapodik":
+            return m.nama_mapel_dapodik?.trim() || m.nama_mapel;
           case "guru":
             return m.guru;
           case "rata_lm":
@@ -413,8 +422,11 @@ export function susunLembarEraporProfil(
             return rataAngka(pemetaan.sts, sts);
           case "sas":
             return rataAngka(pemetaan.sas, sas);
-          case "nilai_akhir":
-            return r?.nilai_akhir ?? null;
+          case "nilai_akhir": {
+            const na = r?.nilai_akhir;
+            if (na === null || na === undefined) return null;
+            return Math.max(0, Math.min(100, Math.round(na)));
+          }
           case "kode_tp_max":
             return tersimpanDes?.kode_tp_max ?? "";
           case "kode_tp_min":

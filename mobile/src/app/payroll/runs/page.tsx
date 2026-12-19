@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MobileAppShell } from "@/components/MobileAppShell";
+import { PayrollNavTabs } from "@/components/payroll/PayrollNavTabs";
 import { RunStatusBadge } from "@/components/payroll/RunStatusBadge";
 import { SesiLuarJadwalPanel } from "@/components/payroll/SesiLuarJadwalPanel";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
@@ -234,6 +235,8 @@ export default function MobilePayrollRunsPage() {
           </div>
         </div>
 
+        <PayrollNavTabs active="runs" modeMobile />
+
         {feedback ? (
           <FeedbackBanner
             type={feedback.type}
@@ -253,20 +256,18 @@ export default function MobilePayrollRunsPage() {
           </button>
         ) : null}
 
-        <div className="flex gap-1.5 overflow-x-auto pb-1">
+        <div className="app-segment-track no-scrollbar flex gap-1 overflow-x-auto rounded-xl p-1">
           {STATUS_FILTERS.map((item) => (
             <button
               key={item.value || "all"}
               type="button"
+              aria-pressed={statusFilter === item.value}
+              data-active={statusFilter === item.value ? "true" : undefined}
               onClick={() => {
                 triggerHaptic("light");
                 setStatusFilter(item.value);
               }}
-              className={`min-h-9 shrink-0 rounded-xl px-3 text-xs font-semibold transition ${
-                statusFilter === item.value
-                  ? "bg-sky-700 font-bold text-on-accent"
-                  : "bg-white/5 text-slate-400 hover:bg-white/10"
-              }`}
+              className="payroll-preset-btn min-h-9 shrink-0 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition"
             >
               {item.label}
             </button>

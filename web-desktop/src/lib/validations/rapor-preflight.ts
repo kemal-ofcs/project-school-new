@@ -21,7 +21,9 @@ export type KodePeringatanPreflight =
   | "EKSKUL_KOSONG"
   | "CATATAN_WALI_KOSONG"
   | "FORMATIF_TP_BELUM_DINILAI"
-  | "MAPEL_TANPA_STS_SAS";
+  | "MAPEL_TANPA_STS_SAS"
+  | "MAPEL_BELUM_MAPPING_DAPODIK"
+  | "SEMESTER_ID_TIDAK_TERDETEKSI";
 
 export interface PreflightItem<K extends string = string> {
   kode: K;
@@ -59,6 +61,8 @@ export interface PreflightRaporInput {
   total_tp_aktif: number;
   total_tp_formatif_terisi: number;
   mapel_tanpa_sts_sas: readonly string[];
+  nama_tahun?: string | null;
+  mapel_belum_mapping_dapodik?: readonly string[];
 }
 
 export interface HasilPreflightRapor {
@@ -226,6 +230,29 @@ export function validasiPreflightRapor(
       jumlah: input.mapel_tanpa_sts_sas.length,
       detail: input.mapel_tanpa_sts_sas.slice(0, 10),
     });
+  }
+
+  const belumDapodik = input.mapel_belum_mapping_dapodik ?? [];
+  if (belumDapodik.length > 0) {
+    warnings.push({
+      kode: "MAPEL_BELUM_MAPPING_DAPODIK",
+      pesan: `${belumDapodik.length} mata pelajaran belum memiliki kode atau nama baku Dapodik.`,
+      jumlah: belumDapodik.length,
+      detail: belumDapodik.slice(0, 10),
+    });
+  }
+
+  if (input.nama_tahun !== undefined && input.nama_tahun !== null) {
+    const match = /(\d{4})/.exec(input.nama_tahun.trim());
+    if (!match) {
+      warnings.push({
+        kode: "SEMESTER_ID_TIDAK_TERDETEKSI",
+        pesan:
+          "Format tahun ajaran belum memuat 4 digit tahun awal sehingga Semester ID Dapodik tidak dapat diturunkan.",
+        jumlah: 1,
+        detail: [input.nama_tahun],
+      });
+    }
   }
 
   return {

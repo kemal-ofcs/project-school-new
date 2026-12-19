@@ -166,6 +166,7 @@ function PanelKonfigurasiUnit({
   const [tanggalAkhir, setTanggalAkhir] = useState("");
   const [namaKepsek, setNamaKepsek] = useState("");
   const [nipKepsek, setNipKepsek] = useState("");
+  const [raporNpsn, setRaporNpsn] = useState(data.rapor_npsn ?? "");
   const [tampilQr, setTampilQr] = useState(true);
   const [tampilFisikSd, setTampilFisikSd] = useState(false);
   const [izinkanSiswa, setIzinkanSiswa] = useState(false);
@@ -173,26 +174,30 @@ function PanelKonfigurasiUnit({
   const [sibuk, setSibuk] = useState(false);
   const isSubmittingRef = useRef(false);
 
-  const isiDariConfig = useCallback((cfg: PenilaianConfigItem) => {
-    setModeHitung(cfg.mode_hitung);
-    setModeAgregasi(cfg.kurikulum_mode_agregasi);
-    setBobotLm(String(cfg.bobot_lm));
-    setBobotSts(String(cfg.bobot_sts));
-    setBobotSas(String(cfg.bobot_sas));
-    setBobotKehadiran(String(cfg.bobot_kehadiran));
-    setSertakanSts(cfg.sertakan_sts === 1);
-    setKktpAmbang(String(cfg.kktp_ambang));
-    setKktpIntervals(cfg.kktp_intervals.map((item) => ({ ...item })));
-    setMaksKarakter(String(cfg.maks_karakter_deskripsi));
-    setTempatTerbit(cfg.tempat_terbit);
-    setTanggalSts(cfg.tanggal_rapor_sts);
-    setTanggalAkhir(cfg.tanggal_rapor_akhir);
-    setNamaKepsek(cfg.nama_kepsek);
-    setNipKepsek(cfg.nip_kepsek);
-    setTampilQr(cfg.tampil_qr_verifikasi === 1);
-    setTampilFisikSd(cfg.tampil_fisik_sd === 1);
-    setIzinkanSiswa(cfg.izinkan_siswa_lihat_rapor === 1);
-  }, []);
+  const isiDariConfig = useCallback(
+    (cfg: PenilaianConfigItem) => {
+      setModeHitung(cfg.mode_hitung);
+      setModeAgregasi(cfg.kurikulum_mode_agregasi);
+      setBobotLm(String(cfg.bobot_lm));
+      setBobotSts(String(cfg.bobot_sts));
+      setBobotSas(String(cfg.bobot_sas));
+      setBobotKehadiran(String(cfg.bobot_kehadiran));
+      setSertakanSts(cfg.sertakan_sts === 1);
+      setKktpAmbang(String(cfg.kktp_ambang));
+      setKktpIntervals(cfg.kktp_intervals.map((item) => ({ ...item })));
+      setMaksKarakter(String(cfg.maks_karakter_deskripsi));
+      setTempatTerbit(cfg.tempat_terbit);
+      setTanggalSts(cfg.tanggal_rapor_sts);
+      setTanggalAkhir(cfg.tanggal_rapor_akhir);
+      setNamaKepsek(cfg.nama_kepsek);
+      setNipKepsek(cfg.nip_kepsek);
+      setRaporNpsn(data.rapor_npsn ?? "");
+      setTampilQr(cfg.tampil_qr_verifikasi === 1);
+      setTampilFisikSd(cfg.tampil_fisik_sd === 1);
+      setIzinkanSiswa(cfg.izinkan_siswa_lihat_rapor === 1);
+    },
+    [data.rapor_npsn],
+  );
 
   useEffect(() => {
     const aktifUnit =
@@ -261,6 +266,7 @@ function PanelKonfigurasiUnit({
         tanggal_rapor_akhir: tanggalAkhir,
         nama_kepsek: namaKepsek,
         nip_kepsek: nipKepsek,
+        rapor_npsn: raporNpsn,
         tampil_qr_verifikasi: tampilQr,
       });
       await onBerubah(
@@ -703,6 +709,24 @@ function PanelKonfigurasiUnit({
                   onChange={(e) => setNipKepsek(e.target.value)}
                   type="text"
                   value={nipKepsek}
+                />
+              </div>
+              <div>
+                <label
+                  className="block text-slate-300 text-xs"
+                  htmlFor="cfg-rapor-npsn"
+                >
+                  NPSN Sekolah (Kop Rapor)
+                </label>
+                <input
+                  className={INPUT}
+                  disabled={!bolehAtur || sibuk}
+                  id="cfg-rapor-npsn"
+                  maxLength={20}
+                  onChange={(e) => setRaporNpsn(e.target.value)}
+                  placeholder="Contoh: 20101234"
+                  type="text"
+                  value={raporNpsn}
                 />
               </div>
             </div>

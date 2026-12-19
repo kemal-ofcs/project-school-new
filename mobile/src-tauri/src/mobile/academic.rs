@@ -596,6 +596,47 @@ pub fn validate_kode_mapel_dapodik(raw: Option<&str>) -> Result<Option<String>, 
     Ok(Some(trimmed.to_owned()))
 }
 
+pub const MAKS_NAMA_MAPEL_DAPODIK: usize = 120;
+
+/// Cermin `validateNamaMapelDapodik` di `validations/jenjang.ts`.
+pub fn validate_nama_mapel_dapodik(raw: Option<&str>) -> Result<Option<String>, CommandError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.chars().count() > MAKS_NAMA_MAPEL_DAPODIK {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            format!("Nama mapel Dapodik maksimal {MAKS_NAMA_MAPEL_DAPODIK} karakter."),
+        ));
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
+/// Cermin `hitungSemesterIdDapodik` di `validations/jenjang.ts`.
+pub fn hitung_semester_id_dapodik(nama_tahun: Option<&str>, semester: Option<&str>) -> Option<String> {
+    let tahun_str = nama_tahun.unwrap_or("").trim();
+    let chars: Vec<char> = tahun_str.chars().collect();
+    let mut tahun4: Option<String> = None;
+    let mut i = 0;
+    while i + 4 <= chars.len() {
+        if chars[i..i + 4].iter().all(|c| c.is_ascii_digit()) {
+            tahun4 = Some(chars[i..i + 4].iter().collect());
+            break;
+        }
+        i += 1;
+    }
+    let tahun = tahun4?;
+    match semester.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "ganjil" | "1" => Some(format!("{tahun}1")),
+        "genap" | "2" => Some(format!("{tahun}2")),
+        _ => None,
+    }
+}
+
 /// Cermin `validateUrutanCetakRapor` di `validations/jenjang.ts`.
 pub fn validate_urutan_cetak_rapor(raw: i64) -> Result<i64, CommandError> {
     if !(0..=MAKS_URUTAN_CETAK_RAPOR).contains(&raw) {
@@ -1426,7 +1467,7 @@ pub fn list_academic_subjects(state: &MobileState) -> Result<Value, CommandError
             r#"
             SELECT m.id_mapel, m.kode_mapel, m.nama_mapel, m.tingkat, m.kelompok,
                    m.beban_jam, m.kkm, m.is_aktif, m.id_unit, u.nama_unit,
-                   m.kode_mapel_dapodik, m.urutan_cetak_rapor, u.jenjang AS jenjang_unit
+                   m.kode_mapel_dapodik, m.nama_mapel_dapodik, m.urutan_cetak_rapor, u.jenjang AS jenjang_unit
             FROM akademik_mapel m
             LEFT JOIN akademik_unit u ON u.id_unit = m.id_unit
             ORDER BY m.urutan_cetak_rapor ASC, m.kode_mapel ASC;
@@ -1448,8 +1489,9 @@ pub fn list_academic_subjects(state: &MobileState) -> Result<Value, CommandError
                 "id_unit": row.get::<_, Option<String>>(8)?,
                 "nama_unit": row.get::<_, Option<String>>(9)?,
                 "kode_mapel_dapodik": row.get::<_, Option<String>>(10)?,
-                "urutan_cetak_rapor": row.get::<_, i64>(11)?,
-                "jenjang_unit": row.get::<_, Option<String>>(12)?,
+                "nama_mapel_dapodik": row.get::<_, Option<String>>(11)?,
+                "urutan_cetak_rapor": row.get::<_, i64>(12)?,
+                "jenjang_unit": row.get::<_, Option<String>>(13)?,
             }))
         })
         .map_err(|_| CommandError::internal())?
@@ -1487,6 +1529,9 @@ pub fn save_academic_subject(state: &MobileState, draft: &Value) -> Result<Value
     let kode_mapel_dapodik = validate_kode_mapel_dapodik(
         draft.get("kode_mapel_dapodik").and_then(Value::as_str),
     )?;
+    let nama_mapel_dapodik = validate_nama_mapel_dapodik(
+        draft.get("nama_mapel_dapodik").and_then(Value::as_str),
+    )?;
     let urutan_cetak_rapor = validate_urutan_cetak_rapor(integer(draft, "urutan_cetak_rapor", 0))?;
 
     if kode.is_empty() || nama.is_empty() {
@@ -1522,8 +1567,8 @@ pub fn save_academic_subject(state: &MobileState, draft: &Value) -> Result<Value
         r#"
         INSERT INTO akademik_mapel (
             id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit,
-            kode_mapel_dapodik, urutan_cetak_rapor
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            kode_mapel_dapodik, nama_mapel_dapodik, urutan_cetak_rapor
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
         ON CONFLICT(id_mapel) DO UPDATE SET
             kode_mapel = excluded.kode_mapel,
             nama_mapel = excluded.nama_mapel,
@@ -1534,6 +1579,7 @@ pub fn save_academic_subject(state: &MobileState, draft: &Value) -> Result<Value
             is_aktif = excluded.is_aktif,
             id_unit = excluded.id_unit,
             kode_mapel_dapodik = excluded.kode_mapel_dapodik,
+            nama_mapel_dapodik = excluded.nama_mapel_dapodik,
             urutan_cetak_rapor = excluded.urutan_cetak_rapor;
         "#,
         params![
@@ -1547,6 +1593,7 @@ pub fn save_academic_subject(state: &MobileState, draft: &Value) -> Result<Value
             is_aktif,
             id_unit,
             kode_mapel_dapodik,
+            nama_mapel_dapodik,
             urutan_cetak_rapor
         ],
     )
@@ -1565,6 +1612,7 @@ pub fn save_academic_subject(state: &MobileState, draft: &Value) -> Result<Value
         "is_aktif": is_aktif,
         "id_unit": id_unit,
         "kode_mapel_dapodik": kode_mapel_dapodik,
+        "nama_mapel_dapodik": nama_mapel_dapodik,
         "urutan_cetak_rapor": urutan_cetak_rapor,
     });
 
@@ -4341,6 +4389,29 @@ mod tests {
         assert_eq!(
             mapels.as_array().unwrap()[0]["urutan_cetak_rapor"].as_i64(),
             Some(5)
+        );
+
+        let pas120 = "A".repeat(MAKS_NAMA_MAPEL_DAPODIK);
+        assert_eq!(
+            validate_nama_mapel_dapodik(Some(&pas120)).unwrap(),
+            Some(pas120.clone())
+        );
+        assert!(validate_nama_mapel_dapodik(Some(&format!("{pas120}B"))).is_err());
+        assert_eq!(
+            hitung_semester_id_dapodik(Some("2026/2027"), Some("Ganjil")),
+            Some("20261".to_owned())
+        );
+        assert_eq!(
+            hitung_semester_id_dapodik(Some("2026/2027"), Some("Genap")),
+            Some("20262".to_owned())
+        );
+        assert_eq!(
+            hitung_semester_id_dapodik(Some("TA Baru"), Some("Ganjil")),
+            None
+        );
+        assert_eq!(
+            hitung_semester_id_dapodik(Some("2026/2027"), Some("Pendek")),
+            None
         );
     }
 }

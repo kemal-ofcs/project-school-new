@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { PayrollNavTabs } from "@/components/payroll/PayrollNavTabs";
 import { PayrollRecapTable } from "@/components/payroll/PayrollRecapTable";
 import { SesiLuarJadwalPanel } from "@/components/payroll/SesiLuarJadwalPanel";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
@@ -10,7 +11,6 @@ import { Icon } from "@/components/ui/Icon";
 import { MemuatHalaman } from "@/components/ui/MemuatHalaman";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { QuickActionGrid } from "@/components/ui/QuickActionGrid";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { useAuth } from "@/lib/context/AuthContext";
 import {
@@ -28,7 +28,6 @@ import {
   getOperationalToday,
 } from "@/lib/utils/date-presets";
 import { nadaStat } from "@/lib/utils/stat-card";
-import { bolehLapor } from "@/lib/validations/lapor-pajak";
 
 const IDR = new Intl.NumberFormat("id-ID", {
   style: "currency",
@@ -178,7 +177,6 @@ export default function PayrollDashboardPage() {
   );
 
   const canCreateRun = hasPermission(user, "payroll.run.create");
-  const canManageConfig = hasPermission(user, "payroll.config.manage");
 
   if (!isHydrated || authLoading) {
     return <MemuatHalaman />;
@@ -209,29 +207,7 @@ export default function PayrollDashboardPage() {
           }
         />
 
-        <QuickActionGrid
-          kolom={2}
-          tiles={[
-            {
-              href: "/payroll/runs",
-              icon: "history",
-              title: "Batch Runs",
-            },
-            { href: "/payroll/rapel", icon: "refresh", title: "Rapel Gaji" },
-            {
-              href: "/payroll/pelaporan",
-              icon: "document",
-              title: "Pelaporan",
-              visible: bolehLapor(user),
-            },
-            {
-              href: "/payroll/config",
-              icon: "settings",
-              title: "Konfigurasi Gaji",
-              visible: canManageConfig,
-            },
-          ]}
-        />
+        <PayrollNavTabs active="rekap" />
 
         {feedback ? (
           <FeedbackBanner
@@ -242,11 +218,86 @@ export default function PayrollDashboardPage() {
           </FeedbackBanner>
         ) : null}
 
-        {/* Filter Rentang Tanggal & Preset */}
-        <div className="app-group-bar p-4 bg-slate-900/80 border border-slate-800 rounded-2xl flex flex-wrap gap-4 items-center justify-between">
-          <div className="flex flex-wrap items-center gap-2.5">
+        {/* Ringkasan Metrics */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div
+            data-tone={nadaStat(data.length, "sky")}
+            className="stat-card rounded-2xl p-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="stat-card-label text-xs font-bold uppercase">
+                Total Karyawan Aktif
+              </div>
+              <Icon name="users" className="stat-card-icon size-4 shrink-0" />
+            </div>
+            <div className="stat-card-value text-xl sm:text-2xl font-black mt-1">
+              {data.length} Personil
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              Terjadwal dalam database
+            </div>
+          </div>
+          <div
+            data-tone={nadaStat(totalRegular, "sky")}
+            className="stat-card rounded-2xl p-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="stat-card-label text-xs font-bold uppercase">
+                Total Jam Reguler
+              </div>
+              <Icon name="clock" className="stat-card-icon size-4 shrink-0" />
+            </div>
+            <div className="stat-card-value text-xl sm:text-2xl font-black mt-1">
+              {totalRegular.toFixed(1)} Jam
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              Akumulasi jam kerja efektif
+            </div>
+          </div>
+          <div
+            data-tone={nadaStat(totalLembur, "amber")}
+            className="stat-card rounded-2xl p-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="stat-card-label text-xs font-bold uppercase">
+                Total Jam Lembur
+              </div>
+              <Icon name="clock" className="stat-card-icon size-4 shrink-0" />
+            </div>
+            <div className="stat-card-value text-xl sm:text-2xl font-black mt-1">
+              {totalLembur.toFixed(1)} Jam
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              Mengikuti perkalian PP 35/2021
+            </div>
+          </div>
+          <div
+            data-tone={nadaStat(totalTakeHome, "emerald")}
+            className="stat-card rounded-2xl p-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="stat-card-label text-xs font-bold uppercase">
+                Estimasi Total Payout
+              </div>
+              <Icon
+                name="document"
+                className="stat-card-icon size-4 shrink-0"
+              />
+            </div>
+            <div className="stat-card-value text-xl sm:text-2xl font-black mt-1">
+              {IDR.format(totalTakeHome)}
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              Sebelum pemotongan batch resmi
+            </div>
+          </div>
+        </div>
+
+        {/* Filter Rentang Tanggal & Preset (auto-apply) */}
+        <div className="app-group-bar p-3.5 bg-slate-900/80 border border-slate-800 rounded-2xl flex flex-wrap gap-3 items-center justify-between">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-              Periode Rekap:
+              Periode:
             </span>
             <input
               aria-label="Tanggal mulai periode rekap"
@@ -256,7 +307,7 @@ export default function PayrollDashboardPage() {
                 setPeriodStart(e.target.value);
                 setActivePreset(null);
               }}
-              className="min-h-10 px-3 text-sm bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-sky-500"
+              className="min-h-9 px-3 text-sm bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-sky-500"
             />
             <span className="text-slate-500 text-sm">s.d.</span>
             <input
@@ -267,26 +318,27 @@ export default function PayrollDashboardPage() {
                 setPeriodEnd(e.target.value);
                 setActivePreset(null);
               }}
-              className="min-h-10 px-3 text-sm bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-sky-500"
+              className="min-h-9 px-3 text-sm bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-sky-500"
             />
             <button
               type="button"
-              onClick={loadData}
+              onClick={() => void loadData()}
               disabled={loading}
-              className="min-h-10 px-4 text-sm bg-sky-700 hover:bg-sky-600 text-on-accent rounded-xl font-bold transition shadow-sm disabled:opacity-50 flex items-center gap-1.5"
+              aria-label="Muat ulang data rekap"
+              title="Muat ulang data rekap"
+              className="inline-grid size-9 shrink-0 place-items-center rounded-xl border border-slate-700/80 bg-transparent text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
             >
-              {loading ? (
-                <>
-                  <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                  Memuat...
-                </>
-              ) : (
-                "Terapkan Filter"
-              )}
+              <Icon
+                name="refresh"
+                className={`size-4 ${loading ? "animate-spin" : ""}`}
+              />
             </button>
+            {loading ? (
+              <span className="text-xs text-slate-400">Memuat...</span>
+            ) : null}
           </div>
 
-          <div className="app-segment-track flex flex-wrap gap-1 rounded-xl p-1">
+          <div className="app-segment-track no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto rounded-xl p-1">
             {(
               [
                 ["today", "Hari Ini"],
@@ -300,91 +352,13 @@ export default function PayrollDashboardPage() {
                 key={key}
                 type="button"
                 aria-pressed={activePreset === key}
+                data-active={activePreset === key ? "true" : undefined}
                 onClick={() => setPresetRange(key)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
-                  activePreset === key
-                    ? "bg-sky-700 text-on-accent shadow-sm"
-                    : "text-slate-400 hover:bg-white/10 hover:text-white"
-                }`}
+                className="payroll-preset-btn shrink-0 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition"
               >
                 {label}
               </button>
             ))}
-          </div>
-        </div>
-
-        {/* Ringkasan Metrics */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div
-            data-tone={nadaStat(data.length, "sky")}
-            className="stat-card rounded-2xl p-4"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="stat-card-label text-xs font-bold uppercase">
-                Total Karyawan Aktif
-              </div>
-              <Icon name="users" className="stat-card-icon size-4 shrink-0" />
-            </div>
-            <div className="stat-card-value text-2xl font-black mt-1">
-              {data.length} Personil
-            </div>
-            <div className="text-xs text-slate-500 mt-1">
-              Terjadwal dalam database
-            </div>
-          </div>
-          <div
-            data-tone={nadaStat(totalRegular, "sky")}
-            className="stat-card rounded-2xl p-4"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="stat-card-label text-xs font-bold uppercase">
-                Total Jam Reguler
-              </div>
-              <Icon name="clock" className="stat-card-icon size-4 shrink-0" />
-            </div>
-            <div className="stat-card-value text-2xl font-black mt-1">
-              {totalRegular.toFixed(1)} Jam
-            </div>
-            <div className="text-xs text-slate-500 mt-1">
-              Akumulasi jam kerja efektif
-            </div>
-          </div>
-          <div
-            data-tone={nadaStat(totalLembur, "amber")}
-            className="stat-card rounded-2xl p-4"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="stat-card-label text-xs font-bold uppercase">
-                Total Jam Lembur
-              </div>
-              <Icon name="clock" className="stat-card-icon size-4 shrink-0" />
-            </div>
-            <div className="stat-card-value text-2xl font-black mt-1">
-              {totalLembur.toFixed(1)} Jam
-            </div>
-            <div className="text-xs text-slate-500 mt-1">
-              Mengikuti perkalian PP 35/2021
-            </div>
-          </div>
-          <div
-            data-tone={nadaStat(totalTakeHome, "emerald")}
-            className="stat-card rounded-2xl p-4"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="stat-card-label text-xs font-bold uppercase">
-                Estimasi Total Payout
-              </div>
-              <Icon
-                name="document"
-                className="stat-card-icon size-4 shrink-0"
-              />
-            </div>
-            <div className="stat-card-value text-2xl font-black mt-1">
-              {IDR.format(totalTakeHome)}
-            </div>
-            <div className="text-xs text-slate-500 mt-1">
-              Sebelum pemotongan batch resmi
-            </div>
           </div>
         </div>
 

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { MobileAppShell } from "@/components/MobileAppShell";
+import { PayrollNavTabs } from "@/components/payroll/PayrollNavTabs";
 import { RapelWorkspace } from "@/components/payroll/RapelWorkspace";
 import { Icon } from "@/components/ui/Icon";
 import { canAccessArea } from "@/lib/auth/access";
@@ -53,6 +54,7 @@ export default function MobileRapelPage() {
             </p>
           </div>
         </div>
+        <PayrollNavTabs active="rapel" modeMobile />
         {isAuthenticated && allowed ? <RapelWorkspace /> : null}
       </div>
     </MobileAppShell>

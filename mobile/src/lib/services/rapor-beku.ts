@@ -198,10 +198,12 @@ export async function getHomeroomWorkspace(
 
   const rombelRes = await client.execute({
     sql: `SELECT r.id_rombel, r.nama_rombel, r.tingkat, r.fase, r.id_unit,
-                 u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas
+                 u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas,
+                 COALESCE(NULLIF(TRIM(g.nip), ''), NULLIF(TRIM(g.nuptk), '')) AS nip_wali_kelas
           FROM akademik_rombel r
           LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
           LEFT JOIN master_data m ON m.id_unik = r.id_wali_kelas
+          LEFT JOIN guru_data g ON g.id_guru = r.id_wali_kelas
           WHERE r.id_rombel = ?1 LIMIT 1;`,
     args: [rombel],
   });
@@ -571,10 +573,12 @@ async function kumpulkanBahanBundleDanPreflight(
 ) {
   const rombelRes = await client.execute({
     sql: `SELECT r.id_rombel, r.nama_rombel, r.tingkat, r.fase, r.id_unit,
-                 u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas
+                 u.nama_unit, u.jenjang, r.id_wali_kelas, m.nama AS nama_wali_kelas,
+                 COALESCE(NULLIF(TRIM(g.nip), ''), NULLIF(TRIM(g.nuptk), '')) AS nip_wali_kelas
           FROM akademik_rombel r
           LEFT JOIN akademik_unit u ON u.id_unit = r.id_unit
           LEFT JOIN master_data m ON m.id_unik = r.id_wali_kelas
+          LEFT JOIN guru_data g ON g.id_guru = r.id_wali_kelas
           WHERE r.id_rombel = ?1 LIMIT 1;`,
     args: [rombel],
   });
@@ -587,6 +591,7 @@ async function kumpulkanBahanBundleDanPreflight(
   const [
     taRes,
     companyRes,
+    settingRaporRes,
     cfgRes,
     siswaRes,
     mapelAssignedRes,
@@ -606,7 +611,10 @@ async function kumpulkanBahanBundleDanPreflight(
       args: [ta],
     }),
     client.execute(
-      "SELECT company_name, address, leader_name, leader_nip FROM company_profile LIMIT 1;",
+      "SELECT company_name, address, leader_name, leader_nip, logo_url, phone, email, website, branch_name FROM company_profile LIMIT 1;",
+    ),
+    client.execute(
+      "SELECT key, value FROM setting_gex_system WHERE key IN ('hr_surat_yayasan_nama', 'rapor_npsn');",
     ),
     idUnit
       ? client.execute({
@@ -624,7 +632,7 @@ async function kumpulkanBahanBundleDanPreflight(
     }),
     client.execute({
       sql: `SELECT DISTINCT m.id_mapel, COALESCE(m.kelompok, 'Wajib') AS kelompok,
-                   m.kode_mapel, m.kode_mapel_dapodik,
+                   m.kode_mapel, m.kode_mapel_dapodik, m.nama_mapel_dapodik,
                    COALESCE(m.urutan_cetak_rapor, 0) AS urutan_cetak_rapor,
                    m.nama_mapel
             FROM akademik_mapel m
@@ -740,6 +748,8 @@ async function kumpulkanBahanBundleDanPreflight(
       kode_mapel: m.kode_mapel == null ? null : String(m.kode_mapel),
       kode_mapel_dapodik:
         m.kode_mapel_dapodik == null ? null : String(m.kode_mapel_dapodik),
+      nama_mapel_dapodik:
+        m.nama_mapel_dapodik == null ? null : String(m.nama_mapel_dapodik),
       kelompok: String(m.kelompok ?? "Wajib"),
       urutan_cetak_rapor: Number(m.urutan_cetak_rapor ?? 0),
       nama_mapel: String(m.nama_mapel),
@@ -794,6 +804,10 @@ async function kumpulkanBahanBundleDanPreflight(
     }
   }
 
+  const namaTahun = String(taRes.rows[0]?.nama_tahun ?? ta);
+  const mapelBelumMappingDapodik = mapelList
+    .filter((m) => !(m.kode_mapel_dapodik ?? "").trim())
+    .map((m) => m.nama_mapel);
   const preflight = validasiPreflightRapor({
     mode,
     jenjang,
@@ -831,19 +845,41 @@ async function kumpulkanBahanBundleDanPreflight(
     total_tp_aktif: Number(tpCountRes.rows[0]?.c ?? 0),
     total_tp_formatif_terisi: Number(tpFmtRes.rows[0]?.c ?? 0),
     mapel_tanpa_sts_sas: mapelTanpaStsSas,
+    nama_tahun: namaTahun,
+    mapel_belum_mapping_dapodik: mapelBelumMappingDapodik,
   });
 
-  const namaTahun = String(taRes.rows[0]?.nama_tahun ?? ta);
   const company = companyRes.rows[0] ?? {};
+  const settingMap = new Map<string, string>();
+  for (const s of settingRaporRes.rows) {
+    settingMap.set(String(s.key ?? ""), String(s.value ?? "").trim());
+  }
+  const sekolah = {
+    company_name: String(company.company_name ?? "Sekolah"),
+    address: company.address == null ? null : String(company.address),
+    leader_name:
+      company.leader_name == null ? null : String(company.leader_name),
+    leader_nip: company.leader_nip == null ? null : String(company.leader_nip),
+    logo_url: company.logo_url == null ? null : String(company.logo_url),
+    yayasan_nama: settingMap.get("hr_surat_yayasan_nama") || null,
+    npsn: settingMap.get("rapor_npsn") || null,
+    phone: company.phone == null ? null : String(company.phone),
+    email: company.email == null ? null : String(company.email),
+    website: company.website == null ? null : String(company.website),
+    branch_name:
+      company.branch_name == null ? null : String(company.branch_name),
+  };
+  const tempatTerbitRaw = String(cfgRow?.tempat_terbit ?? "").trim();
+  const tempatTerbit = tempatTerbitRaw || (sekolah.branch_name ?? "").trim();
   const payload = {
     payload_version: 2,
     id_tahun_ajaran: ta,
     nama_tahun: namaTahun,
     semester: sem,
     jenjang,
-    sekolah: company,
+    sekolah,
     config: {
-      tempat_terbit: String(cfgRow?.tempat_terbit ?? ""),
+      tempat_terbit: tempatTerbit,
       tanggal_rapor_sts: String(cfgRow?.tanggal_rapor_sts ?? ""),
       tanggal_rapor_akhir: String(cfgRow?.tanggal_rapor_akhir ?? ""),
       nama_kepsek: String(cfgRow?.nama_kepsek ?? company.leader_name ?? ""),

@@ -61,6 +61,8 @@ pub struct PreflightRaporInput {
     pub total_tp_aktif: usize,
     pub total_tp_formatif_terisi: usize,
     pub mapel_tanpa_sts_sas: Vec<String>,
+    pub nama_tahun: Option<String>,
+    pub mapel_belum_mapping_dapodik: Vec<String>,
 }
 
 fn is_nisn_valid(raw: Option<&str>) -> bool {
@@ -295,6 +297,38 @@ pub fn validasi_preflight_rapor(input: &PreflightRaporInput) -> HasilPreflightRa
         });
     }
 
+    if !input.mapel_belum_mapping_dapodik.is_empty() {
+        warnings.push(PreflightItem {
+            kode: "MAPEL_BELUM_MAPPING_DAPODIK".to_owned(),
+            pesan: format!(
+                "{} mata pelajaran belum memiliki kode atau nama baku Dapodik.",
+                input.mapel_belum_mapping_dapodik.len()
+            ),
+            jumlah: input.mapel_belum_mapping_dapodik.len(),
+            detail: input
+                .mapel_belum_mapping_dapodik
+                .iter()
+                .take(10)
+                .cloned()
+                .collect(),
+        });
+    }
+
+    if let Some(ref nama_tahun) = input.nama_tahun {
+        let chars: Vec<char> = nama_tahun.trim().chars().collect();
+        let has_year4 = chars
+            .windows(4)
+            .any(|w| w.iter().all(|c| c.is_ascii_digit()));
+        if !has_year4 {
+            warnings.push(PreflightItem {
+                kode: "SEMESTER_ID_TIDAK_TERDETEKSI".to_owned(),
+                pesan: "Format tahun ajaran belum memuat 4 digit tahun awal sehingga Semester ID Dapodik tidak dapat diturunkan.".to_owned(),
+                jumlah: 1,
+                detail: vec![nama_tahun.clone()],
+            });
+        }
+    }
+
     HasilPreflightRapor {
         lolos: errors.is_empty(),
         errors,
@@ -311,6 +345,8 @@ mod tests {
             mode: PreflightMode::Pembekuan,
             jenjang: Some("SD".to_owned()),
             semester: "Ganjil".to_owned(),
+            nama_tahun: Some("2026/2027".to_owned()),
+            mapel_belum_mapping_dapodik: vec![],
             maks_karakter_deskripsi: 300,
             siswa: vec![
                 PreflightSiswa {
@@ -464,6 +500,20 @@ mod tests {
                 "FORMATIF_TP_BELUM_DINILAI",
                 "MAPEL_TANPA_STS_SAS",
             ]
+        );
+    }
+
+    #[test]
+    fn vektor_10_peringatan_dapodik_dan_semester_id() {
+        let mut inp = base_input();
+        inp.nama_tahun = Some("TA Baru".to_owned());
+        inp.mapel_belum_mapping_dapodik = vec!["Matematika".to_owned()];
+        let res = validasi_preflight_rapor(&inp);
+        assert!(res.lolos);
+        let kodes: Vec<&str> = res.warnings.iter().map(|w| w.kode.as_str()).collect();
+        assert_eq!(
+            kodes,
+            vec!["MAPEL_BELUM_MAPPING_DAPODIK", "SEMESTER_ID_TIDAK_TERDETEKSI"]
         );
     }
 }

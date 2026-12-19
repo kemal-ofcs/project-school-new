@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
+  hitungSemesterIdDapodik,
   labelKelompokMapel,
   MAKS_KODE_DAPODIK,
+  MAKS_NAMA_MAPEL_DAPODIK,
   turunkanFaseDariTingkat,
   validateFaseRombel,
   validateJenjangUnit,
   validateKodeMapelDapodik,
+  validateNamaMapelDapodik,
   validateUrutanCetakRapor,
 } from "./jenjang";
 
@@ -120,5 +123,28 @@ describe("jenjang & fase Kurikulum Nasional", () => {
     );
     expect(labelKelompokMapel("Wajib", "SD")).toBe("Wajib");
     expect(labelKelompokMapel("Wajib", null)).toBe("Wajib");
+  });
+
+  test("validateNamaMapelDapodik & hitungSemesterIdDapodik", () => {
+    expect(validateNamaMapelDapodik(null)).toEqual({ ok: true, value: null });
+    expect(validateNamaMapelDapodik("  ")).toEqual({ ok: true, value: null });
+    expect(validateNamaMapelDapodik(" Pendidikan Pancasila ")).toEqual({
+      ok: true,
+      value: "Pendidikan Pancasila",
+    });
+    const pas120 = "A".repeat(MAKS_NAMA_MAPEL_DAPODIK);
+    expect(validateNamaMapelDapodik(pas120)).toEqual({
+      ok: true,
+      value: pas120,
+    });
+    expect(validateNamaMapelDapodik(`${pas120}B`)).toEqual({
+      ok: false,
+      error: "Nama mapel Dapodik maksimal 120 karakter.",
+    });
+
+    expect(hitungSemesterIdDapodik("2026/2027", "Ganjil")).toBe("20261");
+    expect(hitungSemesterIdDapodik("2026/2027", "Genap")).toBe("20262");
+    expect(hitungSemesterIdDapodik("TA Baru", "Ganjil")).toBeNull();
+    expect(hitungSemesterIdDapodik("2026/2027", "Pendek")).toBeNull();
   });
 });

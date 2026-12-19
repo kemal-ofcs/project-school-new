@@ -7,6 +7,7 @@ import {
   validateFaseRombel,
   validateJenjangUnit,
   validateKodeMapelDapodik,
+  validateNamaMapelDapodik,
   validateUrutanCetakRapor,
 } from "@/lib/validations/jenjang";
 import { ringkasSpesialisasiMapel } from "@/lib/validations/penugasan-guru";
@@ -700,7 +701,7 @@ export async function getAcademicSubjects() {
   const res = await db.execute(`
     SELECT m.id_mapel, m.kode_mapel, m.nama_mapel, m.tingkat, m.kelompok,
            m.beban_jam, m.kkm, m.is_aktif, m.id_unit, u.nama_unit,
-           m.kode_mapel_dapodik, m.urutan_cetak_rapor, u.jenjang AS jenjang_unit
+           m.kode_mapel_dapodik, m.nama_mapel_dapodik, m.urutan_cetak_rapor, u.jenjang AS jenjang_unit
     FROM akademik_mapel m
     LEFT JOIN akademik_unit u ON u.id_unit = m.id_unit
     ORDER BY m.urutan_cetak_rapor ASC, m.kode_mapel ASC;
@@ -719,12 +720,19 @@ export async function saveAcademicSubject(draft: {
   is_aktif?: number;
   id_unit?: string | null;
   kode_mapel_dapodik?: string | null;
+  nama_mapel_dapodik?: string | null;
   urutan_cetak_rapor?: number;
 }) {
   await ensureDbInitialized();
   const dapodikRes = validateKodeMapelDapodik(draft.kode_mapel_dapodik ?? null);
   if (!dapodikRes.ok) {
     throw new ApiRequestError(dapodikRes.error, 400);
+  }
+  const namaDapodikRes = validateNamaMapelDapodik(
+    draft.nama_mapel_dapodik ?? null,
+  );
+  if (!namaDapodikRes.ok) {
+    throw new ApiRequestError(namaDapodikRes.error, 400);
   }
   const urutanRaporRes = validateUrutanCetakRapor(
     draft.urutan_cetak_rapor ?? 0,
@@ -761,8 +769,8 @@ export async function saveAcademicSubject(draft: {
     sql: `
       INSERT INTO akademik_mapel (
         id_mapel, kode_mapel, nama_mapel, tingkat, kelompok, beban_jam, kkm, is_aktif, id_unit,
-        kode_mapel_dapodik, urutan_cetak_rapor
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        kode_mapel_dapodik, nama_mapel_dapodik, urutan_cetak_rapor
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id_mapel) DO UPDATE SET
         kode_mapel = excluded.kode_mapel,
         nama_mapel = excluded.nama_mapel,
@@ -773,6 +781,7 @@ export async function saveAcademicSubject(draft: {
         is_aktif = excluded.is_aktif,
         id_unit = excluded.id_unit,
         kode_mapel_dapodik = excluded.kode_mapel_dapodik,
+        nama_mapel_dapodik = excluded.nama_mapel_dapodik,
         urutan_cetak_rapor = excluded.urutan_cetak_rapor;
     `,
     args: [
@@ -786,6 +795,7 @@ export async function saveAcademicSubject(draft: {
       isAktif,
       idUnit,
       dapodikRes.value,
+      namaDapodikRes.value,
       urutanRaporRes.value,
     ],
   });

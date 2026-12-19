@@ -290,6 +290,7 @@ export interface MapelInput {
   /** Unit mapel (v60); `null` = berlaku di semua unit. */
   id_unit: string | null;
   kode_mapel_dapodik?: string | null;
+  nama_mapel_dapodik?: string | null;
   urutan_cetak_rapor?: number;
 }
 
