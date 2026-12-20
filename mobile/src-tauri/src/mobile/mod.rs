@@ -52,6 +52,8 @@ pub mod inventory;
 pub mod cicilan;
 // Pengajuan pembelian: SALINAN `desktop/inventory_pengajuan.rs`.
 pub mod inventory_pengajuan;
+// Pengamanan akun jebakan (Canary) & log kejadian (v95): SALINAN `desktop/keamanan_canary.rs`.
+pub mod keamanan_canary;
 pub mod konten_gambar;
 // Lisensi offline Ed25519: SALINAN `desktop/license.rs` oleh sync-rust-modules.ts.
 pub mod license;

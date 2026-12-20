@@ -20,6 +20,7 @@ import { LogoAplikasiCard } from "@/components/settings/LogoAplikasiCard";
 import { NotifikasiTelegramCard } from "@/components/settings/NotifikasiTelegramCard";
 import { NotifikasiWaCard } from "@/components/settings/NotifikasiWaCard";
 import { OtomasiAlfaCard } from "@/components/settings/OtomasiAlfaCard";
+import { PengamananCanaryCard } from "@/components/settings/PengamananCanaryCard";
 import { PengaturanRadarCard } from "@/components/settings/PengaturanRadarCard";
 import { ProfilInstansiCard } from "@/components/settings/ProfilInstansiCard";
 import { SinkronisasiDesktopCard } from "@/components/settings/SinkronisasiDesktopCard";
@@ -1487,6 +1488,8 @@ export default function SettingsPage() {
             {isHydrated && isSuperadmin && tursoProvider !== "local_file" ? (
               <PerangkatTerdaftarCard />
             ) : null}
+
+            {isHydrated && isSuperadmin ? <PengamananCanaryCard /> : null}
 
             {showSyncCard ? (
               <SinkronisasiDesktopCard

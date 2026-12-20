@@ -1,0 +1,80 @@
+{
+  "catatan": "Vektor uji kembar keamanan-canary TS <-> Rust (Fase 1 PRD Penguatan Keamanan).",
+  "usernameValid": [
+    { "input": "  Root  ", "expected": "root" },
+    { "input": "Admin_DB.01-test", "expected": "admin_db.01-test" },
+    { "input": "abc", "expected": "abc" }
+  ],
+  "usernameInvalid": [
+    "",
+    "ab",
+    "a b",
+    "admin@sekolah",
+    "admin!",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "catatanValid": [
+    { "input": "  Akun umpan DB  ", "expected": "Akun umpan DB" },
+    { "input": "", "expected": "" }
+  ],
+  "fnv1a": [
+    { "input": "", "expected": "811c9dc5" },
+    { "input": "127.0.0.1|root", "expected": "526283d2" },
+    { "input": "halo", "expected": "cfbebd9f" }
+  ],
+  "cooldown": [
+    {
+      "jenis": "keamanan_canary",
+      "kunci": "127.0.0.1|root",
+      "epoch": 1700000000,
+      "slot": 1888888,
+      "id": "sec-keamanan_canary:526283d2:1888888"
+    },
+    {
+      "jenis": "keamanan_brute_force",
+      "kunci": "127.0.0.1|root",
+      "epoch": 1700000899,
+      "slot": 1888889,
+      "id": "sec-keamanan_brute_force:526283d2:1888889"
+    }
+  ],
+  "tunggal": [
+    {
+      "jenis": "keamanan_ubah_akses",
+      "idKejadian": "op-123",
+      "expected": "sec-keamanan_ubah_akses:op-123"
+    }
+  ],
+  "logJson": {
+    "event": "SECURITY_CANARY",
+    "ip": "203.0.113.10",
+    "jalur": "web_login",
+    "username": "root",
+    "ts": "2026-12-21T03:00:00Z",
+    "expected": "{\"event\":\"SECURITY_CANARY\",\"ip\":\"203.0.113.10\",\"jalur\":\"web_login\",\"username\":\"root\",\"ts\":\"2026-12-21T03:00:00Z\"}"
+  },
+  "pesan": [
+    {
+      "jenis": "keamanan_canary",
+      "tingkat": "kritis",
+      "usernameTarget": "root",
+      "pelaku": "",
+      "ipKlien": "203.0.113.10",
+      "perangkat": "",
+      "jalur": "web_login",
+      "ringkasan": "Percobaan login ke akun jebakan.",
+      "expected": "🚨 [KRITIS] Sentuhan akun jebakan (Canary)\nTarget: root\nIP: 203.0.113.10\nJalur: web_login\nRingkasan: Percobaan login ke akun jebakan."
+    },
+    {
+      "jenis": "keamanan_login_superadmin",
+      "tingkat": "info",
+      "usernameTarget": "superadmin",
+      "pelaku": "",
+      "ipKlien": "",
+      "perangkat": "W-ABCD1234",
+      "jalur": "desktop_login",
+      "ringkasan": "Login Superadmin dari perangkat baru.",
+      "expected": "🛡️ [INFO] Login Superadmin dari IP atau perangkat baru\nTarget: superadmin\nPerangkat: W-ABCD1234\nJalur: desktop_login\nRingkasan: Login Superadmin dari perangkat baru."
+    }
+  ]
+}

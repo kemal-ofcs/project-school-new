@@ -40,6 +40,7 @@ pub mod inventory;
 pub mod lapor_pajak;
 pub mod cicilan;
 pub mod inventory_pengajuan;
+pub mod keamanan_canary;
 pub mod konten_gambar;
 pub mod license;
 pub mod pairing;

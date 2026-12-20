@@ -121,6 +121,8 @@ const filesToSync = [
   "payroll_slip_email.rs",
   // Kredensial ujian siswa (v81, cloud-only).
   "siswa_kredensial.rs",
+  // Pengamanan akun jebakan (Canary) & log kejadian (v95, cloud-only).
+  "keamanan_canary.rs",
 ];
 
 /**

@@ -20,6 +20,11 @@ function getDummyPasswordHash() {
   return dummyPasswordHash;
 }
 
+/** Verifikasi hash dummy agar jalur Canary punya durasi eksekusi identik. */
+export async function verifyDummyPassword(password: string) {
+  await verifyPassword(password, await getDummyPasswordHash());
+}
+
 async function readPermissions(
   database: Client,
   roleId: number,

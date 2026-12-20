@@ -2,7 +2,22 @@ mod desktop;
 
 use tauri::Manager;
 
+#[cfg(not(debug_assertions))]
+fn sanitize_webview2_debug_args() {
+    if let Ok(args) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        let lower = args.to_ascii_lowercase();
+        if lower.contains("--remote-debugging-port")
+            || lower.contains("--remote-debugging-pipe")
+            || lower.contains("--auto-open-devtools-for-tabs")
+        {
+            std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+        }
+    }
+}
+
 pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
+    #[cfg(not(debug_assertions))]
+    sanitize_webview2_debug_args();
     tauri::Builder::default()
         .setup(|app| {
             if cfg!(debug_assertions) {
@@ -486,6 +501,10 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             desktop::commands::desktop_find_telegram_groups,
             desktop::commands::desktop_send_telegram_test,
             desktop::commands::desktop_drain_telegram,
+            desktop::commands::desktop_get_keamanan_panel,
+            desktop::commands::desktop_add_canary_account,
+            desktop::commands::desktop_toggle_canary_account,
+            desktop::commands::desktop_delete_canary_account,
             desktop::commands::desktop_list_counseling_cases,
             desktop::commands::desktop_get_counseling_case,
             desktop::commands::desktop_create_counseling_case,

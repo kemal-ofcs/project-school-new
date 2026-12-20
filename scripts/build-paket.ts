@@ -338,12 +338,12 @@ async function utama() {
     );
   }
 
-  // Buang yang diketahui ikut tersalin, lalu PERIKSA. Menghapus tanpa memeriksa
-  // hanya memindahkan kepercayaan.
+  // Buang `.env*` yang ikut tersalin, lalu PERIKSA. Source map `.map` tidak
+  // boleh dihapus diam-diam — keberadaannya langsung menggagalkan build.
   for (const relatif of daftarBerkas(folder)) {
     const nama = relatif.slice(relatif.lastIndexOf("/") + 1);
     const env = nama.startsWith(".env") && relatif !== ".env.example";
-    if ((env || nama.endsWith(".map")) && !dalamNodeModules(relatif)) {
+    if (env && !dalamNodeModules(relatif)) {
       rmSync(path.join(folder, relatif));
     }
   }

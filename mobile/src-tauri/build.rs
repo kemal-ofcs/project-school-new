@@ -223,6 +223,10 @@ const MOBILE_COMMANDS: &[&str] = &[
     "desktop_find_telegram_groups",
     "desktop_send_telegram_test",
     "desktop_drain_telegram",
+    "desktop_get_keamanan_panel",
+    "desktop_add_canary_account",
+    "desktop_toggle_canary_account",
+    "desktop_delete_canary_account",
     "desktop_get_turso_url",
     "desktop_get_database_config",
     "desktop_save_turso_config",
@@ -617,7 +621,7 @@ fn expose_build_value(name: &str, local: &HashMap<String, String>) -> Option<Str
 /// jaringan — jadi ia memang harus ditetapkan sadar, bukan dijatuhkan ke
 /// default diam-diam.
 fn assert_offline_hours_present_on_release(value: Option<&str>) {
-    if env::var("PROFILE").as_deref() != Ok("release") {
+    if !matches!(env::var("PROFILE").as_deref(), Ok("release" | "release-dist")) {
         return;
     }
     let pesan = match value {

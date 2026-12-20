@@ -2391,6 +2391,7 @@ dependencies = [
  "hmac",
  "libc",
  "log",
+ "obfstr",
  "pbkdf2",
  "rand_core 0.6.4",
  "reqwest",
@@ -2580,6 +2581,12 @@ checksum = "cabcc654086861f9e1bc5115258de62ef92c79b20f4615a1b0cc57c4e82027d4"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "obfstr"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7cf5f1acbf6ef57cef9d127e72c4afd01d6b08692616fd09afad7f7807d6eb78"
 
 [[package]]
 name = "objc2"

@@ -19,6 +19,10 @@ import {
   KEJADIAN_PENGINGAT,
 } from "@/lib/validations/hr-pengingat";
 import { formatJumlah } from "@/lib/validations/inventory";
+import {
+  KEJADIAN_KEAMANAN,
+  LABEL_KEJADIAN_KEAMANAN,
+} from "@/lib/validations/keamanan-canary";
 import { tanggalTampil } from "@/lib/validations/tutup-buku";
 
 export const TELEGRAM_BIDANG = [
@@ -26,6 +30,7 @@ export const TELEGRAM_BIDANG = [
   "keuangan",
   "pimpinan",
   "kepegawaian",
+  "keamanan",
 ] as const;
 export type BidangTelegram = (typeof TELEGRAM_BIDANG)[number];
 
@@ -40,6 +45,7 @@ export const TELEGRAM_KEJADIAN = [
   "buka_buku_pimpinan",
   "bk_kasus_baru",
   ...KEJADIAN_PENGINGAT,
+  ...KEJADIAN_KEAMANAN,
 ] as const;
 export type KejadianTelegram = (typeof TELEGRAM_KEJADIAN)[number];
 
@@ -66,6 +72,12 @@ export const BIDANG_KEJADIAN: Record<KejadianTelegram, BidangTelegram> = {
   pengajuan_menunggu: "kepegawaian",
   jp_tanpa_penanganan: "kepegawaian",
   sk_pembagian_tugas: "kepegawaian",
+  keamanan_canary: "keamanan",
+  keamanan_brute_force: "keamanan",
+  keamanan_login_superadmin: "keamanan",
+  keamanan_ubah_akses: "keamanan",
+  keamanan_perangkat: "keamanan",
+  keamanan_db_lisensi: "keamanan",
 };
 
 export const LABEL_BIDANG: Record<BidangTelegram, string> = {
@@ -73,6 +85,7 @@ export const LABEL_BIDANG: Record<BidangTelegram, string> = {
   keuangan: "Keuangan",
   pimpinan: "Pimpinan",
   kepegawaian: "Kepegawaian",
+  keamanan: "Keamanan",
 };
 
 export const LABEL_KEJADIAN: Record<KejadianTelegram, string> = {
@@ -95,6 +108,7 @@ export const LABEL_KEJADIAN: Record<KejadianTelegram, string> = {
     "Pengajuan pegawai belum diputus lebih dari 2 hari (sekali sehari)",
   jp_tanpa_penanganan: "JP hari ini tanpa penanganan (sekali sehari, 06.00)",
   sk_pembagian_tugas: "SK pembagian tugas, 7 hari sebelum semester mulai",
+  ...LABEL_KEJADIAN_KEAMANAN,
 };
 
 /** Kunci `app_telegram_setting`. Cermin konstanta `KUNCI_*` di Rust. */

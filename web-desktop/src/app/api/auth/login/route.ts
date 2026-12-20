@@ -1,7 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
 import {
+  applyCanaryLockoutPenalty,
   clearLoginFailures,
+  clearTotpFailures,
   consumeLoginAttempt,
+  recordTotpFailure,
   refundLoginAttempt,
 } from "@/lib/auth/login-rate-limit";
 import { AuthorizationError } from "@/lib/auth/permission-assertion";
@@ -9,7 +12,10 @@ import {
   getWebSessionCookieOptions,
   WEB_SESSION_COOKIE,
 } from "@/lib/auth/web-session";
-import { authenticateWebOperator } from "@/lib/server/auth/authenticate";
+import {
+  authenticateWebOperator,
+  verifyDummyPassword,
+} from "@/lib/server/auth/authenticate";
 import { assertWebLicense } from "@/lib/server/auth/authorize";
 import { createWebSession } from "@/lib/server/auth/session";
 import { evaluateTwoFactorGate } from "@/lib/server/auth/two-factor";
@@ -30,6 +36,13 @@ import {
   getClientAddress,
   isSameOriginMutation,
 } from "@/lib/server/http/request-security";
+import {
+  catatKejadianKeamanan,
+  emitStructuredSecurityLog,
+  isCanaryUsername,
+  isNewSuperadminIp,
+} from "@/lib/services/keamanan";
+import { normalisasiUsernameCanary } from "@/lib/validations/keamanan-canary";
 
 export const runtime = "nodejs";
 
@@ -104,6 +117,19 @@ export async function POST(request: NextRequest) {
       username,
     );
     if (!rateLimit.allowed) {
+      emitStructuredSecurityLog("SECURITY_BRUTEFORCE", {
+        ip: clientAddress,
+        jalur: "web_login",
+        username,
+      });
+      await catatKejadianKeamanan(database, {
+        jenis: "keamanan_brute_force",
+        tingkat: "tinggi",
+        usernameTarget: normalisasiUsernameCanary(username),
+        ipKlien: clientAddress,
+        jalur: "web_login",
+        ringkasan: "Lockout percobaan login terpicu karena melebihi batas.",
+      });
       const minutes = Math.floor(rateLimit.retryAfterSeconds / 60);
       const seconds = rateLimit.retryAfterSeconds % 60;
       const timeStr =
@@ -116,6 +142,28 @@ export async function POST(request: NextRequest) {
       );
       response.headers.set("Retry-After", String(rateLimit.retryAfterSeconds));
       return response;
+    }
+
+    // Silent Trap Akun Canary: anti timing side-channel, lockout maksimal,
+    // log terstruktur CrowdSec, alert Telegram, dan balasan 401 identik.
+    if (await isCanaryUsername(database, username)) {
+      const usernameNorm = normalisasiUsernameCanary(username);
+      await verifyDummyPassword(password);
+      await applyCanaryLockoutPenalty(database, clientAddress, username);
+      emitStructuredSecurityLog("SECURITY_CANARY", {
+        ip: clientAddress,
+        jalur: "web_login",
+        username: usernameNorm,
+      });
+      await catatKejadianKeamanan(database, {
+        jenis: "keamanan_canary",
+        tingkat: "kritis",
+        usernameTarget: usernameNorm,
+        ipKlien: clientAddress,
+        jalur: "web_login",
+        ringkasan: "Percobaan login ke akun jebakan (Canary).",
+      });
+      return errorResponse("Username atau password tidak sesuai.", 401);
     }
 
     const operator = await authenticateWebOperator(username, password);
@@ -135,6 +183,27 @@ export async function POST(request: NextRequest) {
         // Password sudah benar dan kolom kode 2FA baru diminta; jangan kurangi
         // kuota percobaan login untuk langkah normal ini (temuan A2-31).
         await refundLoginAttempt(database, clientAddress, username);
+      } else {
+        const totpFails = await recordTotpFailure(
+          database,
+          clientAddress,
+          username,
+        );
+        if (totpFails >= 3) {
+          emitStructuredSecurityLog("SECURITY_2FA_FAIL", {
+            ip: clientAddress,
+            jalur: "web_login",
+            username,
+          });
+          await catatKejadianKeamanan(database, {
+            jenis: "keamanan_brute_force",
+            tingkat: "tinggi",
+            usernameTarget: normalisasiUsernameCanary(operator.username),
+            ipKlien: clientAddress,
+            jalur: "web_login",
+            ringkasan: `Kode 2FA (TOTP) gagal ${totpFails}x beruntun.`,
+          });
+        }
       }
       const response = errorResponse(
         gate.outcome === "code_required"
@@ -164,6 +233,21 @@ export async function POST(request: NextRequest) {
     }
 
     await clearLoginFailures(database, clientAddress, username);
+    await clearTotpFailures(database, clientAddress, username);
+
+    if (
+      operator.isSuperadmin &&
+      (await isNewSuperadminIp(database, operator.username, clientAddress))
+    ) {
+      await catatKejadianKeamanan(database, {
+        jenis: "keamanan_login_superadmin",
+        tingkat: "info",
+        usernameTarget: operator.username,
+        ipKlien: clientAddress,
+        jalur: "web_login",
+        ringkasan: "Login sukses akun Superadmin dari alamat IP baru.",
+      });
+    }
 
     const session = await createWebSession(
       operator,

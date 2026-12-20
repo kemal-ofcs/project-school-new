@@ -307,6 +307,13 @@ export function NotifikasiTelegramCard() {
                 yang belum terkirim.
               </p>
             ) : null}
+            {bidang === "keamanan" ? (
+              <p className="text-xs text-slate-400">
+                Gunakan grup atau chat pribadi khusus Superadmin. Kejadian
+                Canary, brute force, dan login Superadmin memakai cooldown
+                anti-flood 15 menit.
+              </p>
+            ) : null}
             {TELEGRAM_KEJADIAN.filter(
               (kejadian) => BIDANG_KEJADIAN[kejadian] === bidang,
             ).map((kejadian) => (

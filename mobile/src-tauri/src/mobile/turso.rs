@@ -5474,6 +5474,42 @@ impl TursoClient {
                 "CREATE INDEX IF NOT EXISTS idx_notifikasi_telegram_status ON notifikasi_telegram(status, created_at);",
                 vec![],
             ),
+            // ── v95: penguatan keamanan lanjutan (cloud-only) ──
+            // Daftar akun jebakan Canary dan log kejadian keamanan append-only.
+            // Tidak pernah masuk SNAPSHOT_TABLES / storage.rs.
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS app_security_canary (
+                    username_norm TEXT PRIMARY KEY,
+                    catatan TEXT NOT NULL DEFAULT '',
+                    aktif INTEGER NOT NULL DEFAULT 1,
+                    dibuat_oleh TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS keamanan_log_kejadian (
+                    id_kejadian TEXT PRIMARY KEY,
+                    jenis TEXT NOT NULL,
+                    tingkat TEXT NOT NULL,
+                    username_target TEXT NOT NULL DEFAULT '',
+                    pelaku TEXT NOT NULL DEFAULT '',
+                    ip_klien TEXT NOT NULL DEFAULT '',
+                    perangkat TEXT NOT NULL DEFAULT '',
+                    jalur TEXT NOT NULL DEFAULT '',
+                    ringkasan TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                "CREATE INDEX IF NOT EXISTS idx_keamanan_log_created_at ON keamanan_log_kejadian(created_at DESC);",
+                vec![],
+            ),
+            Statement::new(
+                "CREATE INDEX IF NOT EXISTS idx_keamanan_log_jenis_waktu ON keamanan_log_kejadian(jenis, created_at DESC);",
+                vec![],
+            ),
             // ── v68: organisasi, tugas tambahan, kontrak (tersinkron) ──
             // Kembar `storage.rs` dan `db-migrations.ts`; tanpa UNIQUE selain PK.
             Statement::new(
@@ -7645,6 +7681,17 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // v95: Penguatan keamanan lanjutan (cloud-only Canary & log kejadian).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (95, 'security-hardening-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2072, 'security-hardening-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -8339,7 +8386,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2071;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2072;",
                 vec![],
             )
             .await
@@ -8846,6 +8893,48 @@ impl TursoClient {
     ) -> Result<OperatorUser, CommandError> {
         self.ensure_schema_current().await?;
         let id_clean = identifier.trim();
+        if super::keamanan_canary::is_canary_username(self, id_clean).await {
+            let username_norm = super::keamanan_canary::normalisasi_username_canary(id_clean);
+            let _ = verify_password(password, dummy_password_hash());
+            let jalur = if cfg!(target_os = "android") {
+                "mobile_login"
+            } else {
+                "desktop_login"
+            };
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs().to_string())
+                .unwrap_or_default();
+            eprintln!(
+                "{}",
+                super::keamanan_canary::format_log_keamanan_json(
+                    "SECURITY_CANARY",
+                    "",
+                    jalur,
+                    &username_norm,
+                    &ts
+                )
+            );
+            super::keamanan_canary::catat_kejadian_keamanan(
+                self,
+                super::keamanan_canary::InputKejadianKeamanan {
+                    id_kejadian: None,
+                    jenis: "keamanan_canary",
+                    tingkat: "kritis",
+                    username_target: &username_norm,
+                    pelaku: "",
+                    ip_klien: "",
+                    perangkat: "",
+                    jalur,
+                    ringkasan: "Percobaan login ke akun jebakan (Canary).",
+                },
+            )
+            .await;
+            return Err(CommandError::new(
+                "LOGIN_REJECTED",
+                "Username atau password tidak sesuai.",
+            ));
+        }
         let sql = r#"
             SELECT
                 m.id, m.kode_operator, m.nama_operator, m.username, m.password_hash,
@@ -10407,6 +10496,7 @@ impl TursoClient {
             }
         }
         self.assert_operator_phone_unique(&no_hp, 0).await?;
+        super::keamanan_canary::assert_not_canary_username(self, username).await?;
         self.assert_personil_akun(id_karyawan, status, 0).await?;
 
         let password_hash = hash_password_pbkdf2(password);
@@ -10641,6 +10731,9 @@ impl TursoClient {
             validate_operator_contact_akun(&email, &phone, tertaut)?;
             if next_phone.is_some() {
                 self.assert_operator_phone_unique(&phone, id).await?;
+            }
+            if let Some(u) = draft.get("username").and_then(Value::as_str) {
+                super::keamanan_canary::assert_not_canary_username(self, u).await?;
             }
             if let Some(email) = next_email {
                 updates.push("email = ?");
@@ -19337,6 +19430,33 @@ impl TursoClient {
 
     pub async fn password_reset_lookup(&self, identifier: &str) -> Result<Value, CommandError> {
         self.ensure_schema_current().await?;
+        if super::keamanan_canary::is_canary_username(self, identifier).await {
+            let username_norm = super::keamanan_canary::normalisasi_username_canary(identifier);
+            let _ = verify_password("canary-reset", dummy_password_hash());
+            let jalur = if cfg!(target_os = "android") {
+                "mobile_login"
+            } else {
+                "desktop_login"
+            };
+            super::keamanan_canary::catat_kejadian_keamanan(
+                self,
+                super::keamanan_canary::InputKejadianKeamanan {
+                    id_kejadian: None,
+                    jenis: "keamanan_canary",
+                    tingkat: "kritis",
+                    username_target: &username_norm,
+                    pelaku: "",
+                    ip_klien: "",
+                    perangkat: "",
+                    jalur,
+                    ringkasan: "Percobaan lupa password (lookup) ke akun jebakan (Canary).",
+                },
+            )
+            .await;
+            return Err(reset_error(
+                "Akun dengan username atau email tersebut tidak ditemukan.",
+            ));
+        }
         let row = Self::require_recoverable(self.find_reset_operator(identifier).await?)?;
         let text = |key: &str| {
             row.get(key)
@@ -19362,6 +19482,33 @@ impl TursoClient {
         confirmation: &str,
     ) -> Result<Value, CommandError> {
         self.ensure_schema_current().await?;
+        if super::keamanan_canary::is_canary_username(self, identifier).await {
+            let username_norm = super::keamanan_canary::normalisasi_username_canary(identifier);
+            let _ = verify_password("canary-reset", dummy_password_hash());
+            let jalur = if cfg!(target_os = "android") {
+                "mobile_login"
+            } else {
+                "desktop_login"
+            };
+            super::keamanan_canary::catat_kejadian_keamanan(
+                self,
+                super::keamanan_canary::InputKejadianKeamanan {
+                    id_kejadian: None,
+                    jenis: "keamanan_canary",
+                    tingkat: "kritis",
+                    username_target: &username_norm,
+                    pelaku: "",
+                    ip_klien: "",
+                    perangkat: "",
+                    jalur,
+                    ringkasan: "Percobaan lupa password (confirm) ke akun jebakan (Canary).",
+                },
+            )
+            .await;
+            return Err(reset_error(
+                "Akun dengan username atau email tersebut tidak ditemukan.",
+            ));
+        }
         let row = Self::require_recoverable(self.find_reset_operator(identifier).await?)?;
         let operator_id = row.get("id").and_then(Value::as_i64).unwrap_or(0);
         let confirmed = self.find_reset_operator(confirmation).await?;
@@ -19651,6 +19798,34 @@ impl TursoClient {
             return Err(CommandError::new(
                 "RECOVERY_REJECTED",
                 "Kode pemulihan wajib diisi.",
+            ));
+        }
+        if super::keamanan_canary::is_canary_username(self, identifier).await {
+            let username_norm = super::keamanan_canary::normalisasi_username_canary(identifier);
+            let _ = verify_password("canary-reset", dummy_password_hash());
+            let jalur = if cfg!(target_os = "android") {
+                "mobile_login"
+            } else {
+                "desktop_login"
+            };
+            super::keamanan_canary::catat_kejadian_keamanan(
+                self,
+                super::keamanan_canary::InputKejadianKeamanan {
+                    id_kejadian: None,
+                    jenis: "keamanan_canary",
+                    tingkat: "kritis",
+                    username_target: &username_norm,
+                    pelaku: "",
+                    ip_klien: "",
+                    perangkat: "",
+                    jalur,
+                    ringkasan: "Percobaan pemulihan kode ke akun jebakan (Canary).",
+                },
+            )
+            .await;
+            return Err(CommandError::new(
+                "RECOVERY_REJECTED",
+                "Kode pemulihan tidak sesuai, atau sudah pernah dipakai.",
             ));
         }
 
@@ -21503,6 +21678,11 @@ fn validate_bootstrap_draft(draft: &BootstrapSuperadminDraft) -> Result<(), Comm
         ));
     }
     Ok(())
+}
+
+fn dummy_password_hash() -> &'static str {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DUMMY.get_or_init(|| hash_password_pbkdf2("InvalidLoginPassword2026"))
 }
 
 pub fn verify_password(password: &str, stored_hash: &str) -> bool {

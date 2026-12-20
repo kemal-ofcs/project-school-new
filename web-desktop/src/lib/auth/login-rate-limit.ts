@@ -259,3 +259,96 @@ export async function clearLoginFailures(
     "write",
   );
 }
+
+const PENALTI_CANARY_MS = 60 * MENIT;
+const JENDELA_TOTP_GAGAL_MS = 15 * MENIT;
+
+/**
+ * Penalti lockout maksimal (60 menit) saat IP menyentuh akun jebakan Canary.
+ * Memblokir bucket IP maupun identitas `(IP, akun)`.
+ */
+export async function applyCanaryLockoutPenalty(
+  client: Client,
+  clientAddress: string,
+  identifier: string,
+  now = new Date(),
+) {
+  const keys = await createRateKeys(clientAddress, identifier);
+  const nowIso = now.toISOString();
+  const blockedUntil = new Date(
+    now.getTime() + PENALTI_CANARY_MS,
+  ).toISOString();
+  await client.batch(
+    [keys.ip, keys.identitas].map((key) => ({
+      sql: `
+        INSERT INTO auth_login_rate_limit (
+          rate_key, attempt_count, window_started_at, blocked_until, updated_at
+        ) VALUES (?, 999, ?, ?, ?)
+        ON CONFLICT(rate_key) DO UPDATE SET
+          attempt_count = MAX(attempt_count, 999),
+          window_started_at = ?,
+          blocked_until = CASE
+            WHEN blocked_until > ? THEN blocked_until ELSE ?
+          END,
+          updated_at = ?;
+      `,
+      args: [
+        key,
+        nowIso,
+        blockedUntil,
+        nowIso,
+        nowIso,
+        blockedUntil,
+        blockedUntil,
+        nowIso,
+      ],
+    })),
+    "write",
+  );
+}
+
+/** Hitung kegagalan TOTP beruntun dalam jendela 15 menit (untuk alert `>= 3`). */
+export async function recordTotpFailure(
+  client: Client,
+  clientAddress: string,
+  identifier: string,
+  now = new Date(),
+): Promise<number> {
+  const akun = identifier.toLowerCase();
+  const key = await hashSessionToken(`totp:${clientAddress}:${akun}`);
+  const nowIso = now.toISOString();
+  const cutoffIso = new Date(
+    now.getTime() - JENDELA_TOTP_GAGAL_MS,
+  ).toISOString();
+  const res = await client.execute({
+    sql: `
+      INSERT INTO auth_login_rate_limit (
+        rate_key, attempt_count, window_started_at, blocked_until, updated_at
+      ) VALUES (?, 1, ?, NULL, ?)
+      ON CONFLICT(rate_key) DO UPDATE SET
+        attempt_count = CASE
+          WHEN window_started_at > ? THEN attempt_count + 1 ELSE 1
+        END,
+        window_started_at = CASE
+          WHEN window_started_at > ? THEN window_started_at ELSE ?
+        END,
+        updated_at = ?
+      RETURNING attempt_count;
+    `,
+    args: [key, nowIso, nowIso, cutoffIso, cutoffIso, nowIso, nowIso],
+  });
+  return Number(res.rows[0]?.attempt_count ?? 1);
+}
+
+export async function clearTotpFailures(
+  client: Client,
+  clientAddress: string,
+  identifier: string,
+) {
+  const akun = identifier.toLowerCase();
+  const key = await hashSessionToken(`totp:${clientAddress}:${akun}`);
+  await client.execute({
+    sql: "DELETE FROM auth_login_rate_limit WHERE rate_key = ?;",
+    args: [key],
+  });
+}

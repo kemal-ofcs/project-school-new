@@ -19,6 +19,7 @@
     "tauri:dev": "tauri dev",
     "tauri:preview": "tauri dev --config src-tauri/tauri.preview.conf.json --no-watch",
     "tauri:build": "tauri build",
+    "tauri:build:dist": "bun ../scripts/build-tauri-dist.ts desktop",
     "tauri:build:fast": "SPPG_FAST_EXPORT=1 tauri build",
     "tauri:build:msi": "tauri build --bundles msi",
     "start": "next start",

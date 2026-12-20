@@ -31,6 +31,7 @@ const zxingLibraryEntry = path.resolve(
 const isFastExport = process.env.SPPG_FAST_EXPORT === "1";
 
 const nextConfig: NextConfig = {
+  productionBrowserSourceMaps: false,
   ...(isMobileBuild ? { output: "export" as const } : {}),
   ...(isFastExport ? { typescript: { ignoreBuildErrors: true } } : {}),
   devIndicators: false,

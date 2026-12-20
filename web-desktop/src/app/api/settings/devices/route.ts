@@ -13,7 +13,11 @@ import {
   readJsonBody,
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
-import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import {
+  assertSameOriginMutation,
+  getClientAddress,
+} from "@/lib/server/http/request-security";
+import { catatKejadianKeamanan } from "@/lib/services/keamanan";
 import {
   cabutPerangkat,
   pulihkanPerangkat,
@@ -59,6 +63,15 @@ export async function POST(request: NextRequest) {
         parsed.data.kodePerangkat,
         parsed.data.alasan,
       );
+      await catatKejadianKeamanan(client, {
+        jenis: "keamanan_perangkat",
+        tingkat: "tinggi",
+        pelaku: actor.username,
+        ipKlien: getClientAddress(request),
+        perangkat: parsed.data.kodePerangkat,
+        jalur: "admin",
+        ringkasan: `Perangkat dicabut. ${parsed.data.alasan}`.trim(),
+      });
     } else if (parsed.data.aksi === "tolak") {
       await tolakPerangkat(
         client,
@@ -66,12 +79,39 @@ export async function POST(request: NextRequest) {
         parsed.data.kodePerangkat,
         parsed.data.alasan,
       );
+      await catatKejadianKeamanan(client, {
+        jenis: "keamanan_perangkat",
+        tingkat: "info",
+        pelaku: actor.username,
+        ipKlien: getClientAddress(request),
+        perangkat: parsed.data.kodePerangkat,
+        jalur: "admin",
+        ringkasan: `Pengajuan perangkat ditolak. ${parsed.data.alasan}`.trim(),
+      });
     } else if (parsed.data.aksi === "setujui") {
       await assertWebLicense(request, "settings.manage");
       await setujuiPerangkat(client, actor.username, parsed.data.kodePerangkat);
+      await catatKejadianKeamanan(client, {
+        jenis: "keamanan_perangkat",
+        tingkat: "info",
+        pelaku: actor.username,
+        ipKlien: getClientAddress(request),
+        perangkat: parsed.data.kodePerangkat,
+        jalur: "admin",
+        ringkasan: "Perangkat disetujui untuk mengakses server.",
+      });
     } else {
       await assertWebLicense(request, "settings.manage");
       await pulihkanPerangkat(client, parsed.data.kodePerangkat);
+      await catatKejadianKeamanan(client, {
+        jenis: "keamanan_perangkat",
+        tingkat: "info",
+        pelaku: actor.username,
+        ipKlien: getClientAddress(request),
+        perangkat: parsed.data.kodePerangkat,
+        jalur: "admin",
+        ringkasan: "Pencabutan perangkat dipulihkan.",
+      });
     }
     return noStoreJson({ sukses: true });
   } catch (error) {

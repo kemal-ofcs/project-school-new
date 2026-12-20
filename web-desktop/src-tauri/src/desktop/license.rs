@@ -42,18 +42,9 @@ pub const LICENSE_DIRECTIVE_SETTING_KEY: &str = "app_license_directive";
 pub const LICENSE_ISSUER: &str = "Kemal Office Studio";
 
 /// Public key produk `kos-absensi`, hasil `bun run keygen kos-absensi` di
-/// folder alat lisensi (dibuat 2026-09-23). Aman dibagikan. Mengganti nilainya
-/// membuat SEMUA lisensi yang sudah diterbitkan tidak sah lagi.
-const PRODUCT_PUBLIC_KEY_HEX: &str =
-    "213db2e48a0fb72b5776206f83d84b71ea005e7a1c41b6291b07ec3dcbabad97";
-
-/// Tanggal build (WIB), ditulis `build.rs`. Dibandingkan dengan
-/// `pembaruan_sampai`: versi yang dibangun setelah masa pembaruan habis tidak
-/// tercakup lisensinya, sementara versi lama tetap bisa dipakai selamanya.
+/// folder alat lisensi (dibuat 2026-09-23). Disamarkan compile-time lewat
+/// `obfstr!` agar tidak tampil mentah pada inspeksi string biner.
 pub const BUILD_DATE: &str = env!("SPPG_BUILD_DATE");
-
-const LICENSE_PREFIX: &str = "LIS1";
-const DIRECTIVE_PREFIX: &str = "LDIR1";
 const MAX_LICENSE_TEXT: usize = 16_384;
 const MAX_DIRECTIVE_TEXT: usize = 4_096;
 const MAX_DIRECTIVE_MESSAGE_CHARS: usize = 300;
@@ -422,7 +413,7 @@ pub fn parse_license(text: &str, public_key: &[u8]) -> Result<LicensePayload, St
         return Err("Teks lisensi terlalu panjang.".into());
     }
     let parts = text.split('.').collect::<Vec<_>>();
-    if parts.len() != 3 || parts[0] != LICENSE_PREFIX {
+    if parts.len() != 3 || parts[0] != obfstr::obfstr!("LIS1") {
         return Err("Teks bukan lisensi LIS1.".into());
     }
     let signature = BASE64_URL_SAFE_NO_PAD
@@ -606,7 +597,7 @@ pub fn parse_directive(raw_text: &str, public_key: &[u8]) -> Result<DirectivePay
         return Err("Teks directive terlalu panjang.".into());
     }
     let parts: Vec<&str> = text.split('.').collect();
-    if parts.len() != 3 || parts[0] != DIRECTIVE_PREFIX {
+    if parts.len() != 3 || parts[0] != obfstr::obfstr!("LDIR1") {
         return Err("Teks bukan directive LDIR1.".into());
     }
     let signed_input = format!("{}.{}", parts[0], parts[1]);
@@ -981,7 +972,10 @@ pub fn today_wib() -> String {
 }
 
 fn product_public_key() -> Vec<u8> {
-    hex::decode(PRODUCT_PUBLIC_KEY_HEX).unwrap_or_default()
+    hex::decode(obfstr::obfstr!(
+        "213db2e48a0fb72b5776206f83d84b71ea005e7a1c41b6291b07ec3dcbabad97"
+    ))
+    .unwrap_or_default()
 }
 
 /// Verifikasi cepat tanda tangan Ed25519 + struktur payload lisensi untuk

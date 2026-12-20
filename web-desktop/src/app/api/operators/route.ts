@@ -13,7 +13,11 @@ import {
   readJsonBody,
   toApiErrorResponse,
 } from "@/lib/server/http/api-response";
-import { assertSameOriginMutation } from "@/lib/server/http/request-security";
+import {
+  assertSameOriginMutation,
+  getClientAddress,
+} from "@/lib/server/http/request-security";
+import { catatKejadianKeamanan } from "@/lib/services/keamanan";
 
 export const runtime = "nodejs";
 
@@ -46,12 +50,19 @@ async function prepareMutation(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await prepareMutation(request);
+    const actor = await prepareMutation(request);
     const body = await readJsonBody<OperatorMutationBody>(request);
-    const result = await insertOperator(
-      getServerDatabase(),
-      parseDraft(body.draft),
-    );
+    const draft = parseDraft(body.draft);
+    const result = await insertOperator(getServerDatabase(), draft);
+    await catatKejadianKeamanan(getServerDatabase(), {
+      jenis: "keamanan_ubah_akses",
+      tingkat: "tinggi",
+      usernameTarget: draft.username,
+      pelaku: actor.username,
+      ipKlien: getClientAddress(request),
+      jalur: "admin",
+      ringkasan: `Operator baru ditambahkan (${draft.kodeOperator}).`,
+    });
     return noStoreJson({ sukses: true, ...result }, 201);
   } catch (error) {
     return toApiErrorResponse(error);
@@ -62,12 +73,18 @@ export async function PATCH(request: NextRequest) {
   try {
     const actor = await prepareMutation(request);
     const body = await readJsonBody<OperatorMutationBody>(request);
-    await editOperator(
-      getServerDatabase(),
-      actor.id,
-      parsePositiveId(body.operatorId, "ID operator"),
-      parseDraft(body.draft),
-    );
+    const operatorId = parsePositiveId(body.operatorId, "ID operator");
+    const draft = parseDraft(body.draft);
+    await editOperator(getServerDatabase(), actor.id, operatorId, draft);
+    await catatKejadianKeamanan(getServerDatabase(), {
+      jenis: "keamanan_ubah_akses",
+      tingkat: "tinggi",
+      usernameTarget: draft.username,
+      pelaku: actor.username,
+      ipKlien: getClientAddress(request),
+      jalur: "admin",
+      ringkasan: `Data/status operator #${operatorId} diperbarui (${draft.status}).`,
+    });
     return noStoreJson({ sukses: true });
   } catch (error) {
     return toApiErrorResponse(error);
@@ -78,11 +95,16 @@ export async function DELETE(request: NextRequest) {
   try {
     const actor = await prepareMutation(request);
     const body = await readJsonBody<OperatorMutationBody>(request);
-    await removeOperator(
-      getServerDatabase(),
-      actor.id,
-      parsePositiveId(body.operatorId, "ID operator"),
-    );
+    const operatorId = parsePositiveId(body.operatorId, "ID operator");
+    await removeOperator(getServerDatabase(), actor.id, operatorId);
+    await catatKejadianKeamanan(getServerDatabase(), {
+      jenis: "keamanan_ubah_akses",
+      tingkat: "tinggi",
+      pelaku: actor.username,
+      ipKlien: getClientAddress(request),
+      jalur: "admin",
+      ringkasan: `Operator #${operatorId} dihapus.`,
+    });
     return noStoreJson({ sukses: true });
   } catch (error) {
     return toApiErrorResponse(error);

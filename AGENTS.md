@@ -12,7 +12,8 @@ Panduan ringkas agen AI untuk repo **Manajemen Sekolah** (offline-first 2-tier: 
 ## Perintah Utama
 
 ```bash
-bunx biome format --write .  # wajib: format seluruh repo sebelum lint/cek
+bunx biome format --write .  # format seluruh repo sebelum lint/cek
+bunx biome check --write <berkas-TS/TSX-diubah>  # wajib bila edit import (termasuk organizeImports)
 bun run sync:mobile       # salin kode bersama web-desktop -> mobile
 bun run audit:schema      # validasi DDL 4 lapisan di SQLite nyata
 bun run audit:contract    # route kanonik, snapshot, permission, command Tauri
@@ -26,8 +27,17 @@ cargo test --manifest-path web-desktop/src-tauri/Cargo.toml --lib <modul>  # tes
 - **Jangan membaca utuh berkas >100 KB** (`turso.rs`, `inventory.rs`, `commands.rs`, `sync.rs`, `operational.rs`, `administration.rs`, `scanner.rs`, `db-migrations.ts`, `references/14-*.md`, dll.) — pakai `git grep` lalu `read_file` potongan baris (<=150 baris per blok). Jika perlu melacak banyak berkas besar sekaligus, delegasikan pencarian baris ke subagent `research`.
 - **Anti baca 2x:** Baca blok yang akan disunting utuh sekali (tanpa terpotong), jangan membaca ulang baris yang sudah dibaca, dan jangan menyunting pakai CLI (`sed`) lalu `edit_file`.
 - **Tes terarah (jangan jalankan semua tes):** Jangan menjalankan `cargo test` atau `bun run check` penuh kecuali diminta eksplisit oleh user. Jalankan hanya tes fitur, bug, atau modul yang baru ditambahkan/diubah (`bun test <file>.test.ts` dan `cargo test --manifest-path web-desktop/src-tauri/Cargo.toml --lib <modul>`).
-- **Wajib format Biome:** Selalu jalankan `bunx biome format --write .` dari root setelah selesai menyunting kode (lalu `bun run sync:mobile` ulang bila ada berkas bersama yang terformat) sebelum cek akhir.
+- **Wajib Biome (format + import):** Selalu jalankan `bunx biome format --write .` dari root dan `bunx biome check --write <berkas-TS/TSX-diubah>` setelah menyunting kode (agar `organizeImports` lolos), lalu `bun run sync:mobile` ulang bila ada berkas bersama yang berubah sebelum cek akhir.
 - **Jangan menjalankan `graphify`** (nonaktif karena sering error/hang).
+
+## Disiplin Pra-Sunting & Paritas TS ↔ Rust
+
+- **Pasangan versi skema:** Setiap menaikkan `CURRENT_SCHEMA_VERSION` (`web-desktop/src/lib/db-schema.ts`), termasuk tabel cloud-only, WAJIB menaikkan `CLIENT_SCHEMA_VERSION` (`web-desktop/src-tauri/src/desktop/sync.rs`) pada langkah yang sama lalu `bun run sync:mobile`.
+- **Vektor tes tanpa tebakan:** Hitung nilai harapan vektor tes (hash/digest/encoding) dengan `bun -e` atau skrip deterministik terlebih dulu; jangan menebak string hasil dengan tangan.
+- **Cek definisi sebelum menulis:** Verifikasi nama field tipe TS (mis. `*Draft`), literal union UI (`IconName` di `Icon.tsx`), dan kolom `NOT NULL` DDL sebelum menulis pemanggil atau `INSERT` tes; mock `globalThis.fetch` di Bun pakai `as unknown as typeof fetch` (karena properti `preconnect`).
+- **Rust borrow & urutan kunci JSON kembar:** Ikat nilai sementara fungsi ke variabel `let` lokal sebelum meminjam `&s` ke struct literal (hindari `E0716`). Untuk string JSON yang diuji harfiah TS ↔ Rust, jangan andalkan `serde_json::Map`/`json!({...})` (urutan alfabetis `BTreeMap`)—susun urutan kunci secara eksplisit atau bandingkan via `serde_json::Value`.
+- **Biome import sorting:** `biome format --write` tidak mengurutkan import; jalankan `bunx biome check --write <berkas-TS/TSX-diubah>` sebelum `bun run sync:mobile` agar `bun run lint` tidak gagal `organizeImports`.
+- **Edit unik & verifikasi biner segar:** Sertakan konteks unik saat menyunting berkas besar; saat memverifikasi string/obfuskasi (`obfstr!`) di hasil kompilasi, cek artefak terbaru berdasarkan timestamp (bukan `.rlib` lama di `target/debug/deps/`).
 
 ## Invarian Keras (Dilarang Dilanggar)
 

@@ -424,6 +424,7 @@ describe("konfigurasi Telegram", () => {
       keuangan: "",
       pimpinan: "",
       kepegawaian: "",
+      keamanan: "",
     },
     kirim: {
       pengajuan_baru: true,
@@ -444,6 +445,12 @@ describe("konfigurasi Telegram", () => {
       pengajuan_menunggu: false,
       jp_tanpa_penanganan: false,
       sk_pembagian_tugas: true,
+      keamanan_canary: false,
+      keamanan_brute_force: false,
+      keamanan_login_superadmin: false,
+      keamanan_ubah_akses: false,
+      keamanan_perangkat: false,
+      keamanan_db_lisensi: false,
     },
   };
 

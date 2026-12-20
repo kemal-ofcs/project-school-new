@@ -14,6 +14,7 @@ import {
 import {
   aksesPublik,
   assertSameOriginMutation,
+  getClientAddress,
 } from "@/lib/server/http/request-security";
 import {
   checkInstallableLicense,
@@ -22,6 +23,7 @@ import {
   storeLicense,
   toLicenseStatus,
 } from "@/lib/server/license";
+import { catatKejadianKeamanan } from "@/lib/services/keamanan";
 
 export const runtime = "nodejs";
 
@@ -98,6 +100,13 @@ export async function POST(request: NextRequest) {
       );
     }
     await storeLicense(database, parsed.data.license);
+    await catatKejadianKeamanan(database, {
+      jenis: "keamanan_db_lisensi",
+      tingkat: "tinggi",
+      ipKlien: getClientAddress(request),
+      jalur: "admin",
+      ringkasan: "Lisensi aktif server dipasang atau diperbarui.",
+    });
 
     const next = await resolveWebLicense(database, request);
     return noStoreJson({

@@ -49,6 +49,8 @@ tauri-plugin-opener = "2.5"
 # Verifikasi tanda tangan lisensi Ed25519 (`license.rs`). Sudah ada di biner
 # lewat rustls, jadi tidak menambah crate baru.
 ring = "0.17"
+# Obfuscation compile-time untuk konstanta sensitif (Anti-RE dasar, zero runtime dep).
+obfstr = "0.4"
 
 # `license.rs` tersalin identik dari Desktop dan membaca MachineGuid di Windows.
 # Hanya terpakai saat crate ini dikompilasi di Windows (tes di mesin
@@ -93,6 +95,19 @@ strip = true
 # `out/` (~17 MB termasuk model wajah) di dalam proc-macro. Tanpa override ini,
 # Cargo mengompilasi `brotli` di `opt-level = 0` dan memperlambat kompilasi crate.
 [profile.release.package.brotli]
+opt-level = 3
+
+[profile.release-dist]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+incremental = false
+strip = true
+debug = 0
+panic = "abort"
+
+[profile.release-dist.package.brotli]
 opt-level = 3
 
 [target.'cfg(target_os = "android")'.dependencies]

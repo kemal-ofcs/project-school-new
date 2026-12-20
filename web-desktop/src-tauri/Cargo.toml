@@ -46,6 +46,8 @@ rust_decimal = { version = "1.36", features = ["serde-with-str", "maths"] }
 # Verifikasi tanda tangan lisensi Ed25519 (`license.rs`). Sudah ada di
 # Cargo.lock lewat rustls, jadi tidak menambah crate baru.
 ring = "0.17"
+# Obfuscation compile-time untuk konstanta sensitif (Anti-RE dasar, zero runtime dep).
+obfstr = "0.4"
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 libc = "0.2"
@@ -98,4 +100,17 @@ strip = "symbols"
 # Cargo mengompilasi dependensi proc-macro di `opt-level = 0`, sehingga
 # kompilasi `main.rs` saja bisa menyita ~15 menit.
 [profile.release.package.brotli]
+opt-level = 3
+
+[profile.release-dist]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+incremental = false
+strip = true
+debug = 0
+panic = "abort"
+
+[profile.release-dist.package.brotli]
 opt-level = 3

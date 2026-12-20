@@ -32,9 +32,9 @@ use super::{
     wa_sender::status_after_failure,
 };
 
-pub const BIDANG: [&str; 4] = ["inventaris", "keuangan", "pimpinan", "kepegawaian"];
-/// Delapan kejadian v66 lalu `KEJADIAN_PENGINGAT` (diperiksa tes).
-pub const KEJADIAN: [&str; 18] = [
+pub const BIDANG: [&str; 5] = ["inventaris", "keuangan", "pimpinan", "kepegawaian", "keamanan"];
+/// Delapan kejadian v66, `KEJADIAN_PENGINGAT`, lalu 6 kejadian `keamanan`.
+pub const KEJADIAN: [&str; 24] = [
     "pengajuan_baru",
     "pengajuan_putus",
     "stok_menipis",
@@ -53,6 +53,12 @@ pub const KEJADIAN: [&str; 18] = [
     "pengajuan_menunggu",
     "jp_tanpa_penanganan",
     "sk_pembagian_tugas",
+    "keamanan_canary",
+    "keamanan_brute_force",
+    "keamanan_login_superadmin",
+    "keamanan_ubah_akses",
+    "keamanan_perangkat",
+    "keamanan_db_lisensi",
 ];
 
 /// Grup tujuan setiap kejadian. Cermin `BIDANG_KEJADIAN`.
@@ -70,6 +76,12 @@ pub fn bidang_kejadian(kejadian: &str) -> Option<&'static str> {
         | "pengajuan_menunggu"
         | "jp_tanpa_penanganan"
         | "sk_pembagian_tugas" => Some("kepegawaian"),
+        "keamanan_canary"
+        | "keamanan_brute_force"
+        | "keamanan_login_superadmin"
+        | "keamanan_ubah_akses"
+        | "keamanan_perangkat"
+        | "keamanan_db_lisensi" => Some("keamanan"),
         _ => None,
     }
 }
@@ -79,6 +91,7 @@ fn label_bidang(bidang: &str) -> &'static str {
         "keuangan" => "Keuangan",
         "pimpinan" => "Pimpinan",
         "kepegawaian" => "Kepegawaian",
+        "keamanan" => "Keamanan",
         _ => "Inventaris",
     }
 }
@@ -92,6 +105,7 @@ const JAM_RINGKASAN_JP: i64 = 6;
 const MAKS_BARIS_STOK: usize = 30;
 const TELEGRAM_BATCH: i64 = 20;
 const TELEGRAM_TIMEOUT: Duration = Duration::from_secs(15);
+const TELEGRAM_INSTANT_TIMEOUT: Duration = Duration::from_secs(3);
 const TELEGRAM_THROTTLE: Duration = Duration::from_millis(1000);
 
 // SQL di bawah DISALIN HARFIAH dari `validations/telegram.ts`.
@@ -935,17 +949,18 @@ fn http_galat(error: reqwest::Error) -> String {
     format!("Telegram tidak dapat dihubungi: {}", error.without_url())
 }
 
-async fn kirim_pesan(
+async fn kirim_pesan_timeout(
     http: &reqwest::Client,
     token: &str,
     chat_id: &str,
     teks: &str,
+    timeout: Duration,
 ) -> Result<(), String> {
     let (url, body) = permintaan_kirim(token, chat_id, teks);
     let response = http
         .post(url)
         .json(&body)
-        .timeout(TELEGRAM_TIMEOUT)
+        .timeout(timeout)
         .send()
         .await
         .map_err(http_galat)?;
@@ -954,6 +969,87 @@ async fn kirim_pesan(
     match galat_telegram(status, &badan) {
         Some(galat) => Err(samarkan_token(&galat, token)),
         None => Ok(()),
+    }
+}
+
+async fn kirim_pesan(
+    http: &reqwest::Client,
+    token: &str,
+    chat_id: &str,
+    teks: &str,
+) -> Result<(), String> {
+    kirim_pesan_timeout(http, token, chat_id, teks, TELEGRAM_TIMEOUT).await
+}
+
+/// Antrekan (INSERT OR IGNORE id deterministik anti-flood) lalu coba kirim
+/// segera untuk kejadian keamanan mendesak (timeout 3 detik). Bila gagal,
+/// klaim dilepas sehingga `AutoTelegramRunner` mengirim ulang.
+pub async fn antrekan_dan_kirim_instan_keamanan(
+    turso: &TursoClient,
+    id_notifikasi: &str,
+    kejadian: &str,
+    isi_pesan: &str,
+) {
+    let Ok(pengaturan) = baca_pengaturan(turso).await else {
+        return;
+    };
+    if !pengaturan.aktif() || pengaturan.token().is_empty() || !pengaturan.siap(kejadian) {
+        return;
+    }
+    let inserted = match turso
+        .query_one(
+            INSERT_ANTREAN_SQL,
+            vec![json!(id_notifikasi), json!(kejadian), json!(isi_pesan)],
+        )
+        .await
+    {
+        Ok(res) => res.rows_affected,
+        Err(_) => return,
+    };
+    if inserted == 0 || !super::keamanan_canary::is_kejadian_keamanan_mendesak(kejadian) {
+        return;
+    }
+    let Some(bidang) = bidang_kejadian(kejadian) else {
+        return;
+    };
+    let chat_id = pengaturan.grup(bidang).to_owned();
+    if chat_id.is_empty() {
+        return;
+    }
+    let sender = "instan-rust";
+    let claimed = match turso
+        .query_one(
+            "UPDATE notifikasi_telegram SET klaim_oleh = ?, klaim_sampai = datetime('now', '+5 minutes') WHERE id_notifikasi = ? AND status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now'));",
+            vec![json!(sender), json!(id_notifikasi)],
+        )
+        .await
+    {
+        Ok(res) => res.rows_affected,
+        Err(_) => return,
+    };
+    if claimed == 0 {
+        return;
+    }
+    let Ok(http) = reqwest::Client::builder().timeout(TELEGRAM_INSTANT_TIMEOUT).build() else {
+        return;
+    };
+    match kirim_pesan_timeout(&http, pengaturan.token(), &chat_id, isi_pesan, TELEGRAM_INSTANT_TIMEOUT).await {
+        Ok(()) => {
+            let _ = turso
+                .query_one(
+                    "UPDATE notifikasi_telegram SET status = 'Terkirim', sent_at = datetime('now', '+7 hours'), last_error = NULL, klaim_oleh = NULL, klaim_sampai = NULL WHERE id_notifikasi = ? AND klaim_oleh = ?;",
+                    vec![json!(id_notifikasi), json!(sender)],
+                )
+                .await;
+        }
+        Err(error) => {
+            let _ = turso
+                .query_one(
+                    "UPDATE notifikasi_telegram SET last_error = ?, klaim_oleh = NULL, klaim_sampai = NULL WHERE id_notifikasi = ? AND klaim_oleh = ?;",
+                    vec![json!(potong(&error, 500)), json!(id_notifikasi), json!(sender)],
+                )
+                .await;
+        }
     }
 }
 
@@ -1326,6 +1422,67 @@ async fn catat_kejadian(turso: &TursoClient, pengaturan: &Pengaturan) -> Result<
             );
             let id = format!("bk-kasus:{}", text(&row, "id_kasus"));
             antrekan(turso, &id, "bk_kasus_baru", &isi).await?;
+        }
+    }
+    if pengaturan.siap("keamanan_perangkat") {
+        let rows = turso
+            .query_one(
+                "SELECT kode_perangkat, nama, platform, operator_terakhir, status_persetujuan, dicabut_pada, dicabut_oleh, alasan_cabut
+                 FROM perangkat_terdaftar
+                 WHERE ((status_persetujuan = 'menunggu' AND created_at >= ? AND created_at >= datetime('now', '-7 days'))
+                    OR (dicabut_pada IS NOT NULL AND dicabut_pada >= ? AND dicabut_pada >= datetime('now', '-7 days')))
+                 ORDER BY COALESCE(dicabut_pada, created_at) DESC
+                 LIMIT 50;",
+                vec![json!(sejak), json!(sejak)],
+            )
+            .await?
+            .to_objects();
+        for row in rows {
+            let kode = text(&row, "kode_perangkat");
+            let dicabut = !text(&row, "dicabut_pada").is_empty();
+            let id_notif = if dicabut {
+                format!("sec-keamanan_perangkat:dicabut:{kode}")
+            } else {
+                format!("sec-keamanan_perangkat:menunggu:{kode}")
+            };
+            let nama = text(&row, "nama");
+            let platform = text(&row, "platform");
+            let label_perangkat = if !nama.is_empty() {
+                nama
+            } else if !platform.is_empty() {
+                platform
+            } else {
+                "-".to_owned()
+            };
+            let ringkasan = if dicabut {
+                let alasan = text(&row, "alasan_cabut");
+                if alasan.is_empty() {
+                    "Perangkat dicabut.".to_owned()
+                } else {
+                    format!("Perangkat dicabut. {alasan}")
+                }
+            } else {
+                "Perangkat baru menunggu persetujuan Superadmin.".to_owned()
+            };
+            let pelaku = if dicabut {
+                text(&row, "dicabut_oleh")
+            } else {
+                text(&row, "operator_terakhir")
+            };
+            let perangkat_label = format!("{kode} ({label_perangkat})");
+            let isi = super::keamanan_canary::pesan_keamanan(
+                &super::keamanan_canary::IsiPesanKeamanan {
+                    jenis: "keamanan_perangkat",
+                    tingkat: if dicabut { "tinggi" } else { "info" },
+                    username_target: "",
+                    pelaku: &pelaku,
+                    ip_klien: "",
+                    perangkat: &perangkat_label,
+                    jalur: "admin",
+                    ringkasan: &ringkasan,
+                },
+            );
+            antrekan(turso, &id_notif, "keamanan_perangkat", &isi).await?;
         }
     }
     catat_harian(turso, pengaturan).await?;
@@ -1842,11 +1999,16 @@ mod tests {
         assert_eq!(bidang_kejadian("buka_buku_pimpinan"), Some("pimpinan"));
         assert_eq!(bidang_kejadian("bk_kasus_baru"), Some("pimpinan"));
         assert_eq!(bidang_kejadian("gaji"), None);
-        assert_eq!(&KEJADIAN[9..], &KEJADIAN_PENGINGAT[..]);
+        assert_eq!(&KEJADIAN[9..18], &KEJADIAN_PENGINGAT[..]);
         for kejadian in KEJADIAN_PENGINGAT {
             assert_eq!(bidang_kejadian(kejadian), Some("kepegawaian"), "{kejadian}");
         }
+        assert_eq!(&KEJADIAN[18..], &super::super::keamanan_canary::KEJADIAN_KEAMANAN[..]);
+        for kejadian in super::super::keamanan_canary::KEJADIAN_KEAMANAN {
+            assert_eq!(bidang_kejadian(kejadian), Some("keamanan"), "{kejadian}");
+        }
         assert_eq!(label_bidang("kepegawaian"), "Kepegawaian");
+        assert_eq!(label_bidang("keamanan"), "Keamanan");
     }
 
     fn vektor() -> Value {
@@ -2009,7 +2171,7 @@ mod tests {
         let sah = json!({
             "aktif": true,
             "botToken": "",
-            "grup": { "inventaris": "-100111", "keuangan": "", "pimpinan": "-100333", "kepegawaian": "" },
+            "grup": { "inventaris": "-100111", "keuangan": "", "pimpinan": "-100333", "kepegawaian": "", "keamanan": "" },
             "kirim": {
                 "pengajuan_baru": true, "pengajuan_putus": false, "stok_menipis": true,
                 "pembayaran_harian": false, "kasbon_baru": true, "tutup_buku": false,
@@ -2018,6 +2180,9 @@ mod tests {
                 "pensiun": false, "dokumen_kedaluwarsa": false, "sp_berakhir": false,
                 "pengajuan_menunggu": false, "jp_tanpa_penanganan": false,
                 "sk_pembagian_tugas": true,
+                "keamanan_canary": true, "keamanan_brute_force": true,
+                "keamanan_login_superadmin": false, "keamanan_ubah_akses": false,
+                "keamanan_perangkat": false, "keamanan_db_lisensi": false,
             },
         });
         let draft = baca_draft(&sah).unwrap();
@@ -2028,7 +2193,8 @@ mod tests {
                 ("inventaris", "-100111".to_owned()),
                 ("keuangan", String::new()),
                 ("pimpinan", "-100333".to_owned()),
-                ("kepegawaian", String::new())
+                ("kepegawaian", String::new()),
+                ("keamanan", String::new())
             ]
         );
         assert_eq!(
@@ -2051,7 +2217,13 @@ mod tests {
                 ("sp_berakhir", false),
                 ("pengajuan_menunggu", false),
                 ("jp_tanpa_penanganan", false),
-                ("sk_pembagian_tugas", true)
+                ("sk_pembagian_tugas", true),
+                ("keamanan_canary", true),
+                ("keamanan_brute_force", true),
+                ("keamanan_login_superadmin", false),
+                ("keamanan_ubah_akses", false),
+                ("keamanan_perangkat", false),
+                ("keamanan_db_lisensi", false)
             ]
         );
 

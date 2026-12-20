@@ -280,6 +280,8 @@ export const PROMOTION_EXCLUDED_TABLES: readonly string[] = [
   "sync_operation_receipt",
   "sync_pulse",
   "role_permission_audit",
+  "app_security_canary",
+  "keamanan_log_kejadian",
 ];
 
 export interface UniqueCollision {

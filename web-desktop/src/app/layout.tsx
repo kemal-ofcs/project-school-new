@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ReleaseHardeningGuard } from "@/components/ReleaseHardeningGuard";
 import { BRANDING } from "@/lib/constants/branding";
 import { AuthProvider } from "@/lib/context/AuthContext";
 import { ThemeProvider } from "@/lib/context/ThemeContext";
@@ -47,6 +48,7 @@ export default function RootLayout({
       </head>
       <body>
         <ThemeProvider>
+          <ReleaseHardeningGuard />
           <AuthProvider>{children}</AuthProvider>
         </ThemeProvider>
       </body>

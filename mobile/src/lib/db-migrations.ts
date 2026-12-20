@@ -128,6 +128,7 @@ const WA_GOWA_INTERVAL_MIGRATION_VERSION = 90;
 const EXECUTIVE_ANALYTICS_MIGRATION_VERSION = 92;
 const ACADEMIC_TRANSITION_MIGRATION_VERSION = 93;
 const AGENDA_RADAR_MIGRATION_VERSION = 94;
+const SECURITY_HARDENING_V1_MIGRATION_VERSION = 95;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -5703,6 +5704,43 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'agenda-radar-v1', ?);`,
     args: [AGENDA_RADAR_MIGRATION_VERSION, now],
+  });
+
+  // v95: penguatan keamanan lanjutan (cloud-only) — daftar akun jebakan Canary
+  // dan log kejadian keamanan append-only. DDL WAJIB identik dengan `turso.rs`.
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS app_security_canary (
+      username_norm TEXT PRIMARY KEY,
+      catatan TEXT NOT NULL DEFAULT '',
+      aktif INTEGER NOT NULL DEFAULT 1,
+      dibuat_oleh TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS keamanan_log_kejadian (
+      id_kejadian TEXT PRIMARY KEY,
+      jenis TEXT NOT NULL,
+      tingkat TEXT NOT NULL,
+      username_target TEXT NOT NULL DEFAULT '',
+      pelaku TEXT NOT NULL DEFAULT '',
+      ip_klien TEXT NOT NULL DEFAULT '',
+      perangkat TEXT NOT NULL DEFAULT '',
+      jalur TEXT NOT NULL DEFAULT '',
+      ringkasan TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(
+    "CREATE INDEX IF NOT EXISTS idx_keamanan_log_created_at ON keamanan_log_kejadian(created_at DESC);",
+  );
+  await client.execute(
+    "CREATE INDEX IF NOT EXISTS idx_keamanan_log_jenis_waktu ON keamanan_log_kejadian(jenis, created_at DESC);",
+  );
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'security-hardening-v1', ?);`,
+    args: [SECURITY_HARDENING_V1_MIGRATION_VERSION, now],
   });
 
   // A2-19: pastikan role non-Superadmin tidak lagi memegang izin khusus

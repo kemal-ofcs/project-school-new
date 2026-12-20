@@ -31,7 +31,6 @@ pub const PAIRING_DURATIONS_MINUTES: [u32; 3] = [15, 60, 1440];
 pub const PAIRING_DEFAULT_DURATION_MINUTES: u32 = 15;
 pub const PAIRING_MAX_CODE_BYTES: usize = 4096;
 
-const PAIRING_AAD: &[u8] = b"KOSP1\x01";
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
@@ -193,7 +192,7 @@ fn encrypt_with_params(
             Nonce::from_slice(&nonce_bytes),
             Payload {
                 msg: plaintext.as_slice(),
-                aad: PAIRING_AAD,
+                aad: obfstr::obfbytes!(b"KOSP1\x01"),
             },
         )
         .map_err(|_| CommandError::internal())?;
@@ -252,7 +251,7 @@ fn decrypt_with_params(
                 Nonce::from_slice(nonce_bytes),
                 Payload {
                     msg: ciphertext,
-                    aad: PAIRING_AAD,
+                    aad: obfstr::obfbytes!(b"KOSP1\x01"),
                 },
             )
             .map_err(|_| {

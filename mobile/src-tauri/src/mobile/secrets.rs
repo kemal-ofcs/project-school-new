@@ -20,8 +20,7 @@ use super::{
 
 const TURSO_VAULT_FILE: &str = "turso_config.vault";
 const TURSO_SALT_FILE: &str = "turso_config.salt";
-const LEGACY_TURSO_SECRET_PASSPHRASE: &str = "sppg-vault-master-turso-v1";
-const TURSO_VAULT_MAGIC_V2: &[u8] = b"SPPGTV2";
+const TURSO_VAULT_MAGIC_LEN: usize = 7;
 
 fn device_id(state: &MobileState) -> Result<String, CommandError> {
     storage::get_or_create_device_id(&state.data_dir)
@@ -37,7 +36,7 @@ fn legacy_identity_key(server_origin: &str, operator_id: i64) -> String {
 
 fn identity_key(server_origin: &str, operator_id: i64, device_id: &str) -> String {
     let mut hash = Sha256::new();
-    hash.update(b"sppg-offline-identity-v2:");
+    hash.update(obfstr::obfbytes!(b"sppg-offline-identity-v2:"));
     hash.update(server_origin.as_bytes());
     hash.update(b":");
     hash.update(operator_id.to_string().as_bytes());
@@ -379,8 +378,8 @@ pub fn save_turso_config(state: &MobileState, config: &TursoConfig) -> Result<()
         )
         .map_err(|_| CommandError::internal())?;
 
-    let mut file_payload = Vec::with_capacity(TURSO_VAULT_MAGIC_V2.len() + 12 + ciphertext.len());
-    file_payload.extend_from_slice(TURSO_VAULT_MAGIC_V2);
+    let mut file_payload = Vec::with_capacity(TURSO_VAULT_MAGIC_LEN + 12 + ciphertext.len());
+    file_payload.extend_from_slice(obfstr::obfbytes!(b"SPPGTV2"));
     file_payload.extend_from_slice(&nonce_bytes);
     file_payload.extend_from_slice(&ciphertext);
 
@@ -432,9 +431,9 @@ pub fn load_turso_config(state: &MobileState) -> Result<Option<TursoConfig>, Com
     }
 
     let current_device_id = device_id(state)?;
-    let is_v2 = payload.starts_with(TURSO_VAULT_MAGIC_V2);
+    let is_v2 = payload.starts_with(obfstr::obfbytes!(b"SPPGTV2"));
     let encrypted_payload = if is_v2 {
-        &payload[TURSO_VAULT_MAGIC_V2.len()..]
+        &payload[TURSO_VAULT_MAGIC_LEN..]
     } else {
         payload.as_slice()
     };
@@ -450,7 +449,11 @@ pub fn load_turso_config(state: &MobileState) -> Result<Option<TursoConfig>, Com
     let passphrase = if is_v2 {
         device_turso_passphrase(&current_device_id)
     } else {
-        Zeroizing::new(LEGACY_TURSO_SECRET_PASSPHRASE.as_bytes().to_vec())
+        Zeroizing::new(
+            obfstr::obfstr!("sppg-vault-master-turso-v1")
+                .as_bytes()
+                .to_vec(),
+        )
     };
     let mut key = derive_turso_key(&passphrase, &salt)?;
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| CommandError::internal())?;

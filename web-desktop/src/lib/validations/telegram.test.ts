@@ -399,11 +399,23 @@ describe("aturan murni Telegram", () => {
       "keuangan",
       "pimpinan",
       "kepegawaian",
+      "keamanan",
     ]);
-    expect(TELEGRAM_KEJADIAN).toHaveLength(18);
-    expect(TELEGRAM_KEJADIAN.slice(9)).toEqual([...KEJADIAN_PENGINGAT]);
+    expect(TELEGRAM_KEJADIAN).toHaveLength(24);
+    expect(TELEGRAM_KEJADIAN.slice(9, 18)).toEqual([...KEJADIAN_PENGINGAT]);
     for (const kejadian of KEJADIAN_PENGINGAT) {
       expect(BIDANG_KEJADIAN[kejadian]).toBe("kepegawaian");
+    }
+    expect(TELEGRAM_KEJADIAN.slice(18)).toEqual([
+      "keamanan_canary",
+      "keamanan_brute_force",
+      "keamanan_login_superadmin",
+      "keamanan_ubah_akses",
+      "keamanan_perangkat",
+      "keamanan_db_lisensi",
+    ]);
+    for (const kejadian of TELEGRAM_KEJADIAN.slice(18)) {
+      expect(BIDANG_KEJADIAN[kejadian]).toBe("keamanan");
     }
   });
 

@@ -19,15 +19,9 @@ use super::{
     turso::TursoConfig,
 };
 
-const CLIENT_ID: &[u8] = b"sppg-desktop-auth-v1";
-const CREDENTIAL_KEY: &[u8] = b"offline-credential";
 const TURSO_VAULT_FILE: &str = "turso_config.vault";
 const TURSO_SALT_FILE: &str = "turso_config.salt";
-const LEGACY_TURSO_SECRET_PASSPHRASE: &str = "sppg-vault-master-turso-v1";
-const TURSO_VAULT_MAGIC_V2: &[u8] = b"SPPGTV2";
-/// Vault yang kuncinya disimpan di penyimpanan kredensial OS.
-const TURSO_VAULT_MAGIC_V3: &[u8] = b"SPPGTV3";
-const OS_VAULT_SERVICE: &str = "id.sekolah.manajemen.turso-vault";
+const TURSO_VAULT_MAGIC_LEN: usize = 7;
 
 fn device_id(state: &DesktopState) -> Result<String, CommandError> {
     storage::get_or_create_device_id(&state.data_dir)
@@ -43,7 +37,7 @@ fn legacy_identity_key(server_origin: &str, operator_id: i64) -> String {
 
 fn identity_key(server_origin: &str, operator_id: i64, device_id: &str) -> String {
     let mut hash = Sha256::new();
-    hash.update(b"sppg-offline-identity-v2:");
+    hash.update(obfstr::obfbytes!(b"sppg-offline-identity-v2:"));
     hash.update(server_origin.as_bytes());
     hash.update(b":");
     hash.update(operator_id.to_string().as_bytes());
@@ -62,7 +56,7 @@ fn derive_turso_key(passphrase: &[u8], salt: &[u8]) -> Result<[u8; 32], CommandE
 
 fn device_turso_passphrase(device_id: &str) -> Zeroizing<Vec<u8>> {
     let mut hash = Sha256::new();
-    hash.update(b"sppg-vault-master-turso-v2:");
+    hash.update(obfstr::obfbytes!(b"sppg-vault-master-turso-v2:"));
     hash.update(device_id.as_bytes());
     Zeroizing::new(hash.finalize().to_vec())
 }
@@ -84,7 +78,11 @@ fn os_vault_account(state: &DesktopState) -> String {
 /// `None` berarti penyimpanan OS tidak tersedia; pemanggil jatuh ke v2.
 #[cfg(any(windows, target_os = "macos"))]
 fn os_vault_secret(state: &DesktopState, create: bool) -> Option<Zeroizing<Vec<u8>>> {
-    let entry = keyring::Entry::new(OS_VAULT_SERVICE, &os_vault_account(state)).ok()?;
+    let entry = keyring::Entry::new(
+        obfstr::obfstr!("id.sekolah.manajemen.turso-vault"),
+        &os_vault_account(state),
+    )
+    .ok()?;
     match entry.get_secret() {
         Ok(secret) if secret.len() == 32 => Some(Zeroizing::new(secret)),
         Err(keyring::Error::NoEntry) if create => {
@@ -104,7 +102,10 @@ fn os_vault_secret(_state: &DesktopState, _create: bool) -> Option<Zeroizing<Vec
 
 fn delete_os_vault_secret(state: &DesktopState) {
     #[cfg(any(windows, target_os = "macos"))]
-    if let Ok(entry) = keyring::Entry::new(OS_VAULT_SERVICE, &os_vault_account(state)) {
+    if let Ok(entry) = keyring::Entry::new(
+        obfstr::obfstr!("id.sekolah.manajemen.turso-vault"),
+        &os_vault_account(state),
+    ) {
         let _ = entry.delete_credential();
     }
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -144,15 +145,15 @@ fn write_snapshot(
     let key = derive_key(password, salt_path)?;
     let stronghold = Stronghold::new(&temporary, key).map_err(|_| CommandError::internal())?;
     let client = stronghold
-        .create_client(CLIENT_ID)
+        .create_client(obfstr::obfbytes!(b"sppg-desktop-auth-v1"))
         .map_err(|_| CommandError::internal())?;
     let serialized = serde_json::to_vec(credential).map_err(|_| CommandError::internal())?;
     client
         .store()
-        .insert(CREDENTIAL_KEY.to_vec(), serialized, None)
+        .insert(obfstr::obfbytes!(b"offline-credential").to_vec(), serialized, None)
         .map_err(|_| CommandError::internal())?;
     stronghold
-        .write_client(CLIENT_ID)
+        .write_client(obfstr::obfbytes!(b"sppg-desktop-auth-v1"))
         .map_err(|_| CommandError::internal())?;
     stronghold.save().map_err(|_| CommandError::internal())?;
     drop(stronghold);
@@ -243,12 +244,12 @@ pub fn load_offline(
         )
     })?;
     let client = stronghold
-        .load_client(CLIENT_ID)
+        .load_client(obfstr::obfbytes!(b"sppg-desktop-auth-v1"))
         .map_err(|_| CommandError::internal())?;
     let serialized = Zeroizing::new(
         client
             .store()
-            .get(CREDENTIAL_KEY)
+            .get(obfstr::obfbytes!(b"offline-credential"))
             .map_err(|_| CommandError::internal())?
             .ok_or_else(CommandError::internal)?,
     );
@@ -388,9 +389,9 @@ pub fn save_turso_config(state: &DesktopState, config: &TursoConfig) -> Result<(
 
     let current_device_id = device_id(state)?;
     let (magic, passphrase) = match os_vault_secret(state, true) {
-        Some(secret) => (TURSO_VAULT_MAGIC_V3, secret),
+        Some(secret) => (obfstr::obfbytes!(b"SPPGTV3"), secret),
         None => (
-            TURSO_VAULT_MAGIC_V2,
+            obfstr::obfbytes!(b"SPPGTV2"),
             device_turso_passphrase(&current_device_id),
         ),
     };
@@ -468,12 +469,12 @@ pub fn load_turso_config(state: &DesktopState) -> Result<Option<TursoConfig>, Co
     }
 
     let current_device_id = device_id(state)?;
-    let is_v3 = payload.starts_with(TURSO_VAULT_MAGIC_V3);
+    let is_v3 = payload.starts_with(obfstr::obfbytes!(b"SPPGTV3"));
     // v2 dan v3 sama-sama mengikat vault ke `device_id` lewat AAD; bedanya
     // hanya asal kuncinya.
-    let is_v2 = is_v3 || payload.starts_with(TURSO_VAULT_MAGIC_V2);
+    let is_v2 = is_v3 || payload.starts_with(obfstr::obfbytes!(b"SPPGTV2"));
     let encrypted_payload = if is_v2 {
-        &payload[TURSO_VAULT_MAGIC_V2.len()..]
+        &payload[TURSO_VAULT_MAGIC_LEN..]
     } else {
         payload.as_slice()
     };
@@ -496,7 +497,11 @@ pub fn load_turso_config(state: &DesktopState) -> Result<Option<TursoConfig>, Co
     } else if is_v2 {
         device_turso_passphrase(&current_device_id)
     } else {
-        Zeroizing::new(LEGACY_TURSO_SECRET_PASSPHRASE.as_bytes().to_vec())
+        Zeroizing::new(
+            obfstr::obfstr!("sppg-vault-master-turso-v1")
+                .as_bytes()
+                .to_vec(),
+        )
     };
     let mut key = derive_turso_key(&passphrase, &salt)?;
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| CommandError::internal())?;

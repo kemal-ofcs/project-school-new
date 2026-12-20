@@ -11,6 +11,7 @@ import {
   generateRecoveryCodes,
   normalizeRecoveryCode,
 } from "@/lib/security/totp";
+import { assertNotCanaryUsername } from "@/lib/services/keamanan";
 import { PEGAWAI_SQL } from "@/lib/validations/hris";
 
 /** Pola `role-admin.ts`: revisi naik satu, sesi Desktop/Mobile dimuat ulang. */
@@ -162,6 +163,7 @@ export async function insertOperator(
     throw new Error("Role Superadmin tidak dapat ditambahkan secara manual.");
   }
   await assertOperatorPhoneUnique(client, draft.noHp);
+  await assertNotCanaryUsername(client, draft.username);
   const idKaryawan = draft.idKaryawan?.trim() ?? "";
   await assertPersonilAkun(client, idKaryawan, draft.status);
 
@@ -371,6 +373,7 @@ export async function editOperator(
     throw new Error("Operator tidak dapat dinaikkan menjadi Superadmin.");
   }
   await assertOperatorPhoneUnique(client, draft.noHp, operatorId);
+  await assertNotCanaryUsername(client, draft.username);
   // Diperiksa juga saat akun diaktifkan kembali dengan tautan lamanya.
   const tersimpan = await client.execute({
     sql: "SELECT COALESCE(id_karyawan, '') AS id_karyawan FROM master_operator WHERE id = ?;",

@@ -336,19 +336,47 @@ pub async fn cabut(
             "Perangkat yang sedang Anda pakai tidak bisa dicabut dari sini.",
         ));
     }
-    state
-        .get_turso_client()?
+    let turso = state.get_turso_client()?;
+    turso
         .query_one(SQL_CABUT, vec![json!(oleh), json!(alasan), json!(kode)])
         .await?;
+    super::keamanan_canary::catat_kejadian_keamanan(
+        &turso,
+        super::keamanan_canary::InputKejadianKeamanan {
+            id_kejadian: None,
+            jenis: "keamanan_perangkat",
+            tingkat: "tinggi",
+            username_target: "",
+            pelaku: oleh,
+            ip_klien: "",
+            perangkat: &kode,
+            jalur: "admin",
+            ringkasan: &format!("Perangkat dicabut. {alasan}"),
+        },
+    )
+    .await;
     Ok(json!({ "sukses": true }))
 }
 
 pub async fn pulihkan(state: &DesktopState, kode: &str) -> Result<Value, CommandError> {
     let kode = validasi_kode(kode)?;
-    state
-        .get_turso_client()?
-        .query_one(SQL_PULIHKAN, vec![json!(kode)])
-        .await?;
+    let turso = state.get_turso_client()?;
+    turso.query_one(SQL_PULIHKAN, vec![json!(kode)]).await?;
+    super::keamanan_canary::catat_kejadian_keamanan(
+        &turso,
+        super::keamanan_canary::InputKejadianKeamanan {
+            id_kejadian: None,
+            jenis: "keamanan_perangkat",
+            tingkat: "info",
+            username_target: "",
+            pelaku: "",
+            ip_klien: "",
+            perangkat: &kode,
+            jalur: "admin",
+            ringkasan: "Pencabutan perangkat dipulihkan.",
+        },
+    )
+    .await;
     Ok(json!({ "sukses": true }))
 }
 
@@ -358,10 +386,25 @@ pub async fn setujui(
     kode: &str,
 ) -> Result<Value, CommandError> {
     let kode = validasi_kode(kode)?;
-    state
-        .get_turso_client()?
+    let turso = state.get_turso_client()?;
+    turso
         .query_one(SQL_SETUJUI, vec![json!(oleh), json!(kode)])
         .await?;
+    super::keamanan_canary::catat_kejadian_keamanan(
+        &turso,
+        super::keamanan_canary::InputKejadianKeamanan {
+            id_kejadian: None,
+            jenis: "keamanan_perangkat",
+            tingkat: "info",
+            username_target: "",
+            pelaku: oleh,
+            ip_klien: "",
+            perangkat: &kode,
+            jalur: "admin",
+            ringkasan: "Perangkat disetujui untuk mengakses server.",
+        },
+    )
+    .await;
     Ok(json!({ "sukses": true }))
 }
 
@@ -379,10 +422,25 @@ pub async fn tolak(
             "Perangkat yang sedang Anda pakai tidak bisa ditolak dari sini.",
         ));
     }
-    state
-        .get_turso_client()?
+    let turso = state.get_turso_client()?;
+    turso
         .query_one(SQL_TOLAK, vec![json!(oleh), json!(alasan), json!(kode)])
         .await?;
+    super::keamanan_canary::catat_kejadian_keamanan(
+        &turso,
+        super::keamanan_canary::InputKejadianKeamanan {
+            id_kejadian: None,
+            jenis: "keamanan_perangkat",
+            tingkat: "info",
+            username_target: "",
+            pelaku: oleh,
+            ip_klien: "",
+            perangkat: &kode,
+            jalur: "admin",
+            ringkasan: &format!("Pengajuan perangkat ditolak. {alasan}"),
+        },
+    )
+    .await;
     Ok(json!({ "sukses": true }))
 }
 
@@ -402,6 +460,23 @@ pub async fn ajukan_perangkat(
         Some(StatusAksesPerangkat::Disetujui) => "disetujui",
         _ => "menunggu",
     };
+    if status == "menunggu" {
+        super::keamanan_canary::catat_kejadian_keamanan(
+            turso,
+            super::keamanan_canary::InputKejadianKeamanan {
+                id_kejadian: Some(&format!("menunggu-{kode}")),
+                jenis: "keamanan_perangkat",
+                tingkat: "info",
+                username_target: "",
+                pelaku: "",
+                ip_klien: "",
+                perangkat: &format!("{kode} ({nama})"),
+                jalur: "admin",
+                ringkasan: "Perangkat baru menunggu persetujuan Superadmin.",
+            },
+        )
+        .await;
+    }
     Ok((status.to_owned(), kode, nama))
 }
 
