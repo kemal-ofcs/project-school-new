@@ -21,6 +21,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PilihCari } from "@/components/ui/PilihCari";
 import { TabBar } from "@/components/ui/TabBar";
+import { TransisiTahunPanel } from "@/components/akademik/TransisiTahunPanel";
 import { daftarReferensiMapelDapodik } from "@/lib/validations/referensi-mapel-dapodik";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import {
@@ -87,10 +88,11 @@ type TabKey =
   | "mapel"
   | "penugasan"
   | "jadwal"
-  | "jam_pelajaran";
+  | "jam_pelajaran"
+  | "transisi";
 
-/** Tab yang memakai modal halaman ini; Jam Pelajaran punya modalnya sendiri. */
-type ModalKey = Exclude<TabKey, "jam_pelajaran">;
+/** Tab yang memakai modal halaman ini; Jam Pelajaran & Transisi punya modalnya sendiri. */
+type ModalKey = Exclude<TabKey, "jam_pelajaran" | "transisi">;
 
 /**
  * Kelima panel tab dimuat terpisah.
@@ -170,8 +172,15 @@ export default function AkademikPage() {
   // Jadwal bel dan jumlah jam pelajaran adalah pengaturan sekolah; izinnya
   // tetap `settings.manage` seperti saat kartunya masih di Pengaturan.
   const canManageJamPelajaran = hasPermission(user, "settings.manage");
+  const canTransition = hasPermission(user, "academic.transition");
 
-  const [activeTab, setActiveTab] = useState<TabKey>("tahun_ajaran");
+  const [activeTab, setActiveTab] = useState<TabKey>(() => {
+    if (typeof window !== "undefined") {
+      const param = new URLSearchParams(window.location.search).get("tab");
+      if (param === "transisi") return "transisi";
+    }
+    return "tahun_ajaran";
+  });
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error" | "warning";
@@ -993,8 +1002,10 @@ export default function AkademikPage() {
                 <Icon name="refresh" className="size-4" />
                 <span>Muat Ulang</span>
               </button>
-              {/* Tab Jam Pelajaran punya tombol tambahnya sendiri. */}
-              {canManage && activeTab !== "jam_pelajaran" ? (
+              {/* Tab Jam Pelajaran & Transisi punya tombolnya sendiri. */}
+              {canManage &&
+              activeTab !== "jam_pelajaran" &&
+              activeTab !== "transisi" ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -1163,9 +1174,16 @@ export default function AkademikPage() {
               ["penugasan", "Penugasan Guru", "user"],
               ["jadwal", "Jadwal Mengajar", "calendar"],
               ["jam_pelajaran", "Jam Pelajaran", "tools"],
+              ["transisi", "Transisi Tahun", "refresh"],
             ] as const
           )
-            .filter(([id]) => id !== "jam_pelajaran" || canManageJamPelajaran)
+            .filter(([id]) => {
+              if (id === "jam_pelajaran") return canManageJamPelajaran;
+              if (id === "transisi") {
+                return canTransition || hasPermission(user, "academic.view");
+              }
+              return true;
+            })
             .map(([id, label, ikon]) => ({
               id,
               label,
@@ -1180,6 +1198,13 @@ export default function AkademikPage() {
           className="space-y-6"
         >
           {/* Tab 1: Tahun Ajaran */}
+          {activeTab === "transisi" ? (
+            <TransisiTahunPanel
+              tahunAjaranList={tahunAjaranList}
+              canTransition={canTransition}
+              onRefreshAcademic={loadAllData}
+            />
+          ) : null}
           {activeTab === "tahun_ajaran" ? (
             <TahunAjaranPanel
               tahunAjaranList={tahunAjaranList}

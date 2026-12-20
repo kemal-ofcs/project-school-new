@@ -2254,6 +2254,59 @@ pub fn initialize(path: &Path) -> Result<(), String> {
       );
       CREATE INDEX IF NOT EXISTS idx_local_erapor_profile_jenjang
         ON erapor_export_profile(jenjang, is_aktif);
+      -- ── v93: Transisi Tahun Ajaran, Kenaikan Kelas & Riwayat Rombel ──
+      CREATE TABLE IF NOT EXISTS siswa_riwayat_rombel (
+        id_riwayat TEXT PRIMARY KEY,
+        id_siswa TEXT NOT NULL,
+        id_tahun_ajaran TEXT NOT NULL,
+        id_rombel TEXT NOT NULL,
+        nama_rombel_snapshot TEXT NOT NULL,
+        tingkat INTEGER NOT NULL,
+        status_akhir TEXT NOT NULL DEFAULT 'Aktif'
+          CHECK (status_akhir IN ('Aktif', 'Naik Kelas', 'Tinggal Kelas', 'Lulus', 'Pindah', 'Keluar', 'Drop Out')),
+        tanggal_mulai TEXT,
+        tanggal_selesai TEXT,
+        alasan TEXT,
+        id_batch_transisi TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS akademik_transisi_batch (
+        id_batch TEXT PRIMARY KEY,
+        mode TEXT NOT NULL CHECK (mode IN ('lanjut_semester', 'ganti_tahun')),
+        id_tahun_asal TEXT NOT NULL,
+        id_tahun_tujuan TEXT NOT NULL,
+        ringkasan_json TEXT NOT NULL,
+        detail_snapshot_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Selesai' CHECK (status IN ('Selesai', 'Dibatalkan')),
+        dieksekusi_oleh TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        dibatalkan_oleh TEXT,
+        dibatalkan_at TEXT,
+        alasan_batal TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_riwayat_rombel_siswa
+        ON siswa_riwayat_rombel(id_siswa, id_tahun_ajaran);
+      CREATE INDEX IF NOT EXISTS idx_riwayat_rombel_ta
+        ON siswa_riwayat_rombel(id_tahun_ajaran, id_rombel);
+      CREATE INDEX IF NOT EXISTS idx_riwayat_rombel_batch
+        ON siswa_riwayat_rombel(id_batch_transisi);
+      CREATE INDEX IF NOT EXISTS idx_transisi_batch_ta
+        ON akademik_transisi_batch(id_tahun_asal, id_tahun_tujuan, created_at DESC);
+      INSERT OR IGNORE INTO siswa_riwayat_rombel (
+        id_riwayat, id_siswa, id_tahun_ajaran, id_rombel,
+        nama_rombel_snapshot, tingkat, status_akhir,
+        tanggal_mulai, created_at, updated_at
+      )
+      SELECT
+        'rwy_' || r.id_tahun_ajaran || '_' || s.id_siswa,
+        s.id_siswa, r.id_tahun_ajaran, s.id_rombel,
+        r.nama_rombel, r.tingkat, s.status,
+        COALESCE(t.tanggal_mulai, date('now', '+7 hours')),
+        datetime('now'), datetime('now')
+      FROM siswa_data s
+      JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
+      LEFT JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = r.id_tahun_ajaran;
       CREATE INDEX IF NOT EXISTS idx_local_jurnal_presensi
         ON jurnal_mengajar(id_presensi_mapel);
       CREATE TABLE IF NOT EXISTS leger_kehadiran (
@@ -3071,6 +3124,8 @@ pub(crate) const CLOUD_MIRRORED_TABLES: &[&str] = &[
     "catatan_wali_kelas",
     "erapor_export_profile",
     "analitik_audit_log",
+    "siswa_riwayat_rombel",
+    "akademik_transisi_batch",
     // Di luar snapshot tetapi tetap milik database asalnya: foto didorong ke
     // cloud lewat outbox dan antrean WA berisi nomor wali siswa database lama.
     "absensi_foto",

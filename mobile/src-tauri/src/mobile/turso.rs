@@ -802,6 +802,8 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "hr.reimburse.pay",
     // SENSITIVE_MUTATION_PERMISSIONS Analitik Eksekutif (v92)
     "analytics.scope.all",
+    // SENSITIVE_MUTATION_PERMISSIONS Transisi Tahun Ajaran (v93)
+    "academic.transition",
     // CONFIDENTIAL_PERMISSIONS (data rahasia pegawai, Q-33; SP dan keluar §22.4;
     // kinerja §23.4; pelamar §25.4; reimbursement §26.4)
     "hr.personal.view",
@@ -1405,6 +1407,17 @@ const SNAPSHOT_SOURCES: &[SnapshotSource] = &[
         payload_key: "eraporExportProfiles",
         table: "erapor_export_profile",
         sql: "SELECT * FROM erapor_export_profile ORDER BY jenjang, kode_profile\n-- sengaja-utuh: profil mapper ekspor e-Rapor per jenjang\n;",
+    },
+    // ── v93: Transisi Tahun Ajaran & Riwayat Rombel ──
+    SnapshotSource {
+        payload_key: "student_class_histories",
+        table: "siswa_riwayat_rombel",
+        sql: "SELECT * FROM siswa_riwayat_rombel ORDER BY id_tahun_ajaran, id_siswa\n-- sengaja-utuh: riwayat penempatan rombel peserta didik lintas tahun ajaran\n;",
+    },
+    SnapshotSource {
+        payload_key: "academic_transition_batches",
+        table: "akademik_transisi_batch",
+        sql: "SELECT * FROM akademik_transisi_batch ORDER BY created_at DESC, id_batch\n-- sengaja-utuh: log audit batch transisi tahun ajaran\n;",
     },
     // ── v35: Inventaris ──
     SnapshotSource {
@@ -3833,6 +3846,7 @@ impl TursoClient {
                 ('payroll.slip.send', 'Kirim Slip Gaji ke Email Karyawan', 'Penggajian', 'Mengirim dan mengulang pengiriman slip gaji ke alamat email masing-masing karyawan serta membatalkan antrean yang belum terkirim.', 1, 335),
                 ('academic.view', 'Lihat Struktur Akademik', 'Akademik', 'Melihat tahun ajaran, jurusan, rombel, dan mapel.', 1, 400),
                 ('academic.manage', 'Kelola Struktur Akademik', 'Akademik', 'Menambah, mengubah, dan menghapus struktur akademik.', 1, 401),
+                ('academic.transition', 'Jalankan Transisi Tahun Ajaran & Kenaikan Kelas', 'Akademik', 'Menyalin rombel, menaikkan/meluluskan peserta didik, dan membatalkan transisi tahun ajaran.', 1, 402),
                 ('students.view', 'Lihat Data Siswa', 'Akademik', 'Melihat daftar dan profil siswa.', 1, 410),
                 ('students.manage', 'Kelola Data Siswa', 'Akademik', 'Menambah, mengedit, dan menghapus data siswa.', 1, 411),
                 ('students.reset_wali_password', 'Reset / Terbitkan Password Wali', 'Akademik', 'Menerbitkan dan mereset password akun wali murid.', 1, 412),
@@ -5188,6 +5202,64 @@ impl TursoClient {
             Statement::new("CREATE INDEX IF NOT EXISTS idx_inventory_mutasi_barang_tgl_jenis ON inventory_mutasi (id_barang, tanggal, jenis, reason_code);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_inventory_pengajuan_tgl_reason ON inventory_pengajuan (tanggal, reason_code);", vec![]),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_analitik_audit_log_waktu ON analitik_audit_log (timestamp_wib DESC, operator_id);", vec![]),
+            // ── v93: Transisi Tahun Ajaran, Kenaikan Kelas & Riwayat Rombel ──
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS siswa_riwayat_rombel (
+                    id_riwayat TEXT PRIMARY KEY,
+                    id_siswa TEXT NOT NULL,
+                    id_tahun_ajaran TEXT NOT NULL,
+                    id_rombel TEXT NOT NULL,
+                    nama_rombel_snapshot TEXT NOT NULL,
+                    tingkat INTEGER NOT NULL,
+                    status_akhir TEXT NOT NULL DEFAULT 'Aktif'
+                        CHECK (status_akhir IN ('Aktif', 'Naik Kelas', 'Tinggal Kelas', 'Lulus', 'Pindah', 'Keluar', 'Drop Out')),
+                    tanggal_mulai TEXT,
+                    tanggal_selesai TEXT,
+                    alasan TEXT,
+                    id_batch_transisi TEXT,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS akademik_transisi_batch (
+                    id_batch TEXT PRIMARY KEY,
+                    mode TEXT NOT NULL CHECK (mode IN ('lanjut_semester', 'ganti_tahun')),
+                    id_tahun_asal TEXT NOT NULL,
+                    id_tahun_tujuan TEXT NOT NULL,
+                    ringkasan_json TEXT NOT NULL,
+                    detail_snapshot_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'Selesai' CHECK (status IN ('Selesai', 'Dibatalkan')),
+                    dieksekusi_oleh TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    dibatalkan_oleh TEXT,
+                    dibatalkan_at TEXT,
+                    alasan_batal TEXT
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_riwayat_rombel_siswa ON siswa_riwayat_rombel(id_siswa, id_tahun_ajaran);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_riwayat_rombel_ta ON siswa_riwayat_rombel(id_tahun_ajaran, id_rombel);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_riwayat_rombel_batch ON siswa_riwayat_rombel(id_batch_transisi);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_transisi_batch_ta ON akademik_transisi_batch(id_tahun_asal, id_tahun_tujuan, created_at DESC);", vec![]),
+            Statement::new(
+                r#"INSERT OR IGNORE INTO siswa_riwayat_rombel (
+                    id_riwayat, id_siswa, id_tahun_ajaran, id_rombel,
+                    nama_rombel_snapshot, tingkat, status_akhir,
+                    tanggal_mulai, created_at, updated_at
+                )
+                SELECT
+                    'rwy_' || r.id_tahun_ajaran || '_' || s.id_siswa,
+                    s.id_siswa, r.id_tahun_ajaran, s.id_rombel,
+                    r.nama_rombel, r.tingkat, s.status,
+                    COALESCE(t.tanggal_mulai, date('now', '+7 hours')),
+                    datetime('now'), datetime('now')
+                FROM siswa_data s
+                JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
+                LEFT JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = r.id_tahun_ajaran;"#,
+                vec![],
+            ),
             // ── v31: CMS Landing Page (Berita & Konten Publik) ──
             Statement::new(
                 r#"CREATE TABLE IF NOT EXISTS berita (
@@ -7419,6 +7491,12 @@ impl TursoClient {
         .await?;
         self.query_one(
             "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2071, 'executive-analytics-dashboard-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        // v93: Transisi Tahun Ajaran, Kenaikan Kelas & Riwayat Rombel.
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (93, 'academic-transition-v1', datetime('now'));",
             vec![],
         )
         .await?;

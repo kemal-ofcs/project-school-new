@@ -25,7 +25,7 @@ use super::{
 /// `CURRENT_SCHEMA_VERSION` di `web-desktop/src/lib/db-schema.ts` setiap kali
 /// migrasi baru ditambahkan, karena keduanya membaca tabel `schema_migration`
 /// yang sama di Turso.
-pub const CLIENT_SCHEMA_VERSION: i64 = 92;
+pub const CLIENT_SCHEMA_VERSION: i64 = 93;
 
 /// Hanya `cloud > client` yang berbahaya; `cloud <= client` adalah kondisi normal.
 fn is_client_schema_outdated(cloud_version: i64) -> bool {
@@ -1295,6 +1295,52 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
         ],
         conflict_column: "id_profile",
         entity_column: "id_profile",
+        delete_missing: false,
+    },
+    // ── v93: Transisi Tahun Ajaran & Riwayat Rombel ──
+    SnapshotTable {
+        payload_key: "student_class_histories",
+        domain: "student-class-history",
+        table: "siswa_riwayat_rombel",
+        columns: &[
+            "id_riwayat",
+            "id_siswa",
+            "id_tahun_ajaran",
+            "id_rombel",
+            "nama_rombel_snapshot",
+            "tingkat",
+            "status_akhir",
+            "tanggal_mulai",
+            "tanggal_selesai",
+            "alasan",
+            "id_batch_transisi",
+            "created_at",
+            "updated_at",
+        ],
+        conflict_column: "id_riwayat",
+        entity_column: "id_riwayat",
+        delete_missing: false,
+    },
+    SnapshotTable {
+        payload_key: "academic_transition_batches",
+        domain: "academic-transition-batch",
+        table: "akademik_transisi_batch",
+        columns: &[
+            "id_batch",
+            "mode",
+            "id_tahun_asal",
+            "id_tahun_tujuan",
+            "ringkasan_json",
+            "detail_snapshot_json",
+            "status",
+            "dieksekusi_oleh",
+            "created_at",
+            "dibatalkan_oleh",
+            "dibatalkan_at",
+            "alasan_batal",
+        ],
+        conflict_column: "id_batch",
+        entity_column: "id_batch",
         delete_missing: false,
     },
     // ── v35: Inventaris ──

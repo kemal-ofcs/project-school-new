@@ -1,0 +1,343 @@
+{
+  "deteksi_mode": [
+    {
+      "nama": "ganjil_ke_genap_tahun_sama",
+      "asal": { "nama_tahun": "2026/2027", "semester": "Ganjil" },
+      "tujuan": { "nama_tahun": "2026/2027", "semester": "Genap" },
+      "expected": "lanjut_semester"
+    },
+    {
+      "nama": "genap_ke_ganjil_tahun_baru",
+      "asal": { "nama_tahun": "2026/2027", "semester": "Genap" },
+      "tujuan": { "nama_tahun": "2027/2028", "semester": "Ganjil" },
+      "expected": "ganti_tahun"
+    },
+    {
+      "nama": "tahun_beda_semester_sama",
+      "asal": { "nama_tahun": "2026/2027", "semester": "Ganjil" },
+      "tujuan": { "nama_tahun": "2027/2028", "semester": "Ganjil" },
+      "expected": "ganti_tahun"
+    }
+  ],
+  "tingkat_berikutnya": [
+    {
+      "nama": "paud_tk_a_ke_tk_b",
+      "tingkat": 0,
+      "daftar_tingkat": [0, 1],
+      "jenjang": "PAUD",
+      "mode": "ganti_tahun",
+      "expected_aksi": "naik_kelas",
+      "expected_tingkat": 1
+    },
+    {
+      "nama": "paud_tk_b_lulus",
+      "tingkat": 1,
+      "daftar_tingkat": [0, 1],
+      "jenjang": "PAUD",
+      "mode": "ganti_tahun",
+      "expected_aksi": "lulus",
+      "expected_tingkat": null
+    },
+    {
+      "nama": "sd_kelas_5_ke_6",
+      "tingkat": 5,
+      "daftar_tingkat": [],
+      "jenjang": "SD",
+      "mode": "ganti_tahun",
+      "expected_aksi": "naik_kelas",
+      "expected_tingkat": 6
+    },
+    {
+      "nama": "sd_kelas_6_lulus",
+      "tingkat": 6,
+      "daftar_tingkat": [],
+      "jenjang": "SD",
+      "mode": "ganti_tahun",
+      "expected_aksi": "lulus",
+      "expected_tingkat": null
+    },
+    {
+      "nama": "smp_kelas_7_ke_8",
+      "tingkat": 7,
+      "daftar_tingkat": [],
+      "jenjang": "SMP",
+      "mode": "ganti_tahun",
+      "expected_aksi": "naik_kelas",
+      "expected_tingkat": 8
+    },
+    {
+      "nama": "smp_kelas_9_lulus",
+      "tingkat": 9,
+      "daftar_tingkat": [],
+      "jenjang": "SMP",
+      "mode": "ganti_tahun",
+      "expected_aksi": "lulus",
+      "expected_tingkat": null
+    },
+    {
+      "nama": "sma_kelas_10_ke_11",
+      "tingkat": 10,
+      "daftar_tingkat": [],
+      "jenjang": "SMA",
+      "mode": "ganti_tahun",
+      "expected_aksi": "naik_kelas",
+      "expected_tingkat": 11
+    },
+    {
+      "nama": "sma_kelas_12_lulus",
+      "tingkat": 12,
+      "daftar_tingkat": [],
+      "jenjang": "SMA",
+      "mode": "ganti_tahun",
+      "expected_aksi": "lulus",
+      "expected_tingkat": null
+    },
+    {
+      "nama": "smk_4_tahun_12_ke_13",
+      "tingkat": 12,
+      "daftar_tingkat": [10, 11, 12, 13],
+      "jenjang": "SMK",
+      "mode": "ganti_tahun",
+      "expected_aksi": "naik_kelas",
+      "expected_tingkat": 13
+    },
+    {
+      "nama": "smk_4_tahun_13_lulus",
+      "tingkat": 13,
+      "daftar_tingkat": [10, 11, 12, 13],
+      "jenjang": "SMK",
+      "mode": "ganti_tahun",
+      "expected_aksi": "lulus",
+      "expected_tingkat": null
+    },
+    {
+      "nama": "lanjut_semester_kelas_12_tetap",
+      "tingkat": 12,
+      "daftar_tingkat": [10, 11, 12],
+      "jenjang": "SMA",
+      "mode": "lanjut_semester",
+      "expected_aksi": "tetap_semester",
+      "expected_tingkat": 12
+    }
+  ],
+  "cocokkan_rombel": [
+    {
+      "nama": "x_rpl_1_ke_xi_rpl_1",
+      "asal": {
+        "id_rombel": "r1",
+        "id_tahun_ajaran": "ta1",
+        "tingkat": 10,
+        "nama_rombel": "X RPL 1",
+        "id_jurusan": "j_rpl",
+        "id_unit": "u_smk"
+      },
+      "tingkat_tujuan": 11,
+      "tujuan": [
+        {
+          "id_rombel": "r2",
+          "id_tahun_ajaran": "ta2",
+          "tingkat": 11,
+          "nama_rombel": "XI RPL 2",
+          "id_jurusan": "j_rpl",
+          "id_unit": "u_smk"
+        },
+        {
+          "id_rombel": "r3",
+          "id_tahun_ajaran": "ta2",
+          "tingkat": 11,
+          "nama_rombel": "XI RPL 1",
+          "id_jurusan": "j_rpl",
+          "id_unit": "u_smk"
+        }
+      ],
+      "expected_id": "r3"
+    },
+    {
+      "nama": "7a_ke_8a",
+      "asal": {
+        "id_rombel": "r1",
+        "id_tahun_ajaran": "ta1",
+        "tingkat": 7,
+        "nama_rombel": "7A",
+        "id_jurusan": null,
+        "id_unit": "u_smp"
+      },
+      "tingkat_tujuan": 8,
+      "tujuan": [
+        {
+          "id_rombel": "r8a",
+          "id_tahun_ajaran": "ta2",
+          "tingkat": 8,
+          "nama_rombel": "8A",
+          "id_jurusan": null,
+          "id_unit": "u_smp"
+        },
+        {
+          "id_rombel": "r8b",
+          "id_tahun_ajaran": "ta2",
+          "tingkat": 8,
+          "nama_rombel": "8B",
+          "id_jurusan": null,
+          "id_unit": "u_smp"
+        }
+      ],
+      "expected_id": "r8a"
+    },
+    {
+      "nama": "lanjut_semester_exact",
+      "asal": {
+        "id_rombel": "r1",
+        "id_tahun_ajaran": "ta1",
+        "tingkat": 10,
+        "nama_rombel": "X IPA 2",
+        "id_jurusan": "j_ipa",
+        "id_unit": "u_sma"
+      },
+      "tingkat_tujuan": 10,
+      "tujuan": [
+        {
+          "id_rombel": "r10_1",
+          "id_tahun_ajaran": "ta2",
+          "tingkat": 10,
+          "nama_rombel": "X IPA 1",
+          "id_jurusan": "j_ipa",
+          "id_unit": "u_sma"
+        },
+        {
+          "id_rombel": "r10_2",
+          "id_tahun_ajaran": "ta2",
+          "tingkat": 10,
+          "nama_rombel": "X IPA 2",
+          "id_jurusan": "j_ipa",
+          "id_unit": "u_sma"
+        }
+      ],
+      "expected_id": "r10_2"
+    },
+    {
+      "nama": "lulus_tanpa_rombel_tujuan",
+      "asal": {
+        "id_rombel": "r1",
+        "id_tahun_ajaran": "ta1",
+        "tingkat": 12,
+        "nama_rombel": "XII IPA 1",
+        "id_jurusan": "j_ipa",
+        "id_unit": "u_sma"
+      },
+      "tingkat_tujuan": null,
+      "tujuan": [],
+      "expected_id": null
+    }
+  ],
+  "validasi_batch": [
+    {
+      "nama": "batch_sah",
+      "input": {
+        "mode": "ganti_tahun",
+        "id_tahun_asal": "ta1",
+        "id_tahun_tujuan": "ta2",
+        "items": [
+          {
+            "id_siswa": "s1",
+            "aksi": "naik_kelas",
+            "id_rombel_tujuan": "r_tujuan_1"
+          },
+          { "id_siswa": "s2", "aksi": "lulus", "id_rombel_tujuan": null },
+          { "id_siswa": "s3", "aksi": "lewati_arsip", "id_rombel_tujuan": null }
+        ],
+        "konfirmasi_frasa": "TRANSISI 2027/2028",
+        "ack_preflight_warnings": true
+      },
+      "nama_tahun_tujuan": "2027/2028",
+      "rombel_tujuan_ids": ["r_tujuan_1"],
+      "preflight_warning_count": 1,
+      "expected_ok": true,
+      "expected_kode": null
+    },
+    {
+      "nama": "tahun_sama_ditolak",
+      "input": {
+        "mode": "ganti_tahun",
+        "id_tahun_asal": "ta1",
+        "id_tahun_tujuan": "ta1",
+        "items": [
+          { "id_siswa": "s1", "aksi": "naik_kelas", "id_rombel_tujuan": "r1" }
+        ],
+        "konfirmasi_frasa": "TRANSISI 2027/2028",
+        "ack_preflight_warnings": false
+      },
+      "nama_tahun_tujuan": "2027/2028",
+      "rombel_tujuan_ids": ["r1"],
+      "preflight_warning_count": 0,
+      "expected_ok": false,
+      "expected_kode": "SAME_ACADEMIC_YEAR"
+    },
+    {
+      "nama": "frasa_salah_ditolak",
+      "input": {
+        "mode": "ganti_tahun",
+        "id_tahun_asal": "ta1",
+        "id_tahun_tujuan": "ta2",
+        "items": [{ "id_siswa": "s1", "aksi": "lulus" }],
+        "konfirmasi_frasa": "SALAH",
+        "ack_preflight_warnings": false
+      },
+      "nama_tahun_tujuan": "2027/2028",
+      "rombel_tujuan_ids": [],
+      "preflight_warning_count": 0,
+      "expected_ok": false,
+      "expected_kode": "CONFIRMATION_MISMATCH"
+    },
+    {
+      "nama": "siswa_duplikat_ditolak",
+      "input": {
+        "mode": "ganti_tahun",
+        "id_tahun_asal": "ta1",
+        "id_tahun_tujuan": "ta2",
+        "items": [
+          {
+            "id_siswa": "s1",
+            "aksi": "naik_kelas",
+            "id_rombel_tujuan": "r_tujuan_1"
+          },
+          { "id_siswa": "s1", "aksi": "lulus" }
+        ],
+        "konfirmasi_frasa": "TRANSISI 2027/2028",
+        "ack_preflight_warnings": false
+      },
+      "nama_tahun_tujuan": "2027/2028",
+      "rombel_tujuan_ids": ["r_tujuan_1"],
+      "preflight_warning_count": 0,
+      "expected_ok": false,
+      "expected_kode": "DUPLICATE_STUDENT"
+    },
+    {
+      "nama": "rombel_lintas_tahun_ditolak",
+      "input": {
+        "mode": "ganti_tahun",
+        "id_tahun_asal": "ta1",
+        "id_tahun_tujuan": "ta2",
+        "items": [
+          {
+            "id_siswa": "s1",
+            "aksi": "naik_kelas",
+            "id_rombel_tujuan": "r_tahun_lama"
+          }
+        ],
+        "konfirmasi_frasa": "TRANSISI 2027/2028",
+        "ack_preflight_warnings": false
+      },
+      "nama_tahun_tujuan": "2027/2028",
+      "rombel_tujuan_ids": ["r_tujuan_1"],
+      "preflight_warning_count": 0,
+      "expected_ok": false,
+      "expected_kode": "INVALID_TARGET_ROMBEL"
+    }
+  ],
+  "frasa": {
+    "nama_tahun": "2027/2028",
+    "expected_konfirmasi": "TRANSISI 2027/2028",
+    "id_batch": "batch_9876543210",
+    "expected_batal": "BATAL BATCH_98"
+  }
+}

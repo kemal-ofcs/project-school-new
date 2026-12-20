@@ -25,7 +25,10 @@ export interface SiswaInput {
   is_edit?: boolean;
 }
 
-export async function getDaftarSiswa(id_rombel?: string) {
+export async function getDaftarSiswa(
+  id_rombel?: string,
+  id_tahun_ajaran?: string,
+) {
   if (isDesktopRuntime()) {
     // Nama argumennya WAJIB camelCase. Tauri v2 memetakan argumen command
     // snake_case (`id_rombel`) ke camelCase di sisi JS; mengirim `id_rombel`
@@ -34,12 +37,14 @@ export async function getDaftarSiswa(id_rombel?: string) {
     // tanpa satu pun pesan galat.
     return invokeDesktop<Record<string, unknown>[]>("desktop_get_students", {
       idRombel: id_rombel || null,
+      idTahunAjaran: id_tahun_ajaran || null,
     });
   }
   const response = await requestWebApi<{
     students: Record<string, unknown>[];
   }>("/api/students/query", "POST", {
     id_rombel: id_rombel || undefined,
+    id_tahun_ajaran: id_tahun_ajaran || undefined,
   });
   return response.students;
 }

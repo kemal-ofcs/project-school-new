@@ -219,7 +219,7 @@ export default function SiswaMobilePage() {
       }
       try {
         const [sData, rData, uData, tData] = await Promise.all([
-          getDaftarSiswa(filterRombel || undefined),
+          getDaftarSiswa(filterRombel || undefined, filterTahun || undefined),
           getDaftarRombel(),
           getDaftarUnit(),
           getDaftarTahunAjaran(),
@@ -266,7 +266,7 @@ export default function SiswaMobilePage() {
         );
       }
     },
-    [filterRombel],
+    [filterRombel, filterTahun],
   );
 
   useEffect(() => {
@@ -1048,6 +1048,22 @@ export default function SiswaMobilePage() {
       ) : null}
 
       {/* ── Tab Status Peserta Didik ── */}
+      {filterTahun && idTahunAktif && filterTahun !== idTahunAktif ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-[11px] text-amber-200">
+          <span>
+            <strong>Mode Arsip:</strong> Posisi rombel{" "}
+            {String(tahunById(filterTahun)?.nama_tahun ?? filterTahun)}{" "}
+            {String(tahunById(filterTahun)?.semester ?? "")} (baca-saja).
+          </span>
+          <button
+            type="button"
+            onClick={() => setFilterTahun(idTahunAktif)}
+            className="rounded-lg border border-amber-400/50 bg-slate-900/70 px-2.5 py-1 font-semibold text-amber-200"
+          >
+            Tahun Aktif
+          </button>
+        </div>
+      ) : null}
       <TabBar
         tabs={statusTabs}
         value={filterStatus}

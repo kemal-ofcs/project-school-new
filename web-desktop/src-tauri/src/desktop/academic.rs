@@ -2662,8 +2662,76 @@ pub fn delete_teacher(state: &DesktopState, id: &str) -> Result<Value, CommandEr
 
 // ── 7. Siswa ────────────────────────────────────────────────────────────────
 
-pub fn list_students(state: &DesktopState, id_rombel: Option<&str>) -> Result<Value, CommandError> {
+pub fn list_students(
+    state: &DesktopState,
+    id_rombel: Option<&str>,
+    id_tahun_ajaran: Option<&str>,
+) -> Result<Value, CommandError> {
     let conn = storage::database(&state.data_dir)?;
+    if let Some(ta_filter) = id_tahun_ajaran.map(str::trim).filter(|s| !s.is_empty()) {
+        let id_tahun_aktif: String = conn
+            .query_row(
+                "SELECT id_tahun_ajaran FROM akademik_tahun_ajaran WHERE is_aktif = 1 LIMIT 1;",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or_default();
+        if !id_tahun_aktif.is_empty() && ta_filter != id_tahun_aktif {
+            let sql_arsip = r#"
+                SELECT s.id_siswa, s.nis, s.nisn, s.nama_lengkap, s.jenis_kelamin, rw.id_rombel,
+                       s.nama_wali, s.no_whatsapp_wali, s.alamat, s.angkatan, s.status,
+                       s.created_at, s.updated_at,
+                       COALESCE(r.nama_rombel, rw.nama_rombel_snapshot) AS nama_rombel,
+                       COALESCE(r.tingkat, rw.tingkat) AS tingkat,
+                       m.token_absensi, m.qr_code, m.status_qr, m.id_shift, m.unit,
+                       m.kode_karyawan,
+                       rw.id_tahun_ajaran, t.nama_tahun, t.semester,
+                       rw.status_akhir AS status_riwayat
+                FROM siswa_riwayat_rombel rw
+                JOIN siswa_data s ON s.id_siswa = rw.id_siswa
+                LEFT JOIN akademik_rombel r ON r.id_rombel = rw.id_rombel
+                LEFT JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = rw.id_tahun_ajaran
+                LEFT JOIN master_data m ON m.id_unik = s.id_siswa
+                WHERE rw.id_tahun_ajaran = ?1 AND (?2 IS NULL OR rw.id_rombel = ?2)
+                ORDER BY COALESCE(NULLIF(s.created_at, ''), '') DESC, s.nama_lengkap ASC;
+            "#;
+            let mut stmt = conn.prepare(sql_arsip).map_err(|_| CommandError::internal())?;
+            let rows = stmt
+                .query_map(params![ta_filter, id_rombel], |row| {
+                    Ok(json!({
+                        "id_siswa": row.get::<_, String>(0)?,
+                        "nis": row.get::<_, Option<String>>(1)?,
+                        "nisn": row.get::<_, Option<String>>(2)?,
+                        "nama_lengkap": row.get::<_, String>(3)?,
+                        "jenis_kelamin": row.get::<_, Option<String>>(4)?,
+                        "id_rombel": row.get::<_, String>(5)?,
+                        "nama_wali": row.get::<_, Option<String>>(6)?,
+                        "no_whatsapp_wali": row.get::<_, Option<String>>(7)?,
+                        "alamat": row.get::<_, Option<String>>(8)?,
+                        "angkatan": row.get::<_, i64>(9)?,
+                        "status": row.get::<_, String>(10)?,
+                        "created_at": row.get::<_, String>(11)?,
+                        "updated_at": row.get::<_, String>(12)?,
+                        "nama_rombel": row.get::<_, String>(13)?,
+                        "tingkat": row.get::<_, i64>(14)?,
+                        "token_absensi": row.get::<_, Option<String>>(15)?,
+                        "qr_code": row.get::<_, Option<String>>(16)?,
+                        "status_qr": row.get::<_, Option<String>>(17)?,
+                        "id_shift": row.get::<_, Option<i64>>(18)?,
+                        "unit": row.get::<_, Option<String>>(19)?,
+                        "kode_karyawan": row.get::<_, Option<String>>(20)?,
+                        "id_tahun_ajaran": row.get::<_, Option<String>>(21)?,
+                        "nama_tahun": row.get::<_, Option<String>>(22)?,
+                        "semester": row.get::<_, Option<String>>(23)?,
+                        "status_riwayat": row.get::<_, Option<String>>(24)?,
+                    }))
+                })
+                .map_err(|_| CommandError::internal())?
+                .filter_map(Result::ok)
+                .collect::<Vec<_>>();
+            return Ok(json!(rows));
+        }
+    }
     let sql = r#"
         SELECT s.id_siswa, s.nis, s.nisn, s.nama_lengkap, s.jenis_kelamin, s.id_rombel,
                s.nama_wali, s.no_whatsapp_wali, s.alamat, s.angkatan, s.status,
@@ -4100,7 +4168,7 @@ mod tests {
         )
         .expect("siswa");
 
-        let daftar = list_students(&state, None).expect("daftar");
+        let daftar = list_students(&state, None, None).expect("daftar");
         assert_eq!(daftar[0]["id_tahun_ajaran"], json!("ta-1"));
         assert_eq!(daftar[0]["nama_tahun"], json!("2026/2027"));
         assert_eq!(daftar[0]["semester"], json!("Ganjil"));

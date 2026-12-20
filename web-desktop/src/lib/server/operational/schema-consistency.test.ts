@@ -82,7 +82,10 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'prestasi_siswa', 'pkl_nilai_smk',
         'fisik_kesehatan_sd', 'catatan_wali_kelas',
         'rapor_snapshot', 'rapor_audit_log',
-        'erapor_export_profile'
+        'erapor_export_profile',
+        'analitik_audit_log',
+        'siswa_riwayat_rombel',
+        'akademik_transisi_batch'
       );
     `);
     const tableCount = Number(tablesRes.rows[0]?.count ?? 0);

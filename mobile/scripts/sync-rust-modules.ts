@@ -10,6 +10,7 @@ const filesToSync = [
   "administration.rs",
   "scanner.rs",
   "academic.rs",
+  "academic_transition.rs",
   "class_attendance.rs",
   "grades.rs",
   "intrakurikuler.rs",

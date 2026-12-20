@@ -85,7 +85,8 @@ beforeEach(async () => {
     INSERT INTO siswa_data VALUES
       ('S-1', '1001', '001001', 'Budi Siswa', 'R-1', 'Aktif'),
       ('S-2', '1002', '001002', 'Siti Lulus', 'R-1', 'Lulus'),
-      ('S-3', '1003', '001003', 'Ani Tanpa Akun', 'R-1', 'Aktif');
+      ('S-3', '1003', '001003', 'Ani Tanpa Akun', 'R-1', 'Aktif'),
+      ('S-4', '1004', '001004', 'Dodi Keluar', 'R-1', 'Drop Out');
   `);
   await client.execute({
     sql: `INSERT INTO siswa_kredensial VALUES ('S-1', ?, NULL, datetime('now'), datetime('now'));`,
@@ -97,6 +98,10 @@ beforeEach(async () => {
   });
   await client.execute({
     sql: `INSERT INTO siswa_kredensial VALUES ('S-2', ?, NULL, datetime('now'), datetime('now'));`,
+    args: [passUjian],
+  });
+  await client.execute({
+    sql: `INSERT INTO siswa_kredensial VALUES ('S-4', ?, NULL, datetime('now'), datetime('now'));`,
     args: [passUjian],
   });
 });
@@ -121,9 +126,20 @@ describe("Autentikasi Portal Ujian Siswa", () => {
     expect(pakaiSandiWali.sukses).toBe(false);
   });
 
-  test("siswa nonaktif atau tanpa siswa_kredensial ditolak", async () => {
-    const nonaktif = await autentikasiSiswa(client, "1002", "UJIAN12345");
-    expect(nonaktif.sukses).toBe(false);
+  test("siswa lulus boleh masuk mode arsip read-only; DO/keluar atau tanpa akun ditolak", async () => {
+    const alumni = await autentikasiSiswa(client, "1002", "UJIAN12345");
+    expect(alumni.sukses).toBe(true);
+    const { token: tokenAlumni } = await terbitkanSesiSiswa(
+      client,
+      "S-2",
+      "Chrome",
+    );
+    const sesiAlumni = await bacaSesiSiswa(client, tokenAlumni);
+    expect(sesiAlumni?.modeArsip).toBe(true);
+    expect(sesiAlumni?.statusSiswa).toBe("Lulus");
+
+    const dropOut = await autentikasiSiswa(client, "1004", "UJIAN12345");
+    expect(dropOut.sukses).toBe(false);
 
     const tanpaAkun = await autentikasiSiswa(client, "1003", "UJIAN12345");
     expect(tanpaAkun.sukses).toBe(false);

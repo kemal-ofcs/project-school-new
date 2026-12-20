@@ -148,11 +148,14 @@ describe("cariSiswaUntukOtp", () => {
     expect((await cariSiswaUntukOtp(client, "0091001"))?.idSiswa).toBe("sis-1");
   });
 
-  test("siswa yang sudah lulus tidak bisa dipakai masuk", async () => {
+  test("siswa lulus tetap bisa masuk mode arsip; status keluar/pindah/DO ditolak", async () => {
     const client = await siapkanDatabase();
     await tambahSiswa(client, { status: "Lulus" });
+    expect((await cariSiswaUntukOtp(client, "1001"))?.idSiswa).toBe("sis-1");
 
-    expect(await cariSiswaUntukOtp(client, "1001")).toBeNull();
+    const clientDo = await siapkanDatabase();
+    await tambahSiswa(clientDo, { status: "Drop Out" });
+    expect(await cariSiswaUntukOtp(clientDo, "1001")).toBeNull();
   });
 
   test("siswa tanpa nomor wali tidak bisa dipakai masuk", async () => {

@@ -17,10 +17,14 @@ export async function POST(request: NextRequest) {
     await requireWebPermission(request, "students.view");
     await ensureServerDatabaseInitialized();
 
-    const body = await readJsonBody<{ id_rombel?: string }>(request).catch(
-      () => ({ id_rombel: undefined }),
-    );
-    const students = await getStudents(body.id_rombel);
+    const body = await readJsonBody<{
+      id_rombel?: string;
+      id_tahun_ajaran?: string;
+    }>(request).catch(() => ({
+      id_rombel: undefined,
+      id_tahun_ajaran: undefined,
+    }));
+    const students = await getStudents(body.id_rombel, body.id_tahun_ajaran);
     return noStoreJson({ sukses: true, students });
   } catch (error) {
     return toApiErrorResponse(error);

@@ -293,8 +293,45 @@ export async function deleteTeacher(id: string) {
 
 // ── 7. Siswa ────────────────────────────────────────────────────────────────
 
-export async function getStudents(id_rombel?: string | null) {
+export async function getStudents(
+  id_rombel?: string | null,
+  id_tahun_ajaran?: string | null,
+) {
   await ensureDbInitialized();
+  const taFilter = (id_tahun_ajaran ?? "").trim();
+  if (taFilter) {
+    const aktifRes = await db.execute(
+      "SELECT id_tahun_ajaran FROM akademik_tahun_ajaran WHERE is_aktif = 1 LIMIT 1;",
+    );
+    const idTahunAktif = String(aktifRes.rows[0]?.id_tahun_ajaran ?? "");
+    if (idTahunAktif && taFilter !== idTahunAktif) {
+      const sqlArsip = `
+        SELECT s.id_siswa, s.nis, s.nisn, s.nama_lengkap, s.jenis_kelamin,
+               rw.id_rombel,
+               s.nama_wali, s.no_whatsapp_wali, s.alamat, s.angkatan,
+               s.status, rw.status_akhir AS status_riwayat,
+               s.created_at, s.updated_at,
+               COALESCE(r.nama_rombel, rw.nama_rombel_snapshot) AS nama_rombel,
+               COALESCE(r.tingkat, rw.tingkat) AS tingkat,
+               m.token_absensi, m.qr_code, m.status_qr, m.id_shift, m.unit,
+               m.kode_karyawan,
+               rw.id_tahun_ajaran, t.nama_tahun, t.semester
+        FROM siswa_riwayat_rombel rw
+        JOIN siswa_data s ON s.id_siswa = rw.id_siswa
+        LEFT JOIN akademik_rombel r ON r.id_rombel = rw.id_rombel
+        LEFT JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = rw.id_tahun_ajaran
+        LEFT JOIN master_data m ON m.id_unik = s.id_siswa
+        WHERE rw.id_tahun_ajaran = ?
+          AND (? IS NULL OR rw.id_rombel = ?)
+        ORDER BY COALESCE(NULLIF(s.created_at, ''), '') DESC, s.nama_lengkap ASC;
+      `;
+      const resArsip = await db.execute({
+        sql: sqlArsip,
+        args: [taFilter, id_rombel || null, id_rombel || null],
+      });
+      return resArsip.rows;
+    }
+  }
   const sql = `
     SELECT s.id_siswa, s.nis, s.nisn, s.nama_lengkap, s.jenis_kelamin, s.id_rombel,
            s.nama_wali, s.no_whatsapp_wali, s.alamat, s.angkatan, s.status,
@@ -467,9 +504,32 @@ export async function saveStudent(draft: {
         sql: `
       INSERT INTO id_card (id_unik, nama, divisi, idcard_status, tanggal_generate)
       SELECT ?, ?, 'Peserta Didik', 'Belum', date('now','+7 hours')
-      WHERE NOT EXISTS (SELECT 1 FROM id_card WHERE id_unik = ?);
-    `,
+      WHERE NOT EXISTS (SELECT 1 FROM id_card WHERE id_unik = ?);`,
         args: [id, draft.nama_lengkap, id],
+      },
+      {
+        sql: `
+      INSERT INTO siswa_riwayat_rombel (
+        id_riwayat, id_siswa, id_tahun_ajaran, id_rombel,
+        nama_rombel_snapshot, tingkat, status_akhir,
+        tanggal_mulai, created_at, updated_at
+      )
+      SELECT
+        'rwy_' || r.id_tahun_ajaran || '_' || ?,
+        ?, r.id_tahun_ajaran, r.id_rombel,
+        r.nama_rombel, r.tingkat, ?,
+        COALESCE(t.tanggal_mulai, date('now', '+7 hours')),
+        datetime('now'), datetime('now')
+      FROM akademik_rombel r
+      LEFT JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = r.id_tahun_ajaran
+      WHERE r.id_rombel = ?
+      ON CONFLICT(id_riwayat) DO UPDATE SET
+        id_rombel = excluded.id_rombel,
+        nama_rombel_snapshot = excluded.nama_rombel_snapshot,
+        tingkat = excluded.tingkat,
+        status_akhir = excluded.status_akhir,
+        updated_at = datetime('now');`,
+        args: [id, id, status, draft.id_rombel],
       },
       {
         sql: "UPDATE id_card SET nama = ?, divisi = 'Peserta Didik' WHERE id_unik = ?;",

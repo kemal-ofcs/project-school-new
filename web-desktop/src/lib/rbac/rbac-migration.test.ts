@@ -242,6 +242,8 @@ describe("dynamic RBAC migration", () => {
       90,
       // v92 — executive analytics dashboard (/dasbor-eksekutif).
       92,
+      // v93 — transisi tahun ajaran, kenaikan kelas & riwayat rombel.
+      93,
     ]);
 
     const sessionColumns = await client.execute(

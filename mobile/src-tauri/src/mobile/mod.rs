@@ -13,6 +13,7 @@ mod time_policy;
 pub mod turso;
 
 pub mod academic;
+pub mod academic_transition;
 // Akuntansi (K1): SALINAN `desktop/accounting.rs` oleh sync-rust-modules.ts.
 pub mod accounting;
 pub mod attendance_dashboard;

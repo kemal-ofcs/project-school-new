@@ -13,6 +13,7 @@ mod time_policy;
 pub mod turso;
 
 pub mod academic;
+pub mod academic_transition;
 pub mod accounting;
 pub mod attendance_dashboard;
 pub mod executive_analytics;

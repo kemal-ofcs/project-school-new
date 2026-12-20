@@ -10,7 +10,7 @@ use tauri::State;
 use zeroize::Zeroizing;
 
 use super::{
-    academic, accounting, administration, billing, tutup_buku, attendance_dashboard, attendance_ledger, class_attendance,
+    academic, academic_transition, accounting, administration, billing, tutup_buku, attendance_dashboard, attendance_ledger, class_attendance,
     config::MobileState,
     cicilan, face_match, inventory, inventory_pengajuan, license, loan,
     models::{
@@ -3421,9 +3421,88 @@ pub fn desktop_delete_teacher(
 pub fn desktop_get_students(
     state: State<'_, MobileState>,
     id_rombel: Option<String>,
+    id_tahun_ajaran: Option<String>,
 ) -> Result<Value, CommandError> {
     require_permission(&state, "students.view")?;
-    academic::list_students(&state, id_rombel.as_deref())
+    academic::list_students(&state, id_rombel.as_deref(), id_tahun_ajaran.as_deref())
+}
+
+/// Pratinjau transisi tahun ajaran / kenaikan kelas (cloud-only).
+#[tauri::command]
+pub async fn desktop_preview_academic_transition(
+    state: State<'_, MobileState>,
+    id_tahun_asal: String,
+    id_tahun_tujuan: String,
+    mode: Option<academic_transition::TransitionMode>,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "academic.transition")?;
+    academic_transition::preview_transition(
+        &klien_cloud(&state)?,
+        &id_tahun_asal,
+        &id_tahun_tujuan,
+        mode,
+    )
+    .await
+}
+
+/// Salin struktur rombel (dan opsional penugasan guru / jadwal) ke periode tujuan (cloud-only).
+#[tauri::command]
+pub async fn desktop_clone_academic_structure(
+    state: State<'_, MobileState>,
+    input: academic_transition::CloneStructureInput,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "academic.transition")?;
+    let res = academic_transition::clone_structure(&klien_cloud(&state)?, &input).await?;
+    let _ = desktop_sync_now(state).await;
+    Ok(res)
+}
+
+/// Eksekusi transisi tahun ajaran / kenaikan kelas secara atomik (cloud-only + re-auth).
+#[tauri::command]
+pub async fn desktop_execute_academic_transition(
+    state: State<'_, MobileState>,
+    input: academic_transition::ExecuteTransitionInput,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "academic.transition")?;
+    let res =
+        academic_transition::execute_transition(&klien_cloud(&state)?, &operator, &input).await?;
+    let _ = desktop_sync_now(state).await;
+    Ok(res)
+}
+
+/// Batalkan batch transisi tahun ajaran selama belum ada data baru di periode tujuan (cloud-only + re-auth).
+#[tauri::command]
+pub async fn desktop_rollback_academic_transition(
+    state: State<'_, MobileState>,
+    input: academic_transition::RollbackTransitionInput,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "academic.transition")?;
+    let res =
+        academic_transition::rollback_transition(&klien_cloud(&state)?, &operator, &input).await?;
+    let _ = desktop_sync_now(state).await;
+    Ok(res)
+}
+
+/// Daftar riwayat batch transisi tahun ajaran dari SQLite lokal.
+#[tauri::command]
+pub fn desktop_get_academic_transition_batches(
+    state: State<'_, MobileState>,
+    limit: Option<i64>,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "academic.view")?;
+    let conn = storage::database(&state.data_dir)?;
+    academic_transition::get_transition_batches_local(&conn, limit.unwrap_or(50))
+}
+
+/// Riwayat penempatan rombel peserta didik lintas tahun ajaran dari SQLite lokal.
+#[tauri::command]
+pub fn desktop_get_student_class_history(
+    state: State<'_, MobileState>,
+    id_siswa: String,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "students.view")?;
+    let conn = storage::database(&state.data_dir)?;
+    academic_transition::get_student_class_history_local(&conn, &id_siswa)
 }
 
 #[tauri::command]

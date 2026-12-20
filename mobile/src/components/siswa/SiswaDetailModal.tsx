@@ -15,6 +15,10 @@ import {
 } from "@/lib/client/open-url";
 import { createQrPng, employeeQrPayload } from "@/lib/client/qr-code";
 import { useAuth } from "@/lib/context/AuthContext";
+import {
+  getRiwayatKelasSiswa,
+  type StudentClassHistoryRow,
+} from "@/lib/gateways/academic-transition";
 import { labelTahunAjaran, shiftLabel } from "@/lib/validations/personnel";
 import {
   izinKelolaFoto,
@@ -113,6 +117,32 @@ export function SiswaDetailModal({
   const [copyToast, setCopyToast] = useState<string | null>(null);
 
   const idSiswa = String(siswa?.id_siswa ?? "");
+  const [riwayatKelas, setRiwayatKelas] = useState<StudentClassHistoryRow[]>(
+    [],
+  );
+  const [riwayatLoading, setRiwayatLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !idSiswa) {
+      setRiwayatKelas([]);
+      return;
+    }
+    let cancelled = false;
+    setRiwayatLoading(true);
+    getRiwayatKelasSiswa(idSiswa)
+      .then((rows) => {
+        if (!cancelled) setRiwayatKelas(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setRiwayatKelas([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRiwayatLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, idSiswa]);
 
   useEffect(() => {
     if (!isOpen || !siswa || !idSiswa) return;
@@ -633,6 +663,51 @@ export function SiswaDetailModal({
               </button>
             </>
           ) : null}
+        </div>
+      ) : null}
+
+      {siswa ? (
+        <div className="mt-4 space-y-2 rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold text-white">
+              Jejak Kelas & Riwayat
+            </p>
+            <span className="text-[11px] text-slate-400">
+              {riwayatKelas.length} periode
+            </span>
+          </div>
+          {riwayatLoading ? (
+            <p className="text-[11px] text-slate-400">Memuat riwayat kelas…</p>
+          ) : riwayatKelas.length === 0 ? (
+            <p className="text-[11px] text-slate-400">
+              Belum ada catatan riwayat rombel lintas tahun ajaran.
+            </p>
+          ) : (
+            <ol className="space-y-2 border-l border-slate-700 pl-3">
+              {riwayatKelas.map((rw) => (
+                <li key={rw.id_riwayat} className="relative text-[11px]">
+                  <span className="absolute -left-[17px] top-1.5 h-2 w-2 rounded-full bg-sky-400" />
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="font-semibold text-white">
+                      {rw.nama_rombel_snapshot} (Tingkat {rw.tingkat})
+                    </span>
+                    <span className="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300">
+                      {rw.status_akhir}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-400">
+                    {rw.nama_tahun ?? rw.id_tahun_ajaran}
+                    {rw.semester ? ` · ${rw.semester}` : ""}
+                    {rw.tanggal_selesai
+                      ? ` · s.d. ${rw.tanggal_selesai}`
+                      : rw.tanggal_mulai
+                        ? ` · mulai ${rw.tanggal_mulai}`
+                        : ""}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
       ) : null}
     </Modal>

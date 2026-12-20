@@ -11,7 +11,7 @@ import {
   responTakBerizinSiswa,
   tanganiGalatUjian,
 } from "@/lib/server/ujian-response";
-import { bacaSesiSiswa } from "@/lib/services/siswa-auth";
+import { bacaSesiSiswa, tolakJikaModeArsip } from "@/lib/services/siswa-auth";
 import {
   cekSkemaPelaksanaanUjian,
   muatRuangUjianSiswa,
@@ -29,6 +29,8 @@ export async function GET(
     const token = cookieStore.get(COOKIE_SESI_SISWA)?.value ?? "";
     const sesi = await bacaSesiSiswa(client, token);
     if (!sesi) return responTakBerizinSiswa();
+    const blokArsip = tolakJikaModeArsip(sesi);
+    if (blokArsip) return blokArsip;
 
     await cekSkemaPelaksanaanUjian(client);
     const { id } = await params;

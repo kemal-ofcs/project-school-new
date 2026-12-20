@@ -109,7 +109,7 @@ export async function cariSiswaUntukOtp(
   const hasil = await client.execute({
     sql: `SELECT id_siswa, nama_lengkap, no_whatsapp_wali
             FROM siswa_data
-           WHERE status = 'Aktif'
+           WHERE status IN ('Aktif', 'Lulus')
              AND no_whatsapp_wali IS NOT NULL
              AND TRIM(no_whatsapp_wali) <> ''
              AND (TRIM(nis) = ? OR TRIM(nisn) = ?)
@@ -352,6 +352,8 @@ export interface SesiWali {
    * (`NISN + unit`) bisa ditebak siapa pun yang memegang dokumen anak itu.
    */
   perluGantiPassword: boolean;
+  statusSiswa?: "Aktif" | "Lulus";
+  modeArsip?: boolean;
 }
 
 /**
@@ -376,7 +378,7 @@ export async function bacaSesiWali(
   if (!token) return null;
 
   const hasil = await client.execute({
-    sql: `SELECT w.session_id, w.id_siswa, s.nama_lengkap,
+    sql: `SELECT w.session_id, w.id_siswa, s.nama_lengkap, s.status,
                  k.password_hash, k.changed_at
             FROM wali_session w
             JOIN siswa_data s ON s.id_siswa = w.id_siswa
@@ -384,7 +386,7 @@ export async function bacaSesiWali(
            WHERE w.token_hash = ?
              AND w.revoked_at IS NULL
              AND w.expires_at > datetime('now')
-             AND s.status = 'Aktif'
+             AND s.status IN ('Aktif', 'Lulus')
              AND (w.no_whatsapp_wali IS NULL OR TRIM(w.no_whatsapp_wali) = '' OR TRIM(s.no_whatsapp_wali) = TRIM(w.no_whatsapp_wali))
            LIMIT 1;`,
     args: [await sha256Hex(token)],
@@ -398,11 +400,16 @@ export async function bacaSesiWali(
   // perlu diganti, jadi jangan menahannya di layar ganti password.
   const punyaKredensial = baris.password_hash != null;
 
+  const statusSiswa =
+    String(baris.status ?? "Aktif") === "Lulus" ? "Lulus" : "Aktif";
+
   return {
     sessionId: String(baris.session_id),
     idSiswa: String(baris.id_siswa),
     namaSiswa: String(baris.nama_lengkap ?? ""),
     perluGantiPassword: punyaKredensial && baris.changed_at == null,
+    statusSiswa,
+    modeArsip: statusSiswa === "Lulus",
   };
 }
 
@@ -570,7 +577,7 @@ export async function autentikasiPasswordWali(
             FROM siswa_data s
        LEFT JOIN master_data m ON m.id_unik = s.id_siswa
        LEFT JOIN wali_kredensial k ON k.id_siswa = s.id_siswa
-           WHERE s.status = 'Aktif'
+           WHERE s.status IN ('Aktif', 'Lulus')
              AND (TRIM(s.nis) = ? OR TRIM(s.nisn) = ?)
            LIMIT 1;`,
     args: [kunci, kunci],
@@ -698,7 +705,7 @@ export async function gantiPasswordWali(
             FROM siswa_data s
        LEFT JOIN master_data m ON m.id_unik = s.id_siswa
        LEFT JOIN wali_kredensial k ON k.id_siswa = s.id_siswa
-           WHERE s.id_siswa = ? AND s.status = 'Aktif'
+           WHERE s.id_siswa = ? AND s.status IN ('Aktif', 'Lulus')
            LIMIT 1;`,
     args: [idSiswa],
   });

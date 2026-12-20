@@ -190,6 +190,11 @@ export const PERMISSION_CATALOG = [
     name: "Kelola Struktur Akademik",
     group: "Akademik",
   },
+  {
+    key: "academic.transition",
+    name: "Jalankan Transisi Tahun Ajaran & Kenaikan Kelas",
+    group: "Akademik",
+  },
   { key: "students.view", name: "Lihat Data Siswa", group: "Akademik" },
   { key: "students.manage", name: "Kelola Data Siswa", group: "Akademik" },
   {
@@ -827,6 +832,8 @@ export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
   "grades.publish",
   // Reset password wali menerbitkan kredensial login baru dan mencabut sesi wali yang sedang aktif.
   "students.reset_wali_password",
+  // Transisi massal memindahkan, meluluskan, atau menonaktifkan seluruh siswa lintas rombel.
+  "academic.transition",
   // Menghapus berita atau artikel dari CMS situs publik.
   "content.delete",
   // Pembatalan, opname, dan penghapusan stok mengurangi stok tanpa barangnya

@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
@@ -243,7 +244,7 @@ export default function SiswaPage() {
       }
       try {
         const [sData, rData, uData, tData] = await Promise.all([
-          getDaftarSiswa(filterRombel || undefined),
+          getDaftarSiswa(filterRombel || undefined, filterTahun || undefined),
           getDaftarRombel(),
           getDaftarUnit(),
           getDaftarTahunAjaran(),
@@ -289,7 +290,7 @@ export default function SiswaPage() {
         );
       }
     },
-    [filterRombel],
+    [filterRombel, filterTahun],
   );
 
   useEffect(() => {
@@ -1333,6 +1334,15 @@ export default function SiswaPage() {
                 triggerIcon="more-vertical"
                 items={aksiLainnyaItems}
               />
+              {hasPermission(user, "academic.transition") ? (
+                <Link
+                  href="/akademik?tab=transisi"
+                  className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                >
+                  <Icon name="refresh" className="h-3.5 w-3.5" />
+                  <span>Transisi / Naik Kelas</span>
+                </Link>
+              ) : null}
               {canManage ? (
                 <button
                   type="button"
@@ -1347,6 +1357,30 @@ export default function SiswaPage() {
         />
 
         {canLihatDapodik && canUbahDapodik ? imporDapodik.elemenImpor : null}
+
+        {filterTahun && idTahunAktif && filterTahun !== idTahunAktif ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            <div className="flex items-center gap-2">
+              <Icon name="calendar" className="h-4 w-4 shrink-0" />
+              <span>
+                <strong>Mode Arsip:</strong> Menampilkan posisi rombel historis
+                untuk{" "}
+                <strong className="text-white">
+                  {String(tahunById(filterTahun)?.nama_tahun ?? filterTahun)}{" "}
+                  {String(tahunById(filterTahun)?.semester ?? "")}
+                </strong>
+                . Data asli tetap tersimpan utuh.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFilterTahun(idTahunAktif)}
+              className="rounded-lg border border-amber-400/50 bg-slate-900/70 px-3 py-1.5 font-semibold text-amber-200 transition hover:bg-slate-800"
+            >
+              Kembali ke Tahun Aktif
+            </button>
+          </div>
+        ) : null}
 
         {canLihatDapodik && dapodik.galat ? (
           <p className="text-xs text-amber-300">

@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import type { Client } from "@libsql/client";
 import { hashPasswordValue, verifyPassword } from "@/lib/auth/password";
 import { SchemaNotReadyError } from "@/lib/server/schema-readiness";
@@ -86,7 +87,7 @@ export async function autentikasiSiswa(
             JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
        LEFT JOIN master_data m ON m.id_unik = s.id_siswa
        LEFT JOIN siswa_kredensial k ON k.id_siswa = s.id_siswa
-           WHERE s.status = 'Aktif'
+           WHERE s.status IN ('Aktif', 'Lulus')
              AND (TRIM(COALESCE(s.nis, '')) = ? OR TRIM(COALESCE(s.nisn, '')) = ?)
            LIMIT 1;`,
     args: [kunci, kunci],
@@ -169,6 +170,20 @@ export interface SesiSiswa {
   idRombel: string;
   rombel: string | null;
   unit: string | null;
+  statusSiswa: "Aktif" | "Lulus";
+  modeArsip: boolean;
+}
+
+export function tolakJikaModeArsip(sesi: SesiSiswa): NextResponse | null {
+  if (!sesi.modeArsip) return null;
+  return NextResponse.json(
+    {
+      sukses: false,
+      error: "Akun alumni hanya memiliki akses arsip (hanya baca).",
+      kode: "MODE_ARSIP_READ_ONLY",
+    },
+    { status: 403, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function bacaSesiSiswa(
@@ -180,7 +195,7 @@ export async function bacaSesiSiswa(
 
   const hasil = await client.execute({
     sql: `SELECT sp.session_id, sp.id_siswa, s.nama_lengkap, s.nis, s.nisn,
-                 s.id_rombel, r.nama_rombel, r.tingkat, m.unit
+                 s.id_rombel, s.status, r.nama_rombel, r.tingkat, m.unit
             FROM siswa_portal_session sp
             JOIN siswa_data s ON s.id_siswa = sp.id_siswa
             JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
@@ -188,7 +203,7 @@ export async function bacaSesiSiswa(
            WHERE sp.token_hash = ?
              AND sp.revoked_at IS NULL
              AND sp.expires_at > datetime('now')
-             AND s.status = 'Aktif'
+             AND s.status IN ('Aktif', 'Lulus')
              AND EXISTS (
                SELECT 1 FROM siswa_kredensial k WHERE k.id_siswa = s.id_siswa
              )
@@ -211,6 +226,9 @@ export async function bacaSesiSiswa(
       ? `Kelas ${tingkat} - ${namaRombel}`
       : namaRombel || null;
 
+  const statusSiswa =
+    String(baris.status ?? "Aktif") === "Lulus" ? "Lulus" : "Aktif";
+
   return {
     sessionId: String(baris.session_id),
     idSiswa: String(baris.id_siswa),
@@ -220,6 +238,8 @@ export async function bacaSesiSiswa(
     idRombel: String(baris.id_rombel),
     rombel,
     unit: baris.unit ? String(baris.unit).trim() || null : null,
+    statusSiswa,
+    modeArsip: statusSiswa === "Lulus",
   };
 }
 
