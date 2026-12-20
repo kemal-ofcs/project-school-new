@@ -2194,12 +2194,15 @@ mod tests {
             mode: super::super::models::SessionMode::Offline,
             license: super::super::license::LicenseGrant::default(),
         };
-        *state.session.lock().unwrap() = Some(sesi(Some("P2"), false));
-        assert!(super::super::commands::require_any_permission(&state, &["employees.view"]).is_ok());
-        *state.session.lock().unwrap() = Some(sesi(Some("P1"), true));
-        let galat = super::super::commands::require_any_permission(&state, &["employees.view"]).expect_err("ditolak");
-        assert_eq!(galat.message, PESAN_SESI_KELUAR);
-        assert!(state.session.lock().unwrap().is_none(), "sesi dibuang supaya layar kembali login");
+        #[cfg(feature = "tauri-runtime")]
+        {
+            *state.session.lock().unwrap() = Some(sesi(Some("P2"), false));
+            assert!(super::super::commands::require_any_permission(&state, &["employees.view"]).is_ok());
+            *state.session.lock().unwrap() = Some(sesi(Some("P1"), true));
+            let galat = super::super::commands::require_any_permission(&state, &["employees.view"]).expect_err("ditolak");
+            assert_eq!(galat.message, PESAN_SESI_KELUAR);
+            assert!(state.session.lock().unwrap().is_none(), "sesi dibuang supaya layar kembali login");
+        }
 
         // Penulis lokal: Aktifkan dan Hapus guru ditolak; ubah biasa jalan
         // dengan status dan tanggal selesai yang tetap.

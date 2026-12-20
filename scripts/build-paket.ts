@@ -312,6 +312,30 @@ async function utama() {
   copyFileSync(nodeExe, path.join(folder, "runtime", "node.exe"));
   copyFileSync(lisensiNode, path.join(folder, "runtime", "LICENSE-node.txt"));
   jalankan(
+    "cargo",
+    [
+      "build",
+      "--manifest-path",
+      "crates/sekolah-sync-server/Cargo.toml",
+      "--profile",
+      "release-dist",
+    ],
+    rootDir,
+  );
+  const syncBinSumber = path.join(
+    rootDir,
+    "target",
+    "release-dist",
+    "sekolah-sync-server.exe",
+  );
+  if (!existsSync(syncBinSumber)) {
+    gagal(`Biner sync server tidak terbentuk di ${syncBinSumber}.`);
+  }
+  copyFileSync(
+    syncBinSumber,
+    path.join(folder, "runtime", "sekolah-sync-server.exe"),
+  );
+  jalankan(
     tar,
     [
       "-xf",

@@ -362,127 +362,129 @@ export function ExecutiveAnalyticsView({
       <form
         data-tanpa-konfirmasi
         onSubmit={(e) => e.preventDefault()}
-        className="sticky top-0 z-20 flex flex-wrap items-end gap-2.5 rounded-2xl border border-slate-800 bg-slate-950/90 p-3 backdrop-blur-md"
+        className="sticky top-0 z-20 flex flex-col gap-2.5 rounded-2xl border border-slate-800 bg-slate-950/90 p-3 backdrop-blur-md xl:flex-row xl:items-end"
       >
-        <div className="min-w-[130px] flex-1 sm:flex-none">
-          <label
-            htmlFor="ea-date-range"
-            className="block text-[11px] font-semibold text-slate-400 mb-1"
-          >
-            Rentang Waktu
-          </label>
-          <select
-            id="ea-date-range"
-            aria-label="Rentang Waktu"
-            value={dateRange}
-            onChange={(e) => {
-              const next = e.target.value as AnalyticsDateRange;
-              setDateRange(next);
-            }}
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
-          >
-            {ANALYTICS_DATE_RANGES.map((r) => (
-              <option key={r} value={r}>
-                {ANALYTICS_DATE_RANGE_LABELS[r]}
-              </option>
-            ))}
-          </select>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:flex-1 xl:grid-cols-[minmax(108px,0.9fr)_minmax(130px,1.08fr)_minmax(130px,1.08fr)_minmax(124px,1fr)_minmax(124px,1fr)]">
+          <div className="min-w-0">
+            <label
+              htmlFor="ea-date-range"
+              className="block text-[11px] font-semibold text-slate-400 mb-1"
+            >
+              Rentang Waktu
+            </label>
+            <select
+              id="ea-date-range"
+              aria-label="Rentang Waktu"
+              value={dateRange}
+              onChange={(e) => {
+                const next = e.target.value as AnalyticsDateRange;
+                setDateRange(next);
+              }}
+              className="h-9 w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 text-xs text-slate-100"
+            >
+              {ANALYTICS_DATE_RANGES.map((r) => (
+                <option key={r} value={r}>
+                  {ANALYTICS_DATE_RANGE_LABELS[r]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="min-w-0">
+            <label
+              htmlFor="ea-start-date"
+              className="block text-[11px] font-semibold text-slate-400 mb-1"
+            >
+              Dari
+            </label>
+            <input
+              id="ea-start-date"
+              type="date"
+              aria-label="Tanggal Mulai"
+              value={startDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setDateRange("CUSTOM");
+              }}
+              className="h-9 w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 text-xs text-slate-100"
+            />
+          </div>
+
+          <div className="min-w-0">
+            <label
+              htmlFor="ea-end-date"
+              className="block text-[11px] font-semibold text-slate-400 mb-1"
+            >
+              Sampai
+            </label>
+            <input
+              id="ea-end-date"
+              type="date"
+              aria-label="Tanggal Akhir"
+              value={endDate}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setDateRange("CUSTOM");
+              }}
+              className="h-9 w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 text-xs text-slate-100"
+            />
+          </div>
+
+          <div className="min-w-0">
+            <label
+              htmlFor="ea-unit-filter"
+              className="block text-[11px] font-semibold text-slate-400 mb-1"
+            >
+              Unit Sekolah
+            </label>
+            <PilihCari
+              id="ea-unit-filter"
+              aria-label="Filter Unit Sekolah"
+              disabled={scope?.mode !== "ALL"}
+              value={scope?.mode === "UNIT" ? (scope.unit_id ?? "") : unitId}
+              onChange={(e) => setUnitId(e.target.value)}
+              className="h-9 w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 text-xs text-slate-100"
+            >
+              <option value="">Semua Unit</option>
+              {(envelope?.series.units ?? []).map((u) => (
+                <option key={u.id_unit} value={u.id_unit}>
+                  {u.nama_unit}
+                </option>
+              ))}
+            </PilihCari>
+          </div>
+
+          <div className="min-w-0">
+            <label
+              htmlFor="ea-personnel-group"
+              className="block text-[11px] font-semibold text-slate-400 mb-1"
+            >
+              Kelompok Personil
+            </label>
+            <select
+              id="ea-personnel-group"
+              aria-label="Kelompok Personil"
+              value={personnelGroup}
+              onChange={(e) =>
+                setPersonnelGroup(e.target.value as AnalyticsPersonnelGroup)
+              }
+              className="h-9 w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 text-xs text-slate-100"
+            >
+              {ANALYTICS_PERSONNEL_GROUPS.map((g) => (
+                <option key={g} value={g}>
+                  {ANALYTICS_PERSONNEL_GROUP_LABELS[g]}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div className="min-w-[130px] flex-1 sm:flex-none">
-          <label
-            htmlFor="ea-start-date"
-            className="block text-[11px] font-semibold text-slate-400 mb-1"
-          >
-            Dari
-          </label>
-          <input
-            id="ea-start-date"
-            type="date"
-            aria-label="Tanggal Mulai"
-            value={startDate}
-            onChange={(e) => {
-              setStartDate(e.target.value);
-              setDateRange("CUSTOM");
-            }}
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
-          />
-        </div>
-
-        <div className="min-w-[130px] flex-1 sm:flex-none">
-          <label
-            htmlFor="ea-end-date"
-            className="block text-[11px] font-semibold text-slate-400 mb-1"
-          >
-            Sampai
-          </label>
-          <input
-            id="ea-end-date"
-            type="date"
-            aria-label="Tanggal Akhir"
-            value={endDate}
-            onChange={(e) => {
-              setEndDate(e.target.value);
-              setDateRange("CUSTOM");
-            }}
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
-          />
-        </div>
-
-        <div className="min-w-[160px] flex-1 sm:flex-none">
-          <label
-            htmlFor="ea-unit-filter"
-            className="block text-[11px] font-semibold text-slate-400 mb-1"
-          >
-            Unit Sekolah
-          </label>
-          <PilihCari
-            id="ea-unit-filter"
-            aria-label="Filter Unit Sekolah"
-            disabled={scope?.mode !== "ALL"}
-            value={scope?.mode === "UNIT" ? (scope.unit_id ?? "") : unitId}
-            onChange={(e) => setUnitId(e.target.value)}
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
-          >
-            <option value="">Semua Unit</option>
-            {(envelope?.series.units ?? []).map((u) => (
-              <option key={u.id_unit} value={u.id_unit}>
-                {u.nama_unit}
-              </option>
-            ))}
-          </PilihCari>
-        </div>
-
-        <div className="min-w-[150px] flex-1 sm:flex-none">
-          <label
-            htmlFor="ea-personnel-group"
-            className="block text-[11px] font-semibold text-slate-400 mb-1"
-          >
-            Kelompok Personil
-          </label>
-          <select
-            id="ea-personnel-group"
-            aria-label="Kelompok Personil"
-            value={personnelGroup}
-            onChange={(e) =>
-              setPersonnelGroup(e.target.value as AnalyticsPersonnelGroup)
-            }
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
-          >
-            {ANALYTICS_PERSONNEL_GROUPS.map((g) => (
-              <option key={g} value={g}>
-                {ANALYTICS_PERSONNEL_GROUP_LABELS[g]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 ml-auto">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800/70 pt-2.5 xl:shrink-0 xl:flex-nowrap xl:border-t-0 xl:pt-0">
           <button
             type="button"
             onClick={() => void loadData()}
             aria-label="Muat ulang analitik"
-            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+            className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-200 hover:bg-slate-800"
           >
             Muat Ulang
           </button>
@@ -491,14 +493,14 @@ export function ExecutiveAnalyticsView({
               <button
                 type="button"
                 onClick={() => void handleExport("pdf")}
-                className="rounded-xl bg-sky-700 px-3 py-2 text-xs font-bold text-on-accent hover:bg-sky-600"
+                className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-xl bg-sky-700 px-3 text-xs font-bold text-on-accent hover:bg-sky-600"
               >
                 Ekspor PDF
               </button>
               <button
                 type="button"
                 onClick={() => void handleExport("xlsx")}
-                className="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-on-accent hover:bg-emerald-600"
+                className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-xl bg-emerald-700 px-3 text-xs font-bold text-on-accent hover:bg-emerald-600"
               >
                 Ekspor XLSX
               </button>

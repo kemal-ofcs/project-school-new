@@ -2,8 +2,8 @@ import type { Client } from "@libsql/client";
 import { BRANDING } from "@/lib/constants/branding";
 import { runDatabaseMigrations } from "./db-migrations";
 
-export const CURRENT_SCHEMA_VERSION = 95;
-export const REQUIRED_TABLE_COUNT = 188;
+export const CURRENT_SCHEMA_VERSION = 96;
+export const REQUIRED_TABLE_COUNT = 190;
 
 export async function isDatabaseSchemaReady(client: Client) {
   try {
@@ -77,7 +77,9 @@ export async function isDatabaseSchemaReady(client: Client) {
             'inventory_rencana_belanja',
             'inventory_rencana_baris',
             'app_security_canary',
-            'keamanan_log_kejadian'
+            'keamanan_log_kejadian',
+            'sync_device_session',
+            'pairing_enrollment_token'
           )
         ) AS table_count;
     `);

@@ -27,6 +27,45 @@ export function formatCompactId(value: number, kind: CompactValueKind): string {
   return formatNominalKompakId(value);
 }
 
+const EXACT_NUMBER_ID = new Intl.NumberFormat("id-ID");
+
+export function formatExactId(value: number, kind: CompactValueKind): string {
+  if (kind === "currency") {
+    return `Rp ${EXACT_NUMBER_ID.format(Math.trunc(value))}`;
+  }
+  return formatCompactId(value, kind);
+}
+
+export interface BarGeometry {
+  top: number;
+  height: number;
+  isZero: boolean;
+}
+
+/**
+ * Menghitung posisi vertikal dan tinggi batang presisi terhadap `baseY` (y=0).
+ * Nilai 0 dan positif kecil selalu duduk di atas `baseY`, tidak pernah melorot
+ * ke bawah garis impas.
+ */
+export function computeBarGeometry(
+  value: number,
+  yOfValue: number,
+  baseY: number,
+): BarGeometry {
+  if (value === 0) {
+    return { top: baseY - 2, height: 2, isZero: true };
+  }
+  if (value > 0) {
+    const rawH = baseY - yOfValue;
+    if (rawH < 2) {
+      return { top: baseY - 2, height: 2, isZero: false };
+    }
+    return { top: yOfValue, height: rawH, isZero: false };
+  }
+  const rawH = yOfValue - baseY;
+  return { top: baseY, height: Math.max(2, rawH), isZero: false };
+}
+
 export function maskSensitiveValue(
   text: string,
   privacyMode: boolean,

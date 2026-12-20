@@ -12,6 +12,7 @@
 //   node mulai.mjs --periksa  memeriksa `.env` lalu berhenti, tanpa menjalankan apa pun
 
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -58,16 +59,25 @@ export function susunLingkungan(isian, akar) {
 
   const portAdmin = ambil("KOS_PORT_ADMIN") || "3000";
   const portSitus = ambil("KOS_PORT_SITUS") || "3001";
+  const portSync = ambil("KOS_PORT_SYNC") || "8090";
   const wafMode = ambil("KOS_WAF_MODE") || "On";
+  const syncInternalSecret =
+    ambil("KOS_SYNC_INTERNAL_SECRET") || randomBytes(24).toString("hex");
   for (const [nama, port] of [
     ["KOS_PORT_ADMIN", portAdmin],
     ["KOS_PORT_SITUS", portSitus],
+    ["KOS_PORT_SYNC", portSync],
   ]) {
     if (!/^\d{2,5}$/.test(port))
       masalah.push(`${nama} harus berupa angka port.`);
   }
   if (portAdmin === portSitus) {
     masalah.push("KOS_PORT_ADMIN dan KOS_PORT_SITUS tidak boleh sama.");
+  }
+  if (portSync === portAdmin || portSync === portSitus) {
+    masalah.push(
+      "KOS_PORT_SYNC tidak boleh sama dengan port admin atau situs.",
+    );
   }
 
   // Alamat database kosong berarti berkas SQLite di folder `data/`. Jalurnya
@@ -110,17 +120,37 @@ export function susunLingkungan(isian, akar) {
         port: Number(portSitus),
         saran: "Ganti KOS_PORT_SITUS dengan port lain.",
       },
+      {
+        port: Number(portSync),
+        saran: "Ganti KOS_PORT_SYNC dengan port lain.",
+      },
     ],
     memakaiBerkas: databaseUrl.startsWith("file:"),
     admin: {
       ...dasar,
       PORT: portAdmin,
       KOS_SECURITY_LOG_FILE: path.join(akar, "log", "security.jsonl"),
+      KOS_SYNC_INTERNAL_URL: `http://127.0.0.1:${portSync}`,
+      KOS_SYNC_INTERNAL_SECRET: syncInternalSecret,
     },
     situs: {
       ...dasar,
       PORT: portSitus,
       KOS_SITE_URL: `https://${alamatSitus}`,
+      KOS_SYNC_INTERNAL_URL: `http://127.0.0.1:${portSync}`,
+      KOS_SYNC_INTERNAL_SECRET: syncInternalSecret,
+    },
+    sync: {
+      KOS_SYNC_BIND_ADDR: `127.0.0.1:${portSync}`,
+      KOS_DATABASE_PROVIDER:
+        ambil("KOS_DATABASE_PROVIDER") ||
+        (databaseUrl.startsWith("file:") ? "local_file" : "self_hosted"),
+      KOS_DATABASE_URL: databaseUrl,
+      KOS_DATABASE_AUTH_TOKEN: ambil("KOS_DATABASE_AUTH_TOKEN"),
+      KOS_ALLOW_INSECURE_DATABASE: ambil("KOS_ALLOW_INSECURE_DATABASE") || "1",
+      KOS_SYNC_INTERNAL_SECRET: syncInternalSecret,
+      KOS_SECURITY_LOG_FILE: path.join(akar, "log", "security.jsonl"),
+      KOS_LICENSE_ENFORCED: "1",
     },
     proxy: {
       KOS_SITE_ADDRESS: alamatAdmin,
@@ -135,6 +165,7 @@ export function susunLingkungan(isian, akar) {
         : "",
       KOS_WEB_UPSTREAM: `127.0.0.1:${portAdmin}`,
       KOS_PUBLIC_UPSTREAM: `127.0.0.1:${portSitus}`,
+      KOS_SYNC_UPSTREAM: `127.0.0.1:${portSync}`,
       KOS_WAF_MODE: wafMode,
       KOS_CADDY_ACCESS_LOG: path
         .join(akar, "log", "access.log")
@@ -266,7 +297,19 @@ async function utama() {
   writeFileSync(berkasPid, String(process.pid), "utf8");
 
   const node = path.join(root, "runtime", `node${exe}`);
+  const syncExe = path.join(root, "runtime", `sekolah-sync-server${exe}`);
   const layanan = [
+    ...(existsSync(syncExe)
+      ? [
+          {
+            nama: "sync",
+            perintah: syncExe,
+            args: [],
+            cwd: root,
+            env: susunan.sync,
+          },
+        ]
+      : []),
     {
       nama: "admin",
       perintah: node,

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use reqwest::Client;
+#[cfg(feature = "tauri-runtime")]
 use tauri::{AppHandle, Manager};
 
 use super::{
@@ -89,6 +90,7 @@ fn parse_offline_hours() -> Result<u64, String> {
 }
 
 impl DesktopState {
+    #[cfg(feature = "tauri-runtime")]
     pub fn initialize(app: &AppHandle) -> Result<Self, String> {
         let offline_max_age_hours = parse_offline_hours()?;
         let data_dir = app

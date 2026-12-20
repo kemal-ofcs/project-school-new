@@ -32,7 +32,9 @@ use super::turso::{
     email_personil, is_valid_operator_email, is_valid_operator_phone, normalize_operator_email,
     normalize_operator_phone, Statement, TursoClient,
 };
-use super::{academic, commands, operational, storage};
+#[cfg(feature = "tauri-runtime")]
+use super::commands;
+use super::{academic, operational, storage};
 
 // Aturan murni (§25.2.1–§25.2.2)
 
@@ -937,6 +939,7 @@ fn personil_lokal_ada(state: &MobileState, id: &str) -> Result<bool, CommandErro
 /// sebelum klaim; setiap langkah aman diulang lewat id deterministik.
 /// Izin `hr.recruit.manage` + `hr.contract.manage` diperiksa command; izin
 /// jalur personil dari kelompok lowongan di cloud, bukan dari payload.
+#[cfg(feature = "tauri-runtime")]
 pub async fn jadikan_personil(
     state: &MobileState,
     client: &TursoClient,
@@ -1393,6 +1396,7 @@ mod tests {
 
     /// Jadikan personil (7b) di Desktop: SQLite perangkat + `local_file`
     /// sebagai cloud, data sama dengan `services/hr-rekrutmen.test.ts`.
+    #[cfg(feature = "tauri-runtime")]
     #[test]
     fn hr_rekrutmen_jadikan_personil() {
         let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime uji");

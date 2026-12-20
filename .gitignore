@@ -59,3 +59,6 @@ graphify-out/
 
 # hasil `bun run image:build`: arsip image untuk pembeli
 /rilis/
+
+# hasil build Rust workspace root (Cargo.toml)
+/target/

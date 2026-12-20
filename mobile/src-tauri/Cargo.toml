@@ -15,6 +15,10 @@ crate-type = ["cdylib", "rlib"]
 tauri-build = { version = "2.7.4", features = [] }
 dotenvy = "0.15.7"
 
+[features]
+default = ["tauri-runtime"]
+tauri-runtime = []
+
 [dependencies]
 # Timeout & jeda async (foto personil, pengirim WhatsApp). Tauri sudah memakai
 # tokio sebagai runtime-nya, jadi ini tidak menambah crate ke binary.

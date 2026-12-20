@@ -25,7 +25,7 @@ use super::{
 /// `CURRENT_SCHEMA_VERSION` di `web-desktop/src/lib/db-schema.ts` setiap kali
 /// migrasi baru ditambahkan, karena keduanya membaca tabel `schema_migration`
 /// yang sama di Turso.
-pub const CLIENT_SCHEMA_VERSION: i64 = 95;
+pub const CLIENT_SCHEMA_VERSION: i64 = 96;
 
 /// Hanya `cloud > client` yang berbahaya; `cloud <= client` adalah kondisi normal.
 fn is_client_schema_outdated(cloud_version: i64) -> bool {
@@ -83,7 +83,7 @@ pub struct SnapshotTable {
     delete_missing: bool,
 }
 
-const SNAPSHOT_TABLES: &[SnapshotTable] = &[
+pub const SNAPSHOT_TABLES: &[SnapshotTable] = &[
     SnapshotTable {
         payload_key: "employees",
         domain: "employee",
@@ -2317,7 +2317,7 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
     },
 ];
 
-pub(crate) const CANONICAL_SYNC_ROUTES: &[(&str, &str)] = &[
+pub const CANONICAL_SYNC_ROUTES: &[(&str, &str)] = &[
     ("grade", "create"),
     ("grade", "delete"),
     ("grade", "update"),
@@ -2636,7 +2636,6 @@ impl SnapshotTable {
         self.columns
     }
 
-    #[cfg(test)]
     pub fn payload_key(&self) -> &'static str {
         self.payload_key
     }
@@ -3838,7 +3837,7 @@ const PAYROLL_OUTBOX_DOMAINS: &[&str] = &["payroll", "payroll-rapel"];
 
 /// Daftar tabel snapshot yang diizinkan masuk ke SQLite lokal berdasarkan izin
 /// sesi operator saat ini (Role-Gated Selective Pull).
-pub(crate) fn allowed_snapshot_tables_for_permissions(
+pub fn allowed_snapshot_tables_for_permissions(
     permissions: &[String],
     is_superadmin: bool,
 ) -> HashSet<&'static str> {

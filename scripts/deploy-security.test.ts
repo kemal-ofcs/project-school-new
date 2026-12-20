@@ -8,12 +8,13 @@ const rootDir = path.resolve(import.meta.dir, "..");
 const read = (rel: string) => readFileSync(path.join(rootDir, rel), "utf8");
 
 describe("konfigurasi hardening deploy Fase 2", () => {
-  test("isiNamaImage mengisi KOS_WEB_IMAGE, KOS_PUBLIC_IMAGE, dan KOS_PROXY_IMAGE", () => {
+  test("isiNamaImage mengisi KOS_WEB_IMAGE, KOS_PUBLIC_IMAGE, KOS_PROXY_IMAGE, dan KOS_SYNC_IMAGE", () => {
     const contoh = read("deploy/.env.example");
     const hasil = isiNamaImage(contoh, "2.3.0");
     expect(hasil).toContain("KOS_WEB_IMAGE=manajemen-sekolah-web:2.3.0");
     expect(hasil).toContain("KOS_PUBLIC_IMAGE=manajemen-sekolah-situs:2.3.0");
     expect(hasil).toContain("KOS_PROXY_IMAGE=manajemen-sekolah-proxy:2.3.0");
+    expect(hasil).toContain("KOS_SYNC_IMAGE=manajemen-sekolah-sync:2.3.0");
   });
 
   test("semua image Docker dan Dockerfile mengunci versi (tanpa :latest)", () => {
@@ -70,6 +71,19 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     }
     expect(caddyfile).toContain('respond "" 404');
     expect(caddyfile).toContain("format json");
+    expect(caddyfile).toContain("handle /_sync/*");
+    expect(caddyfile).toContain("handle /_internal/*");
+  });
+
+  test("service sync Docker & Dockerfile tidak membuka port host", () => {
+    const compose = read("deploy/docker-compose.yml");
+    expect(compose).toContain("KOS_SYNC_IMAGE");
+    expect(compose).toContain("KOS_SYNC_INTERNAL_URL=http://sync:8090");
+    const syncDockerfile = read("deploy/sync/Dockerfile");
+    expect(syncDockerfile).not.toContain(":latest");
+    expect(syncDockerfile).toContain("rust:1.86-bookworm");
+    expect(syncDockerfile).toContain("debian:bookworm-slim");
+    expect(syncDockerfile).toContain("--profile release-dist");
   });
 
   test("skrip shell memakai akhiran baris LF murni", () => {
@@ -153,6 +167,12 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     );
     expect(aktif.proxy.KOS_CADDY_RUNTIME_DIR).toBe(
       "C:/ManajemenSekolah/data/caddy-runtime",
+    );
+    expect(aktif.proxy.KOS_SYNC_UPSTREAM).toBe("127.0.0.1:8090");
+    expect(aktif.admin.KOS_SYNC_INTERNAL_URL).toBe("http://127.0.0.1:8090");
+    expect(aktif.sync.KOS_SYNC_BIND_ADDR).toBe("127.0.0.1:8090");
+    expect(aktif.sync.KOS_SYNC_INTERNAL_SECRET).toBe(
+      aktif.admin.KOS_SYNC_INTERNAL_SECRET,
     );
 
     const nonaktif = susunLingkungan(

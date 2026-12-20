@@ -1,3 +1,5 @@
+#[cfg(feature = "tauri-runtime")]
+mod impl_tauri {
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -12,7 +14,7 @@ use sha2::{Digest, Sha256};
 use tauri_plugin_stronghold::{kdf::KeyDerivation, stronghold::Stronghold};
 use zeroize::{Zeroize, Zeroizing};
 
-use super::{
+use super::super::{
     config::DesktopState,
     models::{CommandError, OfflineCredential, OperatorUser},
     storage,
@@ -836,4 +838,41 @@ mod tests {
         );
         assert!(!snapshot_path.exists());
     }
+}
+}
+
+#[cfg(feature = "tauri-runtime")]
+pub use impl_tauri::{
+    clear_turso_config, load_offline, load_turso_config, lupakan_offline_operator,
+    offline_operator_id, provision, save_turso_config,
+};
+
+#[cfg(not(feature = "tauri-runtime"))]
+pub fn lupakan_offline_operator(
+    _state: &super::config::DesktopState,
+    _operator_id: i64,
+) -> Result<(), super::models::CommandError> {
+    Ok(())
+}
+
+#[cfg(not(feature = "tauri-runtime"))]
+pub fn save_turso_config(
+    _state: &super::config::DesktopState,
+    _config: &super::turso::TursoConfig,
+) -> Result<(), super::models::CommandError> {
+    Ok(())
+}
+
+#[cfg(not(feature = "tauri-runtime"))]
+pub fn load_turso_config(
+    _state: &super::config::DesktopState,
+) -> Result<Option<super::turso::TursoConfig>, super::models::CommandError> {
+    Ok(None)
+}
+
+#[cfg(not(feature = "tauri-runtime"))]
+pub fn clear_turso_config(
+    _state: &super::config::DesktopState,
+) -> Result<(), super::models::CommandError> {
+    Ok(())
 }

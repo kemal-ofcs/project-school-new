@@ -47,18 +47,28 @@ const IMAGES = [
     workspace: "web-desktop",
     name: `${PRODUCT}-web`,
     env: "KOS_WEB_IMAGE",
+    dockerfile: undefined as string | undefined,
     checkSourceMaps: true,
   },
   {
     workspace: "web-public",
     name: `${PRODUCT}-situs`,
     env: "KOS_PUBLIC_IMAGE",
+    dockerfile: undefined as string | undefined,
     checkSourceMaps: true,
   },
   {
     workspace: "deploy/proxy",
     name: `${PRODUCT}-proxy`,
     env: "KOS_PROXY_IMAGE",
+    dockerfile: undefined as string | undefined,
+    checkSourceMaps: false,
+  },
+  {
+    workspace: ".",
+    name: `${PRODUCT}-sync`,
+    env: "KOS_SYNC_IMAGE",
+    dockerfile: "deploy/sync/Dockerfile" as string | undefined,
     checkSourceMaps: false,
   },
 ] as const;
@@ -164,11 +174,10 @@ function utama() {
   const tags = IMAGES.map((image) => `${image.name}:${versi}`);
   for (const [index, image] of IMAGES.entries()) {
     const tag = tags[index] as string;
-    jalankan(
-      "docker",
-      ["build", "--pull", "-t", tag, "."],
-      path.join(rootDir, image.workspace),
-    );
+    const buildArgs = image.dockerfile
+      ? ["build", "--pull", "-f", image.dockerfile, "-t", tag, "."]
+      : ["build", "--pull", "-t", tag, "."];
+    jalankan("docker", buildArgs, path.join(rootDir, image.workspace));
     if (!image.checkSourceMaps) continue;
     const check = spawnSync(
       "docker",

@@ -861,6 +861,70 @@ export async function resolveWebLicense(
   request: Request,
   options: LicenseReadOptions = {},
 ) {
+  const internalUrl = process.env.KOS_SYNC_INTERNAL_URL?.trim().replace(
+    /\/+$/,
+    "",
+  );
+  if (isLicenseEnforced() && internalUrl && !options.publicKeyHex) {
+    try {
+      const response = await fetch(`${internalUrl}/_internal/license/check`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-kos-internal-secret": process.env.KOS_SYNC_INTERNAL_SECRET ?? "",
+        },
+        body: JSON.stringify({
+          host: requestHost(request),
+          createInstance: options.createInstance !== false,
+        }),
+        signal: AbortSignal.timeout(3_000),
+      });
+      if (!response.ok) {
+        return {
+          evaluation: {
+            state: "invalid" as const,
+            readOnlyReason: null,
+            message:
+              "Verifikasi lisensi ke layanan inti gagal. Hubungi administrator server.",
+            license: null,
+            directiveAction: null,
+            directiveMessage: null,
+            directiveDueDate: null,
+          },
+          context: {
+            text: null,
+            directiveText: null,
+            instanceCode: "",
+            today: "",
+          },
+        };
+      }
+      const data = (await response.json()) as {
+        evaluation: LicenseEvaluation;
+        context: LicenseContext;
+      };
+      return data;
+    } catch {
+      return {
+        evaluation: {
+          state: "invalid" as const,
+          readOnlyReason: null,
+          message:
+            "Layanan verifikasi lisensi tidak dapat dihubungi. Hubungi administrator server.",
+          license: null,
+          directiveAction: null,
+          directiveMessage: null,
+          directiveDueDate: null,
+        },
+        context: {
+          text: null,
+          directiveText: null,
+          instanceCode: "",
+          today: "",
+        },
+      };
+    }
+  }
   const context = await loadLicenseContext(client, options);
   const evaluation = evaluateWebLicense({
     text: context.text,

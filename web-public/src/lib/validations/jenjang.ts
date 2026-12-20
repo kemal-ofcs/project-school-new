@@ -183,3 +183,38 @@ export function labelKelompokMapel(
   }
   return kelompok;
 }
+
+export const MAKS_NAMA_MAPEL_DAPODIK = 120;
+
+/** Cermin `validate_nama_mapel_dapodik` di `desktop/academic.rs`. */
+export function validateNamaMapelDapodik(
+  raw: string | null | undefined,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined) return { ok: true, value: null };
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  if (Array.from(trimmed).length > MAKS_NAMA_MAPEL_DAPODIK) {
+    return {
+      ok: false,
+      error: `Nama mapel Dapodik maksimal ${MAKS_NAMA_MAPEL_DAPODIK} karakter.`,
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+/**
+ * Menghitung `Semester ID` resmi Dapodik (5 digit), mis. `"2026/2027"` + `"Ganjil"` -> `"20261"`,
+ * `"Genap"` -> `"20262"`. Cermin `hitung_semester_id_dapodik` di `desktop/academic.rs`.
+ */
+export function hitungSemesterIdDapodik(
+  namaTahun: string | null | undefined,
+  semester: string | null | undefined,
+): string | null {
+  const tahunStr = (namaTahun ?? "").trim();
+  const match = /(\d{4})/.exec(tahunStr);
+  if (!match) return null;
+  const sem = (semester ?? "").trim().toLowerCase();
+  if (sem === "ganjil" || sem === "1") return `${match[1]}1`;
+  if (sem === "genap" || sem === "2") return `${match[1]}2`;
+  return null;
+}

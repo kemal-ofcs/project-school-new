@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/sekolah-core", "crates/sekolah-sync-server"]
+exclude = ["web-desktop/src-tauri", "mobile/src-tauri"]
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.pbkdf2]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.release]
+opt-level = "s"
+lto = "off"
+codegen-units = 64
+incremental = true
+panic = "abort"
+strip = "symbols"
+
+[profile.release-dist]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+incremental = false
+strip = true
+debug = 0
+panic = "abort"

@@ -5433,8 +5433,51 @@ impl TursoClient {
                     dicabut_pada TEXT,
                     dicabut_oleh TEXT,
                     alasan_cabut TEXT,
+                    device_secret_hash TEXT,
                     created_at TEXT NOT NULL
                 );"#,
+                vec![],
+            ),
+            // ── v96: sync server 3-tier (cloud-only) ──
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS sync_device_session (
+                    session_id TEXT PRIMARY KEY,
+                    kode_perangkat TEXT NOT NULL,
+                    operator_id INTEGER NOT NULL,
+                    refresh_token_hash TEXT NOT NULL UNIQUE,
+                    permission_revision INTEGER NOT NULL,
+                    root_terdeteksi INTEGER NOT NULL DEFAULT 0 CHECK (root_terdeteksi IN (0, 1)),
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    revoked_at TEXT,
+                    revoked_reason TEXT,
+                    FOREIGN KEY (kode_perangkat) REFERENCES perangkat_terdaftar(kode_perangkat) ON DELETE CASCADE,
+                    FOREIGN KEY (operator_id) REFERENCES master_operator(id) ON DELETE CASCADE
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                "CREATE INDEX IF NOT EXISTS idx_sync_device_session_device ON sync_device_session(kode_perangkat);",
+                vec![],
+            ),
+            Statement::new(
+                "CREATE INDEX IF NOT EXISTS idx_sync_device_session_operator ON sync_device_session(operator_id);",
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS pairing_enrollment_token (
+                    token_hash TEXT PRIMARY KEY,
+                    dibuat_oleh TEXT NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    used_at TEXT,
+                    used_by_device TEXT,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                "CREATE INDEX IF NOT EXISTS idx_pairing_enrollment_expires ON pairing_enrollment_token(expires_at);",
                 vec![],
             ),
             // ── v66: notifikasi grup Telegram (cloud-only, `telegram.rs`) ──
@@ -6886,6 +6929,8 @@ impl TursoClient {
             ("perangkat_terdaftar", "status_persetujuan", "ALTER TABLE perangkat_terdaftar ADD COLUMN status_persetujuan TEXT NOT NULL DEFAULT 'disetujui';"),
             ("perangkat_terdaftar", "disetujui_pada", "ALTER TABLE perangkat_terdaftar ADD COLUMN disetujui_pada TEXT;"),
             ("perangkat_terdaftar", "disetujui_oleh", "ALTER TABLE perangkat_terdaftar ADD COLUMN disetujui_oleh TEXT;"),
+            // Hash secret perangkat untuk sync server 3-tier (v96, cloud-only).
+            ("perangkat_terdaftar", "device_secret_hash", "ALTER TABLE perangkat_terdaftar ADD COLUMN device_secret_hash TEXT;"),
             // Lampiran video soal (v86, cloud-only).
             ("ujian_butir", "id_video_soal", "ALTER TABLE ujian_butir ADD COLUMN id_video_soal TEXT;"),
         ] {
@@ -7686,6 +7731,17 @@ impl TursoClient {
             vec![],
         )
         .await?;
+        // v96: sync server 3-tier (cloud-only).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (96, 'sync-server-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2073, 'sync-server-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
 
         Ok(())
     }
@@ -8362,7 +8418,7 @@ impl TursoClient {
         Ok(())
     }
 
-    pub(crate) async fn ensure_schema_current(&self) -> Result<(), CommandError> {
+    pub async fn ensure_schema_current(&self) -> Result<(), CommandError> {
         let cache_key = self.schema_cache_key();
         if schema_verified_cache()
             .lock()
@@ -8380,7 +8436,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2072;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2073;",
                 vec![],
             )
             .await
@@ -13842,7 +13898,7 @@ async fn insert_log_if_missing(
     Ok(())
 }
 
-fn canonical_sync_route(domain: &str, operation: &str) -> Option<(&'static str, &'static str)> {
+pub fn canonical_sync_route(domain: &str, operation: &str) -> Option<(&'static str, &'static str)> {
     let route = match (domain.trim(), operation.trim()) {
         ("employee", "create") => ("employee", "create"),
         ("employee", "update") => ("employee", "update"),

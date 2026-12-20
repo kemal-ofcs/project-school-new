@@ -837,7 +837,7 @@ fn hardware_id() -> Option<String> {
 
 /// `Settings.Secure.ANDROID_ID` lewat JNI. JavaVM dan Activity diambil dari
 /// tao (diekspor Tauri, `doc(hidden)`): tanpa plugin Kotlin dan dependensi baru.
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", feature = "tauri-runtime"))]
 fn android_id() -> Option<String> {
     use tauri::tao::platform::android::prelude::{jni, main_android_context, JObject, JString};
 
@@ -875,6 +875,11 @@ fn android_id() -> Option<String> {
         let _ = env.exception_clear();
     }
     result.ok().flatten()
+}
+
+#[cfg(all(target_os = "android", not(feature = "tauri-runtime")))]
+fn android_id() -> Option<String> {
+    None
 }
 
 pub fn current_device_code(state: &DesktopState) -> Result<String, CommandError> {
@@ -976,6 +981,161 @@ fn product_public_key() -> Vec<u8> {
         "213db2e48a0fb72b5776206f83d84b71ea005e7a1c41b6291b07ec3dcbabad97"
     ))
     .unwrap_or_default()
+}
+
+pub fn product_public_key_bytes() -> [u8; 32] {
+    let decoded = product_public_key();
+    let mut key = [0u8; 32];
+    if decoded.len() == 32 {
+        key.copy_from_slice(&decoded);
+    }
+    key
+}
+
+pub fn build_date_str() -> &'static str {
+    BUILD_DATE
+}
+
+pub fn instance_code_from_id(raw_id: &str) -> String {
+    device_code('S', raw_id)
+}
+
+/// Evaluasi lisensi versi Web self-hosted. Cermin `evaluateWebLicense` di
+/// `web-desktop/src/lib/server/license.ts`.
+pub fn evaluate_web_with_directive(
+    text: Option<&str>,
+    public_key: &[u8],
+    instance_code: &str,
+    host: Option<&str>,
+    build_date: &str,
+    today: &str,
+    directive_text: Option<&str>,
+) -> Evaluation {
+    let blocked =
+        |state: LicenseState, message: String, payload: Option<LicensePayload>| Evaluation {
+            state,
+            read_only_reason: None,
+            message: Some(message),
+            payload,
+            directive_action: None,
+            directive_message: None,
+            directive_due_date: None,
+        };
+    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+        return blocked(
+            LicenseState::Missing,
+            format!("Server ini belum memiliki lisensi. Kirim kode server di bawah kepada {LICENSE_ISSUER} untuk mendapatkannya."),
+            None,
+        );
+    };
+    if public_key.iter().all(|byte| *byte == 0) {
+        return blocked(
+            LicenseState::Invalid,
+            format!("Build aplikasi ini belum diberi public key lisensi. Hubungi {LICENSE_ISSUER}."),
+            None,
+        );
+    }
+    let license = match parse_license(text, public_key) {
+        Ok(license) => license,
+        Err(reason) => {
+            return blocked(
+                LicenseState::Invalid,
+                format!("Lisensi tidak sah: {reason}"),
+                None,
+            )
+        }
+    };
+    if license.web_instance.is_none() {
+        return blocked(
+            LicenseState::DeviceNotListed,
+            format!(
+                "Lisensi {} belum mencakup versi Web. Kirim kode server ini ({instance_code}) kepada {LICENSE_ISSUER} untuk ditambahkan.",
+                license.holder
+            ),
+            Some(license),
+        );
+    }
+    if license.web_instance.as_deref() != Some(instance_code) {
+        return blocked(
+            LicenseState::DeviceNotListed,
+            format!(
+                "Server ini ({instance_code}) tidak terdaftar di lisensi {}. Kirim kode server ini kepada {LICENSE_ISSUER} untuk ditambahkan.",
+                license.holder
+            ),
+            Some(license),
+        );
+    }
+    if !license.websites.is_empty()
+        && host.is_none_or(|h| !license.websites.iter().any(|w| w == h))
+    {
+        let label = host.unwrap_or("ini");
+        return blocked(
+            LicenseState::DeviceNotListed,
+            format!(
+                "Alamat {label} tidak tercantum di lisensi {}. Buka aplikasi lewat alamat yang terdaftar, atau minta {LICENSE_ISSUER} menambahkan alamat ini.",
+                license.holder
+            ),
+            Some(license),
+        );
+    }
+
+    let directive = directive_text
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .and_then(|d| parse_directive(d, public_key).ok())
+        .filter(|d| d.license_id == license.id);
+
+    if let Some(ref d) = directive {
+        if d.action == DirectiveAction::Revoked {
+            return Evaluation {
+                state: LicenseState::Revoked,
+                read_only_reason: None,
+                message: Some(revoked_message(d.message.as_deref())),
+                payload: Some(license),
+                directive_action: Some(d.action),
+                directive_message: d.message.clone(),
+                directive_due_date: d.due_date.clone(),
+            };
+        }
+    }
+
+    let read_only = |reason: ReadOnlyReason,
+                     message: String,
+                     license: LicensePayload,
+                     dir: &Option<DirectivePayload>| Evaluation {
+        state: LicenseState::ReadOnly,
+        read_only_reason: Some(reason),
+        message: Some(message),
+        payload: Some(license),
+        directive_action: dir.as_ref().map(|d| d.action),
+        directive_message: dir.as_ref().and_then(|d| d.message.clone()),
+        directive_due_date: dir.as_ref().and_then(|d| d.due_date.clone()),
+    };
+    if let Some(until) = license.valid_until.as_deref() {
+        if today > until {
+            let message = expired_message(until);
+            return read_only(ReadOnlyReason::Expired, message, license, &directive);
+        }
+    }
+    if build_date > license.updates_until.as_str() {
+        let message = version_message(&license.updates_until, build_date);
+        return read_only(ReadOnlyReason::VersionNotCovered, message, license, &directive);
+    }
+    if let Some(ref d) = directive {
+        if d.action == DirectiveAction::Suspended {
+            let msg = suspended_message(d.message.as_deref());
+            return read_only(ReadOnlyReason::Suspended, msg, license, &directive);
+        }
+    }
+    Evaluation {
+        state: LicenseState::Active,
+        read_only_reason: None,
+        message: None,
+        payload: Some(license),
+        directive_action: directive.as_ref().map(|d| d.action),
+        directive_message: directive.as_ref().and_then(|d| d.message.clone()),
+        directive_due_date: directive.as_ref().and_then(|d| d.due_date.clone()),
+    }
 }
 
 /// Verifikasi cepat tanda tangan Ed25519 + struktur payload lisensi untuk
@@ -2207,5 +2367,59 @@ mod tests {
             Some(&dir_rev),
         );
         assert_eq!(ev_other.state, LicenseState::Active);
+    }
+
+    #[test]
+    fn evaluate_web_with_directive_parity() {
+        let pk = public_key();
+        // missing
+        assert_eq!(
+            evaluate_web_with_directive(None, &pk, INSTANCE, Some("absensi.smk-uji.sch.id"), "2026-10-01", "2026-10-01", None).state,
+            LicenseState::Missing
+        );
+        // invalid
+        assert_eq!(
+            evaluate_web_with_directive(Some("LIS1.rusak.sig"), &pk, INSTANCE, Some("absensi.smk-uji.sch.id"), "2026-10-01", "2026-10-01", None).state,
+            LicenseState::Invalid
+        );
+        // tanpa instance_web (VECTOR_V2 hanya Desktop/Mobile)
+        assert_eq!(
+            evaluate_web_with_directive(Some(VECTOR_V2), &pk, INSTANCE, None, "2026-10-01", "2026-10-01", None).state,
+            LicenseState::DeviceNotListed
+        );
+        // salah instance_web
+        assert_eq!(
+            evaluate_web_with_directive(Some(VECTOR_V3), &pk, "S-0000-0000-0000-0000", Some("absensi.smk-uji.sch.id"), "2026-10-01", "2026-10-01", None).state,
+            LicenseState::DeviceNotListed
+        );
+        // salah website
+        assert_eq!(
+            evaluate_web_with_directive(Some(VECTOR_V3), &pk, INSTANCE, Some("lain.sch.id"), "2026-10-01", "2026-10-01", None).state,
+            LicenseState::DeviceNotListed
+        );
+        // active
+        assert_eq!(
+            evaluate_web_with_directive(Some(VECTOR_V3), &pk, INSTANCE, Some("absensi.smk-uji.sch.id"), "2026-10-01", "2026-10-01", None).state,
+            LicenseState::Active
+        );
+        // read_only (version not covered)
+        let ev_ver = evaluate_web_with_directive(Some(VECTOR_V3), &pk, INSTANCE, Some("absensi.smk-uji.sch.id"), "2028-01-01", "2026-10-01", None);
+        assert_eq!(ev_ver.state, LicenseState::ReadOnly);
+        assert_eq!(ev_ver.read_only_reason, Some(ReadOnlyReason::VersionNotCovered));
+        // revoked via directive
+        let dir_body = BASE64_URL_SAFE_NO_PAD.encode(
+            json!({
+                "v": 1, "produk": "kos-absensi", "license_id": "LIS-2026-0003",
+                "seq": 1, "issued_at": "2026-10-20T08:00:00Z", "action": "revoked",
+                "due_date": null, "message": "Dicabut."
+            })
+            .to_string(),
+        );
+        let dir_in = format!("LDIR1.{dir_body}");
+        let dir_rev = format!("{dir_in}.{}", BASE64_URL_SAFE_NO_PAD.encode(test_key().sign(dir_in.as_bytes())));
+        assert_eq!(
+            evaluate_web_with_directive(Some(VECTOR_V3), &pk, INSTANCE, Some("absensi.smk-uji.sch.id"), "2026-10-01", "2026-10-01", Some(&dir_rev)).state,
+            LicenseState::Revoked
+        );
     }
 }

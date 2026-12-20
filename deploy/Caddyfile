@@ -8,6 +8,7 @@
 #                          domain yang bisa dijangkau dari internet)
 #   KOS_WEB_UPSTREAM       tujuan aplikasi admin; bawaannya layanan Docker
 #   KOS_PUBLIC_UPSTREAM    tujuan situs publik; bawaannya layanan Docker
+#   KOS_SYNC_UPSTREAM      tujuan Rust sync server; bawaannya layanan Docker
 #   KOS_AUTO_HTTPS         kosong, atau satu baris opsi yang diisi peluncur Windows
 #   KOS_WAF_MODE           `On` (bawaan) atau `DetectionOnly`
 #   KOS_CORAZA_DIR         folder aturan Coraza (bawaan /etc/caddy/coraza)
@@ -70,6 +71,10 @@
 		handle @decoy_paths {
 			respond "" 404
 		}
+		# Endpoint internal antar-container tidak pernah boleh diakses dari luar.
+		handle /_internal/* {
+			respond "" 404
+		}
 		# Coraza WAF + OWASP CRS (aktif bawaan di image Docker dan paket Windows).
 		import {$KOS_CADDY_SNIPPET_DIR:/etc/caddy/snippets}/site-*.caddy
 		encode gzip
@@ -78,7 +83,34 @@
 }
 
 {$KOS_SITE_ADDRESS} {
-	import kos_protected_site {$KOS_WEB_UPSTREAM:web:3000}
+	tls {$KOS_TLS}
+	{$KOS_HSTS}
+	log {
+		output file {$KOS_CADDY_ACCESS_LOG:/var/log/caddy/access.log} {
+			roll_size 10mb
+			roll_keep 5
+			roll_keep_for 168h
+		}
+		format json
+	}
+	@decoy_paths {
+		path /.env /.env* /.git /.git/* /phpmyadmin /phpmyadmin/* /pma /pma/* /wp-login.php /wp-admin /wp-admin/* /xmlrpc.php /backup.sql /backup.sql* /dump.sql /dump.sql* /database.sql /database.sql* /actuator /actuator/* /vendor/phpunit /vendor/phpunit/* /cgi-bin/*
+	}
+	route {
+		import {$KOS_CADDY_RUNTIME_DIR:/tmp/caddy-enabled}/site-*.caddy
+		handle @decoy_paths {
+			respond "" 404
+		}
+		handle /_internal/* {
+			respond "" 404
+		}
+		import {$KOS_CADDY_SNIPPET_DIR:/etc/caddy/snippets}/site-*.caddy
+		handle /_sync/* {
+			reverse_proxy {$KOS_SYNC_UPSTREAM:sync:8090}
+		}
+		encode gzip
+		reverse_proxy {$KOS_WEB_UPSTREAM:web:3000}
+	}
 }
 
 {$KOS_PUBLIC_ADDRESS} {

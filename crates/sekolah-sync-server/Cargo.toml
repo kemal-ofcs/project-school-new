@@ -1,0 +1,30 @@
+[package]
+name = "sekolah-sync-server"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.77.2"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tower-http = { version = "0.6", features = ["limit"] }
+sekolah-core = { path = "../sekolah-core" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10.9"
+hmac = "0.12"
+hex = "0.4.3"
+base64 = "0.22"
+rand_core = { version = "0.6.4", features = ["getrandom"] }
+ring = "0.17"
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider", "gzip", "brotli", "deflate"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+subtle = "2.6"
+url = "2.5.7"
+obfstr = "0.4"
+
+[dev-dependencies]
+tempfile = "3.23.0"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

@@ -4,8 +4,10 @@ import { useState } from "react";
 import type { TimeSeriesPoint } from "@/lib/validations/executive-analytics";
 import {
   type CompactValueKind,
+  computeBarGeometry,
   computeNiceScale,
   formatCompactId,
+  formatExactId,
   type LabelBox,
   maskSensitiveValue,
   resolve2DLabelCollisions,
@@ -32,13 +34,20 @@ interface TimeSeriesChartProps {
   ariaLabel: string;
 }
 
+interface PendingLabelMeta {
+  id: string;
+  key: string;
+  text: string;
+  colorVar?: string;
+}
+
 export function TimeSeriesChart({
   data,
   mode,
   valueKind,
   secondaryKind,
   primaryLabel = "Utama",
-  secondaryLabel = "Pembanding",
+  secondaryLabel,
   primaryColorVar = "--chart-tepat",
   secondaryColorVar = "--chart-kas-keluar",
   referenceValue,
@@ -64,12 +73,15 @@ export function TimeSeriesChart({
   const height = 250;
   const padL = 72;
   const padR = mode === "combo" ? 64 : 22;
-  const padT = 28;
+  const padT = 36;
   const padB = 34;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
-  const hasSecondary = data.some((d) => d.secondary !== undefined);
+  const hasSecondary =
+    Boolean(secondaryLabel) && data.some((d) => d.secondary !== undefined);
+  const grouped = mode === "bar" && hasSecondary;
+
   const primaryVals = data.map((d) => d.primary);
   const allLeft = [...primaryVals];
   if (mode !== "combo" && hasSecondary) {
@@ -90,7 +102,7 @@ export function TimeSeriesChart({
     8,
     Math.min(34, (plotW / Math.max(data.length, 1)) * 0.54),
   );
-  const barW = mode === "bar" && hasSecondary ? Math.max(16, rawBarW) : rawBarW;
+  const barW = grouped ? Math.max(20, rawBarW) : rawBarW;
   const plotInset = Math.max(barW / 2 + 12, 28);
   const usableW = Math.max(1, plotW - plotInset * 2);
 
@@ -107,6 +119,9 @@ export function TimeSeriesChart({
     return padT + plotH - ((v - scaleR.min) / span) * plotH;
   };
 
+  const baseY = yLeft(0);
+  const singleBarW = grouped ? Math.max(8, barW / 2 - 2) : barW;
+
   const refBox: LabelBox | null =
     referenceValue !== undefined && referenceLabel
       ? (() => {
@@ -121,51 +136,146 @@ export function TimeSeriesChart({
         })()
       : null;
 
+  const selectionVals = data.map((d) =>
+    hasSecondary && mode !== "combo"
+      ? Math.max(Math.abs(d.primary), Math.abs(d.secondary ?? 0))
+      : d.primary,
+  );
   const anomalyIndices = data
     .map((d, i) => (d.anomaly ? i : -1))
     .filter((i) => i >= 0);
   const labelIndices = selectSmartLabelIndices(
-    primaryVals,
+    selectionVals,
     anomalyIndices,
     data.length > 14,
   );
 
   const rawBoxes: LabelBox[] = [];
+  const labelMetaById = new Map<string, PendingLabelMeta>();
+  const barObstacles: LabelBox[] = [];
+
+  if (mode === "bar" || mode === "combo") {
+    for (let i = 0; i < data.length; i++) {
+      const d = data[i];
+      const cx = xAt(i);
+      const pGeo = computeBarGeometry(d.primary, yLeft(d.primary), baseY);
+      if (pGeo.height > 6) {
+        barObstacles.push({
+          id: `__bar-p-${i}`,
+          x: grouped ? cx - singleBarW - 1 : cx - singleBarW / 2,
+          y: pGeo.top,
+          width: singleBarW,
+          height: pGeo.height,
+        });
+      }
+      if (grouped) {
+        const sVal = d.secondary ?? 0;
+        const sGeo = computeBarGeometry(sVal, yLeft(sVal), baseY);
+        if (sGeo.height > 6) {
+          barObstacles.push({
+            id: `__bar-s-${i}`,
+            x: cx + 1,
+            y: sGeo.top,
+            width: singleBarW,
+            height: sGeo.height,
+          });
+        }
+      }
+    }
+  }
+
+  const pushPillBox = (
+    id: string,
+    key: string,
+    text: string,
+    centerX: number,
+    topY: number,
+    colorVar?: string,
+  ) => {
+    const dotPad = colorVar ? 9 : 0;
+    const boxW = Math.max(40, text.length * 6.2 + 12 + dotPad);
+    const clampedX = Math.max(
+      padL + 4,
+      Math.min(width - padR - boxW - 4, centerX - boxW / 2),
+    );
+    const clampedY = Math.max(4, Math.min(height - padB - 20, topY));
+    rawBoxes.push({
+      id,
+      x: clampedX,
+      y: clampedY,
+      width: boxW,
+      height: 16,
+    });
+    labelMetaById.set(id, { id, key, text, colorVar });
+  };
+
   if (showLabels) {
     for (let i = 0; i < data.length; i++) {
       if (!labelIndices.has(i)) continue;
       const d = data[i];
-      const text = maskSensitiveValue(
+      const cx = xAt(i);
+      const pText = maskSensitiveValue(
         formatCompactId(d.primary, valueKind),
         mask,
         valueKind,
       );
-      const boxW = Math.max(40, text.length * 6.2 + 12);
-      const clampedX = Math.max(
-        padL + 4,
-        Math.min(width - padR - boxW - 4, xAt(i) - boxW / 2),
-      );
-      const clampedY = Math.max(
-        4,
-        Math.min(height - padB - 20, yLeft(d.primary) - 24),
-      );
-      rawBoxes.push({
-        id: String(i),
-        x: clampedX,
-        y: clampedY,
-        width: boxW,
-        height: 16,
-      });
+
+      if (grouped) {
+        const sVal = d.secondary ?? 0;
+        const pGeo = computeBarGeometry(d.primary, yLeft(d.primary), baseY);
+        const sGeo = computeBarGeometry(sVal, yLeft(sVal), baseY);
+        const leftBarCx = cx - singleBarW / 2 - 1;
+        const rightBarCx = cx + singleBarW / 2 + 1;
+
+        if (d.primary === 0 && sVal === 0) {
+          pushPillBox(`${i}-0`, `lbl-${d.date_key}-0`, pText, cx, baseY - 22);
+        } else {
+          if (d.primary !== 0) {
+            pushPillBox(
+              `${i}-p`,
+              `lbl-${d.date_key}-p`,
+              pText,
+              leftBarCx,
+              pGeo.top - 20,
+              d.anomaly ? "--chart-anomaly" : primaryColorVar,
+            );
+          }
+          if (sVal !== 0) {
+            const sKind = secondaryKind ?? valueKind;
+            const sText = maskSensitiveValue(
+              formatCompactId(sVal, sKind),
+              mask,
+              sKind,
+            );
+            pushPillBox(
+              `${i}-s`,
+              `lbl-${d.date_key}-s`,
+              sText,
+              rightBarCx,
+              sGeo.top - 20,
+              secondaryColorVar,
+            );
+          }
+        }
+      } else {
+        const yOffset =
+          mode === "bar" || mode === "combo"
+            ? computeBarGeometry(d.primary, yLeft(d.primary), baseY).top - 20
+            : yLeft(d.primary) - 22;
+        pushPillBox(`${i}-p`, `lbl-${d.date_key}-p`, pText, cx, yOffset);
+      }
     }
   }
-  const obstacles = refBox ? [refBox] : [];
+
+  const obstacles: LabelBox[] = refBox
+    ? [refBox, ...barObstacles]
+    : barObstacles;
   const resolvedBoxes = resolve2DLabelCollisions(rawBoxes, 4, obstacles);
-  const boxById = new Map(resolvedBoxes.map((b) => [b.id, b]));
 
   const linePoints = data
     .map((d, i) => `${xAt(i).toFixed(1)},${yLeft(d.primary).toFixed(1)}`)
     .join(" ");
-  const areaPoints = `${xAt(0).toFixed(1)},${yLeft(0).toFixed(1)} ${linePoints} ${xAt(data.length - 1).toFixed(1)},${yLeft(0).toFixed(1)}`;
+  const areaPoints = `${xAt(0).toFixed(1)},${baseY.toFixed(1)} ${linePoints} ${xAt(data.length - 1).toFixed(1)},${baseY.toFixed(1)}`;
 
   const activePoint = selectedIdx !== null ? (data[selectedIdx] ?? null) : null;
 
@@ -267,30 +377,26 @@ export function TimeSeriesChart({
 
           {mode === "bar" || mode === "combo"
             ? data.map((d, i) => {
-                const baseY = yLeft(0);
                 const cx = xAt(i);
-                const grouped = mode === "bar" && hasSecondary;
-                const singleW = grouped ? Math.max(6, barW / 2 - 2) : barW;
-                const pValY = yLeft(d.primary);
-                const pTop = Math.min(baseY, pValY);
-                const pH = Math.max(2, Math.abs(baseY - pValY));
-                const sVal = d.secondary ?? 0;
-                const sValY = yLeft(sVal);
-                const sTop = Math.min(baseY, sValY);
-                const sH = Math.max(
-                  sVal === 0 ? 1 : 2,
-                  Math.abs(baseY - sValY),
+                const pGeo = computeBarGeometry(
+                  d.primary,
+                  yLeft(d.primary),
+                  baseY,
                 );
+                const sVal = d.secondary ?? 0;
+                const sGeo = computeBarGeometry(sVal, yLeft(sVal), baseY);
                 return (
                   <g key={`b-${d.date_key}`}>
                     {/* biome-ignore lint/a11y/useSemanticElements: elemen SVG tidak bisa diganti <button> */}
                     <rect
-                      x={grouped ? cx - singleW - 1 : cx - singleW / 2}
-                      y={pTop}
-                      width={singleW}
-                      height={pH}
-                      rx={3}
-                      fillOpacity={selectedIdx === i ? 1 : 0.85}
+                      x={grouped ? cx - singleBarW - 1 : cx - singleBarW / 2}
+                      y={pGeo.top}
+                      width={singleBarW}
+                      height={pGeo.height}
+                      rx={pGeo.isZero ? 1 : 3}
+                      fillOpacity={
+                        pGeo.isZero ? 0.25 : selectedIdx === i ? 1 : 0.85
+                      }
                       style={{
                         fill: d.anomaly
                           ? "var(--chart-anomaly)"
@@ -316,11 +422,13 @@ export function TimeSeriesChart({
                       // biome-ignore lint/a11y/useSemanticElements: elemen SVG tidak bisa diganti <button>
                       <rect
                         x={cx + 1}
-                        y={sTop}
-                        width={singleW}
-                        height={sH}
-                        rx={3}
-                        fillOpacity={selectedIdx === i ? 1 : 0.82}
+                        y={sGeo.top}
+                        width={singleBarW}
+                        height={sGeo.height}
+                        rx={sGeo.isZero ? 1 : 3}
+                        fillOpacity={
+                          sGeo.isZero ? 0.25 : selectedIdx === i ? 1 : 0.82
+                        }
                         style={{
                           fill: `var(${secondaryColorVar})`,
                           cursor: "pointer",
@@ -445,16 +553,12 @@ export function TimeSeriesChart({
           })}
 
           {showLabels
-            ? data.map((d, i) => {
-                const box = boxById.get(String(i));
-                if (!box) return null;
-                const text = maskSensitiveValue(
-                  formatCompactId(d.primary, valueKind),
-                  mask,
-                  valueKind,
-                );
+            ? resolvedBoxes.map((box) => {
+                const meta = labelMetaById.get(box.id);
+                if (!meta) return null;
+                const dotOffset = meta.colorVar ? 4.5 : 0;
                 return (
-                  <g key={`lbl-${d.date_key}`} pointerEvents="none">
+                  <g key={meta.key} pointerEvents="none">
                     <rect
                       x={box.x}
                       y={box.y}
@@ -463,15 +567,24 @@ export function TimeSeriesChart({
                       rx={8}
                       style={{ fill: "var(--chart-pill-bg)" }}
                     />
+                    {meta.colorVar ? (
+                      <circle
+                        cx={box.x + 8}
+                        cy={box.y + box.height / 2}
+                        r={2.5}
+                        style={{ fill: `var(${meta.colorVar})` }}
+                      />
+                    ) : null}
                     <text
-                      x={box.x + box.width / 2}
-                      y={box.y + 11.5}
+                      x={box.x + box.width / 2 + dotOffset}
+                      y={box.y + box.height / 2}
                       textAnchor="middle"
+                      dominantBaseline="central"
                       fontSize={9.5}
                       fontWeight={700}
                       style={{ fill: "var(--chart-pill-text)" }}
                     >
-                      {text}
+                      {meta.text}
                     </text>
                   </g>
                 );
@@ -502,16 +615,17 @@ export function TimeSeriesChart({
         {activePoint ? (
           <div className="rounded-lg border border-slate-700 bg-slate-950/70 px-2.5 py-1 text-slate-200">
             <span className="font-semibold">{activePoint.date_key}:</span>{" "}
+            {primaryLabel}{" "}
             {maskSensitiveValue(
-              formatCompactId(activePoint.primary, valueKind),
+              formatExactId(activePoint.primary, valueKind),
               mask,
               valueKind,
             )}
-            {activePoint.secondary !== undefined ? (
+            {hasSecondary && activePoint.secondary !== undefined ? (
               <span className="ml-2 text-slate-400">
                 • {secondaryLabel}:{" "}
                 {maskSensitiveValue(
-                  formatCompactId(
+                  formatExactId(
                     activePoint.secondary,
                     secondaryKind ?? valueKind,
                   ),
