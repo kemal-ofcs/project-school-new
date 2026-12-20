@@ -32,7 +32,7 @@ export async function exportExecutiveAnalyticsPdf(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.text(
-    `Rentang: ${dateRange} | Diperbarui: ${envelope.meta.generated_at_wib} WIB | Mode Privasi: ${privacyMode ? "Aktif" : "Nonaktif"}`,
+    `Periode: ${envelope.meta.period_start} s.d. ${envelope.meta.period_end} (${dateRange}) | Diperbarui: ${envelope.meta.generated_at_wib} WIB | Mode Privasi: ${privacyMode ? "Aktif" : "Nonaktif"}`,
     14,
     22,
   );

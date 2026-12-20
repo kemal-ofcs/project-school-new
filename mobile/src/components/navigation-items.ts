@@ -14,8 +14,8 @@ export const NAVIGATION: readonly NavigationItem[] = [
   {
     area: "dashboard",
     href: "/dashboard",
-    icon: "dashboard",
-    label: "Dashboard",
+    icon: "document",
+    label: "Rekap Kehadiran",
   },
   {
     area: "dasbor_eksekutif",
@@ -132,8 +132,8 @@ export const NAVIGATION: readonly NavigationItem[] = [
   {
     area: "dasbor_kehadiran",
     href: "/dasbor-kehadiran",
-    icon: "dashboard",
-    label: "Dasbor Kehadiran",
+    icon: "check",
+    label: "Audit KBM",
   },
   {
     area: "notifikasi_wa",
@@ -231,11 +231,12 @@ export const NAVIGATION_GROUPS: readonly NavigationGroupSpec[] = [
   {
     label: "Utama",
     pinned: true,
-    hrefs: ["/", "/scanner", "/dashboard", "/dasbor-eksekutif"],
+    hrefs: ["/", "/scanner", "/dasbor-eksekutif"],
   },
   {
     label: "Kehadiran",
     hrefs: [
+      "/dashboard",
       "/operational",
       "/history",
       "/dasbor-kehadiran",

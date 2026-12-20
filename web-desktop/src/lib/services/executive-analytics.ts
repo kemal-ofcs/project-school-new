@@ -155,7 +155,39 @@ async function resolveScope(
   return { mode: "EMPTY", unit_id: null, unit_nama: null, rombel_ids: [] };
 }
 
-async function getWindow(client: Client, dateRange: string) {
+async function getWindow(
+  client: Client,
+  dateRange: string,
+  customStart?: string | null,
+  customEnd?: string | null,
+) {
+  const nowRes = await client.execute(
+    "SELECT datetime('now', '+7 hours') AS w;",
+  );
+  const nowWib = String(nowRes.rows[0]?.w ?? "2026-01-01 00:00:00");
+  if (dateRange === "CUSTOM") {
+    const start = customStart?.trim() ?? "";
+    const end = customEnd?.trim() ?? "";
+    const re = /^(\d{4})-(\d{2})-(\d{2})$/;
+    if (!re.test(start) || !re.test(end)) {
+      throw new ApiRequestError(
+        "Tanggal mulai dan akhir wajib berformat YYYY-MM-DD.",
+        400,
+      );
+    }
+    const sMs = Date.parse(`${start}T00:00:00Z`);
+    const eMs = Date.parse(`${end}T00:00:00Z`);
+    if (sMs > eMs) {
+      throw new ApiRequestError(
+        "Tanggal mulai tidak boleh melebihi tanggal akhir.",
+        400,
+      );
+    }
+    if ((eMs - sMs) / 86_400_000 > 366) {
+      throw new ApiRequestError("Rentang tanggal maksimal 366 hari.", 400);
+    }
+    return { start, today: end, nowWib };
+  }
   const todayRes = await client.execute("SELECT date('now', '+7 hours') AS d;");
   const today = String(todayRes.rows[0]?.d ?? "2026-01-01");
   let startSql = "SELECT date('now', '+7 hours', '-29 days') AS d;";
@@ -170,10 +202,6 @@ async function getWindow(client: Client, dateRange: string) {
   }
   const startRes = await client.execute(startSql);
   const start = String(startRes.rows[0]?.d ?? today);
-  const nowRes = await client.execute(
-    "SELECT datetime('now', '+7 hours') AS w;",
-  );
-  const nowWib = String(nowRes.rows[0]?.w ?? `${today} 00:00:00`);
   return { start, today, nowWib };
 }
 
@@ -261,7 +289,12 @@ export async function getExecutiveAnalytics(
     filter.unitId ?? null,
     filter.rombelId ?? null,
   );
-  const { start, today, nowWib } = await getWindow(client, filter.dateRange);
+  const { start, today, nowWib } = await getWindow(
+    client,
+    filter.dateRange,
+    filter.startDate,
+    filter.endDate,
+  );
   const targetPersen = await loadTargetPersen(
     client,
     filter.targetKehadiranPersen,
@@ -1071,6 +1104,8 @@ export async function getExecutiveAnalytics(
   return {
     meta: {
       generated_at_wib: nowWib,
+      period_start: start,
+      period_end: today,
       data_freshness: "LIVE",
       pending_outbound_sync: 0,
       attendance_window_capped_31d: false,
@@ -1090,6 +1125,8 @@ export async function getExecutiveDrilldown(
     domain: "kehadiran" | "keuangan" | "inventaris";
     targetId: string;
     dateRange: string;
+    startDate?: string | null;
+    endDate?: string | null;
     unitId?: string | null;
     rombelId?: string | null;
   },
@@ -1100,7 +1137,12 @@ export async function getExecutiveDrilldown(
     request.unitId ?? null,
     request.rombelId ?? null,
   );
-  const { start, today } = await getWindow(client, request.dateRange);
+  const { start, today } = await getWindow(
+    client,
+    request.dateRange,
+    request.startDate,
+    request.endDate,
+  );
   const action =
     request.domain === "kehadiran"
       ? "DRILLDOWN_ATTENDANCE"

@@ -61,4 +61,25 @@ describe("chart-layout utilities", () => {
       }
     }
   });
+
+  test("resolve2DLabelCollisions avoids fixed reference label obstacles", () => {
+    const obstacle: LabelBox = {
+      id: "ref",
+      x: 500,
+      y: 180,
+      width: 72,
+      height: 14,
+    };
+    const boxes: LabelBox[] = [
+      { id: "p1", x: 520, y: 178, width: 44, height: 16 },
+    ];
+    const resolved = resolve2DLabelCollisions(boxes, 4, [obstacle]);
+    const a = resolved[0];
+    const overlaps =
+      a.x < obstacle.x + obstacle.width &&
+      a.x + a.width > obstacle.x &&
+      a.y < obstacle.y + obstacle.height &&
+      a.y + a.height > obstacle.y;
+    expect(overlaps).toBe(false);
+  });
 });

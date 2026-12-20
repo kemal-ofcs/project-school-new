@@ -60,18 +60,19 @@ export function TimeSeriesChart({
     );
   }
 
-  const width = 640;
-  const height = 240;
-  const padL = 62;
-  const padR = mode === "combo" ? 56 : 18;
-  const padT = 24;
+  const width = 660;
+  const height = 250;
+  const padL = 72;
+  const padR = mode === "combo" ? 64 : 22;
+  const padT = 28;
   const padB = 34;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
+  const hasSecondary = data.some((d) => d.secondary !== undefined);
   const primaryVals = data.map((d) => d.primary);
   const allLeft = [...primaryVals];
-  if (mode !== "combo" && data.some((d) => d.secondary !== undefined)) {
+  if (mode !== "combo" && hasSecondary) {
     for (const d of data) {
       if (d.secondary !== undefined) allLeft.push(d.secondary);
     }
@@ -85,9 +86,17 @@ export function TimeSeriesChart({
   const scaleR =
     mode === "combo" ? computeNiceScale(0, Math.max(1, ...secVals), 4) : scaleL;
 
+  const rawBarW = Math.max(
+    8,
+    Math.min(34, (plotW / Math.max(data.length, 1)) * 0.54),
+  );
+  const barW = mode === "bar" && hasSecondary ? Math.max(16, rawBarW) : rawBarW;
+  const plotInset = Math.max(barW / 2 + 12, 28);
+  const usableW = Math.max(1, plotW - plotInset * 2);
+
   const xAt = (i: number) => {
     if (data.length <= 1) return padL + plotW / 2;
-    return padL + (i / (data.length - 1)) * plotW;
+    return padL + plotInset + (i / (data.length - 1)) * usableW;
   };
   const yLeft = (v: number) => {
     const span = scaleL.max - scaleL.min || 1;
@@ -97,6 +106,20 @@ export function TimeSeriesChart({
     const span = scaleR.max - scaleR.min || 1;
     return padT + plotH - ((v - scaleR.min) / span) * plotH;
   };
+
+  const refBox: LabelBox | null =
+    referenceValue !== undefined && referenceLabel
+      ? (() => {
+          const refW = Math.max(48, referenceLabel.length * 6.4 + 10);
+          return {
+            id: "__ref__",
+            x: width - padR - refW - 4,
+            y: Math.max(6, yLeft(referenceValue) - 16),
+            width: refW,
+            height: 14,
+          };
+        })()
+      : null;
 
   const anomalyIndices = data
     .map((d, i) => (d.anomaly ? i : -1))
@@ -117,24 +140,32 @@ export function TimeSeriesChart({
         mask,
         valueKind,
       );
-      const boxW = Math.max(36, text.length * 6.2 + 10);
+      const boxW = Math.max(40, text.length * 6.2 + 12);
+      const clampedX = Math.max(
+        padL + 4,
+        Math.min(width - padR - boxW - 4, xAt(i) - boxW / 2),
+      );
+      const clampedY = Math.max(
+        4,
+        Math.min(height - padB - 20, yLeft(d.primary) - 24),
+      );
       rawBoxes.push({
         id: String(i),
-        x: Math.max(padL, Math.min(width - padR - boxW, xAt(i) - boxW / 2)),
-        y: Math.max(6, yLeft(d.primary) - 22),
+        x: clampedX,
+        y: clampedY,
         width: boxW,
         height: 16,
       });
     }
   }
-  const resolvedBoxes = resolve2DLabelCollisions(rawBoxes, 4);
+  const obstacles = refBox ? [refBox] : [];
+  const resolvedBoxes = resolve2DLabelCollisions(rawBoxes, 4, obstacles);
   const boxById = new Map(resolvedBoxes.map((b) => [b.id, b]));
 
   const linePoints = data
     .map((d, i) => `${xAt(i).toFixed(1)},${yLeft(d.primary).toFixed(1)}`)
     .join(" ");
-  const areaPoints = `${padL},${yLeft(0).toFixed(1)} ${linePoints} ${xAt(data.length - 1).toFixed(1)},${yLeft(0).toFixed(1)}`;
-  const barW = Math.max(6, Math.min(28, (plotW / data.length) * 0.56));
+  const areaPoints = `${xAt(0).toFixed(1)},${yLeft(0).toFixed(1)} ${linePoints} ${xAt(data.length - 1).toFixed(1)},${yLeft(0).toFixed(1)}`;
 
   const activePoint = selectedIdx !== null ? (data[selectedIdx] ?? null) : null;
 
@@ -145,7 +176,7 @@ export function TimeSeriesChart({
           role="img"
           aria-label={ariaLabel}
           viewBox={`0 0 ${width} ${height}`}
-          className="h-auto w-full min-w-[300px] select-none"
+          className="h-auto w-full min-w-[320px] select-none"
         >
           {scaleL.ticks.map((tick) => {
             const y = yLeft(tick);
@@ -165,7 +196,7 @@ export function TimeSeriesChart({
                   style={{ stroke: "var(--chart-grid)" }}
                 />
                 <text
-                  x={padL - 8}
+                  x={padL - 10}
                   y={y + 4}
                   textAnchor="end"
                   fontSize={10}
@@ -188,7 +219,7 @@ export function TimeSeriesChart({
                 return (
                   <text
                     key={`gr-${tick}`}
-                    x={width - padR + 6}
+                    x={width - padR + 8}
                     y={y + 4}
                     textAnchor="start"
                     fontSize={10}
@@ -211,10 +242,10 @@ export function TimeSeriesChart({
                 strokeDasharray="5 4"
                 style={{ stroke: "var(--chart-ref-line)" }}
               />
-              {referenceLabel ? (
+              {refBox && referenceLabel ? (
                 <text
-                  x={width - padR - 4}
-                  y={Math.max(12, yLeft(referenceValue) - 5)}
+                  x={refBox.x + refBox.width}
+                  y={refBox.y + 11}
                   textAnchor="end"
                   fontSize={10}
                   fontWeight={700}
@@ -237,45 +268,91 @@ export function TimeSeriesChart({
           {mode === "bar" || mode === "combo"
             ? data.map((d, i) => {
                 const baseY = yLeft(0);
-                const valY = yLeft(d.primary);
-                const top = Math.min(baseY, valY);
-                const h = Math.max(2, Math.abs(baseY - valY));
+                const cx = xAt(i);
+                const grouped = mode === "bar" && hasSecondary;
+                const singleW = grouped ? Math.max(6, barW / 2 - 2) : barW;
+                const pValY = yLeft(d.primary);
+                const pTop = Math.min(baseY, pValY);
+                const pH = Math.max(2, Math.abs(baseY - pValY));
+                const sVal = d.secondary ?? 0;
+                const sValY = yLeft(sVal);
+                const sTop = Math.min(baseY, sValY);
+                const sH = Math.max(
+                  sVal === 0 ? 1 : 2,
+                  Math.abs(baseY - sValY),
+                );
                 return (
-                  <rect
-                    key={`b-${d.date_key}`}
-                    x={xAt(i) - barW / 2}
-                    y={top}
-                    width={barW}
-                    height={h}
-                    rx={3}
-                    fillOpacity={selectedIdx === i ? 1 : 0.82}
-                    style={{
-                      fill: d.anomaly
-                        ? "var(--chart-anomaly)"
-                        : `var(${primaryColorVar})`,
-                      cursor: "pointer",
-                    }}
-                    onClick={() => {
-                      setSelectedIdx(i);
-                      onPointSelect?.(d);
-                    }}
-                  />
+                  <g key={`b-${d.date_key}`}>
+                    <rect
+                      x={grouped ? cx - singleW - 1 : cx - singleW / 2}
+                      y={pTop}
+                      width={singleW}
+                      height={pH}
+                      rx={3}
+                      fillOpacity={selectedIdx === i ? 1 : 0.85}
+                      style={{
+                        fill: d.anomaly
+                          ? "var(--chart-anomaly)"
+                          : `var(${primaryColorVar})`,
+                        cursor: "pointer",
+                      }}
+                      onClick={() => {
+                        setSelectedIdx(i);
+                        onPointSelect?.(d);
+                      }}
+                    />
+                    {grouped ? (
+                      <rect
+                        x={cx + 1}
+                        y={sTop}
+                        width={singleW}
+                        height={sH}
+                        rx={3}
+                        fillOpacity={selectedIdx === i ? 1 : 0.82}
+                        style={{
+                          fill: `var(${secondaryColorVar})`,
+                          cursor: "pointer",
+                        }}
+                        onClick={() => {
+                          setSelectedIdx(i);
+                          onPointSelect?.(d);
+                        }}
+                      />
+                    ) : null}
+                  </g>
                 );
               })
             : null}
 
           {mode === "line" || mode === "area" ? (
-            <polyline
-              fill="none"
-              strokeWidth={2.5}
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              points={linePoints}
-              style={{ stroke: `var(${primaryColorVar})` }}
-            />
+            <>
+              <polyline
+                fill="none"
+                strokeWidth={2.5}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                points={linePoints}
+                style={{ stroke: `var(${primaryColorVar})` }}
+              />
+              {hasSecondary ? (
+                <polyline
+                  fill="none"
+                  strokeWidth={2}
+                  strokeDasharray="4 3"
+                  strokeLinejoin="round"
+                  points={data
+                    .map(
+                      (d, i) =>
+                        `${xAt(i).toFixed(1)},${yLeft(d.secondary ?? 0).toFixed(1)}`,
+                    )
+                    .join(" ")}
+                  style={{ stroke: `var(${secondaryColorVar})` }}
+                />
+              ) : null}
+            </>
           ) : null}
 
-          {mode === "combo" && data.some((d) => d.secondary !== undefined) ? (
+          {mode === "combo" && hasSecondary ? (
             <polyline
               fill="none"
               strokeWidth={2.5}
@@ -300,23 +377,25 @@ export function TimeSeriesChart({
               i % Math.ceil(data.length / 6) === 0;
             return (
               <g key={`pt-${d.date_key}`}>
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={d.anomaly ? 5.5 : 3.5}
-                  strokeWidth={2}
-                  style={{
-                    fill: d.anomaly
-                      ? "var(--chart-anomaly)"
-                      : `var(${primaryColorVar})`,
-                    stroke: "var(--chart-pill-bg)",
-                    cursor: "pointer",
-                  }}
-                  onClick={() => {
-                    setSelectedIdx(i);
-                    onPointSelect?.(d);
-                  }}
-                />
+                {mode !== "bar" ? (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={d.anomaly ? 5.5 : 3.5}
+                    strokeWidth={2}
+                    style={{
+                      fill: d.anomaly
+                        ? "var(--chart-anomaly)"
+                        : `var(${primaryColorVar})`,
+                      stroke: "var(--chart-pill-bg)",
+                      cursor: "pointer",
+                    }}
+                    onClick={() => {
+                      setSelectedIdx(i);
+                      onPointSelect?.(d);
+                    }}
+                  />
+                ) : null}
                 {showXTick ? (
                   <text
                     x={cx}
@@ -377,7 +456,7 @@ export function TimeSeriesChart({
             />
             {primaryLabel}
           </span>
-          {mode === "combo" || data.some((d) => d.secondary !== undefined) ? (
+          {mode === "combo" || hasSecondary ? (
             <span className="inline-flex items-center gap-1.5">
               <span
                 className="inline-block size-2.5 rounded-full"
@@ -395,6 +474,19 @@ export function TimeSeriesChart({
               mask,
               valueKind,
             )}
+            {activePoint.secondary !== undefined ? (
+              <span className="ml-2 text-slate-400">
+                • {secondaryLabel}:{" "}
+                {maskSensitiveValue(
+                  formatCompactId(
+                    activePoint.secondary,
+                    secondaryKind ?? valueKind,
+                  ),
+                  mask,
+                  secondaryKind ?? valueKind,
+                )}
+              </span>
+            ) : null}
             {activePoint.anomaly_note ? (
               <span className="ml-2 text-amber-300">
                 • {activePoint.anomaly_note}

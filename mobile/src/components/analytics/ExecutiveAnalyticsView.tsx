@@ -31,6 +31,7 @@ import {
   ANALYTICS_DATE_RANGES,
   formatBasisPoinPersen,
   formatNominalKompakId,
+  formatTanggalIdPendek,
 } from "@/lib/validations/executive-analytics";
 import { CalendarHeatmap } from "./CalendarHeatmap";
 import { CategoryChart, type CategoryChartMode } from "./CategoryChart";
@@ -85,6 +86,8 @@ export function ExecutiveAnalyticsView({
 
   const [activeTab, setActiveTab] = useState<AnalyticsTab>("ringkasan");
   const [dateRange, setDateRange] = useState<AnalyticsDateRange>("30_HARI");
+  const [startDate, setStartDate] = useState<string>("");
+  const [endDate, setEndDate] = useState<string>("");
   const [unitId, setUnitId] = useState<string>("");
   const [financeMode, setFinanceMode] =
     useState<AnalyticsFinanceMode>("ARUS_KAS_RIIL");
@@ -131,17 +134,30 @@ export function ExecutiveAnalyticsView({
   };
 
   const loadData = useCallback(async () => {
+    if (dateRange === "CUSTOM") {
+      if (!startDate || !endDate) return;
+      if (startDate > endDate) {
+        setError("Tanggal mulai tidak boleh melebihi tanggal akhir.");
+        return;
+      }
+    }
     setLoading(true);
     setError(null);
     try {
       const res = await getExecutiveAnalytics({
         dateRange,
+        startDate: dateRange === "CUSTOM" ? startDate : null,
+        endDate: dateRange === "CUSTOM" ? endDate : null,
         unitId: unitId || null,
         financeMode,
         personnelGroup,
         tab: activeTab,
       });
       setEnvelope(res);
+      if (dateRange !== "CUSTOM") {
+        setStartDate(res.meta.period_start);
+        setEndDate(res.meta.period_end);
+      }
       if (res.series.attendance) {
         setTargetInput(String(res.series.attendance.target_persen));
       }
@@ -154,7 +170,15 @@ export function ExecutiveAnalyticsView({
     } finally {
       setLoading(false);
     }
-  }, [activeTab, dateRange, unitId, financeMode, personnelGroup]);
+  }, [
+    activeTab,
+    dateRange,
+    startDate,
+    endDate,
+    unitId,
+    financeMode,
+    personnelGroup,
+  ]);
 
   useEffect(() => {
     void loadData();
@@ -177,6 +201,8 @@ export function ExecutiveAnalyticsView({
         domain,
         targetId,
         dateRange,
+        startDate: dateRange === "CUSTOM" ? startDate : null,
+        endDate: dateRange === "CUSTOM" ? endDate : null,
         unitId: unitId || null,
         financeMode,
       });
@@ -236,6 +262,8 @@ export function ExecutiveAnalyticsView({
     try {
       const filterJson = JSON.stringify({
         dateRange,
+        startDate: envelope.meta.period_start,
+        endDate: envelope.meta.period_end,
         unitId: unitId || null,
         financeMode,
         personnelGroup,
@@ -284,6 +312,12 @@ export function ExecutiveAnalyticsView({
           <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
             Analitik terpadu Kehadiran, Keuangan ISAK 35, dan Inventaris & UKS.
           </p>
+          {envelope?.meta.period_start && envelope?.meta.period_end ? (
+            <p className="text-xs font-semibold text-sky-400 mt-1">
+              Periode aktif: {formatTanggalIdPendek(envelope.meta.period_start)}{" "}
+              – {formatTanggalIdPendek(envelope.meta.period_end)}
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -332,7 +366,10 @@ export function ExecutiveAnalyticsView({
             id="ea-date-range"
             aria-label="Rentang Waktu"
             value={dateRange}
-            onChange={(e) => setDateRange(e.target.value as AnalyticsDateRange)}
+            onChange={(e) => {
+              const next = e.target.value as AnalyticsDateRange;
+              setDateRange(next);
+            }}
             className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
           >
             {ANALYTICS_DATE_RANGES.map((r) => (
@@ -341,6 +378,46 @@ export function ExecutiveAnalyticsView({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="min-w-[130px] flex-1 sm:flex-none">
+          <label
+            htmlFor="ea-start-date"
+            className="block text-[11px] font-semibold text-slate-400 mb-1"
+          >
+            Dari
+          </label>
+          <input
+            id="ea-start-date"
+            type="date"
+            aria-label="Tanggal Mulai"
+            value={startDate}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              setDateRange("CUSTOM");
+            }}
+            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
+          />
+        </div>
+
+        <div className="min-w-[130px] flex-1 sm:flex-none">
+          <label
+            htmlFor="ea-end-date"
+            className="block text-[11px] font-semibold text-slate-400 mb-1"
+          >
+            Sampai
+          </label>
+          <input
+            id="ea-end-date"
+            type="date"
+            aria-label="Tanggal Akhir"
+            value={endDate}
+            onChange={(e) => {
+              setEndDate(e.target.value);
+              setDateRange("CUSTOM");
+            }}
+            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
+          />
         </div>
 
         <div className="min-w-[160px] flex-1 sm:flex-none">
@@ -400,7 +477,7 @@ export function ExecutiveAnalyticsView({
       {envelope?.meta.attendance_window_capped_31d ? (
         <div
           role="status"
-          className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-2.5 text-xs text-amber-200"
+          className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300"
         >
           Perangkat sedang offline atau memakai cache lokal: data kehadiran
           gerbang dibatasi 31 hari terakhir. Sambungkan internet untuk melihat
@@ -411,7 +488,7 @@ export function ExecutiveAnalyticsView({
       {error ? (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-xs text-rose-200"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
         >
           {error}
         </div>
@@ -419,7 +496,7 @@ export function ExecutiveAnalyticsView({
       {notice ? (
         <div
           role="status"
-          className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-200"
+          className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300"
         >
           {notice}
         </div>
@@ -430,7 +507,7 @@ export function ExecutiveAnalyticsView({
         {(envelope?.kpis ?? []).map((kpi) => (
           <div
             key={kpi.id}
-            className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 flex flex-col justify-between gap-2"
+            className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 flex flex-col justify-between gap-2"
           >
             <div className="flex items-start justify-between gap-2">
               <span className="text-xs font-semibold text-slate-400">
@@ -496,7 +573,7 @@ export function ExecutiveAnalyticsView({
       {/* Tab: Ringkasan */}
       {activeTab === "ringkasan" && envelope ? (
         <div className="space-y-4">
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:p-5 space-y-3">
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5 space-y-3">
             <h2 className="text-sm sm:text-base font-bold text-slate-100">
               Perlu Tindak Lanjut
             </h2>
@@ -634,7 +711,7 @@ export function ExecutiveAnalyticsView({
               />
             </ChartCardShell>
 
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:p-5 space-y-3">
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-slate-100">
                   Perlu Perhatian Individu
@@ -737,7 +814,7 @@ export function ExecutiveAnalyticsView({
             </div>
 
             {envelope.series.finance.journal_restricted ? (
-              <div className="rounded-2xl border border-amber-500/40 bg-amber-950/25 p-4 text-xs text-amber-200">
+              <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-300">
                 Jurnal akuntansi sekolah penuh hanya tersedia bagi peran lintas
                 unit (`analytics.scope.all`). Di bawah ini ditampilkan Aging &
                 Kolektibilitas SPP untuk unit Anda.

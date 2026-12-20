@@ -25,6 +25,7 @@ const DATE_RANGES: &[&str] = &[
     "BULAN_INI",
     "6_BULAN",
     "SEMESTER",
+    "CUSTOM",
 ];
 const FINANCE_MODES: &[&str] = &["ARUS_KAS_RIIL", "LABA_RUGI_AKRUAL"];
 const PERSONNEL_GROUPS: &[&str] = &["SEMUA", "SISWA", "GURU_PTK"];
@@ -352,7 +353,34 @@ pub fn resolve_analytics_scope(
     Ok(AnalyticsScope::Empty)
 }
 
-fn date_window(conn: &Connection, date_range: &str) -> (String, String, bool) {
+fn date_window(
+    conn: &Connection,
+    date_range: &str,
+    custom_start: Option<&str>,
+    custom_end: Option<&str>,
+) -> Result<(String, String, bool), CommandError> {
+    if date_range == "CUSTOM" {
+        let s = custom_start
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| validation("Tanggal mulai wajib diisi untuk rentang kustom."))?;
+        let e = custom_end
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| validation("Tanggal akhir wajib diisi untuk rentang kustom."))?;
+        let s_day = parse_ymd_days(s)
+            .ok_or_else(|| validation("Format tanggal mulai tidak valid (YYYY-MM-DD)."))?;
+        let e_day = parse_ymd_days(e)
+            .ok_or_else(|| validation("Format tanggal akhir tidak valid (YYYY-MM-DD)."))?;
+        if s_day > e_day {
+            return Err(validation("Tanggal mulai tidak boleh melebihi tanggal akhir."));
+        }
+        let span = e_day - s_day;
+        if span > 366 {
+            return Err(validation("Rentang tanggal maksimal 366 hari."));
+        }
+        return Ok((s.to_string(), e.to_string(), span > 31));
+    }
     let today: String = conn
         .query_row("SELECT date('now', '+7 hours');", [], |r| r.get(0))
         .unwrap_or_else(|_| "2026-01-01".to_string());
@@ -367,7 +395,7 @@ fn date_window(conn: &Connection, date_range: &str) -> (String, String, bool) {
     let start: String = conn
         .query_row(start_sql, [], |r| r.get(0))
         .unwrap_or_else(|_| today.clone());
-    (start, today, needs_long)
+    Ok((start, today, needs_long))
 }
 
 fn now_wib(conn: &Connection) -> String {
@@ -1306,6 +1334,18 @@ pub async fn get_executive_analytics(
         .filter(|v| DATE_RANGES.contains(v))
         .unwrap_or("30_HARI")
         .to_string();
+    let custom_start = filter
+        .get("startDate")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let custom_end = filter
+        .get("endDate")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     let finance_mode = filter
         .get("financeMode")
         .and_then(Value::as_str)
@@ -1343,7 +1383,12 @@ pub async fn get_executive_analytics(
             req_unit.as_deref(),
             req_rombel.as_deref(),
         )?;
-        let (start, today, needs_long) = date_window(&conn, &date_range);
+        let (start, today, needs_long) = date_window(
+            &conn,
+            &date_range,
+            custom_start.as_deref(),
+            custom_end.as_deref(),
+        )?;
         let target_persen = load_target_persen(&conn, target_override);
         let pending_sync: i64 = conn
             .query_row(
@@ -1520,6 +1565,8 @@ pub async fn get_executive_analytics(
             json!({
                 "meta": {
                     "generated_at_wib": generated_at,
+                    "period_start": start,
+                    "period_end": today,
                     "data_freshness": if pending_sync > 0 { "STALE" } else { "LOCAL_OFFLINE" },
                     "pending_outbound_sync": pending_sync,
                     "attendance_window_capped_31d": needs_long,
@@ -1602,13 +1649,15 @@ pub fn get_executive_drilldown(
         .and_then(Value::as_str)
         .filter(|v| DATE_RANGES.contains(v))
         .unwrap_or("30_HARI");
+    let custom_start = request.get("startDate").and_then(Value::as_str);
+    let custom_end = request.get("endDate").and_then(Value::as_str);
     let req_unit = request.get("unitId").and_then(Value::as_str);
     let req_rombel = request.get("rombelId").and_then(Value::as_str);
 
     let client_id = sync::ensure_client_id(state)?;
     let mut conn = storage::database(&state.data_dir)?;
     let scope = resolve_analytics_scope(&conn, operator, req_unit, req_rombel)?;
-    let (start, today, _) = date_window(&conn, date_range);
+    let (start, today, _) = date_window(&conn, date_range, custom_start, custom_end)?;
 
     let action = match domain {
         "kehadiran" => "DRILLDOWN_ATTENDANCE",
@@ -2016,5 +2065,25 @@ mod tests {
             .unwrap();
         assert_eq!(audit_count, 1);
         assert_eq!(outbox_count, 1);
+    }
+
+    #[test]
+    fn custom_date_window_validation() {
+        let dir = tempdir().expect("tempdir");
+        storage::initialize(dir.path()).expect("init");
+        let conn = storage::database(dir.path()).expect("db");
+
+        let (s, e, long) =
+            date_window(&conn, "CUSTOM", Some("2026-11-01"), Some("2026-11-15")).unwrap();
+        assert_eq!(s, "2026-11-01");
+        assert_eq!(e, "2026-11-15");
+        assert!(!long);
+
+        let (_, _, long_span) =
+            date_window(&conn, "CUSTOM", Some("2026-09-01"), Some("2026-12-20")).unwrap();
+        assert!(long_span);
+
+        assert!(date_window(&conn, "CUSTOM", Some("2026-12-20"), Some("2026-12-01")).is_err());
+        assert!(date_window(&conn, "CUSTOM", Some("2024-01-01"), Some("2026-01-01")).is_err());
     }
 }

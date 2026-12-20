@@ -11,6 +11,7 @@ export const ANALYTICS_DATE_RANGES = [
   "BULAN_INI",
   "6_BULAN",
   "SEMESTER",
+  "CUSTOM",
 ] as const;
 export type AnalyticsDateRange = (typeof ANALYTICS_DATE_RANGES)[number];
 
@@ -60,6 +61,7 @@ export const ANALYTICS_DATE_RANGE_LABELS: Record<AnalyticsDateRange, string> = {
   BULAN_INI: "Bulan Ini",
   "6_BULAN": "6 Bulan",
   SEMESTER: "Semester",
+  CUSTOM: "Rentang Kustom",
 };
 
 export const ANALYTICS_AGING_LABELS: Record<AnalyticsAgingBucket, string> = {
@@ -72,6 +74,16 @@ export const ANALYTICS_AGING_LABELS: Record<AnalyticsAgingBucket, string> = {
 export const executiveAnalyticsFilterSchema = z
   .object({
     dateRange: z.enum(ANALYTICS_DATE_RANGES).default("30_HARI"),
+    startDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+    endDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
     unitId: z.string().trim().max(120).nullable().optional(),
     rombelId: z.string().trim().max(120).nullable().optional(),
     financeMode: z.enum(ANALYTICS_FINANCE_MODES).default("ARUS_KAS_RIIL"),
@@ -93,6 +105,16 @@ export const executiveDrilldownRequestSchema = z
     domain: z.enum(["kehadiran", "keuangan", "inventaris"]),
     targetId: z.string().trim().min(1).max(160),
     dateRange: z.enum(ANALYTICS_DATE_RANGES).default("30_HARI"),
+    startDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+    endDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
     unitId: z.string().trim().max(120).nullable().optional(),
     rombelId: z.string().trim().max(120).nullable().optional(),
     financeMode: z.enum(ANALYTICS_FINANCE_MODES).default("ARUS_KAS_RIIL"),
@@ -259,6 +281,8 @@ export interface ExecutiveAnalyticsSeries {
 export interface AnalyticsEnvelope<T = ExecutiveAnalyticsSeries> {
   meta: {
     generated_at_wib: string;
+    period_start: string;
+    period_end: string;
     data_freshness: "LIVE" | "LOCAL_OFFLINE" | "STALE";
     pending_outbound_sync: number;
     attendance_window_capped_31d: boolean;
@@ -467,6 +491,32 @@ export function formatBasisPoinPersen(bp: number): string {
   const bulat = Math.floor(clamped / 100);
   const desimal = Math.floor((clamped % 100) / 10);
   return `${bulat},${desimal}%`;
+}
+
+const BULAN_PENDEK_ID = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+] as const;
+
+export function formatTanggalIdPendek(ymd: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!match) return ymd;
+  const year = match[1];
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const monthName = BULAN_PENDEK_ID[monthIdx];
+  if (!monthName) return ymd;
+  return `${day} ${monthName} ${year}`;
 }
 
 export interface NiceScaleResult {

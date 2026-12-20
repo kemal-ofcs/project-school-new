@@ -102,12 +102,17 @@ function boxesOverlap(a: LabelBox, b: LabelBox, pad = 2): boolean {
 export function resolve2DLabelCollisions(
   boxes: readonly LabelBox[],
   minY = 4,
+  obstacles: readonly LabelBox[] = [],
 ): LabelBox[] {
   const placed: LabelBox[] = [];
   for (const box of boxes) {
     const candidate: LabelBox = { ...box };
     let attempts = 0;
-    while (placed.some((p) => boxesOverlap(p, candidate)) && attempts < 12) {
+    while (
+      (obstacles.some((p) => boxesOverlap(p, candidate)) ||
+        placed.some((p) => boxesOverlap(p, candidate))) &&
+      attempts < 16
+    ) {
       attempts += 1;
       const shiftUp = candidate.y - (candidate.height + 4);
       if (shiftUp >= minY) {

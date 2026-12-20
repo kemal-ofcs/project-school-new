@@ -31,7 +31,7 @@ export function ChartCardShell<M extends string>({
   children,
 }: ChartCardShellProps<M>) {
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:p-5 space-y-3">
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-sm sm:text-base font-bold text-slate-100">
