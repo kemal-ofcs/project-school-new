@@ -8,6 +8,7 @@ import { ApiRequestError } from "@/lib/server/http/api-response";
 import { NILAI_MUTASI_SQL } from "@/lib/services/inventory";
 import {
   type ActionableAlert,
+  ANALYTICS_PERSONNEL_GROUP_LABELS,
   type AnalyticsEnvelope,
   type AnalyticsFinanceMode,
   type AnalyticsTab,
@@ -40,6 +41,7 @@ import {
   INVENTORY_REASON_LABELS,
   type InventoryReasonCode,
 } from "@/lib/validations/inventory";
+import { klasifikasiJenisPersonil } from "@/lib/validations/kelompok-personil";
 
 const TARGET_KEY = "analytics_target_kehadiran_persen";
 const DEFAULT_TARGET_PERSEN = 90;
@@ -340,6 +342,8 @@ export async function getExecutiveAnalytics(
                 COALESCE(m.nama, g.id_karyawan) AS nama,
                 COALESCE(m.jenis_personil, '') AS jenis_personil,
                 COALESCE(m.jabatan_status, '') AS jabatan_status,
+                CASE WHEN s.id_siswa IS NOT NULL THEN 1 ELSE 0 END AS ada_siswa,
+                CASE WHEN gd.id_guru IS NOT NULL THEN 1 ELSE 0 END AS ada_guru,
                 COALESCE(NULLIF(TRIM(m.unit), ''), 'Umum') AS unit_label,
                 COALESCE(s.id_rombel, '') AS id_rombel,
                 COALESCE(r.nama_rombel, COALESCE(NULLIF(TRIM(m.divisi), ''), 'Umum')) AS grup_label,
@@ -375,6 +379,7 @@ export async function getExecutiveAnalytics(
               ) g
               LEFT JOIN master_data m ON m.id_unik = g.id_karyawan
               LEFT JOIN siswa_data s ON s.id_siswa = g.id_karyawan
+              LEFT JOIN guru_data gd ON gd.id_guru = g.id_karyawan
               LEFT JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
               LIMIT 5000;`,
         args: [start, today],
@@ -393,12 +398,16 @@ export async function getExecutiveAnalytics(
         const tgl = String(row.tanggal ?? "");
         const idKar = String(row.id_karyawan ?? "");
         const nama = String(row.nama ?? idKar);
-        const jenisP = String(row.jenis_personil ?? "")
-          .trim()
-          .toLowerCase();
-        const jab = String(row.jabatan_status ?? "")
-          .trim()
-          .toLowerCase();
+        const jenisP = String(row.jenis_personil ?? "");
+        const jab = String(row.jabatan_status ?? "");
+        const adaSiswa = Number(row.ada_siswa ?? 0) === 1;
+        const adaGuru = Number(row.ada_guru ?? 0) === 1;
+        const kategori = klasifikasiJenisPersonil({
+          jenisPersonil: jenisP,
+          jabatanStatus: jab,
+          adaDiSiswaData: adaSiswa,
+          adaDiGuruData: adaGuru,
+        });
         const unitLbl = String(row.unit_label ?? "Umum");
         const idRombel = String(row.id_rombel ?? "");
         const grupLbl = String(row.grup_label ?? "Umum");
@@ -407,9 +416,12 @@ export async function getExecutiveAnalytics(
         const status = String(row.status_kehadiran ?? "");
         const menitTelat = Number(row.menit_terlambat ?? 0);
 
-        const isSiswa = jenisP === "siswa" || jab === "siswa";
-        if (filter.personnelGroup === "SISWA" && !isSiswa) continue;
-        if (filter.personnelGroup === "GURU_PTK" && isSiswa) continue;
+        if (
+          filter.personnelGroup !== "SEMUA" &&
+          kategori !== filter.personnelGroup
+        ) {
+          continue;
+        }
         if (filterUnit) {
           const ok =
             unitLbl.toLowerCase() === filterUnit.toLowerCase() ||
@@ -480,7 +492,7 @@ export async function getExecutiveAnalytics(
 
         const p = personMap.get(idKar) ?? {
           nama,
-          jenis: isSiswa ? "SISWA" : "GURU_PTK",
+          jenis: kategori,
           grup: grupLbl,
           hadir: 0,
           telat: 0,
@@ -572,7 +584,10 @@ export async function getExecutiveAnalytics(
       value_text: formatBasisPoinPersen(overallBp),
       raw_value: overallBp,
       kind: "percent_bp",
-      delta_text: `Target ${targetPersen}%`,
+      delta_text:
+        filter.personnelGroup === "SEMUA"
+          ? `Target ${targetPersen}%`
+          : `Target ${targetPersen}% • ${ANALYTICS_PERSONNEL_GROUP_LABELS[filter.personnelGroup]}`,
       trend: overallBp >= targetBp ? "up" : "down",
       sparkline: daily.map((d) => d.primary),
       domain: "kehadiran",

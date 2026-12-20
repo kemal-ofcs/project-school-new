@@ -6,6 +6,7 @@ import { invokeDesktop } from "@/lib/runtime/desktop-commands";
 import type { AttendanceDashboardMetrics } from "@/lib/services/attendance-dashboard";
 
 export type {
+  AttendanceDashboardAnomaliBolosItem,
   AttendanceDashboardCategoryMetrics,
   AttendanceDashboardMetrics,
   AttendanceDashboardRombelItem,
@@ -14,11 +15,17 @@ export type {
 
 export async function getAttendanceDashboardMetrics(params?: {
   tanggal?: string;
+  tanggal_mulai?: string;
+  tanggal_selesai?: string;
 }): Promise<AttendanceDashboardMetrics> {
   if (isDesktopRuntime()) {
     return invokeDesktop<AttendanceDashboardMetrics>(
       "desktop_get_attendance_dashboard_metrics",
-      { tanggal: params?.tanggal },
+      {
+        tanggal: params?.tanggal,
+        tanggalMulai: params?.tanggal_mulai,
+        tanggalSelesai: params?.tanggal_selesai,
+      },
     );
   }
 

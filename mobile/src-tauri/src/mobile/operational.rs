@@ -3561,6 +3561,26 @@ pub fn get_attendance_audit(
     state: &MobileState,
     tanggal: Option<String>,
 ) -> Result<Value, CommandError> {
+    get_attendance_audit_for_group(state, tanggal, None)
+}
+
+pub fn get_attendance_audit_for_group(
+    state: &MobileState,
+    tanggal: Option<String>,
+    kelompok: Option<&str>,
+) -> Result<Value, CommandError> {
+    let kelompok_sql = match kelompok.map(str::trim).filter(|s| !s.is_empty()) {
+        None | Some("SEMUA") => "1=1",
+        Some("PESERTA_DIDIK") => "(LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa' OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa' OR EXISTS (SELECT 1 FROM siswa_data _sd WHERE _sd.id_siswa = m.id_unik))",
+        Some("GURU") => "(NOT (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa' OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa' OR EXISTS (SELECT 1 FROM siswa_data _sd WHERE _sd.id_siswa = m.id_unik)) AND (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'guru' OR EXISTS (SELECT 1 FROM guru_data _gd WHERE _gd.id_guru = m.id_unik)))",
+        Some("KARYAWAN") => "(NOT (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa' OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa' OR EXISTS (SELECT 1 FROM siswa_data _sd WHERE _sd.id_siswa = m.id_unik)) AND NOT (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'guru' OR EXISTS (SELECT 1 FROM guru_data _gd WHERE _gd.id_guru = m.id_unik)))",
+        Some(_) => {
+            return Err(CommandError::new(
+                "OPERATIONAL_VALIDATION_FAILED",
+                "Kelompok personil tidak valid.",
+            ))
+        }
+    };
     let connection = storage::database(&state.data_dir)?;
 
     let (hari_ini, jam_sekarang): (String, String) = connection
@@ -3778,17 +3798,18 @@ pub fn get_attendance_audit(
 
     // ── Karyawan aktif ──────────────────────────────────────────────────────
     // Predikat siswa dan unitnya sama dengan Generate Alfa.
+    let emp_sql = format!(
+        "SELECT m.id_unik, m.nama, m.divisi, COALESCE(m.id_shift, 1),
+                CASE WHEN LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa'
+                       OR EXISTS (SELECT 1 FROM siswa_data s WHERE s.id_siswa = m.id_unik)
+                     THEN 1 ELSE 0 END,
+                (SELECT u.id_unit FROM akademik_unit u
+                  WHERE LOWER(TRIM(u.nama_unit)) = LOWER(TRIM(m.unit))
+                  ORDER BY u.id_unit LIMIT 1)
+         FROM master_data m WHERE m.status_aktif = 'Aktif' AND {kelompok_sql} ORDER BY m.nama;"
+    );
     let mut emp_statement = connection
-        .prepare(
-            "SELECT m.id_unik, m.nama, m.divisi, COALESCE(m.id_shift, 1),
-                    CASE WHEN LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa'
-                           OR EXISTS (SELECT 1 FROM siswa_data s WHERE s.id_siswa = m.id_unik)
-                         THEN 1 ELSE 0 END,
-                    (SELECT u.id_unit FROM akademik_unit u
-                      WHERE LOWER(TRIM(u.nama_unit)) = LOWER(TRIM(m.unit))
-                      ORDER BY u.id_unit LIMIT 1)
-             FROM master_data m WHERE m.status_aktif = 'Aktif' ORDER BY m.nama;",
-        )
+        .prepare(&emp_sql)
         .map_err(|_| CommandError::internal())?;
     let employees = emp_statement
         .query_map([], |row| {

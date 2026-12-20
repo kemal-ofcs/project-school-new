@@ -47,12 +47,14 @@ export async function eksporLaporanKehadiran(
   mulai: string,
   selesai: string,
   jenis: JenisLaporan | "",
+  divisi = "",
 ): Promise<DownloadResult> {
+  const divisiBersih = divisi.trim();
   const data = await getLaporanKehadiran({
     tanggal_mulai: mulai,
     tanggal_selesai: selesai,
   });
-  const { tanggal, baris } = susunLaporanKehadiran(data, jenis);
+  const { tanggal, baris } = susunLaporanKehadiran(data, jenis, divisiBersih);
   const ids = new Set(baris.map((b) => b.personil.id));
   const detail = (await ambilDetail(mulai, selesai))
     .filter((row) => ids.has(teks(row.id_karyawan)))
@@ -160,6 +162,7 @@ export async function eksporLaporanKehadiran(
       rows: [
         ["Periode", `${mulai} s.d. ${selesai}`],
         ["Personil", jenis || "Semua"],
+        ["Divisi / Kelas", divisiBersih || "Semua"],
         ["Data per", `${data.hari_ini}; tanggal sesudahnya dikosongkan`],
         [
           "% Kehadiran",
@@ -177,7 +180,18 @@ export async function eksporLaporanKehadiran(
     },
   ]);
 
-  const namaBerkas = `Laporan_Kehadiran_${mulai}_sd_${selesai}.xlsx`;
+  const slug = (s: string) =>
+    s
+      .trim()
+      .replaceAll(/\s+/g, "_")
+      .replaceAll(/[^A-Za-z0-9_-]/g, "");
+  const bagian = [
+    jenis ? slug(jenis) : "",
+    divisiBersih ? slug(divisiBersih) : "",
+  ]
+    .filter(Boolean)
+    .join("_");
+  const namaBerkas = `Laporan_Kehadiran${bagian ? `_${bagian}` : ""}_${mulai}_sd_${selesai}.xlsx`;
   return saveFileWithPicker(
     new Blob([isi as unknown as BlobPart], { type: MIME_XLSX }),
     namaBerkas,

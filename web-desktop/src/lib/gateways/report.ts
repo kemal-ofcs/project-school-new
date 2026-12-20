@@ -6,14 +6,17 @@ import { invokeDesktop, kickDesktopSync } from "@/lib/runtime/desktop-commands";
 import type {
   DashboardMetrics,
   RekapBulananItem,
+  TopKaryawanFilter,
   TrenMingguan,
 } from "@/lib/services/report";
+import type { KelompokPersonilFilter } from "@/lib/validations/kelompok-personil";
 import type { DataLaporanKehadiran } from "@/lib/validations/laporan-kehadiran";
 
 export type {
   DashboardMetrics,
   RekapBulananItem,
   RekapTanggal,
+  TopKaryawanFilter,
   TrenMingguan,
 } from "@/lib/services/report";
 
@@ -28,15 +31,28 @@ async function query<T>(kind: string, filter: Record<string, unknown> = {}) {
   return result.data;
 }
 
-export const getDashboardMetrics = () => query<DashboardMetrics>("metrics");
+export const getDashboardMetrics = (filter?: {
+  kelompok?: KelompokPersonilFilter;
+}) =>
+  query<DashboardMetrics>(
+    "metrics",
+    filter?.kelompok ? { kelompok: filter.kelompok } : {},
+  );
 /** Senin-Minggu pekan berjalan, tidak mengikuti filter tanggal tabel. */
-export const getTrenMingguan = () => query<TrenMingguan>("weekly-trend");
+export const getTrenMingguan = (filter?: {
+  kelompok?: KelompokPersonilFilter;
+}) =>
+  query<TrenMingguan>(
+    "weekly-trend",
+    filter?.kelompok ? { kelompok: filter.kelompok } : {},
+  );
 export const getRekapHarian = (
   filter: {
     tanggal?: string;
     tanggal_mulai?: string;
     tanggal_selesai?: string;
     divisi?: string;
+    kelompok?: KelompokPersonilFilter;
     limit?: number;
     offset?: number;
   } = {},
@@ -52,15 +68,27 @@ export const getRiwayatScan = (
   } = {},
 ) => query<Record<string, unknown>[]>("scan-history", filter);
 export const getRekapBulanan = (
-  filter: { bulan?: string; tahun?: number; divisi?: string } = {},
+  filter: {
+    bulan?: string;
+    tahun?: number;
+    divisi?: string;
+    kelompok?: KelompokPersonilFilter;
+  } = {},
 ) => query<RekapBulananItem[]>("monthly", filter);
 /** Data mentah ekspor laporan; disusun `susunLaporanKehadiran`. Izin `dashboard.export`. */
 export const getLaporanKehadiran = (filter: {
   tanggal_mulai: string;
   tanggal_selesai: string;
 }) => query<DataLaporanKehadiran>("attendance-report", filter);
-export const getTopKaryawanTerajin = (limit = 5) =>
-  query<Record<string, unknown>[]>("top", { limit });
+export const getTopKaryawanTerajin = (
+  limitOrFilter: number | TopKaryawanFilter = 5,
+) => {
+  const filter =
+    typeof limitOrFilter === "number"
+      ? { limit: limitOrFilter }
+      : { ...limitOrFilter };
+  return query<Record<string, unknown>[]>("top", filter);
+};
 
 export async function jalankanAuditKualitasAbsensi() {
   if (isDesktopRuntime()) {

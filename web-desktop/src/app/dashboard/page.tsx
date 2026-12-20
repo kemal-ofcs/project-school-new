@@ -35,8 +35,15 @@ import {
   resolveActiveDatePreset,
 } from "@/lib/utils/date-presets";
 import { nadaStat } from "@/lib/utils/stat-card";
+import {
+  KELOMPOK_PERSONIL_FILTER,
+  KELOMPOK_PERSONIL_LABELS,
+  type KelompokPersonilFilter,
+  kelompokKeJenisLaporan,
+} from "@/lib/validations/kelompok-personil";
 
 type DashboardDatePreset = "today" | "last7Days" | "thisMonth";
+type LeaderboardPeriod = "thisMonth" | "last7Days" | "allTime" | "range";
 
 const DASHBOARD_DATE_PRESETS: readonly DashboardDatePreset[] = [
   "today",
@@ -59,6 +66,8 @@ export default function DashboardPage() {
   const companyName = useCompanyName();
 
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const [kelompokFilter, setKelompokFilter] =
+    useState<KelompokPersonilFilter>("SEMUA");
   const [activeTab, setActiveTab] = useState<"harian" | "leaderboard">(
     "harian",
   );
@@ -67,6 +76,17 @@ export default function DashboardPage() {
     getOperationalToday(),
   );
   const [endDate, setEndDate] = useState<string>(() => getOperationalToday());
+  const [leaderboardPeriod, setLeaderboardPeriod] =
+    useState<LeaderboardPeriod>("thisMonth");
+  const [lbStartDate, setLbStartDate] = useState<string>(
+    () => getDateRangeForPreset("thisMonth", getOperationalToday()).start,
+  );
+  const [lbEndDate, setLbEndDate] = useState<string>(() =>
+    getOperationalToday(),
+  );
+  const [leaderboardSortMode, setLeaderboardSortMode] = useState<
+    "disiplin" | "jamKerja"
+  >("disiplin");
   const [rekapHarianList, setRekapHarianList] = useState<
     Record<string, unknown>[]
   >([]);
@@ -78,6 +98,7 @@ export default function DashboardPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const overviewSeqRef = useRef(0);
   const harianSeqRef = useRef(0);
+  const topSeqRef = useRef(0);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [eksporTerbuka, setEksporTerbuka] = useState(false);
 
@@ -105,7 +126,24 @@ export default function DashboardPage() {
     setCurrentPage(1);
   };
 
-  // ── Overview data: metrics, leaderboard ──────────────────────────────────
+  const effectiveLeaderboardRange = useMemo(() => {
+    const today = getOperationalToday();
+    if (leaderboardPeriod === "allTime") return null;
+    if (leaderboardPeriod === "last7Days") {
+      const r = getDateRangeForPreset("last7Days", today);
+      return { tanggal_mulai: r.start, tanggal_selesai: r.end };
+    }
+    if (leaderboardPeriod === "thisMonth") {
+      const r = getDateRangeForPreset("thisMonth", today);
+      return { tanggal_mulai: r.start, tanggal_selesai: r.end };
+    }
+    if (lbStartDate && lbEndDate && lbStartDate <= lbEndDate) {
+      return { tanggal_mulai: lbStartDate, tanggal_selesai: lbEndDate };
+    }
+    return null;
+  }, [leaderboardPeriod, lbStartDate, lbEndDate]);
+
+  // ── Overview data: metrics & tren mingguan ───────────────────────────────
   useEffect(() => {
     if (!isHydrated || !isAuthenticated) return;
 
@@ -116,14 +154,12 @@ export default function DashboardPage() {
     async function loadOverviewData() {
       const seq = ++overviewSeqRef.current;
       try {
-        const [metricsData, topData, trenData] = await Promise.all([
-          getDashboardMetrics(),
-          getTopKaryawanTerajin(10),
-          getTrenMingguan(),
+        const [metricsData, trenData] = await Promise.all([
+          getDashboardMetrics({ kelompok: kelompokFilter }),
+          getTrenMingguan({ kelompok: kelompokFilter }),
         ]);
         if (isCancelled || seq !== overviewSeqRef.current) return;
         setMetrics(metricsData);
-        setTopKaryawanList(topData);
         setTrenMingguan(trenData);
       } catch (error: unknown) {
         if (isCancelled || seq !== overviewSeqRef.current) return;
@@ -141,7 +177,43 @@ export default function DashboardPage() {
     return () => {
       isCancelled = true;
     };
-  }, [isHydrated, isAuthenticated]);
+  }, [isHydrated, isAuthenticated, kelompokFilter]);
+
+  // ── Leaderboard data: top per kelompok + periode + sort ──────────────────
+  useEffect(() => {
+    if (!isHydrated || !isAuthenticated) return;
+    const seq = ++topSeqRef.current;
+    const sortBy =
+      kelompokFilter !== "PESERTA_DIDIK" && leaderboardSortMode === "jamKerja"
+        ? "jam_kerja"
+        : "disiplin";
+    void getTopKaryawanTerajin({
+      limit: 10,
+      kelompok: kelompokFilter,
+      sort_by: sortBy,
+      ...(effectiveLeaderboardRange ?? {}),
+    })
+      .then((topData) => {
+        if (seq === topSeqRef.current) {
+          setTopKaryawanList(topData);
+        }
+      })
+      .catch((error: unknown) => {
+        if (seq === topSeqRef.current) {
+          setLoadError(
+            error instanceof Error
+              ? error.message
+              : "Data papan peringkat tidak dapat dimuat.",
+          );
+        }
+      });
+  }, [
+    isHydrated,
+    isAuthenticated,
+    kelompokFilter,
+    leaderboardSortMode,
+    effectiveLeaderboardRange,
+  ]);
 
   // ── Harian data: rekap per-tanggal / rentang ───────────────────────────────
   const [harianLoading, setHarianLoading] = useState(false);
@@ -152,8 +224,12 @@ export default function DashboardPage() {
     try {
       const filter =
         filterMode === "range"
-          ? { tanggal_mulai: startDate, tanggal_selesai: endDate }
-          : { tanggal: startDate };
+          ? {
+              tanggal_mulai: startDate,
+              tanggal_selesai: endDate,
+              kelompok: kelompokFilter,
+            }
+          : { tanggal: startDate, kelompok: kelompokFilter };
       const harianData = await getRekapHarian(filter);
       if (seq !== harianSeqRef.current) return;
       setRekapHarianList(harianData);
@@ -168,7 +244,14 @@ export default function DashboardPage() {
     } finally {
       if (seq === harianSeqRef.current) setHarianLoading(false);
     }
-  }, [isHydrated, isAuthenticated, filterMode, startDate, endDate]);
+  }, [
+    isHydrated,
+    isAuthenticated,
+    filterMode,
+    startDate,
+    endDate,
+    kelompokFilter,
+  ]);
 
   useEffect(() => {
     void loadHarianData();
@@ -181,21 +264,37 @@ export default function DashboardPage() {
     return subscribeSyncCompleted(() => {
       const oSeq = ++overviewSeqRef.current;
       const hSeq = ++harianSeqRef.current;
+      const tSeq = ++topSeqRef.current;
+      const sortBy =
+        kelompokFilter !== "PESERTA_DIDIK" && leaderboardSortMode === "jamKerja"
+          ? "jam_kerja"
+          : "disiplin";
       Promise.all([
-        getDashboardMetrics(),
-        getTopKaryawanTerajin(10),
-        getTrenMingguan(),
+        getDashboardMetrics({ kelompok: kelompokFilter }),
+        getTopKaryawanTerajin({
+          limit: 10,
+          kelompok: kelompokFilter,
+          sort_by: sortBy,
+          ...(effectiveLeaderboardRange ?? {}),
+        }),
+        getTrenMingguan({ kelompok: kelompokFilter }),
         getRekapHarian(
           filterMode === "range"
-            ? { tanggal_mulai: startDate, tanggal_selesai: endDate }
-            : { tanggal: startDate },
+            ? {
+                tanggal_mulai: startDate,
+                tanggal_selesai: endDate,
+                kelompok: kelompokFilter,
+              }
+            : { tanggal: startDate, kelompok: kelompokFilter },
         ),
       ])
         .then(([metricsData, topData, trenData, harianData]) => {
           if (oSeq === overviewSeqRef.current) {
             setMetrics(metricsData);
-            setTopKaryawanList(topData);
             setTrenMingguan(trenData);
+          }
+          if (tSeq === topSeqRef.current) {
+            setTopKaryawanList(topData);
           }
           if (hSeq === harianSeqRef.current) {
             setRekapHarianList(harianData);
@@ -203,7 +302,16 @@ export default function DashboardPage() {
         })
         .catch(() => undefined);
     });
-  }, [isHydrated, isAuthenticated, filterMode, startDate, endDate]);
+  }, [
+    isHydrated,
+    isAuthenticated,
+    filterMode,
+    startDate,
+    endDate,
+    kelompokFilter,
+    leaderboardSortMode,
+    effectiveLeaderboardRange,
+  ]);
 
   // Combined loading state for skeleton rendering
   const isLoading = useMemo(
@@ -384,8 +492,50 @@ export default function DashboardPage() {
               setEksporTerbuka(false);
               setExportMessage(`Laporan Excel tersimpan: ${namaBerkas}`);
             }}
+            defaultMulai={startDate}
+            defaultSelesai={filterMode === "range" ? endDate : startDate}
+            defaultJenis={kelompokKeJenisLaporan(kelompokFilter)}
+            defaultDivisi={divisionFilter !== "all" ? divisionFilter : ""}
+            opsiDivisi={availableDivisions}
           />
         ) : null}
+
+        {/* Filter Global Kelompok Personil */}
+        <fieldset
+          aria-label="Filter kelompok personil global"
+          className="app-group-bar flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-2.5"
+        >
+          <span className="px-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+            Kelompok Personil
+          </span>
+          <div className="app-segment-track flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-slate-950/60 p-1">
+            {KELOMPOK_PERSONIL_FILTER.map((item) => {
+              const aktif = kelompokFilter === item;
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={aktif}
+                  onClick={() => {
+                    setKelompokFilter(item);
+                    setDivisionFilter("all");
+                    setCurrentPage(1);
+                    if (item === "PESERTA_DIDIK") {
+                      setLeaderboardSortMode("disiplin");
+                    }
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    aktif
+                      ? "bg-sky-700 text-on-accent shadow-sm"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {KELOMPOK_PERSONIL_LABELS[item]}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
 
         {loadError && (
           <div
@@ -410,7 +560,11 @@ export default function DashboardPage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="stat-card-label text-xs font-bold uppercase tracking-wider">
-                      Total Karyawan Aktif
+                      Total{" "}
+                      {kelompokFilter === "SEMUA"
+                        ? "Personil"
+                        : KELOMPOK_PERSONIL_LABELS[kelompokFilter]}{" "}
+                      Aktif
                     </span>
                     <Icon
                       name="users"
@@ -567,6 +721,11 @@ export default function DashboardPage() {
                 alfa={metrics?.alfaHariIni ?? 0}
                 total={metrics?.totalKaryawan ?? 1}
                 persentase={metrics?.persentaseKehadiran ?? 0}
+                subjectLabel={
+                  kelompokFilter === "SEMUA"
+                    ? "Personil"
+                    : KELOMPOK_PERSONIL_LABELS[kelompokFilter]
+                }
               />
             </div>
 
@@ -602,6 +761,7 @@ export default function DashboardPage() {
             <AttendanceWeeklyTrend
               tren={trenMingguan}
               totalKaryawan={metrics?.totalKaryawan ?? 1}
+              kelompokLabel={KELOMPOK_PERSONIL_LABELS[kelompokFilter]}
             />
           </div>
         </div>
@@ -724,7 +884,53 @@ export default function DashboardPage() {
                 ))}
               </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="app-group-bar flex flex-wrap items-center gap-2 bg-slate-900/60 border border-slate-800 p-1.5 rounded-2xl">
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    ["thisMonth", "Bulan Ini"],
+                    ["last7Days", "7 Hari"],
+                    ["range", "Rentang"],
+                    ["allTime", "Semua Waktu"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={leaderboardPeriod === id}
+                    onClick={() => setLeaderboardPeriod(id)}
+                    className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition ${
+                      leaderboardPeriod === id
+                        ? "border-sky-600 bg-sky-700 text-on-accent shadow-sm"
+                        : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {leaderboardPeriod === "range" ? (
+                <div className="flex items-center gap-1.5 font-mono text-xs">
+                  <input
+                    aria-label="Tanggal mulai peringkat"
+                    type="date"
+                    value={lbStartDate}
+                    onChange={(e) => setLbStartDate(e.target.value)}
+                    className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1 text-white outline-none focus:border-sky-500"
+                  />
+                  <span className="text-slate-400 text-xs font-sans">s/d</span>
+                  <input
+                    aria-label="Tanggal selesai peringkat"
+                    type="date"
+                    value={lbEndDate}
+                    onChange={(e) => setLbEndDate(e.target.value)}
+                    className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1 text-white outline-none focus:border-sky-500"
+                  />
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
 
         {/* Search, Filter & Controls Bar for Tables */}
@@ -734,9 +940,9 @@ export default function DashboardPage() {
               {/* Search Bar */}
               <div className="relative flex-1 min-w-[200px] max-w-md">
                 <input
-                  aria-label="Cari karyawan"
+                  aria-label="Cari personil"
                   type="text"
-                  placeholder="Cari nama karyawan, NIK, atau divisi..."
+                  placeholder="Cari nama, ID, atau divisi/kelas..."
                   value={searchQuery}
                   onChange={(e) => {
                     setSearchQuery(e.target.value);
@@ -782,10 +988,10 @@ export default function DashboardPage() {
                   }}
                   className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500 font-sans cursor-pointer"
                 >
-                  <option value="all">Semua Divisi</option>
+                  <option value="all">Semua Divisi / Kelas</option>
                   {availableDivisions.map((div) => (
                     <option key={div} value={div}>
-                      Divisi: {div}
+                      {div}
                     </option>
                   ))}
                 </PilihCari>
@@ -852,6 +1058,9 @@ export default function DashboardPage() {
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-950 text-slate-400 border-b border-slate-800 font-mono select-none">
+                    {filterMode === "range" && startDate !== endDate ? (
+                      <th className="p-4">Tanggal</th>
+                    ) : null}
                     <th
                       className="p-4 cursor-pointer hover:text-white transition"
                       onClick={() => handleSort("id")}
@@ -868,18 +1077,21 @@ export default function DashboardPage() {
                       onClick={() => handleSort("nama")}
                     >
                       <div className="flex items-center gap-1">
-                        <span>Nama Karyawan</span>
+                        <span>Nama</span>
                         {sortField === "nama" && (
                           <span>{sortOrder === "asc" ? "▲" : "▼"}</span>
                         )}
                       </div>
                     </th>
+                    {kelompokFilter === "SEMUA" ? (
+                      <th className="p-4">Kategori</th>
+                    ) : null}
                     <th
                       className="p-4 cursor-pointer hover:text-white transition"
                       onClick={() => handleSort("divisi")}
                     >
                       <div className="flex items-center gap-1">
-                        <span>Divisi</span>
+                        <span>Divisi / Kelas</span>
                         {sortField === "divisi" && (
                           <span>{sortOrder === "asc" ? "▲" : "▼"}</span>
                         )}
@@ -916,7 +1128,13 @@ export default function DashboardPage() {
                   {paginatedDailyList.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={
+                          8 +
+                          (filterMode === "range" && startDate !== endDate
+                            ? 1
+                            : 0) +
+                          (kelompokFilter === "SEMUA" ? 1 : 0)
+                        }
                         className="p-12 text-center text-slate-400 font-sans"
                       >
                         Tidak ada data absensi yang sesuai dengan filter.
@@ -931,12 +1149,32 @@ export default function DashboardPage() {
                         )}
                         className="hover:bg-slate-800/40 transition"
                       >
+                        {filterMode === "range" && startDate !== endDate ? (
+                          <td className="p-4 text-slate-300">
+                            {String(row.tanggal || "-")}
+                          </td>
+                        ) : null}
                         <td className="p-4 text-sky-400 font-bold">
                           {String(row.id_karyawan)}
                         </td>
                         <td className="p-4 text-white font-semibold">
                           {String(row.nama)}
                         </td>
+                        {kelompokFilter === "SEMUA" ? (
+                          <td className="p-4">
+                            <span
+                              className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                row.jenis_personil === "Peserta Didik"
+                                  ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
+                                  : row.jenis_personil === "Guru"
+                                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                                    : "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                              }`}
+                            >
+                              {String(row.jenis_personil || "Karyawan")}
+                            </span>
+                          </td>
+                        ) : null}
                         <td className="p-4 text-slate-300">
                           {String(row.kelas_divisi || row.divisi || "-")}
                         </td>
@@ -977,7 +1215,12 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="p-6">
-              <LeaderboardPodium3D topKaryawanList={topKaryawanList} />
+              <LeaderboardPodium3D
+                topKaryawanList={topKaryawanList}
+                kelompok={kelompokFilter}
+                sortMode={leaderboardSortMode}
+                onSortModeChange={setLeaderboardSortMode}
+              />
             </div>
           )}
 

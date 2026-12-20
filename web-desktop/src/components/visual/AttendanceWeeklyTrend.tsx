@@ -9,6 +9,7 @@ interface AttendanceWeeklyTrendProps {
   /** `null` selama dimuat. Pekan dan "hari ini" ditentukan server (WIB). */
   tren: TrenMingguan | null;
   totalKaryawan: number;
+  kelompokLabel?: string;
 }
 
 interface DayStat {
@@ -28,6 +29,7 @@ const NAMA_HARI = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 export function AttendanceWeeklyTrend({
   tren,
   totalKaryawan,
+  kelompokLabel,
 }: AttendanceWeeklyTrendProps) {
   const [hoveredDay, setHoveredDay] = useState<DayStat | null>(null);
 
@@ -97,7 +99,9 @@ export function AttendanceWeeklyTrend({
             </h3>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            Aktivitas presensi kantor harian, keterlambatan, dan ketidakhadiran.
+            {kelompokLabel && kelompokLabel !== "Semua"
+              ? `Aktivitas presensi harian ${kelompokLabel}, keterlambatan, dan ketidakhadiran.`
+              : "Aktivitas presensi harian, keterlambatan, dan ketidakhadiran."}
           </p>
         </div>
 

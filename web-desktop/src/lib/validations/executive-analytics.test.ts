@@ -93,5 +93,29 @@ describe("executive analytics pure vectors", () => {
     expect(
       analyticsTargetSchema.safeParse({ targetKehadiranPersen: 90 }).success,
     ).toBe(true);
+    expect(
+      executiveAnalyticsFilterSchema.safeParse({
+        dateRange: "30_HARI",
+        personnelGroup: "GURU_PTK",
+      }).success,
+    ).toBe(false);
+    expect(
+      executiveAnalyticsFilterSchema.safeParse({
+        dateRange: "30_HARI",
+        personnelGroup: "PESERTA_DIDIK",
+      }).success,
+    ).toBe(true);
+    expect(
+      executiveAnalyticsFilterSchema.safeParse({
+        dateRange: "30_HARI",
+        personnelGroup: "GURU",
+      }).success,
+    ).toBe(true);
+    expect(
+      executiveAnalyticsFilterSchema.safeParse({
+        dateRange: "30_HARI",
+        personnelGroup: "KARYAWAN",
+      }).success,
+    ).toBe(true);
   });
 });

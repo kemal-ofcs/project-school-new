@@ -13,9 +13,12 @@ mock.module("@/lib/db", () => ({
   ensureDbInitialized: async () => {},
 }));
 
-const { getLaporanKehadiran, rekapPerTanggal } = await import(
-  "@/lib/services/report"
-);
+const {
+  getLaporanKehadiran,
+  getRekapHarian,
+  getTopKaryawanTerajin,
+  rekapPerTanggal,
+} = await import("@/lib/services/report");
 
 /**
  * IDENTIK dengan `FIXTURE_REKAP_PER_TANGGAL` di `administration.rs`, dan angka
@@ -115,7 +118,7 @@ describe("data laporan kehadiran (jalur Web)", () => {
     const hasil = await getLaporanKehadiran("2026-10-05", "2026-10-08");
     expect(hasil.personil.map((p) => [p.id, p.jenis, p.aktif])).toEqual([
       ["A", "Guru", 1],
-      ["B", "Pegawai", 0],
+      ["B", "Karyawan", 0],
     ]);
     expect(hasil.hari).toEqual([
       hari("A", "2026-10-05", [1, 0, 0, 0, 0, 0]),
@@ -136,5 +139,49 @@ describe("data laporan kehadiran (jalur Web)", () => {
     await expect(
       getLaporanKehadiran("2026-10-01", "2027-01-01"),
     ).rejects.toThrow("Rentang laporan paling panjang 92 hari.");
+  });
+
+  test("filter kelompok personil di rekap, harian, dan top leaderboard", async () => {
+    expect(await rekapPerTanggal("2026-10-05", "2026-10-06", "GURU")).toEqual([
+      {
+        tanggal: "2026-10-05",
+        tepat_waktu: 1,
+        terlambat: 0,
+        sakit_izin: 0,
+        alfa: 0,
+      },
+      {
+        tanggal: "2026-10-06",
+        tepat_waktu: 0,
+        terlambat: 1,
+        sakit_izin: 0,
+        alfa: 0,
+      },
+    ]);
+    expect(
+      await rekapPerTanggal("2026-10-05", "2026-10-06", "KARYAWAN"),
+    ).toHaveLength(2);
+    expect(
+      await rekapPerTanggal("2026-10-05", "2026-10-06", "PESERTA_DIDIK"),
+    ).toEqual([]);
+
+    const topGuru = await getTopKaryawanTerajin({
+      limit: 5,
+      kelompok: "GURU",
+      tanggal_mulai: "2026-10-05",
+      tanggal_selesai: "2026-10-06",
+    });
+    expect(topGuru.map((r) => [r.id_karyawan, r.jenis_personil])).toEqual([
+      ["A", "Guru"],
+    ]);
+    expect(topGuru[0]?.total_jam_kerja).toBe(0);
+
+    const dailyGuru = await getRekapHarian({
+      tanggal_mulai: "2026-10-05",
+      tanggal_selesai: "2026-10-06",
+      kelompok: "GURU",
+    });
+    expect(dailyGuru.length).toBeGreaterThan(0);
+    expect(dailyGuru.every((r) => r.jenis_personil === "Guru")).toBe(true);
   });
 });

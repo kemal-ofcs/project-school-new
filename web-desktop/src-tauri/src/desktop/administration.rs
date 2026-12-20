@@ -2686,7 +2686,64 @@ pub fn import_offline_as(
 /// terlambat, dan Hadir > Sakit/Izin > Alfa. Fixture tesnya sama dengan
 /// `report.test.ts`; mengubah satu sisi tanpa sisi lain membuat Web dan Desktop
 /// menampilkan angka berbeda untuk hari yang sama.
-const REKAP_PER_TANGGAL_SQL: &str = r#"
+const SQL_PREDIKAT_SISWA_M: &str = "(LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa' OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa' OR EXISTS (SELECT 1 FROM siswa_data _sd WHERE _sd.id_siswa = m.id_unik))";
+const SQL_PREDIKAT_GURU_M: &str = "(NOT (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa' OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa' OR EXISTS (SELECT 1 FROM siswa_data _sd WHERE _sd.id_siswa = m.id_unik)) AND (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'guru' OR EXISTS (SELECT 1 FROM guru_data _gd WHERE _gd.id_guru = m.id_unik)))";
+const SQL_PREDIKAT_KARYAWAN_M: &str = "(NOT (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa' OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa' OR EXISTS (SELECT 1 FROM siswa_data _sd WHERE _sd.id_siswa = m.id_unik)) AND NOT (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'guru' OR EXISTS (SELECT 1 FROM guru_data _gd WHERE _gd.id_guru = m.id_unik)))";
+
+const SQL_CASE_LABEL_PERSONIL_M: &str = "CASE WHEN (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa' OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa' OR EXISTS (SELECT 1 FROM siswa_data _sd WHERE _sd.id_siswa = m.id_unik)) THEN 'Peserta Didik' WHEN (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'guru' OR EXISTS (SELECT 1 FROM guru_data _gd WHERE _gd.id_guru = m.id_unik)) THEN 'Guru' ELSE 'Karyawan' END";
+
+fn parse_kelompok_filter(filter: &Value) -> Result<&'static str, CommandError> {
+    match filter.get("kelompok") {
+        None | Some(Value::Null) => Ok("SEMUA"),
+        Some(Value::String(s)) => match s.trim() {
+            "" | "SEMUA" => Ok("SEMUA"),
+            "PESERTA_DIDIK" => Ok("PESERTA_DIDIK"),
+            "GURU" => Ok("GURU"),
+            "KARYAWAN" => Ok("KARYAWAN"),
+            _ => Err(CommandError::new(
+                "OPERATIONAL_VALIDATION_FAILED",
+                "Kelompok personil tidak valid.",
+            )),
+        },
+        Some(_) => Err(CommandError::new(
+            "OPERATIONAL_VALIDATION_FAILED",
+            "Kelompok personil tidak valid.",
+        )),
+    }
+}
+
+fn sql_filter_kelompok_m(kelompok: &str) -> &'static str {
+    match kelompok {
+        "PESERTA_DIDIK" => SQL_PREDIKAT_SISWA_M,
+        "GURU" => SQL_PREDIKAT_GURU_M,
+        "KARYAWAN" => SQL_PREDIKAT_KARYAWAN_M,
+        _ => "1=1",
+    }
+}
+
+fn sql_filter_kelompok_id(id_expr: &str, kelompok: &str) -> String {
+    let is_siswa = format!("(LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa' OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa' OR EXISTS (SELECT 1 FROM siswa_data _sd WHERE _sd.id_siswa = {id_expr}))");
+    let is_guru = format!("(NOT {is_siswa} AND (LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'guru' OR EXISTS (SELECT 1 FROM guru_data _gd WHERE _gd.id_guru = {id_expr})))");
+    match kelompok {
+        "PESERTA_DIDIK" => is_siswa,
+        "GURU" => is_guru,
+        "KARYAWAN" => format!("(NOT {is_siswa} AND NOT {is_guru})"),
+        _ => "1=1".to_owned(),
+    }
+}
+
+fn build_rekap_per_tanggal_sql(kelompok: &str) -> String {
+    let join_and_where = if kelompok == "SEMUA" {
+        "WHERE tanggal BETWEEN ? AND ?".to_owned()
+    } else {
+        format!(
+            "LEFT JOIN master_data m ON m.id_unik = absensi_harian.id_karyawan
+             WHERE absensi_harian.tanggal BETWEEN ? AND ? AND {}",
+            sql_filter_kelompok_id("absensi_harian.id_karyawan", kelompok)
+        )
+    };
+    format!(
+        r#"
   SELECT tanggal,
     SUM(CASE WHEN hadir = 1 AND telat = 0 THEN 1 ELSE 0 END) AS tepat_waktu,
     SUM(CASE WHEN hadir = 1 AND telat > 0 THEN 1 ELSE 0 END) AS terlambat,
@@ -2704,20 +2761,32 @@ const REKAP_PER_TANGGAL_SQL: &str = r#"
         THEN 1 ELSE 0 END) AS sakit_izin,
       MAX(CASE WHEN status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) AS alfa
     FROM absensi_harian
-    WHERE tanggal BETWEEN ? AND ?
+    {join_and_where}
     GROUP BY id_karyawan, tanggal
   )
   GROUP BY tanggal
   ORDER BY tanggal;
-"#;
+"#
+    )
+}
 
 fn rekap_per_tanggal(
     connection: &rusqlite::Connection,
     mulai: &str,
     selesai: &str,
 ) -> Result<Vec<Value>, CommandError> {
+    rekap_per_tanggal_kelompok(connection, mulai, selesai, "SEMUA")
+}
+
+fn rekap_per_tanggal_kelompok(
+    connection: &rusqlite::Connection,
+    mulai: &str,
+    selesai: &str,
+    kelompok: &str,
+) -> Result<Vec<Value>, CommandError> {
+    let sql = build_rekap_per_tanggal_sql(kelompok);
     let mut statement = connection
-        .prepare(REKAP_PER_TANGGAL_SQL)
+        .prepare(&sql)
         .map_err(|_| CommandError::internal())?;
     let rows = statement
         .query_map(params![mulai, selesai], |row| {
@@ -2765,12 +2834,13 @@ const LAPORAN_KEHADIRAN_SQL: [(&str, &str); 4] = [
       'id', m.id_unik, 'kode', COALESCE(m.kode_karyawan, ''), 'nama', m.nama,
       'jenis', CASE
         WHEN LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa'
+          OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa'
           OR EXISTS (SELECT 1 FROM siswa_data s WHERE s.id_siswa = m.id_unik)
           THEN 'Peserta Didik'
         WHEN LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'guru'
           OR EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik)
           THEN 'Guru'
-        ELSE 'Pegawai' END,
+        ELSE 'Karyawan' END,
       'divisi', COALESCE(m.divisi, ''),
       'aktif', CASE WHEN m.status_aktif = 'Aktif' THEN 1 ELSE 0 END,
       'hari_kerja', sh.hari_kerja, 'kode_shift', sh.kode_shift,
@@ -2880,7 +2950,10 @@ fn laporan_kehadiran(
 
 /// Senin-Minggu pekan berjalan (WIB). `weekday 0` maju ke Minggu terdekat (hari
 /// ini bila sudah Minggu), lalu mundur 6 hari ke Senin. Cermin `getTrenMingguan`.
-fn tren_mingguan(connection: &rusqlite::Connection) -> Result<Value, CommandError> {
+fn tren_mingguan(
+    connection: &rusqlite::Connection,
+    kelompok: &str,
+) -> Result<Value, CommandError> {
     let (mulai, selesai, hari_ini): (String, String, String) = connection
         .query_row(
             "SELECT date('now', '+7 hours', 'weekday 0', '-6 days'), date('now', '+7 hours', 'weekday 0'), date('now', '+7 hours');",
@@ -2891,26 +2964,25 @@ fn tren_mingguan(connection: &rusqlite::Connection) -> Result<Value, CommandErro
     Ok(json!({
         "mulai": mulai,
         "hari_ini": hari_ini,
-        "hari": rekap_per_tanggal(connection, &mulai, &selesai)?,
+        "hari": rekap_per_tanggal_kelompok(connection, &mulai, &selesai, kelompok)?,
     }))
 }
 
-/// Kartu KPI dasbor. Hitungannya memakai `rekap_per_tanggal` yang sama dengan
+/// Kartu KPI dasbor. Hitungannya memakai `rekap_per_tanggal_kelompok` yang sama dengan
 /// tren mingguan, sehingga kartu, donat, dan batang hari ini tidak berselisih.
-/// Jadwal masuk (wajib, belum absen, libur) dari `get_attendance_audit`, cermin
-/// `getDashboardMetrics`.
 fn dashboard_metrics(
     state: &DesktopState,
     connection: &rusqlite::Connection,
+    kelompok: &str,
 ) -> Result<Value, CommandError> {
+    let total_sql = format!(
+        "SELECT (SELECT COUNT(*) FROM master_data m WHERE m.status_aktif = 'Aktif' AND {}), date('now', '+7 hours');",
+        sql_filter_kelompok_m(kelompok)
+    );
     let (total, hari_ini): (i64, String) = connection
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM master_data WHERE status_aktif = 'Aktif'), date('now', '+7 hours');",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
+        .query_row(&total_sql, [], |row| Ok((row.get(0)?, row.get(1)?)))
         .map_err(|_| CommandError::internal())?;
-    let rekap = rekap_per_tanggal(connection, &hari_ini, &hari_ini)?;
+    let rekap = rekap_per_tanggal_kelompok(connection, &hari_ini, &hari_ini, kelompok)?;
     let angka = |key: &str| {
         rekap
             .first()
@@ -2920,7 +2992,11 @@ fn dashboard_metrics(
     };
     let terlambat = angka("terlambat");
     let hadir = angka("tepat_waktu") + terlambat;
-    let audit = super::operational::get_attendance_audit(state, Some(hari_ini.clone()))?;
+    let audit = super::operational::get_attendance_audit_for_group(
+        state,
+        Some(hari_ini.clone()),
+        Some(kelompok),
+    )?;
     let ringkas = |key: &str| audit["ringkasan"][key].as_i64().unwrap_or(0);
     let wajib = ringkas("wajibAbsen");
     let belum = ringkas("belumScanMasuk") + ringkas("menungguJamAbsen");
@@ -2950,10 +3026,12 @@ pub fn dashboard_data(
 ) -> Result<Value, CommandError> {
     let connection = storage::database(&state.data_dir)?;
     if kind == "metrics" {
-        return dashboard_metrics(state, &connection);
+        let kelompok = parse_kelompok_filter(filter)?;
+        return dashboard_metrics(state, &connection, kelompok);
     }
     if kind == "weekly-trend" {
-        return tren_mingguan(&connection);
+        let kelompok = parse_kelompok_filter(filter)?;
+        return tren_mingguan(&connection, kelompok);
     }
     if kind == "attendance-report" {
         return laporan_kehadiran(
@@ -3027,10 +3105,12 @@ pub fn dashboard_data(
     }
     if kind == "daily" {
         let (mulai, selesai) = rentang_tanggal()?;
-        // `absensi_harian` bertambah satu baris per personil per hari dan tidak
-        // pernah dipangkas: rentang satu bulan pada 800 personil berarti ±24.000
-        // baris dalam satu balasan IPC. Batasnya dijepit di sini persis seperti
-        // di `report.ts`, supaya Web dan Desktop memberi jawaban yang sama.
+        let kelompok = parse_kelompok_filter(filter)?;
+        let kelompok_clause = if kelompok == "SEMUA" {
+            String::new()
+        } else {
+            format!(" AND {}", sql_filter_kelompok_id("a.id_karyawan", kelompok))
+        };
         let limit = filter
             .get("limit")
             .and_then(Value::as_i64)
@@ -3051,6 +3131,7 @@ pub fn dashboard_data(
             'id_karyawan', a.id_karyawan,
             'nama', a.nama,
             'kelas_divisi', a.kelas_divisi,
+            'jenis_personil', {SQL_CASE_LABEL_PERSONIL_M},
             'jam_masuk', COALESCE(a.jam_masuk,''),
             'jam_pulang', COALESCE(a.jam_pulang,''),
             'status_kehadiran', a.status_kehadiran,
@@ -3077,7 +3158,7 @@ pub fn dashboard_data(
           )
           FROM absensi_harian a LEFT JOIN master_data m ON a.id_karyawan = m.id_unik
           LEFT JOIN tbl_shift s ON a.id_shift = s.id_shift WHERE a.tanggal BETWEEN ?1 AND ?2
-          AND (?3 = '' OR a.kelas_divisi = ?3) ORDER BY a.update_terakhir DESC, a.tanggal DESC, a.nama
+          AND (?3 = '' OR a.kelas_divisi = ?3){kelompok_clause} ORDER BY a.update_terakhir DESC, a.tanggal DESC, a.nama
           LIMIT {limit} OFFSET {offset};
         "#
             ),
@@ -3088,6 +3169,12 @@ pub fn dashboard_data(
     if kind == "monthly" {
         let month = text(filter, "bulan").trim();
         let division = text(filter, "divisi").trim();
+        let kelompok = parse_kelompok_filter(filter)?;
+        let kelompok_clause = if kelompok == "SEMUA" {
+            String::new()
+        } else {
+            format!(" AND {}", sql_filter_kelompok_id("a.id_karyawan", kelompok))
+        };
         let year = filter
             .get("tahun")
             .and_then(Value::as_i64)
@@ -3102,11 +3189,13 @@ pub fn dashboard_data(
             });
         return rows_as_json_dengan(
             &connection,
-            r#"
+            &format!(
+                r#"
           SELECT json_object(
             'idKaryawan', id_karyawan,
             'nama', MAX(nama),
             'divisi', MAX(divisi),
+            'jenisPersonil', MAX(jenis_personil),
             'totalHadir', SUM(CASE WHEN status_harian = 'Hadir' THEN 1 ELSE 0 END),
             'totalTerlambat', SUM(menit_terlambat),
             'frekuensiTelat', SUM(CASE WHEN menit_terlambat > 0 THEN 1 ELSE 0 END),
@@ -3119,23 +3208,25 @@ pub fn dashboard_data(
           )
           FROM (
             SELECT
-              id_karyawan,
-              tanggal,
-              MAX(nama) AS nama,
-              MAX(kelas_divisi) AS divisi,
+              a.id_karyawan,
+              a.tanggal,
+              MAX(a.nama) AS nama,
+              MAX(a.kelas_divisi) AS divisi,
+              MAX({SQL_CASE_LABEL_PERSONIL_M}) AS jenis_personil,
               CASE
-                WHEN MAX(CASE WHEN status_kehadiran IN ('Hadir', 'Terlambat') THEN 1 ELSE 0 END) = 1 THEN 'Hadir'
-                WHEN MAX(CASE WHEN status_kehadiran = 'Sakit' THEN 1 ELSE 0 END) = 1 THEN 'Sakit'
-                WHEN MAX(CASE WHEN status_kehadiran = 'Izin' THEN 1 ELSE 0 END) = 1 THEN 'Izin'
-                WHEN MAX(CASE WHEN status_kehadiran IN ('Dispen', 'Dispensasi') THEN 1 ELSE 0 END) = 1 THEN 'Dispen'
-                WHEN MAX(CASE WHEN status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) = 1 THEN 'Alfa'
+                WHEN MAX(CASE WHEN a.status_kehadiran IN ('Hadir', 'Terlambat') THEN 1 ELSE 0 END) = 1 THEN 'Hadir'
+                WHEN MAX(CASE WHEN a.status_kehadiran = 'Sakit' THEN 1 ELSE 0 END) = 1 THEN 'Sakit'
+                WHEN MAX(CASE WHEN a.status_kehadiran = 'Izin' THEN 1 ELSE 0 END) = 1 THEN 'Izin'
+                WHEN MAX(CASE WHEN a.status_kehadiran IN ('Dispen', 'Dispensasi') THEN 1 ELSE 0 END) = 1 THEN 'Dispen'
+                WHEN MAX(CASE WHEN a.status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) = 1 THEN 'Alfa'
                 ELSE ''
               END AS status_harian,
-              MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat,
-              SUM(COALESCE(jam_kerja, 0)) AS jam_kerja,
-              SUM(COALESCE(lembur, 0)) AS lembur
-            FROM absensi_harian
-            WHERE bulan = CASE
+              MAX(COALESCE(a.menit_terlambat, 0)) AS menit_terlambat,
+              SUM(COALESCE(a.jam_kerja, 0)) AS jam_kerja,
+              SUM(COALESCE(a.lembur, 0)) AS lembur
+            FROM absensi_harian a
+            LEFT JOIN master_data m ON m.id_unik = a.id_karyawan
+            WHERE a.bulan = CASE
                 WHEN ?1 <> '' THEN ?1
                 ELSE CASE strftime('%m','now','+7 hours')
                   WHEN '01' THEN 'Januari' WHEN '02' THEN 'Februari' WHEN '03' THEN 'Maret'
@@ -3143,13 +3234,14 @@ pub fn dashboard_data(
                   WHEN '07' THEN 'Juli' WHEN '08' THEN 'Agustus' WHEN '09' THEN 'September'
                   WHEN '10' THEN 'Oktober' WHEN '11' THEN 'November' ELSE 'Desember' END
               END
-              AND tahun = ?2
-              AND (?3 = '' OR kelas_divisi = ?3)
-            GROUP BY id_karyawan, tanggal
+              AND a.tahun = ?2
+              AND (?3 = '' OR a.kelas_divisi = ?3){kelompok_clause}
+            GROUP BY a.id_karyawan, a.tanggal
           ) daily
           GROUP BY id_karyawan
           ORDER BY nama;
-        "#,
+        "#
+            ),
             params![month, year, division],
         );
     }
@@ -3159,33 +3251,93 @@ pub fn dashboard_data(
             .and_then(Value::as_i64)
             .unwrap_or(5)
             .clamp(1, 50);
-        return rows_as_json_dengan(
-            &connection,
+        let kelompok = parse_kelompok_filter(filter)?;
+        let sort_by = match filter.get("sort_by") {
+            None | Some(Value::Null) => "disiplin",
+            Some(Value::String(s)) => match s.trim() {
+                "" | "disiplin" => "disiplin",
+                "jam_kerja" => "jam_kerja",
+                _ => {
+                    return Err(CommandError::new(
+                        "OPERATIONAL_VALIDATION_FAILED",
+                        "Urutan peringkat tidak valid.",
+                    ))
+                }
+            },
+            Some(_) => {
+                return Err(CommandError::new(
+                    "OPERATIONAL_VALIDATION_FAILED",
+                    "Urutan peringkat tidak valid.",
+                ))
+            }
+        };
+        let mulai = text(filter, "tanggal_mulai").trim();
+        let selesai = text(filter, "tanggal_selesai").trim();
+        if mulai.is_empty() != selesai.is_empty() {
+            return Err(CommandError::new(
+                "OPERATIONAL_VALIDATION_FAILED",
+                "Tanggal mulai dan tanggal selesai wajib diisi bersama.",
+            ));
+        }
+        let mut conditions = vec!["a.status_kehadiran IN ('Hadir', 'Terlambat')".to_owned()];
+        if !mulai.is_empty() && !selesai.is_empty() {
+            if !super::hari_kerja::tanggal_valid(mulai) || !super::hari_kerja::tanggal_valid(selesai) {
+                return Err(CommandError::new(
+                    "OPERATIONAL_VALIDATION_FAILED",
+                    "Tanggal peringkat tidak valid.",
+                ));
+            }
+            if mulai > selesai {
+                return Err(CommandError::new(
+                    "OPERATIONAL_VALIDATION_FAILED",
+                    "Tanggal selesai tidak boleh sebelum tanggal mulai.",
+                ));
+            }
+            conditions.push("a.tanggal BETWEEN ?2 AND ?3".to_owned());
+        }
+        if kelompok != "SEMUA" {
+            conditions.push(sql_filter_kelompok_id("a.id_karyawan", kelompok));
+        }
+        let order_by = if sort_by == "jam_kerja" {
+            "ROUND(SUM(jam_kerja) / 60.0, 1) DESC, COUNT(*) DESC, SUM(menit_terlambat) ASC"
+        } else {
+            "COUNT(*) DESC, SUM(menit_terlambat) ASC"
+        };
+        let sql = format!(
             r#"
           SELECT json_object(
             'id_karyawan', id_karyawan,
             'nama', MAX(nama),
             'divisi', MAX(divisi),
+            'jenis_personil', MAX(jenis_personil),
             'total_kehadiran', COUNT(*),
-            'total_telat', SUM(menit_terlambat)
+            'total_telat', SUM(menit_terlambat),
+            'total_jam_kerja', ROUND(SUM(jam_kerja) / 60.0, 1)
           )
           FROM (
             SELECT
-              id_karyawan,
-              tanggal,
-              MAX(nama) AS nama,
-              MAX(kelas_divisi) AS divisi,
-              MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat
-            FROM absensi_harian
-            WHERE status_kehadiran IN ('Hadir', 'Terlambat')
-            GROUP BY id_karyawan, tanggal
+              a.id_karyawan,
+              a.tanggal,
+              MAX(a.nama) AS nama,
+              MAX(a.kelas_divisi) AS divisi,
+              MAX({SQL_CASE_LABEL_PERSONIL_M}) AS jenis_personil,
+              MAX(COALESCE(a.menit_terlambat, 0)) AS menit_terlambat,
+              SUM(COALESCE(a.jam_kerja, 0)) AS jam_kerja
+            FROM absensi_harian a
+            LEFT JOIN master_data m ON m.id_unik = a.id_karyawan
+            WHERE {}
+            GROUP BY a.id_karyawan, a.tanggal
           ) daily
           GROUP BY id_karyawan
-          ORDER BY COUNT(*) DESC, SUM(menit_terlambat) ASC
+          ORDER BY {order_by}
           LIMIT ?1;
         "#,
-            params![limit],
+            conditions.join(" AND ")
         );
+        if !mulai.is_empty() && !selesai.is_empty() {
+            return rows_as_json_dengan(&connection, &sql, params![limit, mulai, selesai]);
+        }
+        return rows_as_json_dengan(&connection, &sql, params![limit]);
     }
     Err(CommandError::new(
         "OPERATIONAL_VALIDATION_FAILED",
@@ -4082,7 +4234,7 @@ INSERT INTO hari_libur_whitelist (id, scope_type, scope_value, tanggal_libur, ke
             .collect();
         assert_eq!(
             personil,
-            vec![json!(["A", "Guru", 1]), json!(["B", "Pegawai", 0])]
+            vec![json!(["A", "Guru", 1]), json!(["B", "Karyawan", 0])]
         );
         let hari = |id: &str, tanggal: &str, nilai: [i64; 6]| {
             json!({"id": id, "tanggal": tanggal, "hadir": nilai[0], "telat": nilai[1], "menit": nilai[1],
@@ -4114,6 +4266,80 @@ INSERT INTO hari_libur_whitelist (id, scope_type, scope_value, tanggal_libur, ke
             .collect();
         assert_eq!(whitelist, vec![json!("w-semua")]);
         assert_eq!(hasil["pengajuan"], json!([]));
+    }
+
+    #[test]
+    fn filter_kelompok_personil_rekap_harian_dan_top_leaderboard() {
+        use super::rekap_per_tanggal_kelompok;
+        let (_dir, state) = fixture();
+        let connection = storage::database(&state.data_dir).expect("local database");
+        connection
+            .execute_batch(FIXTURE_REKAP_PER_TANGGAL)
+            .expect("fixture rekap");
+        connection
+            .execute_batch(FIXTURE_LAPORAN_KEHADIRAN)
+            .expect("fixture laporan");
+
+        let rekap_guru =
+            rekap_per_tanggal_kelompok(&connection, "2026-10-05", "2026-10-06", "GURU")
+                .expect("rekap guru");
+        assert_eq!(
+            rekap_guru,
+            vec![
+                json!({
+                    "tanggal": "2026-10-05",
+                    "tepat_waktu": 1,
+                    "terlambat": 0,
+                    "sakit_izin": 0,
+                    "alfa": 0,
+                }),
+                json!({
+                    "tanggal": "2026-10-06",
+                    "tepat_waktu": 0,
+                    "terlambat": 1,
+                    "sakit_izin": 0,
+                    "alfa": 0,
+                }),
+            ]
+        );
+        let rekap_siswa =
+            rekap_per_tanggal_kelompok(&connection, "2026-10-05", "2026-10-06", "PESERTA_DIDIK")
+                .expect("rekap siswa");
+        assert!(rekap_siswa.is_empty());
+
+        let top_guru = dashboard_data(
+            &state,
+            "top",
+            &json!({
+                "limit": 5,
+                "kelompok": "GURU",
+                "tanggal_mulai": "2026-10-05",
+                "tanggal_selesai": "2026-10-06",
+            }),
+        )
+        .expect("top guru");
+        let top_arr = top_guru.as_array().expect("top array");
+        assert_eq!(top_arr.len(), 1);
+        assert_eq!(top_arr[0]["id_karyawan"], "A");
+        assert_eq!(top_arr[0]["jenis_personil"], "Guru");
+        assert_eq!(top_arr[0]["total_jam_kerja"], 0.0);
+
+        let daily_guru = dashboard_data(
+            &state,
+            "daily",
+            &json!({
+                "tanggal_mulai": "2026-10-05",
+                "tanggal_selesai": "2026-10-06",
+                "kelompok": "GURU",
+            }),
+        )
+        .expect("daily guru");
+        let daily_arr = daily_guru.as_array().expect("daily array");
+        assert!(!daily_arr.is_empty());
+        assert!(daily_arr.iter().all(|r| r["jenis_personil"] == "Guru"));
+
+        let err = dashboard_data(&state, "top", &json!({ "kelompok": "GURU_PTK" }));
+        assert!(err.is_err());
     }
 
     /// Ekspresi Senin pekan berjalan yang dipakai `tren_mingguan` dan

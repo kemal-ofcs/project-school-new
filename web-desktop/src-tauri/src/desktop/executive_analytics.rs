@@ -23,7 +23,34 @@ const DATE_RANGES: &[&str] = &[
     "CUSTOM",
 ];
 const FINANCE_MODES: &[&str] = &["ARUS_KAS_RIIL", "LABA_RUGI_AKRUAL"];
-const PERSONNEL_GROUPS: &[&str] = &["SEMUA", "SISWA", "GURU_PTK"];
+const PERSONNEL_GROUPS: &[&str] = &["SEMUA", "PESERTA_DIDIK", "GURU", "KARYAWAN"];
+
+fn label_personnel_group(code: &str) -> &'static str {
+    match code {
+        "PESERTA_DIDIK" => "Peserta Didik",
+        "GURU" => "Guru",
+        "KARYAWAN" => "Karyawan",
+        _ => "Semua",
+    }
+}
+
+fn klasifikasi_personil(
+    jenis_personil: &str,
+    jabatan_status: &str,
+    ada_siswa: bool,
+    ada_guru: bool,
+) -> &'static str {
+    if jenis_personil.trim().eq_ignore_ascii_case("siswa")
+        || jabatan_status.trim().eq_ignore_ascii_case("siswa")
+        || ada_siswa
+    {
+        return "PESERTA_DIDIK";
+    }
+    if jenis_personil.trim().eq_ignore_ascii_case("guru") || ada_guru {
+        return "GURU";
+    }
+    "KARYAWAN"
+}
 const TABS: &[&str] = &["ringkasan", "kehadiran", "keuangan", "inventaris"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -547,6 +574,8 @@ fn build_attendance_local(
             COALESCE(m.nama, g.id_karyawan) AS nama,
             COALESCE(m.jenis_personil, '') AS jenis_personil,
             COALESCE(m.jabatan_status, '') AS jabatan_status,
+            CASE WHEN s.id_siswa IS NOT NULL THEN 1 ELSE 0 END AS ada_siswa,
+            CASE WHEN gd.id_guru IS NOT NULL THEN 1 ELSE 0 END AS ada_guru,
             COALESCE(NULLIF(TRIM(m.unit), ''), 'Umum') AS unit_label,
             COALESCE(s.id_rombel, '') AS id_rombel,
             COALESCE(r.nama_rombel, COALESCE(NULLIF(TRIM(m.divisi), ''), 'Umum')) AS grup_label,
@@ -582,6 +611,7 @@ fn build_attendance_local(
          ) g
          LEFT JOIN master_data m ON m.id_unik = g.id_karyawan
          LEFT JOIN siswa_data s ON s.id_siswa = g.id_karyawan
+         LEFT JOIN guru_data gd ON gd.id_guru = g.id_karyawan
          LEFT JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
          LIMIT 5000;",
     ) {
@@ -592,13 +622,15 @@ fn build_attendance_local(
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, i64>(6)?,
                 row.get::<_, String>(7)?,
                 row.get::<_, String>(8)?,
-                row.get::<_, i64>(9)?,
+                row.get::<_, String>(9)?,
                 row.get::<_, String>(10)?,
                 row.get::<_, i64>(11)?,
+                row.get::<_, String>(12)?,
+                row.get::<_, i64>(13)?,
             ))
         }) {
             for item in rows.filter_map(Result::ok) {
@@ -608,6 +640,8 @@ fn build_attendance_local(
                     nama,
                     jenis_p,
                     jabatan,
+                    ada_siswa_int,
+                    ada_guru_int,
                     unit_lbl,
                     id_rombel,
                     grup_lbl,
@@ -616,12 +650,13 @@ fn build_attendance_local(
                     status,
                     menit_telat,
                 ) = item;
-                let is_siswa = jenis_p.trim().eq_ignore_ascii_case("siswa")
-                    || jabatan.trim().eq_ignore_ascii_case("siswa");
-                if personnel_group == "SISWA" && !is_siswa {
-                    continue;
-                }
-                if personnel_group == "GURU_PTK" && is_siswa {
+                let kategori = klasifikasi_personil(
+                    &jenis_p,
+                    &jabatan,
+                    ada_siswa_int == 1,
+                    ada_guru_int == 1,
+                );
+                if personnel_group != "SEMUA" && kategori != personnel_group {
                     continue;
                 }
                 if let Some(ref fu) = filter_unit {
@@ -673,7 +708,7 @@ fn build_attendance_local(
 
                 let p_entry = person_map.entry(id_kar).or_insert((
                     nama,
-                    if is_siswa { "SISWA" } else { "GURU_PTK" }.to_string(),
+                    kategori.to_string(),
                     grup_lbl,
                     0,
                     0,
@@ -1347,12 +1382,20 @@ pub async fn get_executive_analytics(
         .filter(|v| FINANCE_MODES.contains(v))
         .unwrap_or("ARUS_KAS_RIIL")
         .to_string();
-    let personnel_group = filter
-        .get("personnelGroup")
-        .and_then(Value::as_str)
-        .filter(|v| PERSONNEL_GROUPS.contains(v))
-        .unwrap_or("SEMUA")
-        .to_string();
+    let personnel_group = match filter.get("personnelGroup") {
+        None | Some(Value::Null) => "SEMUA".to_string(),
+        Some(Value::String(s)) => {
+            let clean = s.trim();
+            if clean.is_empty() {
+                "SEMUA".to_string()
+            } else if PERSONNEL_GROUPS.contains(&clean) {
+                clean.to_string()
+            } else {
+                return Err(validation("Kelompok personil tidak valid."));
+            }
+        }
+        Some(_) => return Err(validation("Kelompok personil tidak valid.")),
+    };
     let req_unit = filter
         .get("unitId")
         .and_then(Value::as_str)
@@ -1420,7 +1463,11 @@ pub async fn get_executive_analytics(
                 "value_text": format_bp_persen(bp),
                 "raw_value": bp,
                 "kind": "percent_bp",
-                "delta_text": format!("Target {target_persen}%"),
+                "delta_text": if personnel_group == "SEMUA" {
+                    format!("Target {target_persen}%")
+                } else {
+                    format!("Target {target_persen}% • {}", label_personnel_group(&personnel_group))
+                },
                 "trend": if bp >= target_persen * 100 { "up" } else { "down" },
                 "sparkline": spark,
                 "domain": "kehadiran",
@@ -2080,5 +2127,49 @@ mod tests {
 
         assert!(date_window(&conn, "CUSTOM", Some("2026-12-20"), Some("2026-12-01")).is_err());
         assert!(date_window(&conn, "CUSTOM", Some("2024-01-01"), Some("2026-01-01")).is_err());
+    }
+
+    #[test]
+    fn personnel_group_splits_three_categories_without_overlap() {
+        let dir = tempdir().expect("tempdir");
+        storage::initialize(dir.path()).expect("init");
+        let conn = storage::database(dir.path()).expect("db");
+        conn.execute_batch(
+            r#"
+            INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, jabatan_status, jenis_personil, id_shift, status_aktif)
+            VALUES
+              ('s1', 'S1', 'Siswa Satu', '8A', NULL, 'Siswa', 1, 'Aktif'),
+              ('g1', 'G1', 'Guru Satu', 'Kurikulum', 'Guru Mapel', 'Guru', 1, 'Aktif'),
+              ('k1', 'K1', 'Karyawan Satu', 'TU', 'Staf TU', 'Pegawai', 1, 'Aktif');
+            INSERT INTO absensi_harian (
+              tanggal, id_karyawan, nama, kelas_divisi, jam_masuk, jam_pulang,
+              status_kehadiran, status_absen, sumber, update_terakhir,
+              menit_terlambat, id_shift, bulan, tahun, id_sesi
+            ) VALUES
+              ('2026-12-10', 's1', 'Siswa Satu', '8A', '07:00', '14:00', 'Hadir', 'Masuk', 'Scanner', '2026-12-10 07:00:00', 0, 1, 'Desember', 2026, 'es1'),
+              ('2026-12-10', 'g1', 'Guru Satu', 'Kurikulum', '07:00', '15:00', 'Hadir', 'Masuk', 'Scanner', '2026-12-10 07:00:00', 0, 1, 'Desember', 2026, 'eg1'),
+              ('2026-12-10', 'k1', 'Karyawan Satu', 'TU', '07:00', '16:00', 'Hadir', 'Masuk', 'Scanner', '2026-12-10 07:00:00', 0, 1, 'Desember', 2026, 'ek1');
+            "#,
+        )
+        .expect("seed");
+
+        let (all, _, _, _) = build_attendance_local(&conn, "2026-12-01", "2026-12-20", "SEMUA", 90, &AnalyticsScope::All, None, None);
+        assert_eq!(all["individuals"].as_array().unwrap().len(), 3);
+
+        let (siswa, _, _, _) = build_attendance_local(&conn, "2026-12-01", "2026-12-20", "PESERTA_DIDIK", 90, &AnalyticsScope::All, None, None);
+        assert_eq!(siswa["individuals"].as_array().unwrap().len(), 1);
+        assert_eq!(siswa["individuals"][0]["jenis_personil"], "PESERTA_DIDIK");
+
+        let (guru, _, _, _) = build_attendance_local(&conn, "2026-12-01", "2026-12-20", "GURU", 90, &AnalyticsScope::All, None, None);
+        assert_eq!(guru["individuals"].as_array().unwrap().len(), 1);
+        assert_eq!(guru["individuals"][0]["jenis_personil"], "GURU");
+
+        let (kar, _, _, _) = build_attendance_local(&conn, "2026-12-01", "2026-12-20", "KARYAWAN", 90, &AnalyticsScope::All, None, None);
+        assert_eq!(kar["individuals"].as_array().unwrap().len(), 1);
+        assert_eq!(kar["individuals"][0]["jenis_personil"], "KARYAWAN");
+
+        assert_eq!(klasifikasi_personil("Guru", "", true, false), "PESERTA_DIDIK");
+        assert_eq!(klasifikasi_personil("", "", false, true), "GURU");
+        assert_eq!(klasifikasi_personil("Pegawai", "TU", false, false), "KARYAWAN");
     }
 }

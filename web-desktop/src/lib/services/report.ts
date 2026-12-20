@@ -3,7 +3,15 @@ import "server-only";
 import { formatTanggalOperasional } from "@/lib/attendance/time-policy";
 import { db, ensureDbInitialized } from "@/lib/db";
 import { auditKualitasAbsensi } from "@/lib/services/attendance-audit";
+import { tanggalValid } from "@/lib/validations/hari-kerja";
 import { LAPORAN_PENGAJUAN_SQL } from "@/lib/validations/hr-pengajuan";
+import {
+  type KelompokPersonilFilter,
+  parseKelompokPersonilFilter,
+  SQL_CASE_LABEL_PERSONIL_M,
+  sqlFilterKelompokId,
+  sqlFilterKelompokM,
+} from "@/lib/validations/kelompok-personil";
 import {
   type DataLaporanKehadiran,
   validateRentangLaporan,
@@ -29,6 +37,7 @@ export interface RekapBulananItem {
   idKaryawan: string;
   nama: string;
   divisi: string;
+  jenisPersonil: string;
   totalHadir: number;
   totalTerlambat: number; // Menit
   frekuensiTelat: number;
@@ -66,37 +75,46 @@ export interface TrenMingguan {
  * `REKAP_PER_TANGGAL_SQL` di `administration.rs`; keduanya diuji dengan fixture
  * yang sama (`report.test.ts` ↔ `rekap_per_tanggal_*`).
  */
-const REKAP_PER_TANGGAL_SQL = `
-  SELECT tanggal,
-    SUM(CASE WHEN hadir = 1 AND telat = 0 THEN 1 ELSE 0 END) AS tepat_waktu,
-    SUM(CASE WHEN hadir = 1 AND telat > 0 THEN 1 ELSE 0 END) AS terlambat,
-    SUM(CASE WHEN hadir = 0 AND sakit_izin = 1 THEN 1 ELSE 0 END) AS sakit_izin,
-    SUM(CASE WHEN hadir = 0 AND sakit_izin = 0 AND alfa = 1 THEN 1 ELSE 0 END) AS alfa
-  FROM (
-    SELECT id_karyawan, tanggal,
-      MAX(CASE
-        WHEN (COALESCE(TRIM(jam_masuk), '') <> ''
-              AND COALESCE(status_kehadiran, '') <> 'Alfa')
-          OR status_kehadiran IN ('Hadir', 'Terlambat')
-        THEN 1 ELSE 0 END) AS hadir,
-      MAX(COALESCE(menit_terlambat, 0)) AS telat,
-      MAX(CASE WHEN status_kehadiran IN ('Sakit', 'Izin', 'Dispen', 'Dispensasi')
-        THEN 1 ELSE 0 END) AS sakit_izin,
-      MAX(CASE WHEN status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) AS alfa
-    FROM absensi_harian
-    WHERE tanggal BETWEEN ? AND ?
-    GROUP BY id_karyawan, tanggal
-  )
-  GROUP BY tanggal
-  ORDER BY tanggal;
-`;
+function buildRekapPerTanggalSql(kelompok: KelompokPersonilFilter): string {
+  const joinAndWhere =
+    kelompok === "SEMUA"
+      ? "WHERE tanggal BETWEEN ? AND ?"
+      : `LEFT JOIN master_data m ON m.id_unik = absensi_harian.id_karyawan
+         WHERE absensi_harian.tanggal BETWEEN ? AND ? AND ${sqlFilterKelompokId("absensi_harian.id_karyawan", kelompok)}`;
+  return `
+    SELECT tanggal,
+      SUM(CASE WHEN hadir = 1 AND telat = 0 THEN 1 ELSE 0 END) AS tepat_waktu,
+      SUM(CASE WHEN hadir = 1 AND telat > 0 THEN 1 ELSE 0 END) AS terlambat,
+      SUM(CASE WHEN hadir = 0 AND sakit_izin = 1 THEN 1 ELSE 0 END) AS sakit_izin,
+      SUM(CASE WHEN hadir = 0 AND sakit_izin = 0 AND alfa = 1 THEN 1 ELSE 0 END) AS alfa
+    FROM (
+      SELECT id_karyawan, tanggal,
+        MAX(CASE
+          WHEN (COALESCE(TRIM(jam_masuk), '') <> ''
+                AND COALESCE(status_kehadiran, '') <> 'Alfa')
+            OR status_kehadiran IN ('Hadir', 'Terlambat')
+          THEN 1 ELSE 0 END) AS hadir,
+        MAX(COALESCE(menit_terlambat, 0)) AS telat,
+        MAX(CASE WHEN status_kehadiran IN ('Sakit', 'Izin', 'Dispen', 'Dispensasi')
+          THEN 1 ELSE 0 END) AS sakit_izin,
+        MAX(CASE WHEN status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) AS alfa
+      FROM absensi_harian
+      ${joinAndWhere}
+      GROUP BY id_karyawan, tanggal
+    )
+    GROUP BY tanggal
+    ORDER BY tanggal;
+  `;
+}
 
 export async function rekapPerTanggal(
   mulai: string,
   selesai: string,
+  kelompok: KelompokPersonilFilter = "SEMUA",
 ): Promise<RekapTanggal[]> {
+  const k = parseKelompokPersonilFilter(kelompok);
   const result = await db.execute({
-    sql: REKAP_PER_TANGGAL_SQL,
+    sql: buildRekapPerTanggalSql(k),
     args: [mulai, selesai],
   });
   return result.rows.map((row) => ({
@@ -108,7 +126,10 @@ export async function rekapPerTanggal(
   }));
 }
 
-export async function getTrenMingguan(): Promise<TrenMingguan> {
+export async function getTrenMingguan(
+  kelompok: KelompokPersonilFilter = "SEMUA",
+): Promise<TrenMingguan> {
+  const k = parseKelompokPersonilFilter(kelompok);
   await ensureDbInitialized();
   // `weekday 0` maju ke Minggu terdekat (hari ini bila sudah Minggu), lalu
   // mundur 6 hari ke Senin pekan yang sama.
@@ -121,32 +142,39 @@ export async function getTrenMingguan(): Promise<TrenMingguan> {
   return {
     mulai: String(mulai),
     hari_ini: String(hari_ini),
-    hari: await rekapPerTanggal(String(mulai), String(selesai)),
+    hari: await rekapPerTanggal(String(mulai), String(selesai), k),
   };
 }
 
-export async function getDashboardMetrics(): Promise<DashboardMetrics> {
+export async function getDashboardMetrics(
+  kelompok: KelompokPersonilFilter = "SEMUA",
+): Promise<DashboardMetrics> {
+  const k = parseKelompokPersonilFilter(kelompok);
   await ensureDbInitialized();
 
   const todayStr = formatTanggalOperasional(new Date());
 
-  // 1. Total Karyawan Aktif
+  // 1. Total Personil Aktif sesuai kelompok
   const empRes = await db.execute(
-    "SELECT COUNT(*) as count FROM master_data WHERE status_aktif = 'Aktif';",
+    `SELECT COUNT(*) as count FROM master_data m WHERE m.status_aktif = 'Aktif' AND ${sqlFilterKelompokM(k)};`,
   );
   const totalKaryawan = Number(empRes.rows[0]?.count || 0);
 
   // 2. Statistik hari ini: rumus yang sama dengan tren mingguan, sehingga
   //    kartu KPI, donat, dan batang hari ini tidak pernah berselisih.
-  const [hariIni] = await rekapPerTanggal(todayStr, todayStr);
+  const [hariIni] = await rekapPerTanggal(todayStr, todayStr, k);
   const terlambatHariIni = hariIni?.terlambat ?? 0;
   const hadirHariIni = (hariIni?.tepat_waktu ?? 0) + terlambatHariIni;
   const sakitIzinHariIni = hariIni?.sakit_izin ?? 0;
   const alfaHariIni = hariIni?.alfa ?? 0;
 
-  // Jadwal masuk dari audit kualitas absensi (kembar `get_attendance_audit`):
-  // satu aturan shift, Hari Sekolah, libur, dan pengajuan untuk dasbor dan audit.
-  const { ringkasan } = await auditKualitasAbsensi(todayStr);
+  // Jadwal masuk dari audit kualitas absensi (kembar `get_attendance_audit_for_group`).
+  const { ringkasan } = await auditKualitasAbsensi(
+    todayStr,
+    undefined,
+    undefined,
+    k,
+  );
   const wajibAbsenHariIni = ringkasan.wajibAbsen;
   const belumAbsenHariIni =
     ringkasan.belumScanMasuk + ringkasan.menungguJamAbsen;
@@ -180,27 +208,19 @@ export async function getRekapHarian(filter?: {
   tanggal_mulai?: string;
   tanggal_selesai?: string;
   divisi?: string;
+  kelompok?: KelompokPersonilFilter;
   limit?: number;
   offset?: number;
 }) {
+  const kelompok = parseKelompokPersonilFilter(filter?.kelompok);
   await ensureDbInitialized();
 
-  // `absensi_harian` bertambah satu baris per personil per hari dan tidak
-  // pernah dipangkas: pada 800 personil, rentang satu bulan berarti ±24.000
-  // baris dalam satu balasan. Batasnya dijepit di sini — bukan diserahkan ke
-  // pemanggil — mengikuti pola `getRiwayatScan` di bawah.
-  //
-  // Bawaannya sama dengan pagar maksimumnya, dan itu disengaja: angka ini PAGAR
-  // TERHADAP BENCANA, bukan ukuran halaman. Satu hari kerja pada 800 personil
-  // dengan multi-sesi bisa melewati 1.000 baris, sehingga bawaan yang lebih
-  // kecil akan memotong SATU HARI — dan pemotongan itu tidak meninggalkan jejak
-  // apa pun di layar. Halaman yang perlu menelusuri lebih jauh wajib memaginasi
-  // lewat `limit`/`offset`, seperti yang dilakukan halaman Riwayat.
   const limit = Math.min(2000, Math.max(1, filter?.limit || 2000));
   const offset = Math.max(0, filter?.offset || 0);
 
   let query = `
-    SELECT a.*, m.kode_karyawan, s.nama_shift, s.kode_shift
+    SELECT a.*, m.kode_karyawan, s.nama_shift, s.kode_shift,
+      ${SQL_CASE_LABEL_PERSONIL_M} AS jenis_personil
     FROM absensi_harian a
     LEFT JOIN master_data m ON a.id_karyawan = m.id_unik
     LEFT JOIN tbl_shift s ON a.id_shift = s.id_shift
@@ -219,6 +239,10 @@ export async function getRekapHarian(filter?: {
   if (filter?.divisi) {
     query += " AND a.kelas_divisi = ?";
     params.push(filter.divisi);
+  }
+
+  if (kelompok !== "SEMUA") {
+    query += ` AND ${sqlFilterKelompokId("a.id_karyawan", kelompok)}`;
   }
 
   query += " ORDER BY a.update_terakhir DESC, a.tanggal DESC, a.nama ASC";
@@ -286,7 +310,9 @@ export async function getRekapBulanan(filter?: {
   bulan?: string; // Nama Bulan (e.g. "Agustus")
   tahun?: number;
   divisi?: string;
+  kelompok?: KelompokPersonilFilter;
 }): Promise<RekapBulananItem[]> {
+  const kelompok = parseKelompokPersonilFilter(filter?.kelompok);
   await ensureDbInitialized();
 
   const monthNames = [
@@ -313,15 +339,20 @@ export async function getRekapBulanan(filter?: {
   const params: (string | number | boolean | null)[] = [bulanStr, tahunNum];
   let divisiClause = "";
   if (filter?.divisi) {
-    divisiClause = " AND kelas_divisi = ?";
+    divisiClause = " AND a.kelas_divisi = ?";
     params.push(filter.divisi);
   }
+  const kelompokClause =
+    kelompok === "SEMUA"
+      ? ""
+      : ` AND ${sqlFilterKelompokId("a.id_karyawan", kelompok)}`;
 
   const query = `
     SELECT
       id_karyawan,
       MAX(nama) AS nama,
       MAX(divisi) AS divisi,
+      MAX(jenis_personil) AS jenis_personil,
       SUM(CASE WHEN status_harian = 'Hadir' THEN 1 ELSE 0 END) AS totalHadir,
       SUM(menit_terlambat) AS totalTerlambat,
       SUM(CASE WHEN menit_terlambat > 0 THEN 1 ELSE 0 END) AS frekuensiTelat,
@@ -333,24 +364,26 @@ export async function getRekapBulanan(filter?: {
       ROUND(SUM(lembur) / 60.0, 1) AS totalLembur
     FROM (
       SELECT
-        id_karyawan,
-        tanggal,
-        MAX(nama) AS nama,
-        MAX(kelas_divisi) AS divisi,
+        a.id_karyawan,
+        a.tanggal,
+        MAX(a.nama) AS nama,
+        MAX(a.kelas_divisi) AS divisi,
+        MAX(${SQL_CASE_LABEL_PERSONIL_M}) AS jenis_personil,
         CASE
-          WHEN MAX(CASE WHEN status_kehadiran IN ('Hadir', 'Terlambat') THEN 1 ELSE 0 END) = 1 THEN 'Hadir'
-          WHEN MAX(CASE WHEN status_kehadiran = 'Sakit' THEN 1 ELSE 0 END) = 1 THEN 'Sakit'
-          WHEN MAX(CASE WHEN status_kehadiran = 'Izin' THEN 1 ELSE 0 END) = 1 THEN 'Izin'
-          WHEN MAX(CASE WHEN status_kehadiran IN ('Dispen', 'Dispensasi') THEN 1 ELSE 0 END) = 1 THEN 'Dispen'
-          WHEN MAX(CASE WHEN status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) = 1 THEN 'Alfa'
+          WHEN MAX(CASE WHEN a.status_kehadiran IN ('Hadir', 'Terlambat') THEN 1 ELSE 0 END) = 1 THEN 'Hadir'
+          WHEN MAX(CASE WHEN a.status_kehadiran = 'Sakit' THEN 1 ELSE 0 END) = 1 THEN 'Sakit'
+          WHEN MAX(CASE WHEN a.status_kehadiran = 'Izin' THEN 1 ELSE 0 END) = 1 THEN 'Izin'
+          WHEN MAX(CASE WHEN a.status_kehadiran IN ('Dispen', 'Dispensasi') THEN 1 ELSE 0 END) = 1 THEN 'Dispen'
+          WHEN MAX(CASE WHEN a.status_kehadiran = 'Alfa' THEN 1 ELSE 0 END) = 1 THEN 'Alfa'
           ELSE ''
         END AS status_harian,
-        MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat,
-        SUM(COALESCE(jam_kerja, 0)) AS jam_kerja,
-        SUM(COALESCE(lembur, 0)) AS lembur
-      FROM absensi_harian
-      WHERE bulan = ? AND tahun = ?${divisiClause}
-      GROUP BY id_karyawan, tanggal
+        MAX(COALESCE(a.menit_terlambat, 0)) AS menit_terlambat,
+        SUM(COALESCE(a.jam_kerja, 0)) AS jam_kerja,
+        SUM(COALESCE(a.lembur, 0)) AS lembur
+      FROM absensi_harian a
+      LEFT JOIN master_data m ON m.id_unik = a.id_karyawan
+      WHERE a.bulan = ? AND a.tahun = ?${divisiClause}${kelompokClause}
+      GROUP BY a.id_karyawan, a.tanggal
     ) daily
     GROUP BY id_karyawan
     ORDER BY nama ASC;
@@ -364,6 +397,7 @@ export async function getRekapBulanan(filter?: {
       idKaryawan: String(row.id_karyawan || ""),
       nama: String(row.nama || ""),
       divisi: String(row.divisi || ""),
+      jenisPersonil: String(row.jenis_personil || "Karyawan"),
       totalHadir: Number(row.totalHadir || 0),
       totalTerlambat: Number(row.totalTerlambat || 0),
       frekuensiTelat: Number(row.frekuensiTelat || 0),
@@ -396,12 +430,13 @@ export const LAPORAN_KEHADIRAN_SQL = {
       'id', m.id_unik, 'kode', COALESCE(m.kode_karyawan, ''), 'nama', m.nama,
       'jenis', CASE
         WHEN LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'siswa'
+          OR LOWER(TRIM(COALESCE(m.jabatan_status, ''))) = 'siswa'
           OR EXISTS (SELECT 1 FROM siswa_data s WHERE s.id_siswa = m.id_unik)
           THEN 'Peserta Didik'
         WHEN LOWER(TRIM(COALESCE(m.jenis_personil, ''))) = 'guru'
           OR EXISTS (SELECT 1 FROM guru_data g WHERE g.id_guru = m.id_unik)
           THEN 'Guru'
-        ELSE 'Pegawai' END,
+        ELSE 'Karyawan' END,
       'divisi', COALESCE(m.divisi, ''),
       'aktif', CASE WHEN m.status_aktif = 'Aktif' THEN 1 ELSE 0 END,
       'hari_kerja', sh.hari_kerja, 'kode_shift', sh.kode_shift,
@@ -485,8 +520,63 @@ export async function getLaporanKehadiran(
   };
 }
 
-export async function getTopKaryawanTerajin(limit = 5) {
+export interface TopKaryawanFilter {
+  limit?: number;
+  kelompok?: KelompokPersonilFilter;
+  tanggal_mulai?: string;
+  tanggal_selesai?: string;
+  sort_by?: "disiplin" | "jam_kerja";
+}
+
+export async function getTopKaryawanTerajin(
+  limitOrFilter: number | TopKaryawanFilter = 5,
+) {
+  const opts: TopKaryawanFilter =
+    typeof limitOrFilter === "number"
+      ? { limit: limitOrFilter }
+      : limitOrFilter;
+  const limit = Math.min(50, Math.max(1, Number(opts.limit) || 5));
+  const kelompok = parseKelompokPersonilFilter(opts.kelompok);
+  const sortBy = opts.sort_by ?? "disiplin";
+  if (sortBy !== "disiplin" && sortBy !== "jam_kerja") {
+    throw new RentangLaporanError("Urutan peringkat tidak valid.");
+  }
+
+  const mulai = opts.tanggal_mulai?.trim() || "";
+  const selesai = opts.tanggal_selesai?.trim() || "";
+  if (Boolean(mulai) !== Boolean(selesai)) {
+    throw new RentangLaporanError(
+      "Tanggal mulai dan tanggal selesai wajib diisi bersama.",
+    );
+  }
+  if (mulai && selesai) {
+    if (!tanggalValid(mulai) || !tanggalValid(selesai)) {
+      throw new RentangLaporanError("Tanggal peringkat tidak valid.");
+    }
+    if (mulai > selesai) {
+      throw new RentangLaporanError(
+        "Tanggal selesai tidak boleh sebelum tanggal mulai.",
+      );
+    }
+  }
+
   await ensureDbInitialized();
+
+  const conditions = ["a.status_kehadiran IN ('Hadir', 'Terlambat')"];
+  const args: (string | number)[] = [];
+  if (mulai && selesai) {
+    conditions.push("a.tanggal BETWEEN ? AND ?");
+    args.push(mulai, selesai);
+  }
+  if (kelompok !== "SEMUA") {
+    conditions.push(sqlFilterKelompokId("a.id_karyawan", kelompok));
+  }
+  args.push(limit);
+
+  const orderBy =
+    sortBy === "jam_kerja"
+      ? "total_jam_kerja DESC, total_kehadiran DESC, total_telat ASC"
+      : "total_kehadiran DESC, total_telat ASC";
 
   const res = await db.execute({
     sql: `
@@ -494,24 +584,29 @@ export async function getTopKaryawanTerajin(limit = 5) {
         id_karyawan,
         MAX(nama) AS nama,
         MAX(divisi) AS divisi,
+        MAX(jenis_personil) AS jenis_personil,
         COUNT(*) AS total_kehadiran,
-        SUM(menit_terlambat) AS total_telat
+        SUM(menit_terlambat) AS total_telat,
+        ROUND(SUM(jam_kerja) / 60.0, 1) AS total_jam_kerja
       FROM (
         SELECT
-          id_karyawan,
-          tanggal,
-          MAX(nama) AS nama,
-          MAX(kelas_divisi) AS divisi,
-          MAX(COALESCE(menit_terlambat, 0)) AS menit_terlambat
-        FROM absensi_harian
-        WHERE status_kehadiran IN ('Hadir', 'Terlambat')
-        GROUP BY id_karyawan, tanggal
+          a.id_karyawan,
+          a.tanggal,
+          MAX(a.nama) AS nama,
+          MAX(a.kelas_divisi) AS divisi,
+          MAX(${SQL_CASE_LABEL_PERSONIL_M}) AS jenis_personil,
+          MAX(COALESCE(a.menit_terlambat, 0)) AS menit_terlambat,
+          SUM(COALESCE(a.jam_kerja, 0)) AS jam_kerja
+        FROM absensi_harian a
+        LEFT JOIN master_data m ON m.id_unik = a.id_karyawan
+        WHERE ${conditions.join(" AND ")}
+        GROUP BY a.id_karyawan, a.tanggal
       ) daily
       GROUP BY id_karyawan
-      ORDER BY total_kehadiran DESC, total_telat ASC
+      ORDER BY ${orderBy}
       LIMIT ?;
     `,
-    args: [limit],
+    args,
   });
 
   return res.rows as unknown as Record<string, unknown>[];

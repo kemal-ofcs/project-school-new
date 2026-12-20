@@ -21,7 +21,7 @@ type Hasil<T> = { ok: true; value: T } | { ok: false; error: string };
 /** Cermin `MAKS_HARI_LAPORAN` di `administration.rs`. */
 export const MAKS_HARI_LAPORAN = 92;
 
-export const JENIS_LAPORAN = ["Guru", "Pegawai", "Peserta Didik"] as const;
+export const JENIS_LAPORAN = ["Guru", "Karyawan", "Peserta Didik"] as const;
 export type JenisLaporan = (typeof JENIS_LAPORAN)[number];
 
 export interface PersonilLaporan {
@@ -173,6 +173,7 @@ const URUTAN_JENIS: readonly string[] = JENIS_LAPORAN;
 export function susunLaporanKehadiran(
   data: DataLaporanKehadiran,
   jenis: JenisLaporan | "" = "",
+  divisi = "",
 ): { tanggal: string[]; baris: BarisLaporan[] } {
   const tanggal = daftarTanggal(data.mulai, data.selesai);
   const libur = new Set(data.libur.map((item) => item.tanggal));
@@ -193,8 +194,12 @@ export function susunLaporanKehadiran(
     }
   }
 
+  const divisiBersih = divisi.trim();
   const baris = data.personil
     .filter((personil) => !jenis || personil.jenis === jenis)
+    .filter(
+      (personil) => !divisiBersih || personil.divisi.trim() === divisiBersih,
+    )
     .map((personil): BarisLaporan => {
       const hariMasuk =
         personil.jenis === "Peserta Didik"

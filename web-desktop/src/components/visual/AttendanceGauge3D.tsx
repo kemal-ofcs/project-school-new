@@ -27,6 +27,7 @@ interface AttendanceGauge3DProps {
   alfa: number;
   total: number;
   persentase: number;
+  subjectLabel?: string;
 }
 
 interface SegmentData {
@@ -308,7 +309,8 @@ export function AttendanceGauge3D(props: AttendanceGauge3DProps) {
               <span className="text-base text-sky-400">%</span>
             </div>
             <span className="text-[10px] font-medium text-slate-400">
-              {props.hadir} dari {props.total} Karyawan
+              {props.hadir} dari {props.total}{" "}
+              {props.subjectLabel ?? "Karyawan"}
             </span>
           </div>
         )}

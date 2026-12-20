@@ -2,15 +2,10 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { type Client, createClient } from "@libsql/client";
 import { initDatabaseSchema } from "@/lib/db-schema";
 
-// Modul ini ditandai `server-only`, penanda build Next.js yang tidak dapat
-// di-resolve runner test. Pola yang sama dipakai `password-reset-audit.test.ts`.
 mock.module("server-only", () => ({}));
 
 const client: Client = createClient({ url: "file::memory:" });
 
-// Layanan dasbor memakai klien tingkat modul, bukan parameter. Mock ini
-// mengarahkannya ke database sementara supaya query-nya benar-benar DIJALANKAN
-// terhadap skema cloud asli yang dibangun `initDatabaseSchema`.
 mock.module("@/lib/db", () => ({
   db: client,
   ensureDbInitialized: async () => {},
@@ -22,21 +17,6 @@ const { getAttendanceDashboardMetrics } = await import(
 
 const TANGGAL_UJI = "2026-09-07";
 
-/**
- * Vektor data ini IDENTIK dengan `metrik_dasbor_dihitung_dari_data_nyata` di
- * `src-tauri/src/desktop/attendance_dashboard.rs`, dan angka yang diharapkan
- * juga sama persis.
- *
- * Dasbor punya DUA implementasi terpisah: Rust membaca SQLite lokal untuk
- * Desktop/Mobile, TypeScript membaca Turso untuk Web. Keduanya menjawab
- * pertanyaan yang sama, jadi satu-satunya cara menjaga keduanya tidak menyimpang
- * adalah menguji dengan data yang sama dan menuntut jawaban yang sama — pola
- * yang sudah dipakai `totp`, `ip-allowlist`, dan `holiday-whitelist`.
- *
- * `audit:sql` sudah memastikan query-nya sah terhadap skema; yang ini
- * memastikan ARITMETIKANYA benar. Keduanya diperlukan: sebuah query yang sah
- * tetap bisa menghitung orang yang sama dua kali.
- */
 async function seedDataUji() {
   await client.batch(
     [
@@ -50,9 +30,10 @@ async function seedDataUji() {
          id_rombel, id_tahun_ajaran, tingkat, nama_rombel, kapasitas, is_aktif
        ) VALUES ('rombel_10a', 'ta_2026', 10, 'X-A', 36, 1);`,
 
-      // sis_01 ditandai lewat `jenis_personil`, sis_02 hanya lewat
-      // `jabatan_status` — baris kedua membuktikan cabang OR predikat siswa
-      // benar-benar terpakai, sama seperti di tes Rust.
+      `INSERT INTO akademik_mapel (
+         id_mapel, kode_mapel, nama_mapel, kelompok, beban_jam, kkm, is_aktif
+       ) VALUES ('mapel_mtk', 'MTK', 'Matematika', 'Wajib', 4, 75, 1);`,
+
       `INSERT INTO master_data (
          id_unik, kode_karyawan, nama, divisi, jabatan_status, jenis_personil,
          id_shift, status_aktif, tanggal_daftar
@@ -64,7 +45,9 @@ async function seedDataUji() {
          ('gur_01', 'G-01', 'Budi Santoso', 'Kurikulum', 'Guru Mapel', 'Guru',
           1, 'Aktif', '2026-07-01'),
          ('gur_02', 'G-02', 'Rina Lestari', 'Kurikulum', 'Guru Mapel', 'Guru',
-          1, 'Nonaktif', '2026-07-01');`,
+          1, 'Nonaktif', '2026-07-01'),
+         ('kar_01', 'K-01', 'Dedi Kurniawan', 'Tata Usaha', 'Staf TU', 'Pegawai',
+          1, 'Aktif', '2026-07-01');`,
 
       `INSERT INTO siswa_data (
          id_siswa, nis, nisn, nama_lengkap, jenis_kelamin, id_rombel, angkatan,
@@ -75,8 +58,6 @@ async function seedDataUji() {
          ('sis_02', '1002', '00124', 'Ahmad Fadil', 'L', 'rombel_10a', 2026,
           'Aktif', '2026-07-01', '2026-07-01');`,
 
-      // sis_01 punya DUA sesi pada hari yang sama. Tanpa agregasi
-      // `GATE_SUMMARY_SUBQUERY`, satu orang itu terhitung hadir dua kali.
       `INSERT INTO absensi_harian (
          tanggal, id_karyawan, nama, kelas_divisi, jam_masuk, jam_pulang,
          status_kehadiran, status_absen, sumber, update_terakhir,
@@ -90,7 +71,13 @@ async function seedDataUji() {
           0, 1, '09', 2026, 'sesi_sis01_b'),
          ('2026-09-07', 'gur_01', 'Budi Santoso', 'Kurikulum', '06:50', '16:00',
           'Hadir', 'Masuk', 'Scanner', '2026-09-07 06:50:00',
-          0, 1, '09', 2026, 'sesi_gur01_a');`,
+          0, 1, '09', 2026, 'sesi_gur01_a'),
+         ('2026-09-08', 'gur_01', 'Budi Santoso', 'Kurikulum', '07:10', '16:00',
+          'Hadir', 'Masuk', 'Scanner', '2026-09-08 07:10:00',
+          10, 1, '09', 2026, 'sesi_gur01_b');`,
+
+      `INSERT INTO tbl_hari_libur (tanggal, nama_libur, status_aktif)
+       VALUES ('2026-09-09', 'Libur Nasional Uji', 1);`,
 
       `INSERT INTO presensi_mapel (
          id_presensi_mapel, id_tahun_ajaran, id_rombel, id_mapel, id_guru,
@@ -114,39 +101,77 @@ beforeAll(async () => {
 afterAll(() => client.close());
 
 describe("Dasbor Audit Kehadiran (jalur Web)", () => {
-  test("metrik dihitung sama persis dengan implementasi Rust", async () => {
+  test("metrik 1 tanggal dihitung sama persis dengan implementasi Rust", async () => {
     const hasil = await getAttendanceDashboardMetrics({
       tanggal: TANGGAL_UJI,
     });
 
     expect(hasil.tanggal).toBe(TANGGAL_UJI);
+    expect(hasil.is_rentang).toBe(false);
 
-    // sis_01 (lewat `jenis_personil`) + sis_02 (lewat `jabatan_status`) = 2.
     expect(hasil.siswa.total).toBe(2);
-    // sis_01 punya dua baris absensi hari itu, tetapi tetap satu orang hadir.
     expect(hasil.siswa.hadir).toBe(1);
     expect(hasil.siswa.terlambat).toBe(1);
     expect(hasil.siswa.persentase).toBe(50);
 
-    // gur_02 berstatus Nonaktif sehingga tidak ikut terhitung.
     expect(hasil.guru.total).toBe(1);
     expect(hasil.guru.hadir).toBe(1);
     expect(hasil.guru.persentase).toBe(100);
+
+    expect(hasil.karyawan.total).toBe(1);
+    expect(hasil.karyawan.hadir).toBe(0);
+    expect(hasil.karyawan.persentase).toBe(0);
 
     expect(hasil.rekapRombel).toHaveLength(1);
     expect(hasil.rekapRombel[0]?.nama_rombel).toBe("X-A");
     expect(hasil.rekapRombel[0]?.total_siswa).toBe(2);
     expect(hasil.rekapRombel[0]?.hadir).toBe(1);
 
-    expect(hasil.rekapGuru).toHaveLength(1);
-    // Namanya dibaca dari `master_data.nama`; alias `nama_lengkap` adalah
-    // kontrak JSON ke UI dan wajib tetap terisi.
-    expect(hasil.rekapGuru[0]?.nama_lengkap).toBe("Budi Santoso");
-    expect(hasil.rekapGuru[0]?.jabatan).toBe("Guru Mapel");
-    expect(hasil.rekapGuru[0]?.jam_masuk).toBe("06:50");
+    expect(hasil.rekapGuru).toHaveLength(2);
+    const budi = hasil.rekapGuru.find((g) => g.id_karyawan === "gur_01");
+    expect(budi?.nama_lengkap).toBe("Budi Santoso");
+    expect(budi?.jenis_personil).toBe("Guru");
+    expect(budi?.jam_masuk).toBe("06:50");
+    const dedi = hasil.rekapGuru.find((g) => g.id_karyawan === "kar_01");
+    expect(dedi?.jenis_personil).toBe("Karyawan");
 
-    // sis_01 tercatat masuk gerbang tetapi ditandai Alfa di presensi mapel.
     expect(hasil.anomaliBolos).toBe(1);
+    expect(hasil.anomaliBolosSiswaUnik).toBe(1);
+    expect(hasil.daftarAnomaliBolos).toHaveLength(1);
+    expect(hasil.daftarAnomaliBolos[0]?.mapel_alfa).toBe("Matematika");
+  });
+
+  test("metrik rentang mengecualikan libur dan menghitung hari wajib", async () => {
+    const hasil = await getAttendanceDashboardMetrics({
+      tanggal_mulai: "2026-09-07",
+      tanggal_selesai: "2026-09-09",
+    });
+    expect(hasil.is_rentang).toBe(true);
+    expect(hasil.jumlah_hari).toBe(3);
+    expect(hasil.guru.hari_wajib).toBe(2);
+    expect(hasil.guru.hadir).toBe(2);
+    expect(hasil.guru.terlambat).toBe(1);
+    expect(hasil.guru.persentase).toBe(100);
+    expect(hasil.karyawan.hari_wajib).toBe(2);
+    expect(hasil.karyawan.hadir).toBe(0);
+    expect(hasil.siswa.hari_wajib).toBe(4);
+    expect(hasil.siswa.hadir).toBe(1);
+    expect(hasil.siswa.persentase).toBe(25);
+  });
+
+  test("rentang tidak valid ditolak", async () => {
+    await expect(
+      getAttendanceDashboardMetrics({
+        tanggal_mulai: "2026-09-09",
+        tanggal_selesai: "2026-09-07",
+      }),
+    ).rejects.toThrow("Tanggal selesai tidak boleh sebelum tanggal mulai.");
+    await expect(
+      getAttendanceDashboardMetrics({
+        tanggal_mulai: "2026-01-01",
+        tanggal_selesai: "2026-06-01",
+      }),
+    ).rejects.toThrow("Rentang laporan paling panjang 92 hari.");
   });
 
   test("tanggal tanpa data menghasilkan nol, bukan error", async () => {
@@ -156,8 +181,10 @@ describe("Dasbor Audit Kehadiran (jalur Web)", () => {
     expect(hasil.siswa.hadir).toBe(0);
     expect(hasil.siswa.persentase).toBe(0);
     expect(hasil.anomaliBolos).toBe(0);
-    // Total personil tidak bergantung tanggal, jadi tetap terisi.
+    expect(hasil.anomaliBolosSiswaUnik).toBe(0);
+    expect(hasil.daftarAnomaliBolos).toEqual([]);
     expect(hasil.siswa.total).toBe(2);
     expect(hasil.guru.total).toBe(1);
+    expect(hasil.karyawan.total).toBe(1);
   });
 });

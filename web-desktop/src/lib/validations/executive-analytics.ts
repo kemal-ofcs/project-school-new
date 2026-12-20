@@ -23,11 +23,22 @@ export type AnalyticsFinanceMode = (typeof ANALYTICS_FINANCE_MODES)[number];
 
 export const ANALYTICS_PERSONNEL_GROUPS = [
   "SEMUA",
-  "SISWA",
-  "GURU_PTK",
+  "PESERTA_DIDIK",
+  "GURU",
+  "KARYAWAN",
 ] as const;
 export type AnalyticsPersonnelGroup =
   (typeof ANALYTICS_PERSONNEL_GROUPS)[number];
+
+export const ANALYTICS_PERSONNEL_GROUP_LABELS: Record<
+  AnalyticsPersonnelGroup,
+  string
+> = {
+  SEMUA: "Semua",
+  PESERTA_DIDIK: "Peserta Didik",
+  GURU: "Guru",
+  KARYAWAN: "Karyawan",
+};
 
 export const ANALYTICS_TABS = [
   "ringkasan",

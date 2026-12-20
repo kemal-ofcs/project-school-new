@@ -11,6 +11,11 @@ import {
 } from "@/lib/gateways/report";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { useDebounce } from "@/lib/hooks/useDebounce";
+import {
+  getDateRangeForPreset,
+  getOperationalToday,
+} from "@/lib/utils/date-presets";
+import type { KelompokPersonilFilter } from "@/lib/validations/kelompok-personil";
 
 /*
  * Rekap bulanan & papan peringkat untuk Dasbor Mobile — padanan tab
@@ -24,6 +29,7 @@ import { useDebounce } from "@/lib/hooks/useDebounce";
 
 type Tab = "bulanan" | "peringkat";
 type SortKey = "nama" | "hadir" | "telat" | "jam";
+type TopPeriod = "thisMonth" | "last7Days" | "allTime";
 
 /** Kartu dirender bertahap: satu institusi bisa punya ratusan karyawan. */
 const PAGE_SIZE = 20;
@@ -43,8 +49,13 @@ function num(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export function DashboardInsights() {
+export function DashboardInsights({
+  kelompok = "SEMUA",
+}: {
+  kelompok?: KelompokPersonilFilter;
+}) {
   const [tab, setTab] = useState<Tab>("bulanan");
+  const [topPeriod, setTopPeriod] = useState<TopPeriod>("thisMonth");
   const [monthly, setMonthly] = useState<RekapBulananItem[]>([]);
   const [top, setTop] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,30 +65,39 @@ export function DashboardInsights() {
   const [sortKey, setSortKey] = useState<SortKey>("nama");
   const [visible, setVisible] = useState(PAGE_SIZE);
 
-  const load = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const [monthlyData, topData] = await Promise.all([
-        getRekapBulanan(),
-        getTopKaryawanTerajin(TOP_LIMIT),
-      ]);
-      setMonthly(monthlyData ?? []);
-      setTop(topData ?? []);
-      setError(null);
-    } catch (err) {
-      // Kegagalan WAJIB terlihat: rekap kosong tidak bisa dibedakan dari
-      // bulan yang memang belum punya absensi.
-      if (!silent) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Rekap bulanan gagal dimuat. Tarik ke bawah untuk mencoba lagi.",
-        );
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const today = getOperationalToday();
+        const range =
+          topPeriod === "allTime"
+            ? {}
+            : (() => {
+                const r = getDateRangeForPreset(topPeriod, today);
+                return { tanggal_mulai: r.start, tanggal_selesai: r.end };
+              })();
+        const [monthlyData, topData] = await Promise.all([
+          getRekapBulanan({ kelompok }),
+          getTopKaryawanTerajin({ limit: TOP_LIMIT, kelompok, ...range }),
+        ]);
+        setMonthly(monthlyData ?? []);
+        setTop(topData ?? []);
+        setError(null);
+      } catch (err) {
+        if (!silent) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Rekap bulanan gagal dimuat. Tarik ke bawah untuk mencoba lagi.",
+          );
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+    },
+    [kelompok, topPeriod],
+  );
 
   useEffect(() => {
     void load();
@@ -315,10 +335,35 @@ export function DashboardInsights() {
         </>
       ) : (
         <>
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-slate-950/80 p-1">
+            {(
+              [
+                ["thisMonth", "Bulan Ini"],
+                ["last7Days", "7 Hari"],
+                ["allTime", "Semua"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={topPeriod === value}
+                onClick={() => {
+                  triggerHaptic("light");
+                  setTopPeriod(value);
+                }}
+                className={`min-h-9 rounded-lg px-2 text-[11px] font-bold transition ${
+                  topPeriod === value
+                    ? "bg-sky-700 text-on-accent"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <p className="px-1 text-[11px] text-slate-400">
-            {TOP_LIMIT} karyawan dengan hari hadir terbanyak dari seluruh
-            riwayat; bila seri, yang total terlambatnya paling sedikit lebih
-            dulu.
+            {TOP_LIMIT} teratas dengan hari hadir terbanyak; bila seri, total
+            terlambat paling sedikit lebih dulu.
           </p>
           {top.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-6 text-center text-xs text-slate-500">
@@ -349,6 +394,9 @@ export function DashboardInsights() {
                         {String(item.nama ?? "-")}
                       </p>
                       <p className="truncate text-[11px] text-slate-400">
+                        {kelompok === "SEMUA" && item.jenis_personil
+                          ? `${String(item.jenis_personil)} • `
+                          : ""}
                         {String(item.divisi || "-")} • ID:{" "}
                         {String(item.id_karyawan ?? "-")}
                       </p>

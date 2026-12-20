@@ -8,18 +8,30 @@ import { type DownloadResult, saveFileWithPicker } from "@/lib/client/download";
 import { createXlsxWorkbook, type LembarXlsx } from "@/lib/client/xlsx";
 import type {
   AnalyticsEnvelope,
+  AnalyticsPersonnelGroup,
   ExecutiveAnalyticsSeries,
 } from "@/lib/validations/executive-analytics";
-import { formatBasisPoinPersen } from "@/lib/validations/executive-analytics";
+import {
+  ANALYTICS_PERSONNEL_GROUP_LABELS,
+  formatBasisPoinPersen,
+} from "@/lib/validations/executive-analytics";
+import { labelJenisPersonil } from "@/lib/validations/kelompok-personil";
 
-function namaBerkas(ext: "pdf" | "xlsx", dateRange: string): string {
-  return `dasbor-eksekutif-${dateRange.toLowerCase()}.${ext}`;
+function namaBerkas(
+  ext: "pdf" | "xlsx",
+  dateRange: string,
+  personnelGroup: AnalyticsPersonnelGroup = "SEMUA",
+): string {
+  const suffix =
+    personnelGroup === "SEMUA" ? "" : `-${personnelGroup.toLowerCase()}`;
+  return `dasbor-eksekutif-${dateRange.toLowerCase()}${suffix}.${ext}`;
 }
 
 export async function exportExecutiveAnalyticsPdf(
   envelope: AnalyticsEnvelope<ExecutiveAnalyticsSeries>,
   dateRange: string,
   privacyMode: boolean,
+  personnelGroup: AnalyticsPersonnelGroup = "SEMUA",
 ): Promise<DownloadResult> {
   const [{ jsPDF }, { autoTable }] = await Promise.all([
     import("jspdf"),
@@ -32,7 +44,7 @@ export async function exportExecutiveAnalyticsPdf(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.text(
-    `Periode: ${envelope.meta.period_start} s.d. ${envelope.meta.period_end} (${dateRange}) | Diperbarui: ${envelope.meta.generated_at_wib} WIB | Mode Privasi: ${privacyMode ? "Aktif" : "Nonaktif"}`,
+    `Periode: ${envelope.meta.period_start} s.d. ${envelope.meta.period_end} (${dateRange}) | Kelompok: ${ANALYTICS_PERSONNEL_GROUP_LABELS[personnelGroup]} | Diperbarui: ${envelope.meta.generated_at_wib} WIB | Mode Privasi: ${privacyMode ? "Aktif" : "Nonaktif"}`,
     14,
     22,
   );
@@ -69,7 +81,7 @@ export async function exportExecutiveAnalyticsPdf(
 
   return saveFileWithPicker(
     new Blob([doc.output("arraybuffer")], { type: "application/pdf" }),
-    namaBerkas("pdf", dateRange),
+    namaBerkas("pdf", dateRange, personnelGroup),
     {
       description: "Dokumen PDF (*.pdf)",
       accept: { "application/pdf": [".pdf"] },
@@ -81,17 +93,26 @@ export async function exportExecutiveAnalyticsXlsx(
   envelope: AnalyticsEnvelope<ExecutiveAnalyticsSeries>,
   dateRange: string,
   privacyMode: boolean,
+  personnelGroup: AnalyticsPersonnelGroup = "SEMUA",
 ): Promise<DownloadResult> {
   const lembar: LembarXlsx[] = [
     {
       nama: "Ringkasan",
       headers: ["Indikator KPI", "Nilai", "Keterangan", "Status"],
-      rows: envelope.kpis.map((k) => [
-        k.label,
-        maskSensitiveValue(k.value_text, privacyMode && k.sensitive, k.kind),
-        k.delta_text ?? "-",
-        k.restricted ? "Terkunci" : "Aktif",
-      ]),
+      rows: [
+        [
+          "Kelompok Personil",
+          ANALYTICS_PERSONNEL_GROUP_LABELS[personnelGroup],
+          `${envelope.meta.period_start} s.d. ${envelope.meta.period_end}`,
+          "Filter",
+        ],
+        ...envelope.kpis.map((k) => [
+          k.label,
+          maskSensitiveValue(k.value_text, privacyMode && k.sensitive, k.kind),
+          k.delta_text ?? "-",
+          k.restricted ? "Terkunci" : "Aktif",
+        ]),
+      ],
     },
   ];
 
@@ -110,7 +131,7 @@ export async function exportExecutiveAnalyticsXlsx(
       ],
       rows: envelope.series.attendance.individuals.map((p) => [
         maskPersonName(p.nama, privacyMode),
-        p.jenis_personil,
+        labelJenisPersonil(p.jenis_personil),
         p.grup_label,
         p.hadir,
         p.telat,
@@ -150,7 +171,7 @@ export async function exportExecutiveAnalyticsXlsx(
     new Blob([bytes as unknown as BlobPart], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     }),
-    namaBerkas("xlsx", dateRange),
+    namaBerkas("xlsx", dateRange, personnelGroup),
     {
       description: "Excel Spreadsheet (*.xlsx)",
       accept: {

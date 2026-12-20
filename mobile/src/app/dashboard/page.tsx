@@ -18,6 +18,12 @@ import {
   getRiwayatScan,
 } from "@/lib/gateways/report";
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
+import {
+  KELOMPOK_PERSONIL_FILTER,
+  KELOMPOK_PERSONIL_LABELS,
+  type KelompokPersonilFilter,
+  kelompokKeJenisLaporan,
+} from "@/lib/validations/kelompok-personil";
 
 export default function DashboardPage() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
@@ -53,6 +59,7 @@ export default function DashboardPage() {
     canKasbon ||
     canTagihan;
 
+  const [kelompok, setKelompok] = useState<KelompokPersonilFilter>("SEMUA");
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [recentScans, setRecentScans] = useState<Record<string, unknown>[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -71,7 +78,9 @@ export default function DashboardPage() {
     const seq = ++loadSeqRef.current;
     try {
       const [metricData, scansData] = await Promise.all([
-        canViewMetrics ? getDashboardMetrics() : Promise.resolve(null),
+        canViewMetrics
+          ? getDashboardMetrics({ kelompok })
+          : Promise.resolve(null),
         canViewHome
           ? getRiwayatScan({ limit: 5 })
           : Promise.resolve([] as Record<string, unknown>[]),
@@ -92,7 +101,7 @@ export default function DashboardPage() {
         setIsLoading(false);
       }
     }
-  }, [canViewMetrics, canViewHome]);
+  }, [canViewMetrics, canViewHome, kelompok]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -125,6 +134,34 @@ export default function DashboardPage() {
           <div className="rounded-2xl border border-rose-400/30 bg-rose-400/10 p-3 text-xs text-rose-200">
             {loadError}
           </div>
+        ) : null}
+
+        {canViewMetrics ? (
+          <fieldset
+            aria-label="Filter kelompok personil"
+            className="grid grid-cols-4 gap-1 rounded-2xl border border-white/10 bg-slate-900/80 p-1"
+          >
+            {KELOMPOK_PERSONIL_FILTER.map((item) => {
+              const aktif = kelompok === item;
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={aktif}
+                  onClick={() => setKelompok(item)}
+                  className={`min-h-10 rounded-xl px-1.5 text-[11px] font-bold transition active:scale-95 ${
+                    aktif
+                      ? "bg-sky-700 text-on-accent shadow-sm"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {item === "PESERTA_DIDIK"
+                    ? "Siswa"
+                    : KELOMPOK_PERSONIL_LABELS[item]}
+                </button>
+              );
+            })}
+          </fieldset>
         ) : null}
 
         {/* 1. Hero Balance Card ala m-BCA */}
@@ -166,6 +203,7 @@ export default function DashboardPage() {
               setEksporTerbuka(false);
               setPesanEkspor(`Laporan Excel tersimpan: ${namaBerkas}`);
             }}
+            defaultJenis={kelompokKeJenisLaporan(kelompok)}
           />
         ) : null}
 
@@ -302,7 +340,7 @@ export default function DashboardPage() {
         )}
 
         {/* 3. Smart Insights */}
-        {canViewMetrics && <DashboardInsights />}
+        {canViewMetrics && <DashboardInsights kelompok={kelompok} />}
 
         {/* 4. Riwayat Scan Terkini */}
         {canViewHome && (

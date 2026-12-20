@@ -13,6 +13,7 @@ interface AttendanceGaugeProps {
   alfa: number;
   total: number;
   persentase: number;
+  subjectLabel?: string;
 }
 
 const AttendanceGauge3D = dynamic(
@@ -30,6 +31,7 @@ function SvgDonutFallback({
   alfa,
   total,
   persentase,
+  subjectLabel = "Karyawan",
 }: AttendanceGaugeProps) {
   const tepatWaktu = Math.max(0, hadir - terlambat);
   // Pembaginya seluruh karyawan, bukan yang sudah tercatat: sisa lingkaran
@@ -145,7 +147,7 @@ function SvgDonutFallback({
             <span className="text-base text-sky-400">%</span>
           </div>
           <span className="text-[10px] font-medium text-slate-400">
-            {hadir} dari {total} Karyawan
+            {hadir} dari {total} {subjectLabel}
           </span>
         </div>
       </div>

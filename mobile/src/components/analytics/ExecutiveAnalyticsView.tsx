@@ -29,10 +29,13 @@ import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import {
   ANALYTICS_DATE_RANGE_LABELS,
   ANALYTICS_DATE_RANGES,
+  ANALYTICS_PERSONNEL_GROUP_LABELS,
+  ANALYTICS_PERSONNEL_GROUPS,
   formatBasisPoinPersen,
   formatNominalKompakId,
   formatTanggalIdPendek,
 } from "@/lib/validations/executive-analytics";
+import { labelJenisPersonil } from "@/lib/validations/kelompok-personil";
 import { CalendarHeatmap } from "./CalendarHeatmap";
 import { CategoryChart, type CategoryChartMode } from "./CategoryChart";
 import { ChartCardShell } from "./ChartCardShell";
@@ -276,11 +279,17 @@ export function ExecutiveAnalyticsView({
       });
       const result =
         kind === "pdf"
-          ? await exportExecutiveAnalyticsPdf(envelope, dateRange, privacyMode)
+          ? await exportExecutiveAnalyticsPdf(
+              envelope,
+              dateRange,
+              privacyMode,
+              personnelGroup,
+            )
           : await exportExecutiveAnalyticsXlsx(
               envelope,
               dateRange,
               privacyMode,
+              personnelGroup,
             );
       if (result.sukses && !result.cancelled) {
         setNotice(`Laporan ${kind.toUpperCase()} berhasil disimpan.`);
@@ -442,6 +451,30 @@ export function ExecutiveAnalyticsView({
               </option>
             ))}
           </PilihCari>
+        </div>
+
+        <div className="min-w-[150px] flex-1 sm:flex-none">
+          <label
+            htmlFor="ea-personnel-group"
+            className="block text-[11px] font-semibold text-slate-400 mb-1"
+          >
+            Kelompok Personil
+          </label>
+          <select
+            id="ea-personnel-group"
+            aria-label="Kelompok Personil"
+            value={personnelGroup}
+            onChange={(e) =>
+              setPersonnelGroup(e.target.value as AnalyticsPersonnelGroup)
+            }
+            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
+          >
+            {ANALYTICS_PERSONNEL_GROUPS.map((g) => (
+              <option key={g} value={g}>
+                {ANALYTICS_PERSONNEL_GROUP_LABELS[g]}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 ml-auto">
@@ -626,28 +659,7 @@ export function ExecutiveAnalyticsView({
       {activeTab === "kehadiran" && envelope ? (
         envelope.series.attendance ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="ea-personnel-group"
-                  className="text-xs font-semibold text-slate-400"
-                >
-                  Kelompok:
-                </label>
-                <select
-                  id="ea-personnel-group"
-                  aria-label="Kelompok Personil"
-                  value={personnelGroup}
-                  onChange={(e) =>
-                    setPersonnelGroup(e.target.value as AnalyticsPersonnelGroup)
-                  }
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
-                >
-                  <option value="SEMUA">Semua</option>
-                  <option value="SISWA">Siswa</option>
-                  <option value="GURU_PTK">Guru / PTK</option>
-                </select>
-              </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {canEditTarget ? (
                 <div className="flex items-center gap-2">
                   <label
@@ -719,6 +731,7 @@ export function ExecutiveAnalyticsView({
                   <thead className="border-b border-slate-800 text-slate-400">
                     <tr>
                       <th className="py-2 pr-3">Nama</th>
+                      <th className="py-2 pr-3">Kategori</th>
                       <th className="py-2 pr-3">Grup</th>
                       <th className="py-2 pr-3">Hadir</th>
                       <th className="py-2 pr-3">Telat</th>
@@ -729,34 +742,49 @@ export function ExecutiveAnalyticsView({
                   <tbody className="divide-y divide-slate-800/70">
                     {envelope.series.attendance.individuals
                       .slice(0, 15)
-                      .map((p) => (
-                        <tr
-                          key={p.id_unik}
-                          onClick={() =>
-                            void openDrilldown("kehadiran", p.id_unik)
-                          }
-                          className="cursor-pointer hover:bg-slate-800/50"
-                        >
-                          <td className="py-2 pr-3 font-semibold text-slate-100">
-                            {maskPersonName(p.nama, privacyMode)}
-                          </td>
-                          <td className="py-2 pr-3 text-slate-300">
-                            {p.grup_label}
-                          </td>
-                          <td className="py-2 pr-3 font-mono-data">
-                            {p.hadir}
-                          </td>
-                          <td className="py-2 pr-3 font-mono-data text-amber-300">
-                            {p.telat}
-                          </td>
-                          <td className="py-2 pr-3 font-mono-data text-rose-300">
-                            {p.alfa}
-                          </td>
-                          <td className="py-2 font-mono-data font-bold">
-                            {formatBasisPoinPersen(p.persen_bp)}
-                          </td>
-                        </tr>
-                      ))}
+                      .map((p) => {
+                        const badgeClass =
+                          p.jenis_personil === "PESERTA_DIDIK"
+                            ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
+                            : p.jenis_personil === "GURU"
+                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                              : "border-amber-500/40 bg-amber-500/15 text-amber-300";
+                        return (
+                          <tr
+                            key={p.id_unik}
+                            onClick={() =>
+                              void openDrilldown("kehadiran", p.id_unik)
+                            }
+                            className="cursor-pointer hover:bg-slate-800/50"
+                          >
+                            <td className="py-2 pr-3 font-semibold text-slate-100">
+                              {maskPersonName(p.nama, privacyMode)}
+                            </td>
+                            <td className="py-2 pr-3">
+                              <span
+                                className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${badgeClass}`}
+                              >
+                                {labelJenisPersonil(p.jenis_personil)}
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3 text-slate-300">
+                              {p.grup_label}
+                            </td>
+                            <td className="py-2 pr-3 font-mono-data">
+                              {p.hadir}
+                            </td>
+                            <td className="py-2 pr-3 font-mono-data text-amber-300">
+                              {p.telat}
+                            </td>
+                            <td className="py-2 pr-3 font-mono-data text-rose-300">
+                              {p.alfa}
+                            </td>
+                            <td className="py-2 font-mono-data font-bold">
+                              {formatBasisPoinPersen(p.persen_bp)}
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>

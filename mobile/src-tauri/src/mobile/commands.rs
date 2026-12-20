@@ -6650,9 +6650,16 @@ pub fn desktop_delete_personnel_photo(
 pub fn desktop_get_attendance_dashboard_metrics(
     state: State<'_, MobileState>,
     tanggal: Option<String>,
+    tanggal_mulai: Option<String>,
+    tanggal_selesai: Option<String>,
 ) -> Result<Value, CommandError> {
     require_permission(&state, "attendance_dashboard.view")?;
-    attendance_dashboard::get_attendance_dashboard_metrics(&state, tanggal.as_deref())
+    attendance_dashboard::get_attendance_dashboard_metrics_range(
+        &state,
+        tanggal.as_deref(),
+        tanggal_mulai.as_deref(),
+        tanggal_selesai.as_deref(),
+    )
 }
 
 /// Mengantrekan notifikasi WhatsApp ke antrean lokal dan outbox.

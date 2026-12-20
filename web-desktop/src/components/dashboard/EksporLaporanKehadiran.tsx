@@ -28,16 +28,36 @@ function hariIniWib(): string {
 export function EksporLaporanKehadiran({
   onClose,
   onTersimpan,
+  defaultMulai,
+  defaultSelesai,
+  defaultJenis,
+  defaultDivisi,
+  opsiDivisi,
 }: {
   onClose: () => void;
   onTersimpan: (namaBerkas: string) => void;
+  defaultMulai?: string;
+  defaultSelesai?: string;
+  defaultJenis?: JenisLaporan | "";
+  defaultDivisi?: string;
+  opsiDivisi?: string[];
 }) {
-  const [selesai, setSelesai] = useState(hariIniWib);
-  const [mulai, setMulai] = useState(() => `${hariIniWib().slice(0, 8)}01`);
-  const [jenis, setJenis] = useState<JenisLaporan | "">("");
+  const [selesai, setSelesai] = useState(() => defaultSelesai || hariIniWib());
+  const [mulai, setMulai] = useState(
+    () => defaultMulai || `${hariIniWib().slice(0, 8)}01`,
+  );
+  const [jenis, setJenis] = useState<JenisLaporan | "">(defaultJenis ?? "");
+  const [divisi, setDivisi] = useState<string>(defaultDivisi ?? "");
   const [galat, setGalat] = useState("");
   const [menyimpan, setMenyimpan] = useState(false);
   const menyimpanRef = useRef(false);
+
+  const daftarDivisi = Array.from(
+    new Set([...(opsiDivisi ?? []), ...(defaultDivisi ? [defaultDivisi] : [])]),
+  )
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b, "id"));
 
   const ekspor = async () => {
     if (menyimpanRef.current) return;
@@ -50,7 +70,7 @@ export function EksporLaporanKehadiran({
     setMenyimpan(true);
     setGalat("");
     try {
-      const hasil = await eksporLaporanKehadiran(mulai, selesai, jenis);
+      const hasil = await eksporLaporanKehadiran(mulai, selesai, jenis, divisi);
       if (hasil.sukses) onTersimpan(hasil.filename || "Laporan kehadiran");
     } catch (error) {
       setGalat(
@@ -127,7 +147,10 @@ export function EksporLaporanKehadiran({
           <select
             id="laporan-jenis"
             value={jenis}
-            onChange={(e) => setJenis(e.target.value as JenisLaporan | "")}
+            onChange={(e) => {
+              setJenis(e.target.value as JenisLaporan | "");
+              setDivisi("");
+            }}
             className={INPUT}
           >
             <option value="">Semua</option>
@@ -138,6 +161,26 @@ export function EksporLaporanKehadiran({
             ))}
           </select>
         </div>
+        {daftarDivisi.length > 0 ? (
+          <div>
+            <label htmlFor="laporan-divisi" className={LABEL}>
+              Divisi / Kelas
+            </label>
+            <select
+              id="laporan-divisi"
+              value={divisi}
+              onChange={(e) => setDivisi(e.target.value)}
+              className={INPUT}
+            >
+              <option value="">Semua Divisi / Kelas</option>
+              {daftarDivisi.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
         {galat ? (
           <p
             role="alert"

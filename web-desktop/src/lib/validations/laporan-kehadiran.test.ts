@@ -63,7 +63,7 @@ const DATA: DataLaporanKehadiran = {
       ...personil,
       id: "P1",
       nama: "Putri",
-      jenis: "Pegawai",
+      jenis: "Karyawan",
       divisi: "X",
       hari_kerja: "1,2,3,4,5",
     },
@@ -111,7 +111,7 @@ const DATA: DataLaporanKehadiran = {
 describe("susunLaporanKehadiran", () => {
   const { tanggal, baris } = susunLaporanKehadiran(DATA);
 
-  test("tanggal inklusif dan urutan Guru, Pegawai, Peserta Didik", () => {
+  test("tanggal inklusif dan urutan Guru, Karyawan, Peserta Didik", () => {
     expect(tanggal).toHaveLength(7);
     expect(baris.map((b) => b.personil.id)).toEqual(["G1", "P1", "S1"]);
   });
@@ -207,7 +207,16 @@ describe("susunLaporanKehadiran", () => {
 
   test("saringan jenis", () => {
     expect(
-      susunLaporanKehadiran(DATA, "Pegawai").baris.map((b) => b.personil.id),
+      susunLaporanKehadiran(DATA, "Karyawan").baris.map((b) => b.personil.id),
     ).toEqual(["P1"]);
+  });
+
+  test("saringan divisi", () => {
+    expect(
+      susunLaporanKehadiran(DATA, "", "7A").baris.map((b) => b.personil.id),
+    ).toEqual(["S1"]);
+    expect(
+      susunLaporanKehadiran(DATA, "Guru", "X").baris.map((b) => b.personil.id),
+    ).toEqual([]);
   });
 });

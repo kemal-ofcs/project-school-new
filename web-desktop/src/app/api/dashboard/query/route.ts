@@ -18,6 +18,7 @@ import {
   getTrenMingguan,
   RentangLaporanError,
 } from "@/lib/services/report";
+import { parseKelompokPersonilFilter } from "@/lib/validations/kelompok-personil";
 
 export const runtime = "nodejs";
 
@@ -27,10 +28,20 @@ export async function POST(request: NextRequest) {
     await requireWebPermission(request, "dashboard.view");
     const body = await readJsonBody<Record<string, unknown>>(request);
     await ensureServerDatabaseInitialized();
+    const parseKelompok = () => {
+      try {
+        return parseKelompokPersonilFilter(body.kelompok);
+      } catch (err) {
+        throw new ApiRequestError(
+          err instanceof Error ? err.message : "Kelompok personil tidak valid.",
+          400,
+        );
+      }
+    };
     if (body.kind === "metrics")
-      return noStoreJson({ data: await getDashboardMetrics() });
+      return noStoreJson({ data: await getDashboardMetrics(parseKelompok()) });
     if (body.kind === "weekly-trend")
-      return noStoreJson({ data: await getTrenMingguan() });
+      return noStoreJson({ data: await getTrenMingguan(parseKelompok()) });
     if (body.kind === "daily")
       return noStoreJson({
         data: await getRekapHarian({
@@ -44,6 +55,7 @@ export async function POST(request: NextRequest) {
               ? body.tanggal_selesai
               : undefined,
           divisi: typeof body.divisi === "string" ? body.divisi : undefined,
+          kelompok: parseKelompok(),
           limit: Number(body.limit) || undefined,
           offset: Number(body.offset) || undefined,
         }),
@@ -73,6 +85,7 @@ export async function POST(request: NextRequest) {
             ? Number(body.tahun)
             : undefined,
           divisi: typeof body.divisi === "string" ? body.divisi : undefined,
+          kelompok: parseKelompok(),
         }),
       });
     if (body.kind === "attendance-report") {
@@ -92,12 +105,34 @@ export async function POST(request: NextRequest) {
         throw error;
       }
     }
-    if (body.kind === "top")
-      return noStoreJson({
-        data: await getTopKaryawanTerajin(
-          Math.min(50, Math.max(1, Number(body.limit) || 5)),
-        ),
-      });
+    if (body.kind === "top") {
+      try {
+        const sortByRaw =
+          typeof body.sort_by === "string" ? body.sort_by.trim() : "disiplin";
+        if (sortByRaw !== "disiplin" && sortByRaw !== "jam_kerja") {
+          throw new ApiRequestError("Urutan peringkat tidak valid.", 400);
+        }
+        return noStoreJson({
+          data: await getTopKaryawanTerajin({
+            limit: Math.min(50, Math.max(1, Number(body.limit) || 5)),
+            kelompok: parseKelompok(),
+            tanggal_mulai:
+              typeof body.tanggal_mulai === "string"
+                ? body.tanggal_mulai
+                : undefined,
+            tanggal_selesai:
+              typeof body.tanggal_selesai === "string"
+                ? body.tanggal_selesai
+                : undefined,
+            sort_by: sortByRaw,
+          }),
+        });
+      } catch (error) {
+        if (error instanceof RentangLaporanError)
+          throw new ApiRequestError(error.message, 400);
+        throw error;
+      }
+    }
     throw new ApiRequestError("Jenis data dashboard tidak dikenali.", 400);
   } catch (error) {
     return toApiErrorResponse(error);

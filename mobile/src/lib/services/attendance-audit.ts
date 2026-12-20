@@ -18,6 +18,10 @@ import {
   type HolidayWhitelistEntry,
 } from "@/lib/validations/holiday-whitelist";
 import {
+  type KelompokPersonilFilter,
+  sqlFilterKelompokM,
+} from "@/lib/validations/kelompok-personil";
+import {
   hariSekolahUntuk,
   KUNCI_HARI_SEKOLAH,
   parseHariSekolah,
@@ -133,6 +137,7 @@ export async function auditKualitasAbsensi(
   tanggal?: string,
   waktuSimulasi?: Date,
   client?: Client,
+  kelompok: KelompokPersonilFilter = "SEMUA",
 ): Promise<HasilAuditAbsensi> {
   const targetDb = client ?? db;
   if (!client) await ensureDbInitialized();
@@ -292,7 +297,7 @@ export async function auditKualitasAbsensi(
             (SELECT u.id_unit FROM akademik_unit u
               WHERE LOWER(TRIM(u.nama_unit)) = LOWER(TRIM(m.unit))
               ORDER BY u.id_unit LIMIT 1) AS id_unit_siswa
-     FROM master_data m WHERE m.status_aktif = 'Aktif' ORDER BY m.nama;`,
+     FROM master_data m WHERE m.status_aktif = 'Aktif' AND ${sqlFilterKelompokM(kelompok)} ORDER BY m.nama;`,
   );
 
   const ringkasan: RingkasanAuditAbsensi = {
