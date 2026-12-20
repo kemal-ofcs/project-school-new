@@ -278,6 +278,12 @@ export async function savePengajuan(
       });
     }
     await tulisBaris(tx, idPengajuan, isian.baris);
+    if (isian.target_tanggal_butuh) {
+      await tx.execute({
+        sql: "UPDATE inventory_pengajuan SET target_tanggal_butuh = ? WHERE id_pengajuan = ?;",
+        args: [isian.target_tanggal_butuh, idPengajuan],
+      });
+    }
     // Kontrak lama dibiarkan saat pindah ke Tunai: pembacanya menyaring cara bayar.
     if (syarat) await simpanSyaratTx(tx, idPengajuan, syarat);
     return { sukses: true as const, id_pengajuan: idPengajuan };

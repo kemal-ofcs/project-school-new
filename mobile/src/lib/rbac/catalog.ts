@@ -749,6 +749,16 @@ export const PERMISSION_CATALOG = [
     name: "Cakupan Lintas Unit Analitik",
     group: "Analitik Eksekutif",
   },
+  {
+    key: "calendar.view",
+    name: "Lihat Kalender, Agenda & Radar",
+    group: "Utama",
+  },
+  {
+    key: "calendar.manage",
+    name: "Kelola Agenda Kegiatan & Persiapan",
+    group: "Utama",
+  },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_CATALOG)[number]["key"];
@@ -981,6 +991,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     "grades.view",
     "content.view",
     "inventory.view",
+    "calendar.view",
   ],
   scanner: ["home.view", "scanner.use", "sync.view"],
   // Cermin `ROLE_HRIS_BAWAAN` di `turso.rs`.
@@ -1018,6 +1029,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     "analytics.drilldown.sensitive",
     "analytics.export",
     "analytics.scope.all",
+    "calendar.view",
+    "calendar.manage",
   ],
   "kepala-sekolah": [
     "home.view",
@@ -1043,6 +1056,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     "analytics.inventory.view",
     "analytics.drilldown.sensitive",
     "analytics.export",
+    "calendar.view",
+    "calendar.manage",
   ],
   kepegawaian: [
     "home.view",
@@ -1076,6 +1091,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     "hr.reimburse.view",
     "hr.reimburse.submit",
     "hr.reimburse.config",
+    "calendar.view",
   ],
   "kepala-tu": [
     "home.view",
@@ -1086,8 +1102,15 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     "hr.request.decide",
     "hr.performance.assess",
     "hr.reimburse.submit",
+    "calendar.view",
+    "calendar.manage",
   ],
-  "guru-piket": ["home.view", "sync.view", "hr.substitute.manage"],
+  "guru-piket": [
+    "home.view",
+    "sync.view",
+    "hr.substitute.manage",
+    "calendar.view",
+  ],
 };
 
 export const PERMISSION_HINTS: Partial<Record<PermissionKey, string>> = {

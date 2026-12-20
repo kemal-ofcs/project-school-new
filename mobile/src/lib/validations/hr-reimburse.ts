@@ -421,6 +421,8 @@ export const KEPUTUSAN_SQL =
   "SELECT id_keputusan, aksi, nominal_disetujui, COALESCE(alasan, '') AS alasan, diputus_oleh, created_at FROM hr_reimburse_keputusan WHERE id_klaim = ?1 ORDER BY created_at, id_keputusan\n-- batas: keputusan satu klaim, paling banyak dua\n;";
 export const PUTUS_KLAIM_SQL =
   "INSERT INTO hr_reimburse_keputusan (id_keputusan, id_klaim, aksi, nominal_disetujui, alasan, diputus_oleh, created_at) SELECT ?1, r.id_klaim, ?3, ?4, ?5, ?6, datetime('now') FROM hr_reimburse r WHERE r.id_klaim = ?2 AND (?7 = 0 OR NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim)) AND ((?3 IN ('Setujui', 'Tolak') AND NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim)) OR (?3 = 'Batal' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim AND k.aksi IN ('Tolak', 'Batal')) AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar))));";
+export const SET_BATAS_BAYAR_SQL =
+  "UPDATE hr_reimburse_keputusan SET batas_bayar = ?2 WHERE id_keputusan = ?1 AND aksi = 'Setujui';";
 export const NOTA_SQL =
   "SELECT id_berkas, urutan, COALESCE(nama_berkas, '') AS nama_berkas, mime_type, (length(data_base64) / 4) * 3 - (CASE WHEN data_base64 LIKE '%==' THEN 2 WHEN data_base64 LIKE '%=' THEN 1 ELSE 0 END) AS ukuran_byte, COALESCE(diunggah_oleh, '') AS diunggah_oleh, created_at FROM hr_reimburse_berkas WHERE id_klaim = ?1 ORDER BY urutan\n-- batas: nota satu klaim, maksimal 5\n;";
 export const AMBIL_NOTA_SQL =
@@ -513,6 +515,7 @@ export const keputusanDraftSchema = z
     id_klaim: id,
     aksi: z.enum(AKSI_KEPUTUSAN),
     nominal_disetujui: z.number().nullable().default(null),
+    batas_bayar: z.string().max(10).nullable().optional(),
     alasan: teksBebas(MAKS_ALASAN_REIMBURSE + 100),
   })
   .strict();

@@ -178,6 +178,8 @@ pub struct PengajuanDraft {
     pub cicilan: Option<cicilan::SyaratDraft>,
     #[serde(default)]
     pub reason_code: Option<String>,
+    #[serde(default)]
+    pub target_tanggal_butuh: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -684,6 +686,7 @@ const KOLOM_PENGAJUAN: &[&str] = &[
     "created_at",
     "updated_at",
     "reason_code",
+    "target_tanggal_butuh",
 ];
 
 // ── I/O lokal ───────────────────────────────────────────────────────────────
@@ -975,6 +978,17 @@ pub fn save_request(
         }
     };
     tulis_baris(&transaction, &id_pengajuan, &valid.baris)?;
+    if let Some(target) = draft
+        .target_tanggal_butuh
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty() && crate::desktop::hari_kerja::tanggal_valid(t))
+    {
+        let _ = transaction.execute(
+            "UPDATE inventory_pengajuan SET target_tanggal_butuh = ? WHERE id_pengajuan = ?;",
+            params![target, id_pengajuan],
+        );
+    }
     // Kontrak lama dibiarkan saat pindah ke Tunai: semua pembacanya menyaring
     // `cara_bayar = 'Cicilan'`.
     if let Some(syarat) = &syarat {

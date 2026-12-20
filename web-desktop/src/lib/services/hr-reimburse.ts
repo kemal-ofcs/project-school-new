@@ -65,6 +65,7 @@ import {
   periksaBayar,
   periksaKeputusan,
   type RincianKlaim,
+  SET_BATAS_BAYAR_SQL,
   type SesiReimburse,
   SIMPAN_JENIS_REIMBURSE_SQL,
   SIMPAN_KLAIM_SQL,
@@ -321,6 +322,14 @@ export async function putusKlaim(
     pemutusSah(keadaan) ? 0 : 1,
   ]);
   if (n === 0) galat(PESAN_KLAIM_BERUBAH);
+  const batasRaw = isian(draft as Draft, "batas_bayar");
+  if (
+    sah.aksi === "Setujui" &&
+    batasRaw &&
+    /^\d{4}-\d{2}-\d{2}$/.test(batasRaw)
+  ) {
+    await tulis(client, SET_BATAS_BAYAR_SQL, [idKeputusan, batasRaw]);
+  }
   const { status } = await klaimSatu(client, id);
   return { sukses: true, id_keputusan: idKeputusan, status };
 }

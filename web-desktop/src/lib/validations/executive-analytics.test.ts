@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import vektor from "./executive-analytics.vektor.json";
 import {
   analyticsTargetSchema,
   deteksiAnomaliMovingAverage,
@@ -13,6 +12,7 @@ import {
   klasifikasiAgingHari,
   normalisasiReasonCode,
 } from "./executive-analytics";
+import vektor from "./executive-analytics.vektor.json";
 
 describe("executive analytics pure vectors", () => {
   test("kehadiran basis points match shared vectors", () => {

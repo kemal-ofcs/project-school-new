@@ -72,6 +72,11 @@ const filesToCopy = [
   "components/shift/PilihHariKerja.tsx",
   "components/holiday/LiburMassalDialog.tsx",
   "components/holiday/HariKhususPanel.tsx",
+  // Kalender, Agenda Kegiatan & Radar Terpadu (v94).
+  "components/kalender/RadarBellButton.tsx",
+  "components/kalender/KalenderWorkspace.tsx",
+  "components/kalender/RadarNotificationRunner.tsx",
+  "components/settings/PengaturanRadarCard.tsx",
   "components/inventory/InventarisWorkspace.tsx",
   "components/inventory/PanelPemantauan.tsx",
   "components/inventory/gaya.ts",

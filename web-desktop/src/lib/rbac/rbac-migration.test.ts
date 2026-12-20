@@ -244,6 +244,8 @@ describe("dynamic RBAC migration", () => {
       92,
       // v93 — transisi tahun ajaran, kenaikan kelas & riwayat rombel.
       93,
+      // v94 — kalender, agenda kegiatan, checklist persiapan & rencana belanja.
+      94,
     ]);
 
     const sessionColumns = await client.execute(

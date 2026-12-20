@@ -410,6 +410,7 @@ async fn read_config(turso: &TursoClient) -> Result<Option<WaConfig>, CommandErr
         // Pindah ke Telegram: sisa antrean lama dibatalkan, tidak dikirim.
         ("tutup_buku", false),
         ("rapor", flag("rapor_enabled", 0)),
+        ("radar_morning_digest", true),
     ]
     .into_iter()
     .map(|(jenis, on)| (jenis.to_owned(), on))

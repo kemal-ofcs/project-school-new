@@ -21,6 +21,7 @@ use zeroize::Zeroizing;
 use super::{
     // Payload jurnal dan akun dicek dengan aturan yang sama dengan lokal.
     accounting,
+    agenda_radar,
     // Payload tagihan dicek dengan enum yang sama dengan lokal.
     billing,
     // Payload kasbon dicek dengan enum yang sama dengan lokal.
@@ -864,6 +865,8 @@ pub const ROLE_HRIS_BAWAAN: &[(&str, &[&str])] = &[
             "analytics.drilldown.sensitive",
             "analytics.export",
             "analytics.scope.all",
+            "calendar.view",
+            "calendar.manage",
         ],
     ),
     (
@@ -892,6 +895,8 @@ pub const ROLE_HRIS_BAWAAN: &[(&str, &[&str])] = &[
             "analytics.inventory.view",
             "analytics.drilldown.sensitive",
             "analytics.export",
+            "calendar.view",
+            "calendar.manage",
         ],
     ),
     (
@@ -928,6 +933,7 @@ pub const ROLE_HRIS_BAWAAN: &[(&str, &[&str])] = &[
             "hr.reimburse.view",
             "hr.reimburse.submit",
             "hr.reimburse.config",
+            "calendar.view",
         ],
     ),
     (
@@ -941,9 +947,11 @@ pub const ROLE_HRIS_BAWAAN: &[(&str, &[&str])] = &[
             "hr.request.decide",
             "hr.performance.assess",
             "hr.reimburse.submit",
+            "calendar.view",
+            "calendar.manage",
         ],
     ),
-    ("guru-piket", &["home.view", "sync.view", "hr.substitute.manage"]),
+    ("guru-piket", &["home.view", "sync.view", "hr.substitute.manage", "calendar.view"]),
 ];
 
 static SCHEMA_VERIFIED: std::sync::OnceLock<Mutex<HashSet<String>>> = std::sync::OnceLock::new();
@@ -1418,6 +1426,27 @@ const SNAPSHOT_SOURCES: &[SnapshotSource] = &[
         payload_key: "academic_transition_batches",
         table: "akademik_transisi_batch",
         sql: "SELECT * FROM akademik_transisi_batch ORDER BY created_at DESC, id_batch\n-- sengaja-utuh: log audit batch transisi tahun ajaran\n;",
+    },
+    // v94: Kalender, Agenda Kegiatan, Checklist Persiapan & Rencana Belanja
+    SnapshotSource {
+        payload_key: "agendaEvents",
+        table: "agenda_kegiatan",
+        sql: "SELECT * FROM agenda_kegiatan ORDER BY tanggal_mulai, id_agenda\n-- sengaja-utuh: agenda kegiatan sekolah dan status pembatalannya harus utuh lintas perangkat\n;",
+    },
+    SnapshotSource {
+        payload_key: "agendaPreps",
+        table: "agenda_persiapan",
+        sql: "SELECT * FROM agenda_persiapan ORDER BY id_agenda, urutan\n-- sengaja-utuh: progres checklist persiapan dihitung dari seluruh baris milik agenda\n;",
+    },
+    SnapshotSource {
+        payload_key: "inventoryPlans",
+        table: "inventory_rencana_belanja",
+        sql: "SELECT * FROM inventory_rencana_belanja ORDER BY target_tanggal, id_rencana\n-- sengaja-utuh: rencana belanja inventaris dan tautannya ke pengajuan harus utuh lintas perangkat\n;",
+    },
+    SnapshotSource {
+        payload_key: "inventoryPlanLines",
+        table: "inventory_rencana_baris",
+        sql: "SELECT * FROM inventory_rencana_baris ORDER BY id_rencana, urutan\n-- sengaja-utuh: total estimasi rencana belanja dihitung dari seluruh baris rencana\n;",
     },
     // ── v35: Inventaris ──
     SnapshotSource {
@@ -2271,7 +2300,7 @@ impl TursoClient {
         let Some(existing) = existing else {
             return Ok(());
         };
-        if existing.contains("'rapor'") {
+        if existing.contains("'radar_morning_digest'") {
             return Ok(());
         }
 
@@ -2311,7 +2340,7 @@ impl TursoClient {
                 r#"CREATE TABLE notifikasi_wa__rebuild (
                     id_notifikasi TEXT PRIMARY KEY,
                     dedupe_key TEXT NOT NULL,
-                    jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
+                    jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor', 'radar_morning_digest')),
                     id_siswa TEXT,
                     tujuan_nomor TEXT NOT NULL,
                     isi_pesan TEXT NOT NULL,
@@ -3115,7 +3144,8 @@ impl TursoClient {
                   cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan')),
                   reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN' CHECK (reason_code IN (
                       'OPERASIONAL_RUTIN', 'AWAL_SEMESTER_UJIAN', 'GANTI_RUSAK_SERVIS',
-                      'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA'))
+                      'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA')),
+                  target_tanggal_butuh TEXT
                 );"#,
                 vec![],
             ),
@@ -3960,7 +3990,9 @@ impl TursoClient {
                 ('analytics.inventory.view', 'Analitik Inventaris Eksekutif', 'Analitik Eksekutif', 'Melihat korelasi pengadaan, burn rate, servis, opname, dan UKS.', 1, 1503),
                 ('analytics.drilldown.sensitive', 'Drill-Down Analitik Sensitif', 'Analitik Eksekutif', 'Membuka rincian individu, faktur, atau persetujuan transaksi dengan jejak audit.', 1, 1504),
                 ('analytics.export', 'Ekspor Laporan Eksekutif', 'Analitik Eksekutif', 'Mengekspor PDF/XLSX dari Dasbor Eksekutif dengan jejak audit.', 1, 1505),
-                ('analytics.scope.all', 'Cakupan Lintas Unit Analitik', 'Analitik Eksekutif', 'Melihat dan memfilter data analitik eksekutif seluruh unit sekolah.', 1, 1506);"#,
+                ('analytics.scope.all', 'Cakupan Lintas Unit Analitik', 'Analitik Eksekutif', 'Melihat dan memfilter data analitik eksekutif seluruh unit sekolah.', 1, 1506),
+                ('calendar.view', 'Lihat Kalender, Agenda & Radar', 'Utama', 'Melihat kalender terpadu, agenda kegiatan, dan radar pengingat sesuai izin modul.', 1, 1510),
+                ('calendar.manage', 'Kelola Agenda Kegiatan & Persiapan', 'Utama', 'Membuat, mengubah, dan membatalkan agenda kegiatan sekolah beserta checklist persiapannya.', 1, 1511);"#,
                 vec![],
             ),
             // Seed Default Role Permissions untuk Role Superadmin (lookup dinamis, bukan ID 1)
@@ -3998,7 +4030,7 @@ impl TursoClient {
                     'teachers.view', 'class_attendance.view', 'teaching_journal.view',
                     'attendance_ledger.view', 'attendance_dashboard.view',
                     'notification.view', 'counseling.view', 'grades.view',
-                    'content.view', 'inventory.view'
+                    'content.view', 'inventory.view', 'calendar.view'
                 );"#,
                 vec![],
             ),
@@ -4516,7 +4548,7 @@ impl TursoClient {
                 r#"CREATE TABLE IF NOT EXISTS notifikasi_wa (
                     id_notifikasi TEXT PRIMARY KEY,
                     dedupe_key TEXT NOT NULL,
-                    jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
+                    jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor', 'radar_morning_digest')),
                     id_siswa TEXT,
                     tujuan_nomor TEXT NOT NULL,
                     isi_pesan TEXT NOT NULL,
@@ -5258,6 +5290,99 @@ impl TursoClient {
                 FROM siswa_data s
                 JOIN akademik_rombel r ON r.id_rombel = s.id_rombel
                 LEFT JOIN akademik_tahun_ajaran t ON t.id_tahun_ajaran = r.id_tahun_ajaran;"#,
+                vec![],
+            ),
+            // v94: Kalender, Agenda Kegiatan, Checklist Persiapan & Rencana Belanja
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS agenda_kegiatan (
+                    id_agenda TEXT PRIMARY KEY,
+                    id_seri TEXT,
+                    judul TEXT NOT NULL,
+                    kategori TEXT NOT NULL CHECK (kategori IN ('Kegiatan', 'Akademik', 'Rapat', 'Keuangan', 'Sarpras', 'Administrasi')),
+                    tanggal_mulai TEXT NOT NULL,
+                    tanggal_selesai TEXT NOT NULL,
+                    jam_mulai TEXT,
+                    jam_selesai TEXT,
+                    prioritas TEXT NOT NULL DEFAULT 'Normal' CHECK (prioritas IN ('Rendah', 'Normal', 'Tinggi')),
+                    ingatkan_hari TEXT NOT NULL DEFAULT '7,3,1,0',
+                    id_penanggung_jawab TEXT,
+                    id_unit TEXT,
+                    id_rombel TEXT,
+                    lokasi TEXT,
+                    catatan TEXT,
+                    dibuat_oleh TEXT NOT NULL,
+                    diubah_oleh TEXT,
+                    dibatalkan_pada TEXT,
+                    dibatalkan_oleh TEXT,
+                    alasan_batal TEXT,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    CHECK (tanggal_selesai >= tanggal_mulai)
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS agenda_persiapan (
+                    id_persiapan TEXT PRIMARY KEY,
+                    id_agenda TEXT NOT NULL,
+                    urutan INTEGER NOT NULL CHECK (urutan >= 1),
+                    judul TEXT NOT NULL,
+                    target_tanggal TEXT NOT NULL,
+                    id_penanggung_jawab TEXT,
+                    selesai_pada TEXT,
+                    selesai_oleh TEXT,
+                    catatan TEXT,
+                    dibuat_oleh TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS inventory_rencana_belanja (
+                    id_rencana TEXT PRIMARY KEY,
+                    judul TEXT NOT NULL,
+                    target_tanggal TEXT NOT NULL,
+                    prioritas TEXT NOT NULL DEFAULT 'Normal' CHECK (prioritas IN ('Rendah', 'Normal', 'Tinggi')),
+                    sumber_dana TEXT,
+                    catatan TEXT,
+                    id_pengajuan TEXT,
+                    dibuat_oleh TEXT NOT NULL,
+                    diubah_oleh TEXT,
+                    dibatalkan_pada TEXT,
+                    dibatalkan_oleh TEXT,
+                    alasan_batal TEXT,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS inventory_rencana_baris (
+                    id_baris TEXT PRIMARY KEY,
+                    id_rencana TEXT NOT NULL,
+                    urutan INTEGER NOT NULL CHECK (urutan >= 1),
+                    id_barang TEXT,
+                    nama_barang TEXT NOT NULL,
+                    satuan TEXT NOT NULL,
+                    jumlah INTEGER NOT NULL CHECK (jumlah > 0),
+                    estimasi_harga INTEGER NOT NULL DEFAULT 0 CHECK (estimasi_harga >= 0)
+                );"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_agenda_kegiatan_tanggal ON agenda_kegiatan(tanggal_mulai, tanggal_selesai);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_agenda_kegiatan_seri ON agenda_kegiatan(id_seri);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_agenda_persiapan_agenda ON agenda_persiapan(id_agenda, urutan);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_agenda_persiapan_target ON agenda_persiapan(target_tanggal);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_inv_rencana_target ON inventory_rencana_belanja(target_tanggal);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_inv_rencana_pengajuan ON inventory_rencana_belanja(id_pengajuan);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_inv_rencana_baris_induk ON inventory_rencana_baris(id_rencana);", vec![]),
+            Statement::new(
+                r#"INSERT OR IGNORE INTO setting_gex_system (key, value) VALUES
+                ('radar_reimburse_sla_hari', '7'),
+                ('radar_reimburse_tunggu_hari', '3'),
+                ('radar_keuangan_h_minus', '7'),
+                ('radar_inventaris_h_minus', '14');"#,
                 vec![],
             ),
             // ── v31: CMS Landing Page (Berita & Konten Publik) ──
@@ -6030,6 +6155,7 @@ impl TursoClient {
                     nominal_disetujui INTEGER CHECK (nominal_disetujui IS NULL OR nominal_disetujui BETWEEN 1 AND 1000000000),
                     alasan TEXT,
                     diputus_oleh TEXT NOT NULL,
+                    batas_bayar TEXT,
                     created_at TEXT NOT NULL DEFAULT (datetime('now')),
                     CHECK ((aksi = 'Setujui') = (nominal_disetujui IS NOT NULL))
                 );"#,
@@ -6944,6 +7070,19 @@ impl TursoClient {
             "ALTER TABLE inventory_pengajuan ADD COLUMN reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN';",
         )
         .await?;
+        // v94: target_tanggal_butuh & batas_bayar.
+        self.ensure_column(
+            "inventory_pengajuan",
+            "target_tanggal_butuh",
+            "ALTER TABLE inventory_pengajuan ADD COLUMN target_tanggal_butuh TEXT;",
+        )
+        .await?;
+        self.ensure_column(
+            "hr_reimburse_keputusan",
+            "batas_bayar",
+            "ALTER TABLE hr_reimburse_keputusan ADD COLUMN batas_bayar TEXT;",
+        )
+        .await?;
 
         self.ensure_sync_pulse().await?;
         self.purge_legacy_rate_rows().await?;
@@ -7497,6 +7636,12 @@ impl TursoClient {
         // v93: Transisi Tahun Ajaran, Kenaikan Kelas & Riwayat Rombel.
         self.query_one(
             "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (93, 'academic-transition-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        // v94: Kalender, Agenda Kegiatan, Checklist Persiapan & Rencana Belanja.
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (94, 'agenda-radar-v1', datetime('now'));",
             vec![],
         )
         .await?;
@@ -13640,6 +13785,14 @@ fn canonical_sync_route(domain: &str, operation: &str) -> Option<(&'static str, 
         ("inventory-request", "reject") => ("inventory-request", "reject"),
         ("inventory-request", "cancel") => ("inventory-request", "cancel"),
         ("inventory-request", "close") => ("inventory-request", "close"),
+        ("agenda-event", "save") => ("agenda-event", "save"),
+        ("agenda-event", "cancel") => ("agenda-event", "cancel"),
+        ("agenda-prep", "save") => ("agenda-prep", "save"),
+        ("agenda-prep", "toggle") => ("agenda-prep", "toggle"),
+        ("agenda-prep", "delete") => ("agenda-prep", "delete"),
+        ("inventory-plan", "save") => ("inventory-plan", "save"),
+        ("inventory-plan", "cancel") => ("inventory-plan", "cancel"),
+        ("inventory-plan", "link") => ("inventory-plan", "link"),
         ("inventory-receipt", "create") => ("inventory-receipt", "create"),
         ("inventory-receipt-photo", "save") => ("inventory-receipt-photo", "save"),
         ("installment", "activate") => ("installment", "activate"),
@@ -14754,6 +14907,84 @@ async fn apply_event_to_turso(
                 for (sql, values) in statements {
                     turso.query_one(sql, values).await?;
                 }
+            }
+        }
+        ("agenda-event", "save") => {
+            if let Some(statements) = agenda_radar::cloud_agenda_event_save_statements(payload, entity_key) {
+                for (sql, values) in statements {
+                    turso.query_one(sql, values).await?;
+                }
+            }
+        }
+        ("agenda-event", "cancel") => {
+            let id = payload.get("id_agenda").and_then(Value::as_str).unwrap_or(entity_key);
+            let oleh = payload.get("dibatalkan_oleh").and_then(Value::as_str).unwrap_or("sync");
+            let alasan = payload.get("alasan_batal").and_then(Value::as_str);
+            turso
+                .query_one(agenda_radar::CLOUD_CANCEL_AGENDA_SQL, vec![json!(oleh), json!(alasan), json!(id)])
+                .await?;
+        }
+        ("agenda-prep", "save") => {
+            if let (Some(id_agenda), Some(judul), Some(target)) = (
+                payload.get("id_agenda").and_then(Value::as_str),
+                payload.get("judul").and_then(Value::as_str),
+                payload.get("target_tanggal").and_then(Value::as_str),
+            ) {
+                let id_prep = payload.get("id_persiapan").and_then(Value::as_str).unwrap_or(entity_key);
+                let urutan = payload.get("urutan").and_then(Value::as_i64).unwrap_or(1);
+                let pj = payload.get("id_penanggung_jawab").and_then(Value::as_str);
+                let catatan = payload.get("catatan").and_then(Value::as_str);
+                let oleh = payload.get("dibuat_oleh").and_then(Value::as_str).unwrap_or("sync");
+                turso
+                    .query_one(
+                        agenda_radar::CLOUD_SAVE_PREP_SQL,
+                        vec![json!(id_prep), json!(id_agenda), json!(urutan), json!(judul), json!(target), json!(pj), json!(catatan), json!(oleh)],
+                    )
+                    .await?;
+            }
+        }
+        ("agenda-prep", "toggle") => {
+            let id_prep = payload.get("id_persiapan").and_then(Value::as_str).unwrap_or(entity_key);
+            let selesai = payload.get("selesai").and_then(Value::as_bool).unwrap_or(false);
+            if selesai {
+                let oleh = payload.get("selesai_oleh").and_then(Value::as_str).unwrap_or("sync");
+                turso
+                    .query_one(agenda_radar::CLOUD_TOGGLE_PREP_DONE_SQL, vec![json!(oleh), json!(id_prep)])
+                    .await?;
+            } else {
+                turso
+                    .query_one(agenda_radar::CLOUD_TOGGLE_PREP_UNDO_SQL, vec![json!(id_prep)])
+                    .await?;
+            }
+        }
+        ("agenda-prep", "delete") => {
+            let id_prep = payload.get("id_persiapan").and_then(Value::as_str).unwrap_or(entity_key);
+            turso
+                .query_one(agenda_radar::CLOUD_DELETE_PREP_SQL, vec![json!(id_prep)])
+                .await?;
+        }
+        ("inventory-plan", "save") => {
+            if let Some(statements) = agenda_radar::cloud_inventory_plan_save_statements(payload, entity_key) {
+                for (sql, values) in statements {
+                    turso.query_one(sql, values).await?;
+                }
+            }
+        }
+        ("inventory-plan", "cancel") => {
+            let id = payload.get("id_rencana").and_then(Value::as_str).unwrap_or(entity_key);
+            let oleh = payload.get("dibatalkan_oleh").and_then(Value::as_str).unwrap_or("sync");
+            let alasan = payload.get("alasan_batal").and_then(Value::as_str);
+            turso
+                .query_one(agenda_radar::CLOUD_CANCEL_PLAN_SQL, vec![json!(oleh), json!(alasan), json!(id)])
+                .await?;
+        }
+        ("inventory-plan", "link") => {
+            if let Some(id_pengajuan) = payload.get("id_pengajuan").and_then(Value::as_str) {
+                let id_rencana = payload.get("id_rencana").and_then(Value::as_str).unwrap_or(entity_key);
+                let oleh = payload.get("diubah_oleh").and_then(Value::as_str).unwrap_or("sync");
+                turso
+                    .query_one(agenda_radar::CLOUD_LINK_PLAN_SQL, vec![json!(id_pengajuan), json!(oleh), json!(id_rencana)])
+                    .await?;
             }
         }
         ("inventory-request", "approve") => {

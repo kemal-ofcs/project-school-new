@@ -475,14 +475,11 @@ export function ExecutiveAnalyticsView({
       </form>
 
       {envelope?.meta.attendance_window_capped_31d ? (
-        <div
-          role="status"
-          className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300"
-        >
+        <output className="block rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
           Perangkat sedang offline atau memakai cache lokal: data kehadiran
           gerbang dibatasi 31 hari terakhir. Sambungkan internet untuk melihat
           riwayat penuh 6 bulan / semester.
-        </div>
+        </output>
       ) : null}
 
       {error ? (
@@ -494,12 +491,9 @@ export function ExecutiveAnalyticsView({
         </div>
       ) : null}
       {notice ? (
-        <div
-          role="status"
-          className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300"
-        >
+        <output className="block rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">
           {notice}
-        </div>
+        </output>
       ) : null}
 
       {/* KPI Bento Row */}
@@ -780,8 +774,7 @@ export function ExecutiveAnalyticsView({
         envelope.series.finance ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                role="group"
+              <fieldset
                 aria-label="Mode Laporan Keuangan"
                 className="inline-flex rounded-xl border border-slate-700 bg-slate-950/70 p-0.5"
               >
@@ -805,7 +798,7 @@ export function ExecutiveAnalyticsView({
                     {label}
                   </button>
                 ))}
-              </div>
+              </fieldset>
               {envelope.series.finance.period_locked ? (
                 <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-amber-300">
                   Periode Tutup Buku Aktif
@@ -859,8 +852,7 @@ export function ExecutiveAnalyticsView({
             )}
 
             <div className="flex items-center justify-end">
-              <div
-                role="group"
+              <fieldset
                 aria-label="Mode tampilan grafik kategori keuangan"
                 className="inline-flex rounded-lg border border-slate-700 bg-slate-950/70 p-0.5"
               >
@@ -887,7 +879,7 @@ export function ExecutiveAnalyticsView({
                     {opt.label}
                   </button>
                 ))}
-              </div>
+              </fieldset>
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

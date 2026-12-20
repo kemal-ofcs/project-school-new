@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-delete-agenda-persiapan"
+description = "Enables the desktop_delete_agenda_persiapan command without any pre-configured scope."
+commands.allow = ["desktop_delete_agenda_persiapan"]
+
+[[permission]]
+identifier = "deny-desktop-delete-agenda-persiapan"
+description = "Denies the desktop_delete_agenda_persiapan command without any pre-configured scope."
+commands.deny = ["desktop_delete_agenda_persiapan"]

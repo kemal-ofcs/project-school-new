@@ -42,7 +42,8 @@ export type AppArea =
   | "tagihan"
   | "kepegawaian"
   | "pengajuan"
-  | "jam_kosong";
+  | "jam_kosong"
+  | "kalender";
 
 export interface AccessSubject {
   isSuperadmin: boolean;
@@ -94,6 +95,7 @@ const AREA_PERMISSION: Record<
   // HRIS Fase 2 (§20.4): halaman baru, tidak ada halaman lama yang dijaga ulang.
   pengajuan: "hr.request.view",
   jam_kosong: "hr.substitute.manage",
+  kalender: "calendar.view",
 };
 
 export function hasPermission(

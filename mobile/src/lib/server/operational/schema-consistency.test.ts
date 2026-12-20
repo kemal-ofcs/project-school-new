@@ -85,7 +85,9 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'erapor_export_profile',
         'analitik_audit_log',
         'siswa_riwayat_rombel',
-        'akademik_transisi_batch'
+        'akademik_transisi_batch',
+        'agenda_kegiatan', 'agenda_persiapan',
+        'inventory_rencana_belanja', 'inventory_rencana_baris'
       );
     `);
     const tableCount = Number(tablesRes.rows[0]?.count ?? 0);

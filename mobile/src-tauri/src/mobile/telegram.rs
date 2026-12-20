@@ -60,7 +60,7 @@ pub fn bidang_kejadian(kejadian: &str) -> Option<&'static str> {
     match kejadian {
         "pengajuan_baru" | "pembayaran_harian" | "kasbon_baru" | "tutup_buku" => Some("keuangan"),
         "pengajuan_putus" | "stok_menipis" => Some("inventaris"),
-        "gaji_status" | "buka_buku_pimpinan" | "bk_kasus_baru" => Some("pimpinan"),
+        "gaji_status" | "buka_buku_pimpinan" | "bk_kasus_baru" | "radar_morning_digest" => Some("pimpinan"),
         "kontrak_berakhir"
         | "percobaan_berakhir"
         | "kgb"
@@ -1482,11 +1482,15 @@ pub async fn drain(
     // dibaca supaya tidak menyumbat batch.
     let mut args: Vec<Value> = KEJADIAN.iter().map(|kejadian| json!(kejadian)).collect();
     args.push(json!(TELEGRAM_BATCH));
+    let mut daftar_kejadian: Vec<&str> = KEJADIAN.to_vec();
+    daftar_kejadian.push("radar_morning_digest");
+    let mut args: Vec<Value> = daftar_kejadian.iter().map(|k| json!(k)).collect();
+    args.push(json!(TELEGRAM_BATCH));
     let rows = turso
         .query_one(
             &format!(
                 "SELECT id_notifikasi, kejadian, isi_pesan, attempt_count FROM notifikasi_telegram WHERE status = 'Menunggu' AND kejadian IN ({}) AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now')) ORDER BY created_at ASC, id_notifikasi ASC LIMIT ?;",
-                vec!["?"; KEJADIAN.len()].join(", ")
+                vec!["?"; daftar_kejadian.len()].join(", ")
             ),
             args,
         )
@@ -1500,8 +1504,9 @@ pub async fn drain(
         let Some(bidang) = bidang_kejadian(&kejadian) else {
             continue;
         };
+        let is_digest = kejadian == "radar_morning_digest";
         let chat_id = Some(bidang)
-            .filter(|_| pengaturan.kirim(&kejadian))
+            .filter(|_| is_digest || pengaturan.kirim(&kejadian))
 
             .map(|bidang| pengaturan.grup(bidang).to_owned())
             .filter(|chat_id| !chat_id.is_empty());

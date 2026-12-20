@@ -127,6 +127,7 @@ const PENILAIAN_ERAPOR_FASE3_MIGRATION_VERSION = 89;
 const WA_GOWA_INTERVAL_MIGRATION_VERSION = 90;
 const EXECUTIVE_ANALYTICS_MIGRATION_VERSION = 92;
 const ACADEMIC_TRANSITION_MIGRATION_VERSION = 93;
+const AGENDA_RADAR_MIGRATION_VERSION = 94;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -938,7 +939,7 @@ export async function runDatabaseMigrations(client: Client) {
     sql: "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifikasi_wa';",
   });
   const ddlNotif = String(notifDdl.rows[0]?.sql ?? "");
-  if (ddlNotif && !ddlNotif.includes("'rapor'")) {
+  if (ddlNotif && !ddlNotif.includes("'radar_morning_digest'")) {
     // Irisan kolom, bukan daftar tetap (cermin `storage.rs`/`turso.rs`): tabel
     // lama bisa belum punya `klaim_oleh`/`klaim_sampai`, dan tabel yang sudah
     // punya tidak boleh kehilangan klaim pengiriman yang sedang berjalan.
@@ -967,7 +968,7 @@ export async function runDatabaseMigrations(client: Client) {
         `CREATE TABLE notifikasi_wa__rebuild (
           id_notifikasi TEXT PRIMARY KEY,
           dedupe_key TEXT NOT NULL,
-          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
+          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor', 'radar_morning_digest')),
           id_siswa TEXT,
           tujuan_nomor TEXT NOT NULL,
           isi_pesan TEXT NOT NULL,
@@ -2403,7 +2404,7 @@ export async function runDatabaseMigrations(client: Client) {
     CREATE TABLE IF NOT EXISTS notifikasi_wa (
       id_notifikasi TEXT PRIMARY KEY,
       dedupe_key TEXT NOT NULL,
-      jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
+      jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor', 'radar_morning_digest')),
       id_siswa TEXT,
       tujuan_nomor TEXT NOT NULL,
       isi_pesan TEXT NOT NULL,
@@ -3792,7 +3793,8 @@ export async function runDatabaseMigrations(client: Client) {
       cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan')),
       reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN' CHECK (reason_code IN (
         'OPERASIONAL_RUTIN', 'AWAL_SEMESTER_UJIAN', 'GANTI_RUSAK_SERVIS',
-        'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA'))
+        'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA')),
+      target_tanggal_butuh TEXT
     );
   `);
   await client.execute(
@@ -4914,6 +4916,7 @@ export async function runDatabaseMigrations(client: Client) {
         nominal_disetujui INTEGER CHECK (nominal_disetujui IS NULL OR nominal_disetujui BETWEEN 1 AND 1000000000),
         alasan TEXT,
         diputus_oleh TEXT NOT NULL,
+        batas_bayar TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         CHECK ((aksi = 'Setujui') = (nominal_disetujui IS NOT NULL))
     );
@@ -5590,6 +5593,116 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'academic-transition-v1', ?);`,
     args: [ACADEMIC_TRANSITION_MIGRATION_VERSION, now],
+  });
+
+  // v94: Kalender, Agenda Kegiatan, Checklist Persiapan & Rencana Belanja
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS agenda_kegiatan (
+      id_agenda TEXT PRIMARY KEY,
+      id_seri TEXT,
+      judul TEXT NOT NULL,
+      kategori TEXT NOT NULL CHECK (kategori IN ('Kegiatan', 'Akademik', 'Rapat', 'Keuangan', 'Sarpras', 'Administrasi')),
+      tanggal_mulai TEXT NOT NULL,
+      tanggal_selesai TEXT NOT NULL,
+      jam_mulai TEXT,
+      jam_selesai TEXT,
+      prioritas TEXT NOT NULL DEFAULT 'Normal' CHECK (prioritas IN ('Rendah', 'Normal', 'Tinggi')),
+      ingatkan_hari TEXT NOT NULL DEFAULT '7,3,1,0',
+      id_penanggung_jawab TEXT,
+      id_unit TEXT,
+      id_rombel TEXT,
+      lokasi TEXT,
+      catatan TEXT,
+      dibuat_oleh TEXT NOT NULL,
+      diubah_oleh TEXT,
+      dibatalkan_pada TEXT,
+      dibatalkan_oleh TEXT,
+      alasan_batal TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      CHECK (tanggal_selesai >= tanggal_mulai)
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS agenda_persiapan (
+      id_persiapan TEXT PRIMARY KEY,
+      id_agenda TEXT NOT NULL,
+      urutan INTEGER NOT NULL CHECK (urutan >= 1),
+      judul TEXT NOT NULL,
+      target_tanggal TEXT NOT NULL,
+      id_penanggung_jawab TEXT,
+      selesai_pada TEXT,
+      selesai_oleh TEXT,
+      catatan TEXT,
+      dibuat_oleh TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS inventory_rencana_belanja (
+      id_rencana TEXT PRIMARY KEY,
+      judul TEXT NOT NULL,
+      target_tanggal TEXT NOT NULL,
+      prioritas TEXT NOT NULL DEFAULT 'Normal' CHECK (prioritas IN ('Rendah', 'Normal', 'Tinggi')),
+      sumber_dana TEXT,
+      catatan TEXT,
+      id_pengajuan TEXT,
+      dibuat_oleh TEXT NOT NULL,
+      diubah_oleh TEXT,
+      dibatalkan_pada TEXT,
+      dibatalkan_oleh TEXT,
+      alasan_batal TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS inventory_rencana_baris (
+      id_baris TEXT PRIMARY KEY,
+      id_rencana TEXT NOT NULL,
+      urutan INTEGER NOT NULL CHECK (urutan >= 1),
+      id_barang TEXT,
+      nama_barang TEXT NOT NULL,
+      satuan TEXT NOT NULL,
+      jumlah INTEGER NOT NULL CHECK (jumlah > 0),
+      estimasi_harga INTEGER NOT NULL DEFAULT 0 CHECK (estimasi_harga >= 0)
+    );
+  `);
+  for (const idxSql of [
+    "CREATE INDEX IF NOT EXISTS idx_agenda_kegiatan_tanggal ON agenda_kegiatan(tanggal_mulai, tanggal_selesai);",
+    "CREATE INDEX IF NOT EXISTS idx_agenda_kegiatan_seri ON agenda_kegiatan(id_seri);",
+    "CREATE INDEX IF NOT EXISTS idx_agenda_persiapan_agenda ON agenda_persiapan(id_agenda, urutan);",
+    "CREATE INDEX IF NOT EXISTS idx_agenda_persiapan_target ON agenda_persiapan(target_tanggal);",
+    "CREATE INDEX IF NOT EXISTS idx_inv_rencana_target ON inventory_rencana_belanja(target_tanggal);",
+    "CREATE INDEX IF NOT EXISTS idx_inv_rencana_pengajuan ON inventory_rencana_belanja(id_pengajuan);",
+    "CREATE INDEX IF NOT EXISTS idx_inv_rencana_baris_induk ON inventory_rencana_baris(id_rencana);",
+  ]) {
+    await client.execute(idxSql);
+  }
+  if (
+    !(await hasColumn(client, "inventory_pengajuan", "target_tanggal_butuh"))
+  ) {
+    await client.execute(
+      "ALTER TABLE inventory_pengajuan ADD COLUMN target_tanggal_butuh TEXT;",
+    );
+  }
+  if (!(await hasColumn(client, "hr_reimburse_keputusan", "batas_bayar"))) {
+    await client.execute(
+      "ALTER TABLE hr_reimburse_keputusan ADD COLUMN batas_bayar TEXT;",
+    );
+  }
+  await client.execute(
+    `INSERT OR IGNORE INTO setting_gex_system (key, value) VALUES
+      ('radar_reimburse_sla_hari', '7'),
+      ('radar_reimburse_tunggu_hari', '3'),
+      ('radar_keuangan_h_minus', '7'),
+      ('radar_inventaris_h_minus', '14');`,
+  );
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'agenda-radar-v1', ?);`,
+    args: [AGENDA_RADAR_MIGRATION_VERSION, now],
   });
 
   // A2-19: pastikan role non-Superadmin tidak lagi memegang izin khusus

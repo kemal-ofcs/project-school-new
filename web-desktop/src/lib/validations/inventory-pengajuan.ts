@@ -124,6 +124,7 @@ export const pengajuanDraftSchema = z
     /** Syarat cicilan; hanya dibaca bila `cara_bayar` = Cicilan. */
     cicilan: syaratDraftSchema.nullable().optional(),
     reason_code: z.enum(INVENTORY_REASON_CODES).nullish(),
+    target_tanggal_butuh: z.string().max(10).nullable().optional(),
   })
   .strict();
 export type PengajuanDraft = z.input<typeof pengajuanDraftSchema>;
@@ -161,6 +162,7 @@ export interface PengajuanValid {
   catatan: string | null;
   cara_bayar: "Tunai" | "Cicilan";
   reason_code?: InventoryReasonCode;
+  target_tanggal_butuh?: string | null;
   /** Barang terdaftar membawa nama, satuan, dan desimal kosong; service mengisinya. */
   baris: BarisValid[];
 }
@@ -302,6 +304,11 @@ export function validatePengajuan(
       catatan,
       cara_bayar,
       reason_code: defaultReasonCodeForMutation("", draft.reason_code),
+      target_tanggal_butuh:
+        typeof draft.target_tanggal_butuh === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(draft.target_tanggal_butuh.trim())
+          ? draft.target_tanggal_butuh.trim()
+          : null,
       baris,
     },
   };
@@ -404,6 +411,7 @@ export interface Pengajuan {
   keperluan: string;
   sumber_dana: string | null;
   catatan: string | null;
+  target_tanggal_butuh?: string | null;
   sidik_baris: string;
   cara_bayar: "Tunai" | "Cicilan";
   /** Syarat cicilan; `null` untuk pengajuan Tunai. */

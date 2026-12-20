@@ -55,50 +55,51 @@ export function CategoryChart({
   if (mode === "bar") {
     const maxVal = Math.max(...nonZero.map((s) => s.value), 1);
     return (
-      <div className="space-y-2.5" role="list" aria-label={ariaLabel}>
+      <ul className="space-y-2.5" aria-label={ariaLabel}>
         {nonZero.map((slice) => {
           const pct = Math.round((slice.value / total) * 100);
           const barW = Math.max(4, Math.round((slice.value / maxVal) * 100));
           return (
-            <button
-              key={slice.key}
-              type="button"
-              onClick={() => onSliceSelect?.(slice)}
-              className="w-full text-left space-y-1 rounded-xl border border-transparent p-1.5 transition hover:border-slate-700 hover:bg-slate-800/40"
-            >
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="truncate font-medium text-slate-200">
-                  {slice.label}
-                  {slice.count > 0 ? (
-                    <span className="ml-1.5 text-slate-400">
-                      ({slice.count})
+            <li key={slice.key}>
+              <button
+                type="button"
+                onClick={() => onSliceSelect?.(slice)}
+                className="w-full text-left space-y-1 rounded-xl border border-transparent p-1.5 transition hover:border-slate-700 hover:bg-slate-800/40"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="truncate font-medium text-slate-200">
+                    {slice.label}
+                    {slice.count > 0 ? (
+                      <span className="ml-1.5 text-slate-400">
+                        ({slice.count})
+                      </span>
+                    ) : null}
+                  </span>
+                  {showLabels ? (
+                    <span className="shrink-0 font-mono-data font-semibold text-slate-100">
+                      {maskSensitiveValue(
+                        formatCompactId(slice.value, valueKind),
+                        mask,
+                        valueKind,
+                      )}{" "}
+                      <span className="text-slate-400">({pct}%)</span>
                     </span>
                   ) : null}
-                </span>
-                {showLabels ? (
-                  <span className="shrink-0 font-mono-data font-semibold text-slate-100">
-                    {maskSensitiveValue(
-                      formatCompactId(slice.value, valueKind),
-                      mask,
-                      valueKind,
-                    )}{" "}
-                    <span className="text-slate-400">({pct}%)</span>
-                  </span>
-                ) : null}
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${barW}%`,
-                    backgroundColor: `var(${TONE_VAR[slice.tone]})`,
-                  }}
-                />
-              </div>
-            </button>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${barW}%`,
+                      backgroundColor: `var(${TONE_VAR[slice.tone]})`,
+                    }}
+                  />
+                </div>
+              </button>
+            </li>
           );
         })}
-      </div>
+      </ul>
     );
   }
 
@@ -120,6 +121,7 @@ export function CategoryChart({
           const segOffset = offset;
           offset += dash;
           return (
+            // biome-ignore lint/a11y/useSemanticElements: elemen SVG tidak bisa diganti <button>
             <circle
               key={slice.key}
               cx={80}
@@ -133,7 +135,16 @@ export function CategoryChart({
                 stroke: `var(${TONE_VAR[slice.tone]})`,
                 cursor: "pointer",
               }}
+              role="button"
+              tabIndex={0}
+              aria-label={slice.label}
               onClick={() => onSliceSelect?.(slice)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSliceSelect?.(slice);
+                }
+              }}
             />
           );
         })}

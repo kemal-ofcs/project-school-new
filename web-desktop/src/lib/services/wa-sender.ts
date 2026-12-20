@@ -388,6 +388,7 @@ export async function drainWaQueue(
         // Pindah ke Telegram: sisa antrean lama dibatalkan, tidak dikirim.
         tutup_buku: false,
         rapor: config.raporEnabled,
+        radar_morning_digest: true,
       },
       seenDedupeKeys,
       String(row.dedupe_key),

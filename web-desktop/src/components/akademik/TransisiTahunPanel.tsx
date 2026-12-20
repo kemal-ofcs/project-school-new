@@ -789,10 +789,14 @@ export function TransisiTahunPanel({
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">
+                  <label
+                    htmlFor="transisi-tahun-asal"
+                    className="text-xs font-medium text-slate-300"
+                  >
                     Tahun Ajaran Asal
                   </label>
                   <PilihCari
+                    id="transisi-tahun-asal"
                     value={idTahunAsal}
                     onChange={(e) => setIdTahunAsal(e.target.value)}
                     aria-label="Tahun ajaran asal"
@@ -807,10 +811,14 @@ export function TransisiTahunPanel({
                   </PilihCari>
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">
+                  <label
+                    htmlFor="transisi-tahun-tujuan"
+                    className="text-xs font-medium text-slate-300"
+                  >
                     Tahun Ajaran Tujuan
                   </label>
                   <PilihCari
+                    id="transisi-tahun-tujuan"
                     value={idTahunTujuan}
                     onChange={(e) => setIdTahunTujuan(e.target.value)}
                     aria-label="Tahun ajaran tujuan"
@@ -1050,6 +1058,7 @@ export function TransisiTahunPanel({
                 >
                   <input
                     type="text"
+                    aria-label="Cari siswa berdasarkan nama, NIS, NISN, atau rombel"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Cari nama, NIS, NISN, atau rombel asal..."
@@ -1090,6 +1099,7 @@ export function TransisiTahunPanel({
                         <div className="flex items-center gap-3">
                           <input
                             type="checkbox"
+                            aria-label={`Pilih semua siswa rombel ${grp.nama}`}
                             checked={allChecked}
                             onChange={(e) => {
                               setSelectedIds((prev) => {
@@ -1148,6 +1158,7 @@ export function TransisiTahunPanel({
                                   <td className="px-3 py-2">
                                     <input
                                       type="checkbox"
+                                      aria-label={`Pilih siswa ${s.nama_lengkap}`}
                                       checked={selectedIds.has(s.id_siswa)}
                                       onChange={(e) => {
                                         setSelectedIds((prev) => {
@@ -1409,10 +1420,14 @@ export function TransisiTahunPanel({
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">
+                  <label
+                    htmlFor="transisi-reauth-password"
+                    className="text-xs font-medium text-slate-300"
+                  >
                     Password Akun Anda (Re-Autentikasi)
                   </label>
                   <input
+                    id="transisi-reauth-password"
                     type="password"
                     value={reauthPassword}
                     onChange={(e) => setReauthPassword(e.target.value)}
@@ -1421,10 +1436,14 @@ export function TransisiTahunPanel({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">
+                  <label
+                    htmlFor="transisi-reauth-totp"
+                    className="text-xs font-medium text-slate-300"
+                  >
                     Kode 2FA TOTP (wajib bila 2FA aktif)
                   </label>
                   <input
+                    id="transisi-reauth-totp"
                     type="text"
                     value={reauthTotp}
                     onChange={(e) => setReauthTotp(e.target.value)}
@@ -1435,13 +1454,17 @@ export function TransisiTahunPanel({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">
+                <label
+                  htmlFor="transisi-konfirmasi-frasa"
+                  className="text-xs font-medium text-slate-300"
+                >
                   Ketik frasa konfirmasi:{" "}
                   <code className="rounded bg-slate-950 px-1.5 py-0.5 text-sky-300">
                     {preview.frasa_konfirmasi}
                   </code>
                 </label>
                 <input
+                  id="transisi-konfirmasi-frasa"
                   type="text"
                   value={konfirmasiFrasa}
                   onChange={(e) => setKonfirmasiFrasa(e.target.value)}
@@ -1621,10 +1644,14 @@ export function TransisiTahunPanel({
         {rollbackTarget ? (
           <div className="space-y-4">
             <div className="space-y-1">
-              <label className="text-xs text-slate-300">
+              <label
+                htmlFor="transisi-rollback-alasan"
+                className="text-xs text-slate-300"
+              >
                 Alasan Pembatalan
               </label>
               <input
+                id="transisi-rollback-alasan"
                 type="text"
                 value={rollbackAlasan}
                 onChange={(e) => setRollbackAlasan(e.target.value)}
@@ -1633,13 +1660,17 @@ export function TransisiTahunPanel({
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs text-slate-300">
+              <label
+                htmlFor="transisi-rollback-frasa"
+                className="text-xs text-slate-300"
+              >
                 Ketik frasa batal:{" "}
                 <code className="text-rose-300">
                   {bangunFrasaBatal(rollbackTarget.id_batch)}
                 </code>
               </label>
               <input
+                id="transisi-rollback-frasa"
                 type="text"
                 value={rollbackFrasa}
                 onChange={(e) => setRollbackFrasa(e.target.value)}
@@ -1650,6 +1681,7 @@ export function TransisiTahunPanel({
             <div className="grid gap-3 md:grid-cols-2">
               <input
                 type="password"
+                aria-label="Password akun untuk pembatalan"
                 value={rollbackPassword}
                 onChange={(e) => setRollbackPassword(e.target.value)}
                 placeholder="Password akun Anda"
@@ -1657,6 +1689,7 @@ export function TransisiTahunPanel({
               />
               <input
                 type="text"
+                aria-label="Kode 2FA TOTP untuk pembatalan"
                 value={rollbackTotp}
                 onChange={(e) => setRollbackTotp(e.target.value)}
                 placeholder="Kode 2FA (bila aktif)"

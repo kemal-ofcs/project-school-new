@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { GantiPasswordForm } from "@/components/GantiPasswordForm";
+import { RadarBellButton } from "@/components/kalender/RadarBellButton";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -66,6 +67,7 @@ export function HeaderBar() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <RadarBellButton />
           <ThemeToggle variant="compact" />
 
           <Link

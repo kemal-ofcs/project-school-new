@@ -20,6 +20,7 @@ import { LogoAplikasiCard } from "@/components/settings/LogoAplikasiCard";
 import { NotifikasiTelegramCard } from "@/components/settings/NotifikasiTelegramCard";
 import { NotifikasiWaCard } from "@/components/settings/NotifikasiWaCard";
 import { OtomasiAlfaCard } from "@/components/settings/OtomasiAlfaCard";
+import { PengaturanRadarCard } from "@/components/settings/PengaturanRadarCard";
 import { ProfilInstansiCard } from "@/components/settings/ProfilInstansiCard";
 import { SinkronisasiDesktopCard } from "@/components/settings/SinkronisasiDesktopCard";
 import { SlipEmailSettingsCard } from "@/components/settings/SlipEmailSettingsCard";
@@ -1441,6 +1442,7 @@ export default function SettingsPage() {
                 onSave={handleWaConfigSave}
               />
               {isSuperadmin ? <NotifikasiTelegramCard /> : null}
+              <PengaturanRadarCard />
             </div>
           ) : null}
 

@@ -25,7 +25,7 @@ use super::{
 /// `CURRENT_SCHEMA_VERSION` di `web-desktop/src/lib/db-schema.ts` setiap kali
 /// migrasi baru ditambahkan, karena keduanya membaca tabel `schema_migration`
 /// yang sama di Turso.
-pub const CLIENT_SCHEMA_VERSION: i64 = 93;
+pub const CLIENT_SCHEMA_VERSION: i64 = 94;
 
 /// Hanya `cloud > client` yang berbahaya; `cloud <= client` adalah kondisi normal.
 fn is_client_schema_outdated(cloud_version: i64) -> bool {
@@ -1343,6 +1343,102 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
         entity_column: "id_batch",
         delete_missing: false,
     },
+    SnapshotTable {
+        payload_key: "agendaEvents",
+        domain: "agenda-event",
+        table: "agenda_kegiatan",
+        columns: &[
+            "id_agenda",
+            "id_seri",
+            "judul",
+            "kategori",
+            "tanggal_mulai",
+            "tanggal_selesai",
+            "jam_mulai",
+            "jam_selesai",
+            "prioritas",
+            "ingatkan_hari",
+            "id_penanggung_jawab",
+            "id_unit",
+            "id_rombel",
+            "lokasi",
+            "catatan",
+            "dibuat_oleh",
+            "diubah_oleh",
+            "dibatalkan_pada",
+            "dibatalkan_oleh",
+            "alasan_batal",
+            "created_at",
+            "updated_at",
+        ],
+        conflict_column: "id_agenda",
+        entity_column: "id_agenda",
+        delete_missing: false,
+    },
+    SnapshotTable {
+        payload_key: "agendaPreps",
+        domain: "agenda-prep",
+        table: "agenda_persiapan",
+        columns: &[
+            "id_persiapan",
+            "id_agenda",
+            "urutan",
+            "judul",
+            "target_tanggal",
+            "id_penanggung_jawab",
+            "selesai_pada",
+            "selesai_oleh",
+            "catatan",
+            "dibuat_oleh",
+            "created_at",
+            "updated_at",
+        ],
+        conflict_column: "id_persiapan",
+        entity_column: "id_persiapan",
+        delete_missing: false,
+    },
+    SnapshotTable {
+        payload_key: "inventoryPlans",
+        domain: "inventory-plan",
+        table: "inventory_rencana_belanja",
+        columns: &[
+            "id_rencana",
+            "judul",
+            "target_tanggal",
+            "prioritas",
+            "sumber_dana",
+            "catatan",
+            "id_pengajuan",
+            "dibuat_oleh",
+            "diubah_oleh",
+            "dibatalkan_pada",
+            "dibatalkan_oleh",
+            "alasan_batal",
+            "created_at",
+            "updated_at",
+        ],
+        conflict_column: "id_rencana",
+        entity_column: "id_rencana",
+        delete_missing: false,
+    },
+    SnapshotTable {
+        payload_key: "inventoryPlanLines",
+        domain: "inventory-plan-line",
+        table: "inventory_rencana_baris",
+        columns: &[
+            "id_baris",
+            "id_rencana",
+            "urutan",
+            "id_barang",
+            "nama_barang",
+            "satuan",
+            "jumlah",
+            "estimasi_harga",
+        ],
+        conflict_column: "id_baris",
+        entity_column: "id_baris",
+        delete_missing: false,
+    },
     // ── v35: Inventaris ──
     //
     // Keduanya `delete_missing: false`: barang yang dihapus tetap ada barisnya
@@ -1480,6 +1576,7 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
             "created_at",
             "updated_at",
             "reason_code",
+            "target_tanggal_butuh",
         ],
         conflict_column: "id_pengajuan",
         entity_column: "id_pengajuan",
@@ -2313,6 +2410,14 @@ pub(crate) const CANONICAL_SYNC_ROUTES: &[(&str, &str)] = &[
     ("inventory-request", "reject"),
     ("inventory-request", "cancel"),
     ("inventory-request", "close"),
+    ("agenda-event", "save"),
+    ("agenda-event", "cancel"),
+    ("agenda-prep", "save"),
+    ("agenda-prep", "toggle"),
+    ("agenda-prep", "delete"),
+    ("inventory-plan", "save"),
+    ("inventory-plan", "cancel"),
+    ("inventory-plan", "link"),
     ("inventory-receipt", "create"),
     ("inventory-receipt-photo", "save"),
     ("installment", "activate"),
@@ -2670,6 +2775,9 @@ impl PendingGuard {
         match domain {
             "inventory-request-line" => inventory_pengajuan::id_pengajuan_dari_baris(key)
                 .is_some_and(|induk| self.has("inventory-request", induk)),
+            "inventory-plan-line" => key
+                .rsplit_once("-b")
+                .is_some_and(|(induk, _)| self.has("inventory-plan", induk)),
             "installment" => pengajuan_tertunda(key),
             "installment-schedule" => cicilan::id_cicilan_dari_jadwal(key).is_some_and(|induk| {
                 self.has("installment", induk) || pengajuan_tertunda(induk)

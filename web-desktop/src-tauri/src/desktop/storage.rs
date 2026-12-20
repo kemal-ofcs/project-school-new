@@ -371,7 +371,7 @@ fn ensure_wa_notification_kind_values(connection: &Connection) -> Result<(), Str
     let Some(existing) = existing else {
         return Ok(());
     };
-    if existing.contains("'rapor'") {
+    if existing.contains("'radar_morning_digest'") {
         return Ok(());
     }
 
@@ -412,7 +412,7 @@ fn ensure_wa_notification_kind_values(connection: &Connection) -> Result<(), Str
         CREATE TABLE notifikasi_wa__rebuild (
           id_notifikasi TEXT PRIMARY KEY,
           dedupe_key TEXT NOT NULL,
-          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
+          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor', 'radar_morning_digest')),
           id_siswa TEXT,
           tujuan_nomor TEXT NOT NULL,
           isi_pesan TEXT NOT NULL,
@@ -950,7 +950,8 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan')),
         reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN' CHECK (reason_code IN (
           'OPERASIONAL_RUTIN', 'AWAL_SEMESTER_UJIAN', 'GANTI_RUSAK_SERVIS',
-          'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA'))
+          'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA')),
+        target_tanggal_butuh TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_inventory_pengajuan_tanggal ON inventory_pengajuan(tanggal);
       CREATE TABLE IF NOT EXISTS analitik_audit_log (
@@ -1944,6 +1945,82 @@ pub fn initialize(path: &Path) -> Result<(), String> {
       CREATE INDEX IF NOT EXISTS idx_analitik_audit_log_waktu
         ON analitik_audit_log (timestamp_wib DESC, operator_id);
 
+      -- v94: Kalender, Agenda Kegiatan, Checklist Persiapan & Rencana Belanja
+      CREATE TABLE IF NOT EXISTS agenda_kegiatan (
+        id_agenda TEXT PRIMARY KEY,
+        id_seri TEXT,
+        judul TEXT NOT NULL,
+        kategori TEXT NOT NULL CHECK (kategori IN ('Kegiatan', 'Akademik', 'Rapat', 'Keuangan', 'Sarpras', 'Administrasi')),
+        tanggal_mulai TEXT NOT NULL,
+        tanggal_selesai TEXT NOT NULL,
+        jam_mulai TEXT,
+        jam_selesai TEXT,
+        prioritas TEXT NOT NULL DEFAULT 'Normal' CHECK (prioritas IN ('Rendah', 'Normal', 'Tinggi')),
+        ingatkan_hari TEXT NOT NULL DEFAULT '7,3,1,0',
+        id_penanggung_jawab TEXT,
+        id_unit TEXT,
+        id_rombel TEXT,
+        lokasi TEXT,
+        catatan TEXT,
+        dibuat_oleh TEXT NOT NULL,
+        diubah_oleh TEXT,
+        dibatalkan_pada TEXT,
+        dibatalkan_oleh TEXT,
+        alasan_batal TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        CHECK (tanggal_selesai >= tanggal_mulai)
+      );
+      CREATE TABLE IF NOT EXISTS agenda_persiapan (
+        id_persiapan TEXT PRIMARY KEY,
+        id_agenda TEXT NOT NULL,
+        urutan INTEGER NOT NULL CHECK (urutan >= 1),
+        judul TEXT NOT NULL,
+        target_tanggal TEXT NOT NULL,
+        id_penanggung_jawab TEXT,
+        selesai_pada TEXT,
+        selesai_oleh TEXT,
+        catatan TEXT,
+        dibuat_oleh TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS inventory_rencana_belanja (
+        id_rencana TEXT PRIMARY KEY,
+        judul TEXT NOT NULL,
+        target_tanggal TEXT NOT NULL,
+        prioritas TEXT NOT NULL DEFAULT 'Normal' CHECK (prioritas IN ('Rendah', 'Normal', 'Tinggi')),
+        sumber_dana TEXT,
+        catatan TEXT,
+        id_pengajuan TEXT,
+        dibuat_oleh TEXT NOT NULL,
+        diubah_oleh TEXT,
+        dibatalkan_pada TEXT,
+        dibatalkan_oleh TEXT,
+        alasan_batal TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS inventory_rencana_baris (
+        id_baris TEXT PRIMARY KEY,
+        id_rencana TEXT NOT NULL,
+        urutan INTEGER NOT NULL CHECK (urutan >= 1),
+        id_barang TEXT,
+        nama_barang TEXT NOT NULL,
+        satuan TEXT NOT NULL,
+        jumlah INTEGER NOT NULL CHECK (jumlah > 0),
+        estimasi_harga INTEGER NOT NULL DEFAULT 0 CHECK (estimasi_harga >= 0)
+      );
+      CREATE INDEX IF NOT EXISTS idx_agenda_kegiatan_tanggal ON agenda_kegiatan(tanggal_mulai, tanggal_selesai);
+      CREATE INDEX IF NOT EXISTS idx_agenda_kegiatan_seri ON agenda_kegiatan(id_seri);
+      CREATE INDEX IF NOT EXISTS idx_agenda_persiapan_agenda ON agenda_persiapan(id_agenda, urutan);
+      CREATE INDEX IF NOT EXISTS idx_agenda_persiapan_target ON agenda_persiapan(target_tanggal);
+      CREATE INDEX IF NOT EXISTS idx_inv_rencana_target ON inventory_rencana_belanja(target_tanggal);
+      CREATE INDEX IF NOT EXISTS idx_inv_rencana_pengajuan ON inventory_rencana_belanja(id_pengajuan);
+      CREATE INDEX IF NOT EXISTS idx_inv_rencana_baris_induk ON inventory_rencana_baris(id_rencana);
+      INSERT OR IGNORE INTO desktop_schema_migration (version, name, applied_at)
+      VALUES (94, 'agenda-radar-v1', datetime('now'));
+
       -- ── v28: Modul nilai akademik ──
       --
       -- Kolomnya WAJIB sama persis dengan sisi cloud (`turso.rs` dan
@@ -2352,7 +2429,7 @@ pub fn initialize(path: &Path) -> Result<(), String> {
       CREATE TABLE IF NOT EXISTS notifikasi_wa (
         id_notifikasi TEXT PRIMARY KEY,
         dedupe_key TEXT NOT NULL,
-        jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
+        jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor', 'radar_morning_digest')),
         id_siswa TEXT,
         tujuan_nomor TEXT NOT NULL,
         isi_pesan TEXT NOT NULL,
@@ -2820,6 +2897,12 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         "inventory_pengajuan",
         "cara_bayar",
         "ALTER TABLE inventory_pengajuan ADD COLUMN cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan'));",
+    )?;
+    ensure_column(
+        &connection,
+        "inventory_pengajuan",
+        "target_tanggal_butuh",
+        "ALTER TABLE inventory_pengajuan ADD COLUMN target_tanggal_butuh TEXT;",
     )?;
     ensure_lesson_period_shape(&connection)?;
     ensure_journal_source_values(&connection)?;

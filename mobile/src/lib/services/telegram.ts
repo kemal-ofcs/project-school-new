@@ -626,9 +626,10 @@ export async function drainTelegram(
   // Kejadian yang tidak dikenal versi ini (dicatat versi yang lebih baru)
   // dibiarkan `Menunggu` untuk pengirim yang mengenalnya, dan tidak ikut
   // dibaca supaya tidak menyumbat batch.
+  const daftarKejadian = [...TELEGRAM_KEJADIAN, "radar_morning_digest"];
   const antrean = await client.execute({
-    sql: `SELECT id_notifikasi, kejadian, isi_pesan, attempt_count FROM notifikasi_telegram WHERE status = 'Menunggu' AND kejadian IN (${TELEGRAM_KEJADIAN.map(() => "?").join(", ")}) AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now')) ORDER BY created_at ASC, id_notifikasi ASC LIMIT ?;`,
-    args: [...TELEGRAM_KEJADIAN, TELEGRAM_BATCH],
+    sql: `SELECT id_notifikasi, kejadian, isi_pesan, attempt_count FROM notifikasi_telegram WHERE status = 'Menunggu' AND kejadian IN (${daftarKejadian.map(() => "?").join(", ")}) AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now')) ORDER BY created_at ASC, id_notifikasi ASC LIMIT ?;`,
+    args: [...daftarKejadian, TELEGRAM_BATCH],
   });
 
   let terkirim = 0;
@@ -637,10 +638,15 @@ export async function drainTelegram(
   for (const row of antrean.rows) {
     const id = teks(row.id_notifikasi);
     const nama = teks(row.kejadian);
-    if (!Object.hasOwn(BIDANG_KEJADIAN, nama)) continue;
-    const kejadian = nama as KejadianTelegram;
-    const bidang = BIDANG_KEJADIAN[kejadian];
-    const chatId = pengaturan.kirim(kejadian) ? pengaturan.grup(bidang) : "";
+    const isDigest = nama === "radar_morning_digest";
+    if (!isDigest && !Object.hasOwn(BIDANG_KEJADIAN, nama)) continue;
+    const bidang: BidangTelegram = isDigest
+      ? "pimpinan"
+      : BIDANG_KEJADIAN[nama as KejadianTelegram];
+    const chatId =
+      isDigest || pengaturan.kirim(nama as KejadianTelegram)
+        ? pengaturan.grup(bidang)
+        : "";
     if (chatId === "") {
       const batal = await client.execute({
         sql: "UPDATE notifikasi_telegram SET status = 'Dibatalkan', last_error = ? WHERE id_notifikasi = ? AND status = 'Menunggu' AND (klaim_sampai IS NULL OR klaim_sampai < datetime('now'));",

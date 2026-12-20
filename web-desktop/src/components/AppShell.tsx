@@ -11,6 +11,7 @@ import { AutoWaSenderRunner } from "./AutoWaSenderRunner";
 import { BelSekolahRunner } from "./BelSekolahRunner";
 import { HeaderBar } from "./HeaderBar";
 import { KonfirmasiSimpan } from "./KonfirmasiSimpan";
+import { RadarNotificationRunner } from "./kalender/RadarNotificationRunner";
 import { LicenseNotice } from "./license/LicenseNotice";
 import { NolDepanAngka } from "./NolDepanAngka";
 import { AuroraBackground } from "./visual/AuroraBackground";
@@ -36,6 +37,7 @@ export function AppShell({
       <AutoSlipEmailRunner />
       <AutoPemberitahuanRunner />
       <BelSekolahRunner />
+      <RadarNotificationRunner />
       <KonfirmasiSimpan />
       <NolDepanAngka />
       <a

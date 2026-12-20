@@ -88,6 +88,34 @@ export function DrawerDetailSiswa({
   onOpenWali,
   onOpenDapodik,
 }: DrawerDetailSiswaProps) {
+  const idSiswaAktif = String(siswa?.id_siswa ?? "");
+  const [riwayatKelas, setRiwayatKelas] = useState<StudentClassHistoryRow[]>(
+    [],
+  );
+  const [riwayatLoading, setRiwayatLoading] = useState(false);
+
+  useEffect(() => {
+    if (!idSiswaAktif) {
+      setRiwayatKelas([]);
+      return;
+    }
+    let cancelled = false;
+    setRiwayatLoading(true);
+    getRiwayatKelasSiswa(idSiswaAktif)
+      .then((rows) => {
+        if (!cancelled) setRiwayatKelas(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setRiwayatKelas([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRiwayatLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [idSiswaAktif]);
+
   if (!siswa) return null;
 
   const idSiswa = String(siswa.id_siswa || "");
@@ -119,33 +147,6 @@ export function DrawerDetailSiswa({
   const waNumber = normalizeOperatorPhone(rawWa).replace(/^\+/, "");
   const dapodikKurang =
     dapodikBaris !== undefined ? isianKurangDapodik(dapodikBaris).length : null;
-  const idSiswaAktif = String(siswa?.id_siswa ?? "");
-  const [riwayatKelas, setRiwayatKelas] = useState<StudentClassHistoryRow[]>(
-    [],
-  );
-  const [riwayatLoading, setRiwayatLoading] = useState(false);
-
-  useEffect(() => {
-    if (!idSiswaAktif) {
-      setRiwayatKelas([]);
-      return;
-    }
-    let cancelled = false;
-    setRiwayatLoading(true);
-    getRiwayatKelasSiswa(idSiswaAktif)
-      .then((rows) => {
-        if (!cancelled) setRiwayatKelas(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setRiwayatKelas([]);
-      })
-      .finally(() => {
-        if (!cancelled) setRiwayatLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [idSiswaAktif]);
 
   return (
     <Modal

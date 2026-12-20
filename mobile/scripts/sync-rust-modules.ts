@@ -22,6 +22,7 @@ const filesToSync = [
   "rapor_preflight.rs",
   // Akuntansi (K1): aturan jurnal wajib identik dengan Desktop dan TS.
   "accounting.rs",
+  "agenda_radar.rs",
   // Kasbon karyawan (K2): potongan gaji wajib identik dengan Desktop dan TS.
   "loan.rs",
   // Rapel gaji (v51): selisih tarif wajib identik dengan Desktop dan TS.

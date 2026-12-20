@@ -1,8 +1,8 @@
 "use client";
 
 import { redirect } from "next/navigation";
-import { ExecutiveAnalyticsView } from "@/components/analytics/ExecutiveAnalyticsView";
 import { AppShell } from "@/components/AppShell";
+import { ExecutiveAnalyticsView } from "@/components/analytics/ExecutiveAnalyticsView";
 import { canAccessArea } from "@/lib/auth/access";
 import { useAuth } from "@/lib/context/AuthContext";
 

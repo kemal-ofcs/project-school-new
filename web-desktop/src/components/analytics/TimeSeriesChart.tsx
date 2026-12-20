@@ -283,6 +283,7 @@ export function TimeSeriesChart({
                 );
                 return (
                   <g key={`b-${d.date_key}`}>
+                    {/* biome-ignore lint/a11y/useSemanticElements: elemen SVG tidak bisa diganti <button> */}
                     <rect
                       x={grouped ? cx - singleW - 1 : cx - singleW / 2}
                       y={pTop}
@@ -296,12 +297,23 @@ export function TimeSeriesChart({
                           : `var(${primaryColorVar})`,
                         cursor: "pointer",
                       }}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${primaryLabel} ${d.date_key}`}
                       onClick={() => {
                         setSelectedIdx(i);
                         onPointSelect?.(d);
                       }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedIdx(i);
+                          onPointSelect?.(d);
+                        }
+                      }}
                     />
                     {grouped ? (
+                      // biome-ignore lint/a11y/useSemanticElements: elemen SVG tidak bisa diganti <button>
                       <rect
                         x={cx + 1}
                         y={sTop}
@@ -313,9 +325,19 @@ export function TimeSeriesChart({
                           fill: `var(${secondaryColorVar})`,
                           cursor: "pointer",
                         }}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`${secondaryLabel ?? "Seri"} ${d.date_key}`}
                         onClick={() => {
                           setSelectedIdx(i);
                           onPointSelect?.(d);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedIdx(i);
+                            onPointSelect?.(d);
+                          }
                         }}
                       />
                     ) : null}
@@ -378,6 +400,7 @@ export function TimeSeriesChart({
             return (
               <g key={`pt-${d.date_key}`}>
                 {mode !== "bar" ? (
+                  // biome-ignore lint/a11y/useSemanticElements: elemen SVG tidak bisa diganti <button>
                   <circle
                     cx={cx}
                     cy={cy}
@@ -390,9 +413,19 @@ export function TimeSeriesChart({
                       stroke: "var(--chart-pill-bg)",
                       cursor: "pointer",
                     }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${primaryLabel} ${d.date_key}`}
                     onClick={() => {
                       setSelectedIdx(i);
                       onPointSelect?.(d);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedIdx(i);
+                        onPointSelect?.(d);
+                      }
                     }}
                   />
                 ) : null}

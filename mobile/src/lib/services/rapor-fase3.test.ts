@@ -203,7 +203,7 @@ describe("Rapor Fase 3 integration (Preflight, Freeze v2, Mapper & WA Rapor)", (
 
   test("CRUD profil mapper e-Rapor + jejak audit log", async () => {
     const awal = await listEraporProfiles(client);
-    expect(awal.items.length).toBe(5);
+    expect(awal.items.length).toBe(6);
 
     const saved = await saveEraporProfile(client, superadminActor, {
       kode_profile: "erapor_sd_kustom",
@@ -222,7 +222,7 @@ describe("Rapor Fase 3 integration (Preflight, Freeze v2, Mapper & WA Rapor)", (
     expect(saved.id_profile).toBe("erp-erapor_sd_kustom");
 
     const sesudah = await listEraporProfiles(client);
-    expect(sesudah.items.length).toBe(6);
+    expect(sesudah.items.length).toBe(7);
 
     const logRes = await client.execute(
       "SELECT aksi FROM rapor_audit_log WHERE aksi = 'update_erapor_mapper';",
@@ -233,6 +233,6 @@ describe("Rapor Fase 3 integration (Preflight, Freeze v2, Mapper & WA Rapor)", (
       id_profile: saved.id_profile,
     });
     const akhir = await listEraporProfiles(client);
-    expect(akhir.items.length).toBe(5);
+    expect(akhir.items.length).toBe(6);
   });
 });

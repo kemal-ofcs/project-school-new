@@ -15,6 +15,7 @@ import { AutoTelegramRunner } from "./AutoTelegramRunner";
 import { AutoWaSenderRunner } from "./AutoWaSenderRunner";
 import { BelSekolahRunner } from "./BelSekolahRunner";
 import { KonfirmasiSimpan } from "./KonfirmasiSimpan";
+import { RadarNotificationRunner } from "./kalender/RadarNotificationRunner";
 import { LicenseNotice } from "./license/LicenseNotice";
 import { MobileBottomNav } from "./MobileBottomNav";
 import { MobileHeader } from "./MobileHeader";
@@ -94,6 +95,7 @@ export function MobileAppShell({
       <AutoSlipEmailRunner />
       <AutoPemberitahuanRunner />
       <BelSekolahRunner />
+      <RadarNotificationRunner />
       <KonfirmasiSimpan />
       <NolDepanAngka />
       <MobileHeader />

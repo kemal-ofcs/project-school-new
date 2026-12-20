@@ -23,6 +23,12 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: "dashboard",
     label: "Dasbor Eksekutif",
   },
+  {
+    area: "kalender",
+    href: "/kalender",
+    icon: "calendar",
+    label: "Kalender & Agenda",
+  },
   { area: "history", href: "/history", icon: "clock", label: "Riwayat" },
   { area: "karyawan", href: "/karyawan", icon: "user", label: "Karyawan" },
   {
@@ -231,7 +237,7 @@ export const NAVIGATION_GROUPS: readonly NavigationGroupSpec[] = [
   {
     label: "Utama",
     pinned: true,
-    hrefs: ["/", "/scanner", "/dasbor-eksekutif"],
+    hrefs: ["/", "/scanner", "/dasbor-eksekutif", "/kalender"],
   },
   {
     label: "Kehadiran",

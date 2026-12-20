@@ -33,10 +33,10 @@ import {
 import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { formatRupiah } from "@/lib/validations/accounting";
 import {
-  jumlahDariKetikan,
   INVENTORY_REASON_CODES,
   INVENTORY_REASON_LABELS,
   type InventoryReasonCode,
+  jumlahDariKetikan,
   KONDISI_BARANG,
   type KondisiBarang,
   TIPE_BARANG,
@@ -957,6 +957,9 @@ function DialogPengajuan({
   const [keperluan, setKeperluan] = useState(awal?.keperluan ?? "");
   const [sumberDana, setSumberDana] = useState(awal?.sumber_dana ?? "");
   const [catatan, setCatatan] = useState(awal?.catatan ?? "");
+  const [targetTanggalButuh, setTargetTanggalButuh] = useState(
+    awal?.target_tanggal_butuh ?? "",
+  );
   const [reasonCode, setReasonCode] =
     useState<InventoryReasonCode>("OPERASIONAL_RUTIN");
   const [caraBayar, setCaraBayar] = useState<"Tunai" | "Cicilan">(
@@ -1017,6 +1020,7 @@ function DialogPengajuan({
         catatan,
         cara_bayar: caraBayar,
         reason_code: reasonCode,
+        target_tanggal_butuh: targetTanggalButuh.trim() || null,
         cicilan: caraBayar === "Cicilan" ? draftSyarat(syarat) : null,
         baris: baris.map((b, indeks) => {
           const terdaftar = b.idBarang !== "";
@@ -1284,6 +1288,18 @@ function DialogPengajuan({
           ) : null}
         </fieldset>
 
+        <div>
+          <label htmlFor="inv-pgj-target-butuh" className={LABEL}>
+            Target Tanggal Dibutuhkan (opsional)
+          </label>
+          <input
+            id="inv-pgj-target-butuh"
+            type="date"
+            value={targetTanggalButuh}
+            onChange={(e) => setTargetTanggalButuh(e.target.value)}
+            className={INPUT}
+          />
+        </div>
         <div>
           <label htmlFor="inv-pgj-catatan" className={LABEL}>
             Catatan

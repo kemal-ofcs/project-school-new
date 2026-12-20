@@ -555,6 +555,7 @@ function ModalRincian({
   const [dibuka, setDibuka] = useState<IsiNota | null>(null);
   const [aksi, setAksi] = useState<AksiKeputusan | null>(null);
   const [nominal, setNominal] = useState("");
+  const [batasBayar, setBatasBayar] = useState("");
   const [alasan, setAlasan] = useState("");
   const [kabar, setKabar] = useState<string | null>(null);
   const { proses, galat, setGalat, jalankan } = useKirim();
@@ -586,9 +587,14 @@ function ModalRincian({
         aksi,
         nominal_disetujui:
           aksi === "Setujui" && nominal !== "" ? Number(nominal) : null,
+        batas_bayar:
+          aksi === "Setujui" && batasBayar.trim() !== ""
+            ? batasBayar.trim()
+            : null,
         alasan,
       });
       setAksi(null);
+      setBatasBayar("");
       setAlasan("");
       await segarkan(`Klaim ${hasil.status.toLowerCase()}.`);
     });
@@ -882,6 +888,20 @@ function ModalRincian({
                       step={1}
                       value={nominal}
                       onChange={(e) => setNominal(e.target.value)}
+                      className={INPUT}
+                    />
+                  </div>
+                ) : null}
+                {aksi === "Setujui" ? (
+                  <div>
+                    <label className={LABEL} htmlFor="putus-batas-bayar">
+                      Batas bayar (opsional, bawaan SLA otomatis)
+                    </label>
+                    <input
+                      id="putus-batas-bayar"
+                      type="date"
+                      value={batasBayar}
+                      onChange={(e) => setBatasBayar(e.target.value)}
                       className={INPUT}
                     />
                   </div>

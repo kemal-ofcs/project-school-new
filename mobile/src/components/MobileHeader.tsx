@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RadarBellButton } from "@/components/kalender/RadarBellButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { useAuth } from "@/lib/context/AuthContext";
@@ -47,6 +48,7 @@ export function MobileHeader() {
         {/* Right: Tema & pill operator. Sinkronisasi manual kini lewat
             gestur tarik-ke-bawah (lihat components/PullToRefresh.tsx). */}
         <div className="flex items-center gap-2">
+          <RadarBellButton />
           <ThemeToggle />
           <Link
             href="/settings"

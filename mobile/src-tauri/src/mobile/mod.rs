@@ -16,6 +16,8 @@ pub mod academic;
 pub mod academic_transition;
 // Akuntansi (K1): SALINAN `desktop/accounting.rs` oleh sync-rust-modules.ts.
 pub mod accounting;
+// Kalender & Radar (v94): SALINAN `desktop/agenda_radar.rs` oleh sync-rust-modules.ts.
+pub mod agenda_radar;
 pub mod attendance_dashboard;
 pub mod executive_analytics;
 pub mod attendance_ledger;

@@ -416,6 +416,7 @@ pub const KEPUTUSAN_SQL: &str = "SELECT id_keputusan, aksi, nominal_disetujui, C
 /// pembayaran aktif; ?7 = 1 (pengaju tanpa izin memutus) menuntut belum ada
 /// keputusan sama sekali.
 pub const PUTUS_KLAIM_SQL: &str = "INSERT INTO hr_reimburse_keputusan (id_keputusan, id_klaim, aksi, nominal_disetujui, alasan, diputus_oleh, created_at) SELECT ?1, r.id_klaim, ?3, ?4, ?5, ?6, datetime('now') FROM hr_reimburse r WHERE r.id_klaim = ?2 AND (?7 = 0 OR NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim)) AND ((?3 IN ('Setujui', 'Tolak') AND NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim)) OR (?3 = 'Batal' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_keputusan k WHERE k.id_klaim = r.id_klaim AND k.aksi IN ('Tolak', 'Batal')) AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar_baris bb JOIN hr_reimburse_bayar b ON b.id_bayar = bb.id_bayar WHERE bb.id_klaim = r.id_klaim AND b.jenis = 'Bayar' AND NOT EXISTS (SELECT 1 FROM hr_reimburse_bayar x WHERE x.jenis = 'Pembatalan' AND x.id_ref = b.id_bayar))));";
+pub const SET_BATAS_BAYAR_SQL: &str = "UPDATE hr_reimburse_keputusan SET batas_bayar = ?2 WHERE id_keputusan = ?1 AND aksi = 'Setujui';";
 
 /// Daftar nota tanpa isinya.
 pub const NOTA_SQL: &str = "SELECT id_berkas, urutan, COALESCE(nama_berkas, '') AS nama_berkas, mime_type, (length(data_base64) / 4) * 3 - (CASE WHEN data_base64 LIKE '%==' THEN 2 WHEN data_base64 LIKE '%=' THEN 1 ELSE 0 END) AS ukuran_byte, COALESCE(diunggah_oleh, '') AS diunggah_oleh, created_at FROM hr_reimburse_berkas WHERE id_klaim = ?1 ORDER BY urutan\n-- batas: nota satu klaim, maksimal 5\n;";
@@ -725,6 +726,13 @@ pub async fn putus_klaim(client: &TursoClient, operator: &OperatorUser, draft: &
     ];
     if tulis(client, PUTUS_KLAIM_SQL, args).await? == 0 {
         return Err(galat(PESAN_KLAIM_BERUBAH));
+    }
+    if sah.aksi == "Setujui" {
+        if let Some(batas) = payload_text(draft, "batas_bayar")
+            .filter(|t| crate::mobile::hari_kerja::tanggal_valid(t))
+        {
+            let _ = tulis(client, SET_BATAS_BAYAR_SQL, vec![json!(id_keputusan), json!(batas)]).await;
+        }
     }
     let status = teks(&klaim_satu(client, &id).await?, "status");
     Ok(json!({ "sukses": true, "id_keputusan": id_keputusan, "status": status }))

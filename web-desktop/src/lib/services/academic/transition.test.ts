@@ -1,6 +1,18 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 mock.module("server-only", () => ({}));
+
+const testDirectory = mkdtempSync(join(tmpdir(), "kos-transition-web-"));
+process.env.KOS_DATABASE_URL = `file:${join(testDirectory, "test.db")}`;
+delete process.env.KOS_DATABASE_AUTH_TOKEN;
+delete process.env.KOS_DATABASE_PROVIDER;
+delete process.env.TURSO_DATABASE_URL;
+delete process.env.TURSO_AUTH_TOKEN;
+delete process.env.SPPG_DATABASE_URL;
+delete process.env.SPPG_DATABASE_AUTH_TOKEN;
 
 const { hashPassword } = await import("@/lib/auth/password");
 const { db, ensureDbInitialized } = await import("@/lib/db");
@@ -13,6 +25,15 @@ const {
 } = await import("./transition");
 
 describe("academic transition service (in-memory)", () => {
+  afterAll(() => {
+    db.close();
+    try {
+      rmSync(testDirectory, { recursive: true, force: true });
+    } catch {
+      // Abaikan EBUSY pelepasan berkas WAL SQLite di Windows saat proses selesai.
+    }
+  });
+
   const actor = {
     id: 9901,
     username: "super_transisi",
@@ -26,7 +47,6 @@ describe("academic transition service (in-memory)", () => {
 
     await db.batch(
       [
-        "DELETE FROM jejak_mutasi WHERE table_name = 'akademik_transisi_batch';",
         "DELETE FROM akademik_transisi_batch;",
         "DELETE FROM siswa_riwayat_rombel WHERE id_siswa LIKE 't_sis_%';",
         "DELETE FROM wali_otp WHERE subjek_id LIKE 't_sis_%';",

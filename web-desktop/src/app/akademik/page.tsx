@@ -14,6 +14,7 @@ import {
   RombelSatuanFields,
   resolveUniqueTingkatOptions,
 } from "@/components/akademik/RombelMassalFields";
+import { TransisiTahunPanel } from "@/components/akademik/TransisiTahunPanel";
 import { PilihKelasRombelDropdown } from "@/components/nilai/PilihKelasRombelDropdown";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
@@ -21,8 +22,6 @@ import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PilihCari } from "@/components/ui/PilihCari";
 import { TabBar } from "@/components/ui/TabBar";
-import { TransisiTahunPanel } from "@/components/akademik/TransisiTahunPanel";
-import { daftarReferensiMapelDapodik } from "@/lib/validations/referensi-mapel-dapodik";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import {
   PRESET_TINGKAT_TEMPLATES,
@@ -72,6 +71,7 @@ import {
   labelKelompokMapel,
 } from "@/lib/validations/jenjang";
 import { susunKombinasiPenugasan } from "@/lib/validations/penugasan-guru";
+import { daftarReferensiMapelDapodik } from "@/lib/validations/referensi-mapel-dapodik";
 import {
   buildRombelSatuanName,
   filterJurusanByUnit,

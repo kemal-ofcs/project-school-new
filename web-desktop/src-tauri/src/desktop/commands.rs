@@ -4,7 +4,7 @@ use tauri::State;
 use zeroize::Zeroizing;
 
 use super::{
-    academic, academic_transition, accounting, administration, billing, tutup_buku, attendance_dashboard, attendance_ledger, class_attendance,
+    academic, academic_transition, accounting, administration, agenda_radar, billing, tutup_buku, attendance_dashboard, attendance_ledger, class_attendance,
     config::DesktopState,
     cicilan, face_match, inventory, inventory_pengajuan, license, loan,
     models::{
@@ -3497,6 +3497,182 @@ pub fn desktop_get_student_class_history(
     require_permission(&state, "students.view")?;
     let conn = storage::database(&state.data_dir)?;
     academic_transition::get_student_class_history_local(&conn, &id_siswa)
+}
+
+/// Ringkasan lonceng radar pengingat mendesak sesuai izin sesi aktif.
+#[tauri::command]
+pub async fn desktop_get_agenda_radar_summary(
+    state: State<'_, DesktopState>,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "calendar.view")?;
+    agenda_radar::query_kalender_lengkap(
+        &state,
+        "ringkas",
+        None,
+        None,
+        None,
+        &operator.permissions,
+        operator.is_superadmin,
+        operator.id_karyawan.as_deref(),
+    )
+    .await
+}
+
+/// Query kalender terpadu lintas modul dengan rentang maksimal 90 hari.
+#[tauri::command]
+pub async fn desktop_query_kalender_terpadu(
+    state: State<'_, DesktopState>,
+    tanggal_mulai: String,
+    tanggal_selesai: String,
+    kategori: Option<String>,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "calendar.view")?;
+    agenda_radar::query_kalender_lengkap(
+        &state,
+        "kalender",
+        Some(&tanggal_mulai),
+        Some(&tanggal_selesai),
+        kategori.as_deref(),
+        &operator.permissions,
+        operator.is_superadmin,
+        operator.id_karyawan.as_deref(),
+    )
+    .await
+}
+
+/// Buat atau ubah agenda kegiatan sekolah (mendukung generator seri berulang).
+#[tauri::command]
+pub fn desktop_upsert_agenda_kegiatan(
+    state: State<'_, DesktopState>,
+    payload: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "calendar.manage")?;
+    agenda_radar::upsert_agenda_kegiatan_lokal(&state, &payload, &operator.username)
+}
+
+/// Batalkan agenda kegiatan sekolah secara non-destruktif.
+#[tauri::command]
+pub fn desktop_cancel_agenda_kegiatan(
+    state: State<'_, DesktopState>,
+    id_agenda: String,
+    alasan: Option<String>,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "calendar.manage")?;
+    agenda_radar::cancel_agenda_kegiatan_lokal(&state, &id_agenda, alasan.as_deref(), &operator.username)
+}
+
+/// Buat atau ubah item checklist persiapan agenda.
+#[tauri::command]
+pub fn desktop_upsert_agenda_persiapan(
+    state: State<'_, DesktopState>,
+    payload: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "calendar.manage")?;
+    agenda_radar::upsert_agenda_persiapan_lokal(&state, &payload, &operator.username)
+}
+
+/// Centang atau batalkan centang checklist persiapan (pengelola kalender atau PIC).
+#[tauri::command]
+pub fn desktop_toggle_agenda_persiapan(
+    state: State<'_, DesktopState>,
+    id_persiapan: String,
+    selesai: bool,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "calendar.view")?;
+    let can_manage = operator.is_superadmin
+        || operator.permissions.iter().any(|p| p == "calendar.manage");
+    agenda_radar::toggle_agenda_persiapan_lokal(
+        &state,
+        &id_persiapan,
+        selesai,
+        &operator.username,
+        operator.id_karyawan.as_deref(),
+        can_manage,
+    )
+}
+
+/// Hapus item checklist persiapan agenda.
+#[tauri::command]
+pub fn desktop_delete_agenda_persiapan(
+    state: State<'_, DesktopState>,
+    id_persiapan: String,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "calendar.manage")?;
+    agenda_radar::delete_agenda_persiapan_lokal(&state, &id_persiapan)
+}
+
+/// Buat atau ubah rencana belanja inventaris beserta baris barangnya.
+#[tauri::command]
+pub fn desktop_upsert_inventory_rencana_belanja(
+    state: State<'_, DesktopState>,
+    payload: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_any_permission(&state, &["inventory.manage", "inventory.record"])?;
+    agenda_radar::upsert_inventory_rencana_lokal(&state, &payload, &operator.username)
+}
+
+/// Batalkan rencana belanja inventaris secara non-destruktif.
+#[tauri::command]
+pub fn desktop_cancel_inventory_rencana_belanja(
+    state: State<'_, DesktopState>,
+    id_rencana: String,
+    alasan: Option<String>,
+) -> Result<Value, CommandError> {
+    let operator = require_any_permission(&state, &["inventory.manage", "inventory.record"])?;
+    agenda_radar::cancel_inventory_rencana_lokal(&state, &id_rencana, alasan.as_deref(), &operator.username)
+}
+
+/// Ambil detail rencana belanja inventaris untuk pre-fill formulir pengajuan.
+#[tauri::command]
+pub fn desktop_get_inventory_rencana_detail(
+    state: State<'_, DesktopState>,
+    id_rencana: String,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "inventory.view")?;
+    agenda_radar::get_inventory_rencana_detail_lokal(&state, &id_rencana)
+}
+
+/// Tautkan rencana belanja inventaris ke dokumen pengajuan pengadaan.
+#[tauri::command]
+pub fn desktop_link_inventory_rencana_pengajuan(
+    state: State<'_, DesktopState>,
+    id_rencana: String,
+    id_pengajuan: String,
+) -> Result<Value, CommandError> {
+    let operator = require_any_permission(&state, &["inventory.manage", "inventory.record"])?;
+    agenda_radar::link_inventory_rencana_lokal(&state, &id_rencana, &id_pengajuan, &operator.username)
+}
+
+/// Baca pengaturan SLA dan Morning Digest radar dari SQLite lokal.
+#[tauri::command]
+pub fn desktop_get_radar_settings(state: State<'_, DesktopState>) -> Result<Value, CommandError> {
+    require_permission(&state, "calendar.view")?;
+    agenda_radar::get_radar_settings_lokal(&state)
+}
+
+/// Simpan pengaturan SLA dan Morning Digest radar secara lokal dan antrekan ke outbox.
+#[tauri::command]
+pub fn desktop_save_radar_settings(
+    state: State<'_, DesktopState>,
+    payload: Value,
+) -> Result<Value, CommandError> {
+    require_permission(&state, "settings.manage")?;
+    agenda_radar::save_radar_settings_lokal(&state, &payload)
+}
+
+/// Jalankan pengiriman Morning Digest bebas PII ke kanal Telegram/WA (otomatis atau manual).
+#[tauri::command]
+pub async fn desktop_run_radar_morning_digest(
+    state: State<'_, DesktopState>,
+    paksa: Option<bool>,
+) -> Result<Value, CommandError> {
+    let paksa_flag = paksa.unwrap_or(false);
+    if paksa_flag {
+        require_permission(&state, "settings.manage")?;
+    } else {
+        require_permission(&state, "calendar.view")?;
+    }
+    agenda_radar::run_morning_digest_async(&state, paksa_flag).await
 }
 
 #[tauri::command]

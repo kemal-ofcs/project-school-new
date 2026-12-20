@@ -252,6 +252,7 @@ describe("cakupan guru untuk sunting/hapus presensi & jurnal (T-62, T-63, T-64)"
         id_guru TEXT NOT NULL,
         jenis TEXT NOT NULL,
         id_jenis TEXT,
+        peran_kurikulum TEXT,
         nama_penilaian TEXT NOT NULL,
         tanggal TEXT NOT NULL,
         bobot INTEGER NOT NULL,
@@ -267,12 +268,18 @@ describe("cakupan guru untuk sunting/hapus presensi & jurnal (T-62, T-63, T-64)"
         id_siswa TEXT NOT NULL,
         skor REAL
       );
+      CREATE TABLE IF NOT EXISTS nilai_penilaian_tp (
+        id_tautan TEXT PRIMARY KEY,
+        id_penilaian TEXT NOT NULL,
+        id_tp TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
       INSERT INTO akademik_guru_mapel VALUES
         ('gm1', 'ta1', 'r7a', 'mtk', 'guru_andi'),
         ('gm2', 'ta1', 'r8a', 'ipa', 'guru_budi');
       INSERT INTO nilai_penilaian VALUES
-        ('pn_andi', 'ta1', 'Ganjil', 'r7a', 'mtk', 'guru_andi', 'tugas', 'jns-tugas', 'Tugas 1', '2026-09-01', 20, 75, 100, NULL, '2026-09-01', '2026-09-01'),
-        ('pn_budi', 'ta1', 'Ganjil', 'r8a', 'ipa', 'guru_budi', 'tugas', 'jns-tugas', 'Tugas 2', '2026-09-01', 20, 75, 100, NULL, '2026-09-01', '2026-09-01');
+        ('pn_andi', 'ta1', 'Ganjil', 'r7a', 'mtk', 'guru_andi', 'tugas', 'jns-tugas', NULL, 'Tugas 1', '2026-09-01', 20, 75, 100, NULL, '2026-09-01', '2026-09-01'),
+        ('pn_budi', 'ta1', 'Ganjil', 'r8a', 'ipa', 'guru_budi', 'tugas', 'jns-tugas', NULL, 'Tugas 2', '2026-09-01', 20, 75, 100, NULL, '2026-09-01', '2026-09-01');
     `);
 
     const guruAndi = aktor({
@@ -350,7 +357,7 @@ describe("cakupan guru untuk sunting/hapus presensi & jurnal (T-62, T-63, T-64)"
       INSERT OR REPLACE INTO akademik_rombel (id_rombel, nama_rombel, id_wali_kelas)
       VALUES ('r7a', 'VII A', 'guru_andi'), ('r8a', 'VIII A', 'guru_budi');
       INSERT OR REPLACE INTO nilai_penilaian
-        VALUES ('pn_r8a_mtk', 'ta1', 'Ganjil', 'r8a', 'mtk', 'guru_budi', 'tugas', 'jns-tugas', 'Tugas R8A', '2026-09-02', 20, 75, 100, NULL, '2026-09-02', '2026-09-02');
+        VALUES ('pn_r8a_mtk', 'ta1', 'Ganjil', 'r8a', 'mtk', 'guru_budi', 'tugas', 'jns-tugas', NULL, 'Tugas R8A', '2026-09-02', 20, 75, 100, NULL, '2026-09-02', '2026-09-02');
     `);
 
     const waliBudi = aktor({

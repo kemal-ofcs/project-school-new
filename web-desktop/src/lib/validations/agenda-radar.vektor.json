@@ -1,0 +1,244 @@
+{
+  "evaluasiStatusWaktu": [
+    {
+      "nama": "dibatalkan mengalahkan semua status",
+      "tanggalTarget": "2026-12-10",
+      "hariIni": "2026-12-20",
+      "jendelaHMinus": 7,
+      "sudahSelesai": false,
+      "dibatalkan": true,
+      "harapan": {
+        "status": "DIBATALKAN",
+        "selisihHari": -10,
+        "urgensi": "INFO",
+        "agingBucket": null
+      }
+    },
+    {
+      "nama": "selesai mengalahkan terlambat",
+      "tanggalTarget": "2026-12-10",
+      "hariIni": "2026-12-20",
+      "jendelaHMinus": 7,
+      "sudahSelesai": true,
+      "dibatalkan": false,
+      "harapan": {
+        "status": "SELESAI",
+        "selisihHari": -10,
+        "urgensi": "INFO",
+        "agingBucket": null
+      }
+    },
+    {
+      "nama": "terlambat 3 hari bucket 1-7",
+      "tanggalTarget": "2026-12-17",
+      "hariIni": "2026-12-20",
+      "jendelaHMinus": 7,
+      "sudahSelesai": false,
+      "dibatalkan": false,
+      "harapan": {
+        "status": "TERLAMBAT",
+        "selisihHari": -3,
+        "urgensi": "KRITIS",
+        "agingBucket": "1-7"
+      }
+    },
+    {
+      "nama": "terlambat 15 hari bucket 8-30",
+      "tanggalTarget": "2026-12-05",
+      "hariIni": "2026-12-20",
+      "jendelaHMinus": 7,
+      "sudahSelesai": false,
+      "dibatalkan": false,
+      "harapan": {
+        "status": "TERLAMBAT",
+        "selisihHari": -15,
+        "urgensi": "KRITIS",
+        "agingBucket": "8-30"
+      }
+    },
+    {
+      "nama": "terlambat 45 hari bucket >30",
+      "tanggalTarget": "2026-11-05",
+      "hariIni": "2026-12-20",
+      "jendelaHMinus": 7,
+      "sudahSelesai": false,
+      "dibatalkan": false,
+      "harapan": {
+        "status": "TERLAMBAT",
+        "selisihHari": -45,
+        "urgensi": "KRITIS",
+        "agingBucket": ">30"
+      }
+    },
+    {
+      "nama": "tepat hari ini",
+      "tanggalTarget": "2026-12-20",
+      "hariIni": "2026-12-20",
+      "jendelaHMinus": 7,
+      "sudahSelesai": false,
+      "dibatalkan": false,
+      "harapan": {
+        "status": "HARI_INI",
+        "selisihHari": 0,
+        "urgensi": "KRITIS",
+        "agingBucket": null
+      }
+    },
+    {
+      "nama": "besok H-1 masuk segera dan kritis",
+      "tanggalTarget": "2026-12-21",
+      "hariIni": "2026-12-20",
+      "jendelaHMinus": 7,
+      "sudahSelesai": false,
+      "dibatalkan": false,
+      "harapan": {
+        "status": "SEGERA",
+        "selisihHari": 1,
+        "urgensi": "KRITIS",
+        "agingBucket": null
+      }
+    },
+    {
+      "nama": "dalam jendela H-7 masuk segera dan peringatan",
+      "tanggalTarget": "2026-12-27",
+      "hariIni": "2026-12-20",
+      "jendelaHMinus": 7,
+      "sudahSelesai": false,
+      "dibatalkan": false,
+      "harapan": {
+        "status": "SEGERA",
+        "selisihHari": 7,
+        "urgensi": "PERINGATAN",
+        "agingBucket": null
+      }
+    },
+    {
+      "nama": "di luar jendela H-7 masuk terjadwal dan info",
+      "tanggalTarget": "2026-12-28",
+      "hariIni": "2026-12-20",
+      "jendelaHMinus": 7,
+      "sudahSelesai": false,
+      "dibatalkan": false,
+      "harapan": {
+        "status": "TERJADWAL",
+        "selisihHari": 8,
+        "urgensi": "INFO",
+        "agingBucket": null
+      }
+    }
+  ],
+  "hitungBatasBayarReimburse": [
+    {
+      "nama": "manual valid mengalahkan SLA",
+      "tanggalDisetujui": "2026-12-20",
+      "batasBayarManual": "2026-12-24",
+      "slaHari": 7,
+      "harapan": "2026-12-24"
+    },
+    {
+      "nama": "tanpa manual pakai SLA 7 hari",
+      "tanggalDisetujui": "2026-12-20",
+      "batasBayarManual": null,
+      "slaHari": 7,
+      "harapan": "2026-12-27"
+    },
+    {
+      "nama": "manual kosong string jatuh ke SLA",
+      "tanggalDisetujui": "2026-12-28",
+      "batasBayarManual": "   ",
+      "slaHari": 5,
+      "harapan": "2027-01-02"
+    },
+    {
+      "nama": "tanggal disetujui rusak kembalikan null",
+      "tanggalDisetujui": "2026-02-30",
+      "batasBayarManual": null,
+      "slaHari": 7,
+      "harapan": null
+    }
+  ],
+  "bangunSeriTanggal": [
+    {
+      "nama": "tanpa pengulangan 1 rentang",
+      "tanggalMulai": "2026-12-20",
+      "tanggalSelesai": "2026-12-22",
+      "pola": "NONE",
+      "jumlah": 5,
+      "harapan": [
+        { "tanggalMulai": "2026-12-20", "tanggalSelesai": "2026-12-22" }
+      ]
+    },
+    {
+      "nama": "mingguan 3 kali",
+      "tanggalMulai": "2026-12-20",
+      "tanggalSelesai": "2026-12-21",
+      "pola": "MINGGUAN",
+      "jumlah": 3,
+      "harapan": [
+        { "tanggalMulai": "2026-12-20", "tanggalSelesai": "2026-12-21" },
+        { "tanggalMulai": "2026-12-27", "tanggalSelesai": "2026-12-28" },
+        { "tanggalMulai": "2027-01-03", "tanggalSelesai": "2027-01-04" }
+      ]
+    },
+    {
+      "nama": "bulanan akhir bulan clamping non-kabisat",
+      "tanggalMulai": "2026-01-31",
+      "tanggalSelesai": "2026-01-31",
+      "pola": "BULANAN",
+      "jumlah": 3,
+      "harapan": [
+        { "tanggalMulai": "2026-01-31", "tanggalSelesai": "2026-01-31" },
+        { "tanggalMulai": "2026-02-28", "tanggalSelesai": "2026-02-28" },
+        { "tanggalMulai": "2026-03-31", "tanggalSelesai": "2026-03-31" }
+      ]
+    }
+  ],
+  "parseIngatkanHari": [
+    {
+      "nama": "normal dedup dan urut turun",
+      "raw": "3, 7, 1, 7, 0",
+      "harapan": [7, 3, 1, 0]
+    },
+    {
+      "nama": "kosong kembali default",
+      "raw": "  ",
+      "harapan": [7, 3, 1, 0]
+    },
+    {
+      "nama": "melebihi 5 angka dipotong 5 terbesar",
+      "raw": "30,14,7,3,1,0",
+      "harapan": [30, 14, 7, 3, 1]
+    },
+    {
+      "nama": "nilai di luar rentang diabaikan",
+      "raw": "-1, 120, 5, abc, 2",
+      "harapan": [5, 2]
+    }
+  ],
+  "sudahWaktunyaDigest": [
+    {
+      "nama": "sebelum jam target",
+      "jamSekarang": "06:59",
+      "jamTarget": "07:00",
+      "harapan": false
+    },
+    {
+      "nama": "tepat jam target",
+      "jamSekarang": "07:00",
+      "jamTarget": "07:00",
+      "harapan": true
+    },
+    {
+      "nama": "sesudah jam target",
+      "jamSekarang": "09:15",
+      "jamTarget": "07:00",
+      "harapan": true
+    },
+    {
+      "nama": "format rusak kembalikan false",
+      "jamSekarang": "25:00",
+      "jamTarget": "07:00",
+      "harapan": false
+    }
+  ]
+}

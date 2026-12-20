@@ -59,8 +59,7 @@ export function ChartCardShell<M extends string>({
             </button>
           ) : null}
           {modes && modes.length > 1 && onModeChange ? (
-            <div
-              role="group"
+            <fieldset
               aria-label={`Mode tampilan grafik ${title}`}
               className="inline-flex rounded-lg border border-slate-700 bg-slate-950/70 p-0.5"
             >
@@ -79,7 +78,7 @@ export function ChartCardShell<M extends string>({
                   {opt.label}
                 </button>
               ))}
-            </div>
+            </fieldset>
           ) : null}
         </div>
       </div>
