@@ -1,0 +1,14 @@
+# Lonjakan SECURITY_BRUTEFORCE, SECURITY_2FA_FAIL, atau HTTP 429 -> ban IP 4 jam (di profiles.yaml).
+type: leaky
+name: kos/login-bruteforce
+description: "Deteksi brute-force login, gagal 2FA berulang, dan lonjakan HTTP 429"
+filter: "evt.Meta.source_ip != '' && (evt.Meta.log_type in ['SECURITY_BRUTEFORCE', 'SECURITY_2FA_FAIL'] || (evt.Meta.log_type == 'kos_caddy_access' && evt.Meta.http_status == '429'))"
+groupby: "evt.Meta.source_ip"
+capacity: 4
+leakspeed: "2m"
+blackhole: 5m
+labels:
+  service: kos-web
+  type: bruteforce
+  remediation: true
+  confidence: 3

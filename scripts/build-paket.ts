@@ -331,10 +331,24 @@ async function utama() {
 
   const deploy = path.join(rootDir, "deploy");
   copyFileSync(path.join(deploy, "Caddyfile"), path.join(folder, "Caddyfile"));
-  for (const berkas of readdirSync(path.join(deploy, "windows"))) {
+  copyFileSync(
+    path.join(deploy, "KEAMANAN-SERVER.md"),
+    path.join(folder, "KEAMANAN-SERVER.md"),
+  );
+  cpSync(
+    path.join(deploy, "windows", "snippets"),
+    path.join(folder, "snippets"),
+    {
+      recursive: true,
+    },
+  );
+  for (const entri of readdirSync(path.join(deploy, "windows"), {
+    withFileTypes: true,
+  })) {
+    if (!entri.isFile()) continue;
     copyFileSync(
-      path.join(deploy, "windows", berkas),
-      path.join(folder, berkas),
+      path.join(deploy, "windows", entri.name),
+      path.join(folder, entri.name),
     );
   }
 
@@ -400,7 +414,7 @@ async function utama() {
   console.log(`\nPaket Windows ${versi} siap diserahkan:`);
   console.log(`  ${zip} (${(statSync(zip).size / 1_048_576).toFixed(0)} MB)`);
   console.log(
-    `  ${semua.length} berkas, Node ${versiNode}, Caddy v${CADDY_VERSI}`,
+    `  ${semua.length} berkas, Node ${versiNode}, Caddy v${CADDY_VERSI} (WAF bawaan)`,
   );
   console.log(
     `  Disisir terhadap ${rahasia.size} nilai rahasia dari .env pengembang: bersih.`,

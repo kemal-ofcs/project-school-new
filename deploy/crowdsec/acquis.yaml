@@ -1,0 +1,10 @@
+# Sumber log JSON yang dibaca CrowdSec (seluruh volume dimount read-only).
+filenames:
+  - /var/log/caddy/access.log
+labels:
+  type: kos-caddy-json
+---
+filenames:
+  - /var/log/kos/security.jsonl
+labels:
+  type: kos-security-json

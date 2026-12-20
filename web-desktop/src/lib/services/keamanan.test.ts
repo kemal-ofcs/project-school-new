@@ -7,6 +7,9 @@ import {
   mock,
   test,
 } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type Client, createClient } from "@libsql/client";
 
 mock.module("server-only", () => ({}));
@@ -21,6 +24,7 @@ const {
 } = await import("@/lib/auth/login-rate-limit");
 const {
   addCanaryAccount,
+  appendSecurityLogFile,
   assertNotCanaryUsername,
   catatKejadianKeamanan,
   deleteCanaryAccount,
@@ -223,5 +227,41 @@ describe("layanan keamanan & Canary", () => {
     ]);
     expect(parsed.event).toBe("SECURITY_CANARY");
     expect(parsed.username).toBe("root");
+  });
+
+  test("tulis dan rotasi berkas log keamanan JSONL via KOS_SECURITY_LOG_FILE", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kos-sec-log-"));
+    const logPath = join(dir, "security.jsonl");
+    const envLama = process.env.KOS_SECURITY_LOG_FILE;
+    const warnAsli = console.warn;
+    console.warn = () => {};
+    process.env.KOS_SECURITY_LOG_FILE = logPath;
+    try {
+      emitStructuredSecurityLog("SECURITY_BRUTEFORCE", {
+        ip: "198.51.100.9",
+        jalur: "web_login",
+        username: "AdminUji",
+      });
+      const isi = readFileSync(logPath, "utf8").trim().split("\n");
+      expect(isi).toHaveLength(1);
+      const obj = JSON.parse(isi[0] ?? "{}") as Record<string, unknown>;
+      expect(obj.event).toBe("SECURITY_BRUTEFORCE");
+      expect(obj.ip).toBe("198.51.100.9");
+      expect(obj.username).toBe("adminuji");
+
+      appendSecurityLogFile(logPath, JSON.stringify({ event: "ROTATE" }), 10);
+      const rotated = readFileSync(`${logPath}.1`, "utf8").trim();
+      expect(JSON.parse(rotated).event).toBe("SECURITY_BRUTEFORCE");
+      const current = readFileSync(logPath, "utf8").trim();
+      expect(JSON.parse(current).event).toBe("ROTATE");
+    } finally {
+      console.warn = warnAsli;
+      if (envLama === undefined) {
+        delete process.env.KOS_SECURITY_LOG_FILE;
+      } else {
+        process.env.KOS_SECURITY_LOG_FILE = envLama;
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

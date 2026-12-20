@@ -1,0 +1,17 @@
+# Contoh opsional notifikasi ban CrowdSec ke grup Telegram `keamanan`.
+# Jangan commit token atau chat ID asli ke git; isi hanya di server produksi.
+# Setelah diisi, aktifkan `# notifications: [http_telegram]` di `profiles.yaml`.
+type: http
+name: http_telegram
+log_level: info
+
+format: |
+  {
+    "chat_id": "GANTI_DENGAN_CHAT_ID_KEAMANAN",
+    "text": "{{range . -}}{{range .Decisions -}}🛡️ CrowdSec memblokir IP {{.Value}} selama {{.Duration}} (skenario: {{.Scenario}}).{{end}}{{end}}"
+  }
+
+url: https://api.telegram.org/botGANTI_DENGAN_BOT_TOKEN/sendMessage
+method: POST
+headers:
+  Content-Type: "application/json"

@@ -1,0 +1,22 @@
+# Parser JSON access log Caddy untuk deteksi URL umpan dan lonjakan 429.
+filter: "evt.Line.Labels.type == 'kos-caddy-json' && evt.Line.Raw startsWith '{'"
+onsuccess: next_stage
+name: kos/caddy-logs
+description: "Parse JSON access log Caddy (client_ip, uri, method, status)"
+statics:
+  - meta: service
+    value: http
+  - meta: log_type
+    value: kos_caddy_access
+  - parsed: caddy_client_ip
+    expression: "JsonExtract(evt.Line.Raw, 'request.client_ip')"
+  - parsed: caddy_remote_ip
+    expression: "JsonExtract(evt.Line.Raw, 'request.remote_ip')"
+  - meta: source_ip
+    expression: "evt.Parsed.caddy_client_ip != '' ? evt.Parsed.caddy_client_ip : evt.Parsed.caddy_remote_ip"
+  - meta: http_path
+    expression: "JsonExtract(evt.Line.Raw, 'request.uri')"
+  - meta: http_verb
+    expression: "JsonExtract(evt.Line.Raw, 'request.method')"
+  - meta: http_status
+    expression: "JsonExtract(evt.Line.Raw, 'status')"

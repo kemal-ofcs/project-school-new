@@ -1,0 +1,11 @@
+coraza_waf {
+	load_owasp_crs
+	directives `
+		Include @coraza.conf-recommended
+		Include @crs-setup.conf.example
+		Include {$KOS_CORAZA_DIR:/etc/caddy/coraza}/coraza.conf
+		Include @owasp_crs/*.conf
+		Include {$KOS_CORAZA_DIR:/etc/caddy/coraza}/crs-exclusions.conf
+		SecRuleEngine {$KOS_WAF_MODE:On}
+	`
+}

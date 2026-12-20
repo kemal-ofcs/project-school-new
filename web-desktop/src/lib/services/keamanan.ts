@@ -1,5 +1,13 @@
 import "server-only";
 
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  statSync,
+} from "node:fs";
+import { dirname } from "node:path";
 import type { Client } from "@libsql/client";
 import { ApiRequestError } from "@/lib/server/http/api-response";
 import { kirimPesanInstanKeamanan } from "@/lib/services/telegram";
@@ -43,20 +51,45 @@ function randomHex8(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Cetak 1 baris JSON terstruktur ke stderr untuk dibaca CrowdSec (Fase 2). */
+const MAX_SECURITY_LOG_BYTES = 10 * 1024 * 1024; // 10 MB
+
+/**
+ * Tambah 1 baris JSON ke berkas log keamanan dengan rotasi tunggal (`.1`)
+ * bila ukuran mencapai batas. Kegagalan tulis tidak pernah memblokir login.
+ */
+export function appendSecurityLogFile(
+  logPath: string,
+  line: string,
+  maxBytes = MAX_SECURITY_LOG_BYTES,
+): void {
+  try {
+    mkdirSync(dirname(logPath), { recursive: true });
+    if (existsSync(logPath) && statSync(logPath).size >= maxBytes) {
+      renameSync(logPath, `${logPath}.1`);
+    }
+    appendFileSync(logPath, `${line}\n`, "utf8");
+  } catch {
+    console.error("Gagal menulis berkas log keamanan.");
+  }
+}
+
+/** Cetak 1 baris JSON terstruktur ke stderr dan opsional ke berkas untuk CrowdSec. */
 export function emitStructuredSecurityLog(
   event: EventLogKeamanan,
   detail: { ip: string; jalur: string; username: string },
 ) {
-  console.warn(
-    formatLogKeamananJson({
-      event,
-      ip: detail.ip,
-      jalur: detail.jalur,
-      username: normalisasiUsernameCanary(detail.username),
-      ts: new Date().toISOString(),
-    }),
-  );
+  const baris = formatLogKeamananJson({
+    event,
+    ip: detail.ip,
+    jalur: detail.jalur,
+    username: normalisasiUsernameCanary(detail.username),
+    ts: new Date().toISOString(),
+  });
+  console.warn(baris);
+  const logFile = process.env.KOS_SECURITY_LOG_FILE?.trim();
+  if (logFile) {
+    appendSecurityLogFile(logFile, baris);
+  }
 }
 
 export async function isCanaryUsername(

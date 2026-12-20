@@ -269,6 +269,22 @@ Perhatikan juga hal berikut:
   token baru di setiap perangkat yang masih dipakai. Kunci baru langsung
   mematikan semua token lama.
 
+## Keamanan Perimeter (Coraza WAF & CrowdSec)
+
+Image proxy bawaan (`KOS_PROXY_IMAGE`) sudah menyertakan **Coraza WAF + OWASP Core Rule Set (CRS)** yang aktif bawaan (`KOS_WAF_MODE=On`) dan bekerja 100% offline. URL pemindai otomatis (`/.env`, `/.git`, `/phpmyadmin`, `/backup.sql`, `/wp-login.php`, dll.) dibalas `404` polos dan dicatat ke `data/caddy/logs/access.log` (format JSON).
+
+- **Diagnostik WAF sementara:** bila ada alur sah yang dicurigai terkena blokir `403`, ubah `KOS_WAF_MODE=DetectionOnly` di `.env`, jalankan `docker compose up -d proxy`, periksa log, lalu kembalikan ke `KOS_WAF_MODE=On`.
+- **Auto-ban IP dengan CrowdSec (opsional, `--profile keamanan`):**
+  1. Buat kunci bouncer di `.env`: `KOS_CROWDSEC_API_KEY=<hasil openssl rand -hex 24>`.
+  2. Set `KOS_CROWDSEC_ENABLED=1`.
+  3. Bila server memiliki internet dan ingin menarik *Community Blocklist*, set `KOS_CROWDSEC_ONLINE=1` (bawaan `0` untuk mode offline penuh).
+  4. Jalankan `docker compose --profile keamanan up -d`.
+  5. Pastikan folder `./data/logs` dapat ditulis oleh UID `1000` (`node`) di server Linux agar `security.jsonl` tercatat (`mkdir -p data/logs && chown 1000:1000 data/logs`).
+  6. Skenario bawaan: sentuhan akun jebakan Canary (`1x` → ban `24h`), URL umpan (`2x/5m` → ban `12h`), dan brute-force/gagal 2FA/HTTP `429` (`5x/2m` → ban `4h`).
+  7. Pantau blokir dengan `docker exec sekolah-crowdsec cscli decisions list`.
+
+Panduan lengkap hardening host (`ufw` + Docker `DOCKER-USER`, SSH key-only, VPN Tailscale/WireGuard, enkripsi disk, dan backup 3-2-1): [KEAMANAN-SERVER.md](./KEAMANAN-SERVER.md).
+
 ## Notifikasi WhatsApp (GOWA)
 
 Untuk menghubungkan gateway WhatsApp mandiri (`go-whatsapp-web-multidevice`) baik lewat Docker di server ini, Cloudflare Tunnel, maupun uji coba di Vercel, ikuti langkah lengkap di [PANDUAN-GOWA.md](./PANDUAN-GOWA.md).

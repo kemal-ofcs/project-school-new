@@ -27,6 +27,7 @@
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -40,12 +41,25 @@ import { parseArgs } from "node:util";
 
 const rootDir = path.resolve(import.meta.dir, "..");
 const PRODUCT = "manajemen-sekolah";
+const CROWDSEC_IMAGE = "crowdsecurity/crowdsec:v1.8.3";
 const IMAGES = [
-  { workspace: "web-desktop", name: `${PRODUCT}-web`, env: "KOS_WEB_IMAGE" },
+  {
+    workspace: "web-desktop",
+    name: `${PRODUCT}-web`,
+    env: "KOS_WEB_IMAGE",
+    checkSourceMaps: true,
+  },
   {
     workspace: "web-public",
     name: `${PRODUCT}-situs`,
     env: "KOS_PUBLIC_IMAGE",
+    checkSourceMaps: true,
+  },
+  {
+    workspace: "deploy/proxy",
+    name: `${PRODUCT}-proxy`,
+    env: "KOS_PROXY_IMAGE",
+    checkSourceMaps: false,
   },
 ] as const;
 
@@ -128,7 +142,10 @@ function jalankan(perintah: string, args: string[], cwd: string) {
 function utama() {
   const { values } = parseArgs({
     args: Bun.argv.slice(2),
-    options: { versi: { type: "string" } },
+    options: {
+      versi: { type: "string" },
+      "dengan-crowdsec": { type: "boolean", default: false },
+    },
   });
   const paket = JSON.parse(
     readFileSync(path.join(rootDir, "web-desktop/package.json"), "utf8"),
@@ -152,6 +169,7 @@ function utama() {
       ["build", "--pull", "-t", tag, "."],
       path.join(rootDir, image.workspace),
     );
+    if (!image.checkSourceMaps) continue;
     const check = spawnSync(
       "docker",
       [
@@ -185,24 +203,32 @@ function utama() {
   }
   // Diunduh di sini, di mesin yang punya internet, supaya server pembeli tidak
   // perlu mengunduhnya.
-  for (const image of pendukung) jalankan("docker", ["pull", image], rootDir);
+  const arsipImages = [...pendukung];
+  if (values["dengan-crowdsec"]) {
+    arsipImages.push(CROWDSEC_IMAGE);
+  }
+  for (const image of arsipImages) jalankan("docker", ["pull", image], rootDir);
 
   const folder = path.join(rootDir, "rilis", `${PRODUCT}-${versi}`);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
 
   const arsip = path.join(folder, `${PRODUCT}-${versi}.tar`);
-  jalankan("docker", ["save", "-o", arsip, ...tags, ...pendukung], rootDir);
+  jalankan("docker", ["save", "-o", arsip, ...tags, ...arsipImages], rootDir);
 
   for (const berkas of [
     "docker-compose.yml",
     "Caddyfile",
     "README.md",
+    "KEAMANAN-SERVER.md",
     "buat-token-database.mjs",
     "cadangkan.sh",
   ]) {
     copyFileSync(path.join(deploy, berkas), path.join(folder, berkas));
   }
+  cpSync(path.join(deploy, "crowdsec"), path.join(folder, "crowdsec"), {
+    recursive: true,
+  });
   writeFileSync(
     path.join(folder, ".env.example"),
     isiNamaImage(
@@ -222,9 +248,9 @@ function utama() {
   console.log(`\nRilis ${versi} siap diserahkan:`);
   console.log(`  ${folder}`);
   console.log(`    ${PRODUCT}-${versi}.tar (${ukuranMb} MB)`);
-  for (const image of [...tags, ...pendukung]) console.log(`      ${image}`);
+  for (const image of [...tags, ...arsipImages]) console.log(`      ${image}`);
   console.log(
-    "    docker-compose.yml, Caddyfile, .env.example, README.md, buat-token-database.mjs, cadangkan.sh",
+    "    docker-compose.yml, Caddyfile, .env.example, README.md, KEAMANAN-SERVER.md, crowdsec/, buat-token-database.mjs, cadangkan.sh",
   );
   console.log(
     "\nLisensi diterbitkan terpisah, setelah pembeli mengirim kode server dari halaman /setup.",

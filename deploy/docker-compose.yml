@@ -1,8 +1,11 @@
 # ==============================================================================
 # Manajemen Sekolah, pemasangan di server sendiri.
 #
-# Empat layanan: database (libSQL), aplikasi admin, situs publik sekolah, dan
-# proxy HTTPS.
+# Empat layanan bawaan: database (libSQL), aplikasi admin, situs publik sekolah,
+# dan proxy HTTPS (Caddy + Coraza WAF OWASP CRS, 100% offline).
+# Profile opsional:
+#   - `keamanan` : CrowdSec + bouncer Caddy untuk auto-ban IP penyerang.
+#   - `wa`       : gateway WhatsApp GOWA mandiri.
 # Isi berkas `.env` di folder ini lebih dulu (salin dari `.env.example`),
 # lalu jalankan:  docker compose up -d
 # ==============================================================================
@@ -60,6 +63,11 @@ services:
       # Satu proxy (Caddy) di depan aplikasi.
       - KOS_TRUSTED_PROXY_HOPS=1
       - KOS_SETUP_TOKEN=${KOS_SETUP_TOKEN:-}
+      # Log keamanan terstruktur JSON (SECURITY_CANARY, SECURITY_BRUTEFORCE,
+      # SECURITY_2FA_FAIL) untuk dibaca CrowdSec saat profile `keamanan` aktif.
+      - KOS_SECURITY_LOG_FILE=/var/log/kos/security.jsonl
+    volumes:
+      - ./data/logs:/var/log/kos
 
   # Situs publik sekolah: halaman profil, berita, pendaftaran, dan portal wali.
   # Membaca database yang sama dengan aplikasi admin dan tidak pernah membuat
@@ -80,10 +88,11 @@ services:
       # Alamat resmi situs, dipakai sitemap dan robots.
       - KOS_SITE_URL=https://${KOS_PUBLIC_ADDRESS:?Isi KOS_PUBLIC_ADDRESS di berkas .env}
 
-  # Proxy HTTPS. Browser hanya mengizinkan kamera (pemindai QR, foto bukti) dan
-  # cookie login yang aman lewat HTTPS, jadi aplikasi tidak dibuka lewat HTTP.
+  # Proxy HTTPS (Caddy custom + Coraza WAF OWASP CRS + bouncer CrowdSec opsional).
+  # Browser hanya mengizinkan kamera (pemindai QR, foto bukti) dan cookie login
+  # yang aman lewat HTTPS, jadi aplikasi tidak dibuka lewat HTTP.
   proxy:
-    image: caddy:2-alpine
+    image: ${KOS_PROXY_IMAGE:?Isi KOS_PROXY_IMAGE di berkas .env}
     container_name: sekolah-proxy
     restart: unless-stopped
     depends_on:
@@ -103,9 +112,43 @@ services:
       - KOS_TLS=${KOS_TLS:-internal}
       - KOS_HSTS=${KOS_HSTS:-}
       - KOS_DATABASE_ADDRESS=${KOS_DATABASE_ADDRESS:-}
+      - KOS_WAF_MODE=${KOS_WAF_MODE:-On}
+      - KOS_CROWDSEC_ENABLED=${KOS_CROWDSEC_ENABLED:-0}
+      - KOS_CROWDSEC_API_URL=${KOS_CROWDSEC_API_URL:-http://crowdsec:8080}
+      - KOS_CROWDSEC_API_KEY=${KOS_CROWDSEC_API_KEY:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/caddy:/data
+      - ./data/caddy/logs:/var/log/caddy
+
+  # Deteksi intrusi & auto-ban IP opsional (CrowdSec, 100% open source).
+  # Aktifkan dengan:
+  #   docker compose --profile keamanan up -d
+  # Tidak meminta akses docker.sock: hanya membaca log JSON yang dimount :ro.
+  crowdsec:
+    image: ${KOS_CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.3}
+    container_name: sekolah-crowdsec
+    profiles: ["keamanan"]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/usr/local/bin/kos-crowdsec-start.sh"]
+    environment:
+      - TZ=Asia/Jakarta
+      - KOS_CROWDSEC_ONLINE=${KOS_CROWDSEC_ONLINE:-0}
+      - BOUNCER_KEY_caddy=${KOS_CROWDSEC_API_KEY:-}
+    volumes:
+      - ./data/crowdsec/db:/var/lib/crowdsec/data
+      - ./data/crowdsec/config:/etc/crowdsec
+      - ./crowdsec/start.sh:/usr/local/bin/kos-crowdsec-start.sh:ro
+      - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
+      - ./crowdsec/parsers/s01-parse/kos-security-logs.yaml:/etc/crowdsec/parsers/s01-parse/kos-security-logs.yaml:ro
+      - ./crowdsec/parsers/s01-parse/kos-caddy-logs.yaml:/etc/crowdsec/parsers/s01-parse/kos-caddy-logs.yaml:ro
+      - ./crowdsec/scenarios/kos-canary-trap.yaml:/etc/crowdsec/scenarios/kos-canary-trap.yaml:ro
+      - ./crowdsec/scenarios/kos-decoy-path.yaml:/etc/crowdsec/scenarios/kos-decoy-path.yaml:ro
+      - ./crowdsec/scenarios/kos-login-bruteforce.yaml:/etc/crowdsec/scenarios/kos-login-bruteforce.yaml:ro
+      - ./crowdsec/notifications/http.yaml:/etc/crowdsec/notifications/http.yaml:ro
+      - ./data/caddy/logs:/var/log/caddy:ro
+      - ./data/logs:/var/log/kos:ro
 
   # Gateway WhatsApp opsional (GOWA / go-whatsapp-web-multidevice).
   # Aktifkan hanya bila sekolah ingin menjalankan GOWA di server ini:

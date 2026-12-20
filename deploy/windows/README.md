@@ -353,6 +353,14 @@ ransomware. Karena itu:
 4. Jalankan `Mulai.cmd` di folder baru. Bila memakai menyala otomatis,
    jalankan lagi `Pasang-otomatis.cmd` dari folder baru.
 
+## Keamanan Perimeter (WAF Bawaan Caddy)
+
+`runtime\caddy.exe` pada paket Windows memakai biner **Caddy resmi** yang dilengkapi aturan filter WAF bawaan (`KOS_WAF_MODE=On`, 100% offline, bebas *false positive* Windows Defender): memblokir pola serangan umum (SQLi, XSS, Path Traversal), membatasi ukuran request body `12 MB`, membalas `404` polos pada URL pemindai otomatis (`/.env`, `/.git`, `/phpmyadmin`, `/backup.sql`, dll.), dan mencatat akses JSON ke `log\access.log`.
+
+- Bila teknisi perlu mendiagnosis dugaan *false positive*, ubah `KOS_WAF_MODE=Off` di `.env`, mulai ulang aplikasi, lalu kembalikan ke `KOS_WAF_MODE=On` setelah selesai.
+- Perlindungan **Coraza WAF + OWASP CRS penuh** dan auto-ban IP berbasis **CrowdSec** (`--profile keamanan`) tersedia di paket Docker Linux untuk server VPS yang terbuka ke internet.
+- Checklist pengamanan host Windows/Linux (BitLocker, firewall, VPN privat, backup 3-2-1): lihat berkas `KEAMANAN-SERVER.md` di folder paket ini.
+
 ## Bila ada yang tidak jalan
 
 - `Mulai.cmd` langsung menutup: buka Command Prompt di folder ini, lalu jalankan

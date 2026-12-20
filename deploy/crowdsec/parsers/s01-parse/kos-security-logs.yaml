@@ -1,0 +1,19 @@
+# Parser log keamanan terstruktur JSON dari aplikasi Manajemen Sekolah (Fase 1).
+# Format: {"event":"SECURITY_CANARY","ip":"...","jalur":"...","username":"...","ts":"..."}
+filter: "evt.Line.Labels.type == 'kos-security-json' && evt.Line.Raw startsWith '{'"
+onsuccess: next_stage
+name: kos/security-logs
+description: "Parse log JSON SECURITY_CANARY, SECURITY_BRUTEFORCE, dan SECURITY_2FA_FAIL"
+statics:
+  - meta: service
+    value: kos-web
+  - meta: log_type
+    expression: "JsonExtract(evt.Line.Raw, 'event')"
+  - meta: source_ip
+    expression: "JsonExtract(evt.Line.Raw, 'ip')"
+  - meta: jalur
+    expression: "JsonExtract(evt.Line.Raw, 'jalur')"
+  - meta: username
+    expression: "JsonExtract(evt.Line.Raw, 'username')"
+  - target: evt.StrTime
+    expression: "JsonExtract(evt.Line.Raw, 'ts')"

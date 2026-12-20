@@ -1,0 +1,12 @@
+# 1 kali sentuhan akun jebakan (Canary) -> langsung ban IP 24 jam (di profiles.yaml).
+type: trigger
+name: kos/canary-trap
+description: "Deteksi percobaan akses akun jebakan (Silent Trap Canary)"
+filter: "evt.Meta.log_type == 'SECURITY_CANARY' && evt.Meta.source_ip != ''"
+groupby: "evt.Meta.source_ip"
+blackhole: 10m
+labels:
+  service: kos-web
+  type: canary
+  remediation: true
+  confidence: 3

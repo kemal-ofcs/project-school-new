@@ -1,0 +1,47 @@
+# Durasi pemblokiran IP otomatis berdasarkan skenario Manajemen Sekolah.
+# Untuk mengaktifkan notifikasi Telegram opsional dari CrowdSec, isi berkas
+# `notifications/http.yaml` lalu hilangkan tanda `#` pada blok `notifications:`.
+name: kos_canary_ban
+filters:
+  - Alert.Remediation == true
+  - Alert.GetScope() == "Ip"
+  - Alert.GetScenario() == "kos/canary-trap"
+decisions:
+  - type: ban
+    duration: 24h
+# notifications:
+#   - http_telegram
+on_success: break
+---
+name: kos_decoy_ban
+filters:
+  - Alert.Remediation == true
+  - Alert.GetScope() == "Ip"
+  - Alert.GetScenario() == "kos/decoy-path"
+decisions:
+  - type: ban
+    duration: 12h
+# notifications:
+#   - http_telegram
+on_success: break
+---
+name: kos_bruteforce_ban
+filters:
+  - Alert.Remediation == true
+  - Alert.GetScope() == "Ip"
+  - Alert.GetScenario() == "kos/login-bruteforce"
+decisions:
+  - type: ban
+    duration: 4h
+# notifications:
+#   - http_telegram
+on_success: break
+---
+name: default_ip_remediation
+filters:
+  - Alert.Remediation == true
+  - Alert.GetScope() == "Ip"
+decisions:
+  - type: ban
+    duration: 4h
+on_success: break

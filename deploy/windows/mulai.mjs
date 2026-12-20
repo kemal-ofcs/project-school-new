@@ -58,6 +58,7 @@ export function susunLingkungan(isian, akar) {
 
   const portAdmin = ambil("KOS_PORT_ADMIN") || "3000";
   const portSitus = ambil("KOS_PORT_SITUS") || "3001";
+  const wafMode = ambil("KOS_WAF_MODE") || "On";
   for (const [nama, port] of [
     ["KOS_PORT_ADMIN", portAdmin],
     ["KOS_PORT_SITUS", portSitus],
@@ -111,7 +112,11 @@ export function susunLingkungan(isian, akar) {
       },
     ],
     memakaiBerkas: databaseUrl.startsWith("file:"),
-    admin: { ...dasar, PORT: portAdmin },
+    admin: {
+      ...dasar,
+      PORT: portAdmin,
+      KOS_SECURITY_LOG_FILE: path.join(akar, "log", "security.jsonl"),
+    },
     situs: {
       ...dasar,
       PORT: portSitus,
@@ -130,6 +135,17 @@ export function susunLingkungan(isian, akar) {
         : "",
       KOS_WEB_UPSTREAM: `127.0.0.1:${portAdmin}`,
       KOS_PUBLIC_UPSTREAM: `127.0.0.1:${portSitus}`,
+      KOS_WAF_MODE: wafMode,
+      KOS_CADDY_ACCESS_LOG: path
+        .join(akar, "log", "access.log")
+        .replace(/\\/g, "/"),
+      KOS_CADDY_SNIPPET_DIR: (wafMode.toLowerCase() === "on"
+        ? path.join(akar, "snippets")
+        : path.join(akar, "data", "caddy-runtime")
+      ).replace(/\\/g, "/"),
+      KOS_CADDY_RUNTIME_DIR: path
+        .join(akar, "data", "caddy-runtime")
+        .replace(/\\/g, "/"),
       // Sertifikat disimpan di dalam paket, bukan di profil pengguna Windows,
       // supaya ikut tercadangkan bersama folder `data/`.
       XDG_DATA_HOME: path.join(akar, "data", "caddy"),
@@ -245,6 +261,7 @@ async function utama() {
   }
 
   mkdirSync(path.join(root, "data"), { recursive: true });
+  mkdirSync(path.join(root, "data", "caddy-runtime"), { recursive: true });
   mkdirSync(path.join(root, "log"), { recursive: true });
   writeFileSync(berkasPid, String(process.pid), "utf8");
 
