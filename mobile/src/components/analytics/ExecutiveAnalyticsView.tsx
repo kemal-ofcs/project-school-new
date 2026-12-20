@@ -858,19 +858,42 @@ export function ExecutiveAnalyticsView({
               </ChartCardShell>
             )}
 
+            <div className="flex items-center justify-end">
+              <div
+                role="group"
+                aria-label="Mode tampilan grafik kategori keuangan"
+                className="inline-flex rounded-lg border border-slate-700 bg-slate-950/70 p-0.5"
+              >
+                {(
+                  [
+                    { id: "donut", label: "Donut" },
+                    { id: "bar", label: "Batang" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setCatMode(opt.id);
+                      writePref("ea_cat_mode", opt.id);
+                    }}
+                    aria-pressed={catMode === opt.id}
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                      catMode === opt.id
+                        ? "bg-sky-700 text-on-accent"
+                        : "text-slate-300 hover:text-slate-100"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <ChartCardShell
                 title="Komposisi Beban"
                 subtitle="Berdasarkan sumber jurnal"
-                modes={[
-                  { id: "donut", label: "Donut" },
-                  { id: "bar", label: "Batang" },
-                ]}
-                mode={catMode}
-                onModeChange={(m) => {
-                  setCatMode(m);
-                  writePref("ea_cat_mode", m);
-                }}
                 showLabels={showLabels}
               >
                 <CategoryChart
@@ -887,15 +910,6 @@ export function ExecutiveAnalyticsView({
               <ChartCardShell
                 title="Aging Tunggakan SPP"
                 subtitle="Klik kategori untuk melihat daftar tagihan"
-                modes={[
-                  { id: "donut", label: "Donut" },
-                  { id: "bar", label: "Batang" },
-                ]}
-                mode={catMode}
-                onModeChange={(m) => {
-                  setCatMode(m);
-                  writePref("ea_cat_mode", m);
-                }}
                 showLabels={showLabels}
               >
                 <CategoryChart
