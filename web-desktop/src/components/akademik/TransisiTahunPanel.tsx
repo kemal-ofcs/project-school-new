@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { FeedbackBanner } from "@/components/ui/FeedbackBanner";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { PilihCari } from "@/components/ui/PilihCari";
 import { exportToExcel } from "@/lib/client/excel-export";
+import { aktifkanTahunAjaran } from "@/lib/gateways/academic";
 import {
   batalkanTransisiTahun,
   eksekusiTransisiTahun,
@@ -17,11 +18,12 @@ import {
   salinStrukturTransisi,
   type TransitionBatchRow,
 } from "@/lib/gateways/academic-transition";
-import { aktifkanTahunAjaran } from "@/lib/gateways/academic";
 import {
   bangunFrasaBatal,
+  cocokkanRombelTujuan,
   deteksiModeTransisi,
   hitungRingkasanBatch,
+  type RombelRingkas,
   type TransitionMode,
   type TransitionStudentAction,
 } from "@/lib/validations/academic-transition";
@@ -36,6 +38,7 @@ interface MappedStudent extends PreviewTransitionStudent {
   aksi: TransitionStudentAction;
   id_rombel_tujuan: string | null;
   alasan: string;
+  isOverride?: boolean;
 }
 
 const AKSI_LABEL: Record<TransitionStudentAction, string> = {
@@ -62,12 +65,29 @@ const AKSI_BADGE: Record<TransitionStudentAction, string> = {
 
 type KpiFilter = "semua" | "lanjut" | "lulus" | "tinjau" | "arsip";
 
+const INPUT_CLASS =
+  "w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none";
+
+const PILIH_CARI_CLASS =
+  "w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white";
+
+const PILIH_CARI_COMPACT_CLASS =
+  "w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white";
+
 function labelTahun(row?: Record<string, unknown>) {
   if (!row) return "—";
   const nama = String(row.nama_tahun ?? "");
   const sem = String(row.semester ?? "");
   const aktif = Number(row.is_aktif) === 1 ? " (Aktif)" : "";
   return `${nama} · ${sem}${aktif}`;
+}
+
+function isAksiAktif(aksi: TransitionStudentAction) {
+  return (
+    aksi === "naik_kelas" ||
+    aksi === "tetap_semester" ||
+    aksi === "tinggal_kelas"
+  );
 }
 
 export function TransisiTahunPanel({
@@ -169,6 +189,14 @@ export function TransisiTahunPanel({
     );
   }, [tahunAsalRow, tahunTujuanRow]);
 
+  const rombelAsalMap = useMemo(() => {
+    const map = new Map<string, RombelRingkas>();
+    for (const r of preview?.rombel_asal ?? []) {
+      map.set(r.id_rombel, r);
+    }
+    return map;
+  }, [preview]);
+
   const rombelTujuanMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const r of preview?.rombel_tujuan ?? []) {
@@ -183,12 +211,17 @@ export function TransisiTahunPanel({
   );
 
   const handleLoadPreview = useCallback(
-    async (goToStep2 = false) => {
+    async (options?: { goToStep2?: boolean; preserveFeedback?: boolean }) => {
+      const goToStep2 = options?.goToStep2 ?? false;
+      const preserveFeedback = options?.preserveFeedback ?? false;
+
       if (!idTahunAsal || !idTahunTujuan) {
-        setFeedback({
-          tone: "warning",
-          message: "Pilih tahun ajaran asal dan tujuan terlebih dahulu.",
-        });
+        if (goToStep2) {
+          setFeedback({
+            tone: "warning",
+            message: "Pilih tahun ajaran asal dan tujuan terlebih dahulu.",
+          });
+        }
         return;
       }
       if (idTahunAsal === idTahunTujuan) {
@@ -199,7 +232,7 @@ export function TransisiTahunPanel({
         return;
       }
       setLoading(true);
-      setFeedback(null);
+      if (!preserveFeedback) setFeedback(null);
       try {
         const res = await previewTransisiTahun({
           id_tahun_asal: idTahunAsal,
@@ -213,6 +246,7 @@ export function TransisiTahunPanel({
             aksi: item.aksi_default,
             id_rombel_tujuan: item.id_rombel_tujuan_default,
             alasan: "",
+            isOverride: false,
           })),
         );
         setSelectedIds(new Set());
@@ -236,11 +270,26 @@ export function TransisiTahunPanel({
     [idTahunAsal, idTahunTujuan, detectedMode],
   );
 
+  // Muat pratinjau rombel asal vs tujuan secara otomatis di Langkah 1 begitu kedua periode dipilih
+  useEffect(() => {
+    if (
+      canTransition &&
+      idTahunAsal &&
+      idTahunTujuan &&
+      idTahunAsal !== idTahunTujuan
+    ) {
+      void handleLoadPreview({ goToStep2: false, preserveFeedback: true });
+    } else {
+      setPreview(null);
+      setMapped([]);
+    }
+  }, [canTransition, idTahunAsal, idTahunTujuan, handleLoadPreview]);
+
   const handleCloneStructure = async () => {
     if (!idTahunAsal || !idTahunTujuan || idTahunAsal === idTahunTujuan) {
       setFeedback({
         tone: "warning",
-        message: "Pilih tahun ajaran asal dan tujuan yang berbeda.",
+        message: "Pilih tahun ajaran asal dan tujuan yang berbeda lebih dulu.",
       });
       return;
     }
@@ -255,12 +304,18 @@ export function TransisiTahunPanel({
         salin_guru_mapel: salinGuruMapel,
         salin_jadwal: salinJadwal,
       });
+      const pesan =
+        res.rombel_dibuat === 0 &&
+        res.penugasan_disalin === 0 &&
+        res.jadwal_disalin === 0
+          ? `Semua rombel (${res.rombel_dilewati} kelas) sudah tersedia di periode tujuan. Anda bisa langsung lanjut ke Peta Siswa.`
+          : `Struktur berhasil disalin: ${res.rombel_dibuat} rombel baru (${res.rombel_dilewati} sudah ada), ${res.penugasan_disalin} penugasan guru, ${res.jadwal_disalin} slot jadwal.`;
       setFeedback({
-        tone: "success",
-        message: `Berhasil menyalin struktur: ${res.rombel_dibuat} rombel baru (${res.rombel_dilewati} sudah ada), ${res.penugasan_disalin} penugasan guru, ${res.jadwal_disalin} slot jadwal.`,
+        tone: res.rombel_dibuat > 0 ? "success" : "warning",
+        message: pesan,
       });
       await onRefreshAcademic?.();
-      await handleLoadPreview(false);
+      await handleLoadPreview({ goToStep2: false, preserveFeedback: true });
     } catch (err) {
       setFeedback({
         tone: "error",
@@ -273,6 +328,26 @@ export function TransisiTahunPanel({
       setWorking(false);
     }
   };
+
+  const resolveSameGradeTarget = useCallback(
+    (item: MappedStudent): string | null => {
+      if (!preview) return null;
+      const asalObj: RombelRingkas = rombelAsalMap.get(item.id_rombel_asal) ?? {
+        id_rombel: item.id_rombel_asal,
+        id_tahun_ajaran: idTahunAsal,
+        tingkat: item.tingkat_asal,
+        nama_rombel: item.nama_rombel_asal,
+        id_jurusan: null,
+        id_unit: null,
+      };
+      return cocokkanRombelTujuan(
+        asalObj,
+        item.tingkat_asal,
+        preview.rombel_tujuan,
+      );
+    },
+    [preview, rombelAsalMap, idTahunAsal],
+  );
 
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -288,8 +363,7 @@ export function TransisiTahunPanel({
           s.aksi === "pindah" ||
           s.aksi === "keluar" ||
           s.aksi === "drop_out" ||
-          ((s.aksi === "naik_kelas" || s.aksi === "tetap_semester") &&
-            !s.id_rombel_tujuan);
+          (isAksiAktif(s.aksi) && !s.id_rombel_tujuan);
         if (!perluTinjau) return false;
       } else if (kpiFilter === "arsip") {
         if (s.aksi !== "lewati_arsip") return false;
@@ -325,25 +399,98 @@ export function TransisiTahunPanel({
     return [...groups.values()];
   }, [filteredStudents]);
 
+  const handleRowRombelChange = (idSiswa: string, newRombelId: string) => {
+    setMapped((prev) =>
+      prev.map((item) => {
+        if (item.id_siswa !== idSiswa) return item;
+        const cleanId = newRombelId || null;
+        return {
+          ...item,
+          id_rombel_tujuan: cleanId,
+          isOverride: true,
+        };
+      }),
+    );
+  };
+
   const applyBulkAction = (
     aksi: TransitionStudentAction,
-    targetRombelId?: string | null,
+    explicitRombelId?: string | null,
   ) => {
     if (selectedIds.size === 0) return;
+
+    let changedCount = 0;
+    let missingSameGradeCount = 0;
+    const totalSelected = selectedIds.size;
+
     setMapped((prev) =>
       prev.map((item) => {
         if (!selectedIds.has(item.id_siswa)) return item;
-        const nextRombel =
-          aksi === "naik_kelas" ||
-          aksi === "tetap_semester" ||
-          aksi === "tinggal_kelas"
-            ? targetRombelId !== undefined
-              ? targetRombelId
-              : item.id_rombel_tujuan
-            : null;
-        return { ...item, aksi, id_rombel_tujuan: nextRombel };
+
+        let nextRombel: string | null = null;
+        if (aksi === "tinggal_kelas") {
+          // Otomatis arahkan ke kelas/tingkat yang sama di tahun tujuan jika user tidak memilih rombel khusus
+          nextRombel = explicitRombelId
+            ? explicitRombelId
+            : resolveSameGradeTarget(item);
+          if (!nextRombel) missingSameGradeCount += 1;
+        } else if (isAksiAktif(aksi)) {
+          nextRombel =
+            explicitRombelId !== undefined
+              ? explicitRombelId
+              : item.id_rombel_tujuan;
+        } else {
+          nextRombel = null;
+        }
+
+        if (item.aksi !== aksi || item.id_rombel_tujuan !== nextRombel) {
+          changedCount += 1;
+        }
+
+        return {
+          ...item,
+          aksi,
+          id_rombel_tujuan: nextRombel,
+          isOverride: true,
+        };
       }),
     );
+
+    const namaRombelTarget = explicitRombelId
+      ? (rombelTujuanMap.get(explicitRombelId) ?? explicitRombelId)
+      : null;
+
+    if (aksi === "tinggal_kelas") {
+      if (missingSameGradeCount > 0) {
+        setFeedback({
+          tone: "warning",
+          message: `${totalSelected} siswa ditandai Tinggal Kelas. ${missingSameGradeCount} siswa belum memiliki rombel tingkat yang sama di periode tujuan — pilih manual atau salin rombel di Langkah 1.`,
+        });
+      } else {
+        setFeedback({
+          tone: "success",
+          message: `${totalSelected} siswa ditandai Tinggal Kelas dan otomatis diarahkan ke rombel tingkat yang sama di periode tujuan.`,
+        });
+      }
+    } else if (namaRombelTarget && isAksiAktif(aksi)) {
+      if (changedCount === 0) {
+        setFeedback({
+          tone: "warning",
+          message: `${totalSelected} siswa terpilih sudah dipetakan ke ${namaRombelTarget}. Pilih rombel lain jika ingin memindahkan kelasnya.`,
+        });
+      } else {
+        setFeedback({
+          tone: "success",
+          message: `${changedCount} siswa berhasil dipetakan ke rombel ${namaRombelTarget}.`,
+        });
+      }
+    } else {
+      setFeedback({
+        tone: "success",
+        message: `Status ${totalSelected} siswa diperbarui menjadi "${AKSI_LABEL[aksi]}".`,
+      });
+    }
+
     setSelectedIds(new Set());
     setBulkRombelId("");
   };
@@ -519,6 +666,13 @@ export function TransisiTahunPanel({
     [preview],
   );
 
+  const stepsDef = [
+    { n: 1 as const, label: "Siapkan Rombel" },
+    { n: 2 as const, label: "Peta Siswa" },
+    { n: 3 as const, label: "Simulasi & Cek" },
+    { n: 4 as const, label: "Selesai" },
+  ];
+
   return (
     <div className="space-y-6">
       {feedback ? (
@@ -541,49 +695,68 @@ export function TransisiTahunPanel({
         </div>
       ) : (
         <>
-          {/* Stepper 4 Langkah */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {(
-              [
-                { n: 1, label: "Siapkan Rombel" },
-                { n: 2, label: "Atur Peta Siswa" },
-                { n: 3, label: "Simulasi & Cek" },
-                { n: 4, label: "Selesai & Riwayat" },
-              ] as const
-            ).map((s) => {
-              const active = step === s.n;
-              const done = step > s.n;
-              return (
-                <button
-                  key={s.n}
-                  type="button"
-                  onClick={() => {
-                    if (s.n === 1 || s.n === 4 || preview) setStep(s.n);
-                  }}
-                  className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                    active
-                      ? "border-sky-500/60 bg-sky-500/15 text-white"
-                      : done
-                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                        : "border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700"
-                  }`}
-                >
-                  <span
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                      active
-                        ? "bg-sky-500 text-slate-950"
-                        : done
-                          ? "bg-emerald-500 text-slate-950"
-                          : "bg-slate-800 text-slate-300"
-                    }`}
-                  >
-                    {done ? "✓" : s.n}
-                  </span>
-                  <span className="text-sm font-medium">{s.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Stepper Horizontal Terhubung — Jelas Terpisah dari KPI Filter */}
+          <nav
+            aria-label="Alur langkah transisi"
+            className="rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3.5"
+          >
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Alur Langkah Transisi (Langkah {step} dari 4)
+              </span>
+              <span className="text-[11px] text-slate-400">
+                {stepsDef.find((s) => s.n === step)?.label}
+              </span>
+            </div>
+            <ol className="flex items-center justify-between gap-1 overflow-x-auto pb-1">
+              {stepsDef.map((s, idx) => {
+                const active = step === s.n;
+                const done = step > s.n;
+                const clickable = s.n === 1 || s.n === 4 || Boolean(preview);
+                return (
+                  <Fragment key={s.n}>
+                    <li className="shrink-0">
+                      <button
+                        type="button"
+                        disabled={!clickable}
+                        onClick={() => {
+                          if (clickable) setStep(s.n);
+                        }}
+                        className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                          active
+                            ? "bg-sky-500 text-slate-950 shadow-sm"
+                            : done
+                              ? "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                              : "bg-slate-800/80 text-slate-400 hover:text-slate-200 disabled:opacity-50"
+                        }`}
+                      >
+                        <span
+                          className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+                            active
+                              ? "bg-slate-950/20 text-slate-950"
+                              : done
+                                ? "bg-emerald-500 text-slate-950"
+                                : "bg-slate-950 text-slate-300"
+                          }`}
+                        >
+                          {done ? "✓" : s.n}
+                        </span>
+                        <span>{s.label}</span>
+                      </button>
+                    </li>
+                    {idx < stepsDef.length - 1 ? (
+                      <li
+                        aria-hidden="true"
+                        className={`h-0.5 min-w-[20px] flex-1 rounded-full ${
+                          step > s.n ? "bg-emerald-500/60" : "bg-slate-800"
+                        }`}
+                      />
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </ol>
+          </nav>
 
           {/* Langkah 1: Siapkan Tahun & Rombel */}
           {step === 1 ? (
@@ -623,6 +796,7 @@ export function TransisiTahunPanel({
                     value={idTahunAsal}
                     onChange={(e) => setIdTahunAsal(e.target.value)}
                     aria-label="Tahun ajaran asal"
+                    className={PILIH_CARI_CLASS}
                   >
                     <option value="">-- Pilih Periode Asal --</option>
                     {tahunOptions.map((o) => (
@@ -640,6 +814,7 @@ export function TransisiTahunPanel({
                     value={idTahunTujuan}
                     onChange={(e) => setIdTahunTujuan(e.target.value)}
                     aria-label="Tahun ajaran tujuan"
+                    className={PILIH_CARI_CLASS}
                   >
                     <option value="">-- Pilih Periode Tujuan --</option>
                     {tahunOptions
@@ -653,10 +828,69 @@ export function TransisiTahunPanel({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-                <p className="mb-3 text-sm font-medium text-white">
-                  Salin Struktur Akademik ke Periode Tujuan (Opsional)
-                </p>
+              <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-white">
+                    Salin Struktur Rombel ke Periode Tujuan (Opsional)
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Menggandakan daftar kelas (mis. 7 A, 8 A, 9 A) dari periode
+                    asal ke periode tujuan secara otomatis agar Anda tidak perlu
+                    membuat rombel satu per satu. Rombel yang sudah ada tidak
+                    akan diduplikasi.
+                  </p>
+                </div>
+
+                {/* Status Rombel Live Asal vs Tujuan */}
+                {preview ? (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                      <p className="text-xs font-semibold text-slate-300">
+                        Rombel Periode Asal ({preview.rombel_asal.length} kelas)
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {preview.rombel_asal.length === 0 ? (
+                          <span className="text-xs text-slate-500">
+                            Belum ada rombel
+                          </span>
+                        ) : (
+                          preview.rombel_asal.map((r) => (
+                            <span
+                              key={r.id_rombel}
+                              className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs text-slate-300"
+                            >
+                              {r.nama_rombel}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                      <p className="text-xs font-semibold text-slate-300">
+                        Rombel Periode Tujuan ({preview.rombel_tujuan.length}{" "}
+                        kelas)
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {preview.rombel_tujuan.length === 0 ? (
+                          <span className="text-xs text-amber-300">
+                            Masih kosong — klik &ldquo;Salin Struktur Rombel
+                            Otomatis&rdquo; di bawah
+                          </span>
+                        ) : (
+                          preview.rombel_tujuan.map((r) => (
+                            <span
+                              key={r.id_rombel}
+                              className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-300"
+                            >
+                              {r.nama_rombel}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="flex flex-wrap gap-5 text-sm text-slate-300">
                   <label className="flex items-center gap-2">
                     <input
@@ -683,22 +917,24 @@ export function TransisiTahunPanel({
                     Salin Jadwal Mengajar (Draf)
                   </label>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-3">
+
+                <div className="flex flex-wrap gap-3">
                   <button
                     type="button"
-                    data-konfirmasi="Salin struktur rombel ke periode tujuan?"
                     disabled={working || !idTahunAsal || !idTahunTujuan}
                     onClick={handleCloneStructure}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-700 disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Icon name="document" className="h-4 w-4" />
-                    {working ? "Menyalin..." : "Salin Struktur Rombel Otomatis"}
+                    {working
+                      ? "Menyalin Struktur..."
+                      : "Salin Struktur Rombel Otomatis"}
                   </button>
                   <button
                     type="button"
                     disabled={loading || !idTahunAsal || !idTahunTujuan}
-                    onClick={() => handleLoadPreview(true)}
-                    className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+                    onClick={() => handleLoadPreview({ goToStep2: true })}
+                    className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {loading ? "Memuat Pratinjau..." : "Lanjut ke Peta Siswa →"}
                   </button>
@@ -710,59 +946,99 @@ export function TransisiTahunPanel({
           {/* Langkah 2: Peta Kenaikan & Kelulusan */}
           {step === 2 && preview ? (
             <div className="space-y-4">
-              {/* 4 KPI Filter Cards */}
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {(
-                  [
-                    {
-                      key: "lanjut",
-                      label:
-                        preview.mode === "lanjut_semester"
-                          ? "Lanjut Semester"
-                          : "Naik Kelas",
-                      count: ringkasan.naik_kelas + ringkasan.tetap_semester,
-                      tone: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-                    },
-                    {
-                      key: "lulus",
-                      label: "Lulus / Alumni",
-                      count: ringkasan.lulus,
-                      tone: "border-indigo-500/30 bg-indigo-500/10 text-indigo-300",
-                    },
-                    {
-                      key: "tinjau",
-                      label: "Tinggal / Mutasi / Tinjau",
-                      count:
-                        ringkasan.tinggal_kelas +
-                        ringkasan.pindah +
-                        ringkasan.keluar +
-                        ringkasan.drop_out,
-                      tone: "border-amber-500/30 bg-amber-500/10 text-amber-300",
-                    },
-                    {
-                      key: "arsip",
-                      label: "Arsip Lama Dilewati",
-                      count: ringkasan.lewati_arsip,
-                      tone: "border-slate-700 bg-slate-900/70 text-slate-300",
-                    },
-                  ] as const
-                ).map((card) => (
+              {/* Ringkasan & Filter Cepat (Dipisah jelas dari Stepper) */}
+              <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">
+                      Ringkasan Pemetaan & Filter Cepat
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Klik salah satu kategori untuk menyaring daftar siswa di
+                      bawah.
+                    </p>
+                  </div>
                   <button
-                    key={card.key}
                     type="button"
-                    onClick={() =>
-                      setKpiFilter((prev) =>
-                        prev === card.key ? "semua" : card.key,
-                      )
-                    }
-                    className={`rounded-xl border p-4 text-left transition ${card.tone} ${
-                      kpiFilter === card.key ? "ring-2 ring-sky-400" : ""
+                    onClick={() => setKpiFilter("semua")}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                      kpiFilter === "semua"
+                        ? "border-sky-500/60 bg-sky-500/15 text-sky-300"
+                        : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
                     }`}
                   >
-                    <p className="text-xs opacity-80">{card.label}</p>
-                    <p className="mt-1 text-2xl font-bold">{card.count}</p>
+                    Tampilkan Semua ({ringkasan.total})
                   </button>
-                ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  {(
+                    [
+                      {
+                        key: "lanjut",
+                        label:
+                          preview.mode === "lanjut_semester"
+                            ? "Lanjut Semester"
+                            : "Naik Kelas",
+                        count: ringkasan.naik_kelas + ringkasan.tetap_semester,
+                        accent: "border-l-emerald-500",
+                        numClass: "text-emerald-300",
+                      },
+                      {
+                        key: "lulus",
+                        label: "Lulus / Alumni",
+                        count: ringkasan.lulus,
+                        accent: "border-l-indigo-500",
+                        numClass: "text-indigo-300",
+                      },
+                      {
+                        key: "tinjau",
+                        label: "Tinggal / Mutasi / Tinjau",
+                        count:
+                          ringkasan.tinggal_kelas +
+                          ringkasan.pindah +
+                          ringkasan.keluar +
+                          ringkasan.drop_out,
+                        accent: "border-l-amber-500",
+                        numClass: "text-amber-300",
+                      },
+                      {
+                        key: "arsip",
+                        label: "Arsip Lama Dilewati",
+                        count: ringkasan.lewati_arsip,
+                        accent: "border-l-slate-500",
+                        numClass: "text-slate-300",
+                      },
+                    ] as const
+                  ).map((card) => (
+                    <button
+                      key={card.key}
+                      type="button"
+                      onClick={() =>
+                        setKpiFilter((prev) =>
+                          prev === card.key ? "semua" : card.key,
+                        )
+                      }
+                      className={`rounded-xl border border-slate-800 border-l-4 ${card.accent} bg-slate-950/70 px-3.5 py-3 text-left transition hover:bg-slate-900 ${
+                        kpiFilter === card.key
+                          ? "ring-2 ring-sky-400"
+                          : "opacity-95"
+                      }`}
+                    >
+                      <p className="text-xs text-slate-400">{card.label}</p>
+                      <div className="mt-1 flex items-baseline justify-between">
+                        <p className={`text-2xl font-bold ${card.numClass}`}>
+                          {card.count}
+                        </p>
+                        {kpiFilter === card.key ? (
+                          <span className="text-[10px] font-semibold uppercase text-sky-400">
+                            Aktif
+                          </span>
+                        ) : null}
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Search & actions */}
@@ -770,28 +1046,28 @@ export function TransisiTahunPanel({
                 <form
                   data-tanpa-konfirmasi
                   onSubmit={(e) => e.preventDefault()}
-                  className="flex-1 min-w-[220px]"
+                  className="min-w-[220px] flex-1"
                 >
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Cari nama, NIS, NISN, atau rombel asal..."
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                    className={INPUT_CLASS}
                   />
                 </form>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => setStep(1)}
-                    className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 hover:bg-slate-700"
+                    className="rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm text-slate-200 hover:bg-slate-700"
                   >
                     ← Kembali
                   </button>
                   <button
                     type="button"
                     onClick={() => setStep(3)}
-                    className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-sky-400"
+                    className="rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-sky-400"
                   >
                     Lanjut Simulasi →
                   </button>
@@ -893,20 +1169,54 @@ export function TransisiTahunPanel({
                                     </p>
                                   </td>
                                   <td className="px-3 py-2">
-                                    <span
-                                      className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${AKSI_BADGE[s.aksi]}`}
-                                    >
-                                      {AKSI_LABEL[s.aksi]}
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span
+                                        className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${AKSI_BADGE[s.aksi]}`}
+                                      >
+                                        {AKSI_LABEL[s.aksi]}
+                                      </span>
+                                      {s.isOverride ? (
+                                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                          Diubah
+                                        </span>
+                                      ) : null}
+                                    </div>
                                   </td>
                                   <td className="px-3 py-2 text-slate-300">
-                                    {s.id_rombel_tujuan
-                                      ? `${s.nama_rombel_asal} → ${rombelTujuanMap.get(s.id_rombel_tujuan) ?? s.id_rombel_tujuan}`
-                                      : s.aksi === "naik_kelas" ||
-                                          s.aksi === "tetap_semester" ||
-                                          s.aksi === "tinggal_kelas"
-                                        ? "⚠ Belum dipilih"
-                                        : "—"}
+                                    {isAksiAktif(s.aksi) ? (
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-xs text-slate-400">
+                                          {s.nama_rombel_asal} →
+                                        </span>
+                                        <select
+                                          aria-label={`Rombel tujuan ${s.nama_lengkap}`}
+                                          value={s.id_rombel_tujuan ?? ""}
+                                          onChange={(e) =>
+                                            handleRowRombelChange(
+                                              s.id_siswa,
+                                              e.target.value,
+                                            )
+                                          }
+                                          className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white focus:border-sky-500 focus:outline-none"
+                                        >
+                                          <option value="">
+                                            ⚠ Belum dipilih
+                                          </option>
+                                          {rombelTujuanOptions.map((o) => (
+                                            <option
+                                              key={o.value}
+                                              value={o.value}
+                                            >
+                                              {o.label}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    ) : (
+                                      <span className="text-xs text-slate-500">
+                                        —
+                                      </span>
+                                    )}
                                   </td>
                                   <td className="px-3 py-2 text-xs">
                                     <div className="flex flex-wrap gap-1.5">
@@ -939,16 +1249,17 @@ export function TransisiTahunPanel({
 
               {/* Floating Bulk Action Bar */}
               {selectedIds.size > 0 ? (
-                <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/40 bg-slate-900/95 p-3 shadow-xl backdrop-blur">
+                <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/40 bg-slate-900/95 p-3.5 shadow-xl backdrop-blur">
                   <span className="text-sm font-semibold text-white">
                     {selectedIds.size} siswa dipilih
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="min-w-[200px]">
+                    <div className="min-w-[210px]">
                       <PilihCari
                         value={bulkRombelId}
                         onChange={(e) => setBulkRombelId(e.target.value)}
                         aria-label="Pilih rombel tujuan massal"
+                        className={PILIH_CARI_COMPACT_CLASS}
                       >
                         <option value="">Pindah ke Rombel...</option>
                         {rombelTujuanOptions.map((o) => (
@@ -969,7 +1280,7 @@ export function TransisiTahunPanel({
                           bulkRombelId,
                         )
                       }
-                      className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-40"
+                      className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Terapkan Rombel
                     </button>
@@ -981,28 +1292,28 @@ export function TransisiTahunPanel({
                           bulkRombelId || undefined,
                         )
                       }
-                      className="rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
+                      className="rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
                     >
                       Tinggal Kelas
                     </button>
                     <button
                       type="button"
                       onClick={() => applyBulkAction("lulus", null)}
-                      className="rounded-lg bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30"
+                      className="rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
                     >
                       Lulus
                     </button>
                     <button
                       type="button"
                       onClick={() => applyBulkAction("pindah", null)}
-                      className="rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+                      className="rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
                     >
                       Pindah
                     </button>
                     <button
                       type="button"
                       onClick={() => applyBulkAction("drop_out", null)}
-                      className="rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+                      className="rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
                     >
                       DO / Keluar
                     </button>
@@ -1064,7 +1375,7 @@ export function TransisiTahunPanel({
                   <p className="font-semibold">
                     Peringatan Pre-Flight ({preview.preflight.total_warnings})
                   </p>
-                  <ul className="list-disc pl-5 text-xs space-y-1">
+                  <ul className="list-disc space-y-1 pl-5 text-xs">
                     {preview.preflight.tunggakan_count > 0 ? (
                       <li>
                         {preview.preflight.tunggakan_count} siswa aktif masih
@@ -1106,7 +1417,7 @@ export function TransisiTahunPanel({
                     value={reauthPassword}
                     onChange={(e) => setReauthPassword(e.target.value)}
                     placeholder="Masukkan password akun..."
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                    className={INPUT_CLASS}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -1118,7 +1429,7 @@ export function TransisiTahunPanel({
                     value={reauthTotp}
                     onChange={(e) => setReauthTotp(e.target.value)}
                     placeholder="6 digit kode autentikator"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                    className={INPUT_CLASS}
                   />
                 </div>
               </div>
@@ -1135,7 +1446,7 @@ export function TransisiTahunPanel({
                   value={konfirmasiFrasa}
                   onChange={(e) => setKonfirmasiFrasa(e.target.value)}
                   placeholder={preview.frasa_konfirmasi}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                  className={INPUT_CLASS}
                 />
               </div>
 
@@ -1318,7 +1629,7 @@ export function TransisiTahunPanel({
                 value={rollbackAlasan}
                 onChange={(e) => setRollbackAlasan(e.target.value)}
                 placeholder="Contoh: Salah memetakan rombel XI RPL 2"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className={INPUT_CLASS}
               />
             </div>
             <div className="space-y-1">
@@ -1333,7 +1644,7 @@ export function TransisiTahunPanel({
                 value={rollbackFrasa}
                 onChange={(e) => setRollbackFrasa(e.target.value)}
                 placeholder={bangunFrasaBatal(rollbackTarget.id_batch)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className={INPUT_CLASS}
               />
             </div>
             <div className="grid gap-3 md:grid-cols-2">
@@ -1342,21 +1653,21 @@ export function TransisiTahunPanel({
                 value={rollbackPassword}
                 onChange={(e) => setRollbackPassword(e.target.value)}
                 placeholder="Password akun Anda"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className={INPUT_CLASS}
               />
               <input
                 type="text"
                 value={rollbackTotp}
                 onChange={(e) => setRollbackTotp(e.target.value)}
                 placeholder="Kode 2FA (bila aktif)"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className={INPUT_CLASS}
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setRollbackTarget(null)}
-                className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300"
+                className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300"
               >
                 Tutup
               </button>
@@ -1369,7 +1680,7 @@ export function TransisiTahunPanel({
                   !rollbackPassword
                 }
                 onClick={handleConfirmRollback}
-                className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+                className="rounded-xl bg-rose-500 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
               >
                 {working ? "Membatalkan..." : "Konfirmasi Rollback"}
               </button>
