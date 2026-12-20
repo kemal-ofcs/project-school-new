@@ -48,6 +48,9 @@ import {
   angkaDariKetikan,
   type BarisPratinjauMutasi,
   formatAngka,
+  INVENTORY_REASON_CODES,
+  INVENTORY_REASON_LABELS,
+  type InventoryReasonCode,
   izinUntukAlasan,
   JENIS_MUTASI,
   type JenisMutasi,
@@ -1962,6 +1965,8 @@ function FormMutasi({
   const [penerimaNama, setPenerimaNama] = useState("");
   const [keperluan, setKeperluan] = useState("");
   const [catatan, setCatatan] = useState("");
+  const [reasonCode, setReasonCode] =
+    useState<InventoryReasonCode>("OPERASIONAL_RUTIN");
   const [penerima, setPenerima] = useState<PenerimaInventaris | null>(null);
   const [penerimaGagal, setPenerimaGagal] = useState<string | null>(null);
   const [menyimpan, setMenyimpan] = useState(false);
@@ -2154,6 +2159,7 @@ function FormMutasi({
         penerima_nama: butuhPenerima ? penerimaNama : null,
         keperluan,
         catatan,
+        reason_code: reasonCode,
       });
       reset();
       await onSelesai(
@@ -2665,6 +2671,26 @@ function FormMutasi({
               onChange={(e) => setNomorDokumen(e.target.value)}
               className={INPUT}
             />
+          </div>
+          <div>
+            <label htmlFor="inv-reason-code-mutasi" className={LABEL}>
+              Kategori penyebab (opsional)
+            </label>
+            <select
+              id="inv-reason-code-mutasi"
+              aria-label="Kategori Penyebab"
+              value={reasonCode}
+              onChange={(e) =>
+                setReasonCode(e.target.value as InventoryReasonCode)
+              }
+              className={INPUT}
+            >
+              {INVENTORY_REASON_CODES.map((code) => (
+                <option key={code} value={code}>
+                  {INVENTORY_REASON_LABELS[code]}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label htmlFor="inv-catatan-mutasi" className={LABEL}>

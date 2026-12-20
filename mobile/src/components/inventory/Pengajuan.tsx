@@ -34,6 +34,9 @@ import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import { formatRupiah } from "@/lib/validations/accounting";
 import {
   jumlahDariKetikan,
+  INVENTORY_REASON_CODES,
+  INVENTORY_REASON_LABELS,
+  type InventoryReasonCode,
   KONDISI_BARANG,
   type KondisiBarang,
   TIPE_BARANG,
@@ -954,6 +957,8 @@ function DialogPengajuan({
   const [keperluan, setKeperluan] = useState(awal?.keperluan ?? "");
   const [sumberDana, setSumberDana] = useState(awal?.sumber_dana ?? "");
   const [catatan, setCatatan] = useState(awal?.catatan ?? "");
+  const [reasonCode, setReasonCode] =
+    useState<InventoryReasonCode>("OPERASIONAL_RUTIN");
   const [caraBayar, setCaraBayar] = useState<"Tunai" | "Cicilan">(
     awal?.cara_bayar ?? "Tunai",
   );
@@ -1011,6 +1016,7 @@ function DialogPengajuan({
         sumber_dana: sumberDana,
         catatan,
         cara_bayar: caraBayar,
+        reason_code: reasonCode,
         cicilan: caraBayar === "Cicilan" ? draftSyarat(syarat) : null,
         baris: baris.map((b, indeks) => {
           const terdaftar = b.idBarang !== "";
@@ -1080,6 +1086,26 @@ function DialogPengajuan({
                 <option key={nilai} value={nilai} />
               ))}
             </datalist>
+          </div>
+          <div>
+            <label htmlFor="inv-pgj-reason-code" className={LABEL}>
+              Kategori penyebab (opsional)
+            </label>
+            <select
+              id="inv-pgj-reason-code"
+              aria-label="Kategori Penyebab"
+              value={reasonCode}
+              onChange={(e) =>
+                setReasonCode(e.target.value as InventoryReasonCode)
+              }
+              className={INPUT}
+            >
+              {INVENTORY_REASON_CODES.map((code) => (
+                <option key={code} value={code}>
+                  {INVENTORY_REASON_LABELS[code]}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
         <div>

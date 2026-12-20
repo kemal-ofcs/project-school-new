@@ -16,6 +16,7 @@ pub mod academic;
 // Akuntansi (K1): SALINAN `desktop/accounting.rs` oleh sync-rust-modules.ts.
 pub mod accounting;
 pub mod attendance_dashboard;
+pub mod executive_analytics;
 pub mod attendance_ledger;
 // Tagihan siswa (K3a): SALINAN `desktop/billing.rs` oleh sync-rust-modules.ts.
 pub mod billing;

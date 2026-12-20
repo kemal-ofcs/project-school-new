@@ -125,6 +125,7 @@ const PENILAIAN_ERAPOR_FASE1_MIGRATION_VERSION = 87;
 const PENILAIAN_ERAPOR_FASE2_MIGRATION_VERSION = 88;
 const PENILAIAN_ERAPOR_FASE3_MIGRATION_VERSION = 89;
 const WA_GOWA_INTERVAL_MIGRATION_VERSION = 90;
+const EXECUTIVE_ANALYTICS_MIGRATION_VERSION = 92;
 
 /**
  * Bentuk `akademik_jam_pelajaran` sejak v60: jenis `Pulang`, cakupan unit +
@@ -1790,7 +1791,10 @@ export async function runDatabaseMigrations(client: Client) {
       harga_satuan INTEGER CHECK (harga_satuan IS NULL OR harga_satuan >= 0),
       catatan TEXT,
       dicatat_oleh TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN' CHECK (reason_code IN (
+        'OPERASIONAL_RUTIN', 'AWAL_SEMESTER_UJIAN', 'GANTI_RUSAK_SERVIS',
+        'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA'))
     );
   `);
   await client.execute(
@@ -3784,7 +3788,10 @@ export async function runDatabaseMigrations(client: Client) {
       alasan_tutup TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-      cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan'))
+      cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan')),
+      reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN' CHECK (reason_code IN (
+        'OPERASIONAL_RUTIN', 'AWAL_SEMESTER_UJIAN', 'GANTI_RUSAK_SERVIS',
+        'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA'))
     );
   `);
   await client.execute(
@@ -5455,6 +5462,68 @@ export async function runDatabaseMigrations(client: Client) {
     sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
           VALUES (?, 'wa-gowa-interval-anti-ban', ?);`,
     args: [WA_GOWA_INTERVAL_MIGRATION_VERSION, now],
+  });
+
+  // ── v92: Executive Analytics Dashboard (/dasbor-eksekutif) ──────────────────
+  if (!(await hasColumn(client, "inventory_mutasi", "reason_code"))) {
+    await client.execute(
+      "ALTER TABLE inventory_mutasi ADD COLUMN reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN';",
+    );
+  }
+  if (!(await hasColumn(client, "inventory_pengajuan", "reason_code"))) {
+    await client.execute(
+      "ALTER TABLE inventory_pengajuan ADD COLUMN reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN';",
+    );
+  }
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS analitik_audit_log (
+      id_log TEXT PRIMARY KEY,
+      operator_id TEXT NOT NULL,
+      operator_nama TEXT NOT NULL,
+      role_key TEXT NOT NULL,
+      action TEXT NOT NULL CHECK (action IN (
+        'DRILLDOWN_ATTENDANCE', 'DRILLDOWN_FINANCE', 'DRILLDOWN_INVENTORY',
+        'EXPORT_PDF', 'EXPORT_XLSX')),
+      domain TEXT NOT NULL CHECK (domain IN ('ringkasan', 'kehadiran', 'keuangan', 'inventaris')),
+      target_id TEXT,
+      filter_json TEXT NOT NULL,
+      timestamp_wib TEXT NOT NULL DEFAULT (datetime('now', '+7 hours'))
+    );
+  `);
+  await client.execute(`
+    CREATE TRIGGER IF NOT EXISTS trg_analitik_audit_log_no_update
+    BEFORE UPDATE ON analitik_audit_log
+    BEGIN
+      SELECT RAISE(ABORT, 'analitik_audit_log bersifat append-only');
+    END;
+  `);
+  await client.execute(`
+    CREATE TRIGGER IF NOT EXISTS trg_analitik_audit_log_no_delete
+    BEFORE DELETE ON analitik_audit_log
+    BEGIN
+      SELECT RAISE(ABORT, 'analitik_audit_log bersifat append-only');
+    END;
+  `);
+  for (const idxSql of [
+    "CREATE INDEX IF NOT EXISTS idx_absensi_harian_tgl_status_karyawan ON absensi_harian (tanggal, status_kehadiran, id_karyawan);",
+    "CREATE INDEX IF NOT EXISTS idx_presensi_mapel_tgl_rombel ON presensi_mapel (tanggal, id_rombel, id_tahun_ajaran);",
+    "CREATE INDEX IF NOT EXISTS idx_keu_jurnal_tgl_sumber_batal ON keu_jurnal (tanggal, sumber, id_jurnal_batal);",
+    "CREATE INDEX IF NOT EXISTS idx_keu_jurnal_baris_akun_jurnal ON keu_jurnal_baris (id_akun, id_jurnal);",
+    "CREATE INDEX IF NOT EXISTS idx_keu_tagihan_jatuh_tempo_siswa ON keu_tagihan (jatuh_tempo, id_siswa);",
+    "CREATE INDEX IF NOT EXISTS idx_inventory_mutasi_barang_tgl_jenis ON inventory_mutasi (id_barang, tanggal, jenis, reason_code);",
+    "CREATE INDEX IF NOT EXISTS idx_inventory_pengajuan_tgl_reason ON inventory_pengajuan (tanggal, reason_code);",
+    "CREATE INDEX IF NOT EXISTS idx_analitik_audit_log_waktu ON analitik_audit_log (timestamp_wib DESC, operator_id);",
+  ]) {
+    await client.execute(idxSql);
+  }
+  await client.execute({
+    sql: "INSERT OR IGNORE INTO setting_gex_system (key, value) VALUES ('analytics_target_kehadiran_persen', '90');",
+    args: [],
+  });
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO schema_migration (version, name, applied_at)
+          VALUES (?, 'executive-analytics-dashboard', ?);`,
+    args: [EXECUTIVE_ANALYTICS_MIGRATION_VERSION, now],
   });
 
   // A2-19: pastikan role non-Superadmin tidak lagi memegang izin khusus

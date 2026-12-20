@@ -28,6 +28,41 @@ export const ALASAN_MUTASI = [
 ] as const;
 export const KONDISI_BARANG = ["Baik", "Rusak Ringan", "Rusak Berat"] as const;
 export const PENERIMA_TIPE = ["Personil", "Rombel", "Unit", "Umum"] as const;
+/** WAJIB sama dengan CHECK `inventory_mutasi.reason_code` dan `inventory_pengajuan.reason_code` di ketiga DDL (v92). */
+export const INVENTORY_REASON_CODES = [
+  "OPERASIONAL_RUTIN",
+  "AWAL_SEMESTER_UJIAN",
+  "GANTI_RUSAK_SERVIS",
+  "GANTI_KEDALUWARSA",
+  "LONJAKAN_UKS",
+  "SELISIH_OPNAME",
+  "LAINNYA",
+] as const;
+export type InventoryReasonCode = (typeof INVENTORY_REASON_CODES)[number];
+export const INVENTORY_REASON_LABELS: Record<InventoryReasonCode, string> = {
+  OPERASIONAL_RUTIN: "Operasional Rutin",
+  AWAL_SEMESTER_UJIAN: "Awal Semester / Ujian",
+  GANTI_RUSAK_SERVIS: "Penggantian Rusak / Servis",
+  GANTI_KEDALUWARSA: "Penggantian Kedaluwarsa",
+  LONJAKAN_UKS: "Lonjakan UKS",
+  SELISIH_OPNAME: "Selisih Opname",
+  LAINNYA: "Lainnya",
+};
+export function defaultReasonCodeForMutation(
+  alasan: string,
+  explicit?: string | null,
+): InventoryReasonCode {
+  const clean = explicit?.trim();
+  if (clean && (INVENTORY_REASON_CODES as readonly string[]).includes(clean)) {
+    return clean as InventoryReasonCode;
+  }
+  if (alasan === "Kedaluwarsa") return "GANTI_KEDALUWARSA";
+  if (alasan === "Rusak/Afkir") return "GANTI_RUSAK_SERVIS";
+  if (alasan === "Selisih Opname" || alasan === "Opname") {
+    return "SELISIH_OPNAME";
+  }
+  return "OPERASIONAL_RUTIN";
+}
 /** Alasan yang bisa dicatat dari formulir umum di Fase 1. */
 /**
  * Alasan yang bisa dicatat lewat `recordMutation`. Selisih Opname hanya lewat
@@ -426,6 +461,7 @@ export const mutasiDraftSchema = z
     nomor_dokumen: z.string().nullish(),
     harga_satuan: z.number().int().nullish(),
     catatan: z.string().nullish(),
+    reason_code: z.enum(INVENTORY_REASON_CODES).nullish(),
     /** Barang yang dicatat per unit: unit yang dikeluarkan atau dipindah. */
     unit: z.array(z.string()).default([]),
     /** Barang Masuk pertama yang memulai pencatatan per unit. */
@@ -461,6 +497,7 @@ export interface MutasiValid {
   nomor_dokumen: string | null;
   harga_satuan: number | null;
   catatan: string | null;
+  reason_code?: InventoryReasonCode;
 }
 
 class GalatValidasi extends Error {}
@@ -667,6 +704,10 @@ function susunMutasi(
   if (terlaluPanjang(valid.catatan, 500)) {
     throw new GalatValidasi("Catatan maksimal 500 karakter.");
   }
+  valid.reason_code = defaultReasonCodeForMutation(
+    valid.alasan,
+    draft.reason_code,
+  );
   return valid;
 }
 

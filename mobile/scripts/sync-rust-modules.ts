@@ -51,6 +51,7 @@ const filesToSync = [
   "hari_khusus.rs",
   "attendance_ledger.rs",
   "attendance_dashboard.rs",
+  "executive_analytics.rs",
   "wa_notification.rs",
   // Pengirim antrean WhatsApp; aturannya wajib identik dengan Desktop.
   "wa_sender.rs",

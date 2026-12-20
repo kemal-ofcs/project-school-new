@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-save-analytics-target"
+description = "Enables the desktop_save_analytics_target command without any pre-configured scope."
+commands.allow = ["desktop_save_analytics_target"]
+
+[[permission]]
+identifier = "deny-desktop-save-analytics-target"
+description = "Denies the desktop_save_analytics_target command without any pre-configured scope."
+commands.deny = ["desktop_save_analytics_target"]

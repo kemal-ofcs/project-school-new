@@ -26,6 +26,7 @@ export default function DashboardPage() {
   const canViewMetrics = hasPermission(user, "dashboard.view");
   const canExport = canViewMetrics && hasPermission(user, "dashboard.export");
   const canViewHome = canAccessArea(user, "home");
+  const canDasborEksekutif = canAccessArea(user, "dasbor_eksekutif");
   const canViewScanner = canAccessArea(user, "scanner");
   const canViewHistory = canAccessArea(user, "history");
   const canViewKaryawan = canAccessArea(user, "karyawan");
@@ -40,6 +41,7 @@ export default function DashboardPage() {
   const canKasbon = canAccessArea(user, "kasbon");
   const canTagihan = canAccessArea(user, "tagihan");
   const hasAnyHubItem =
+    canDasborEksekutif ||
     canPresensiKelas ||
     canAudit ||
     canJurnalMengajar ||
@@ -174,6 +176,14 @@ export default function DashboardPage() {
           <section aria-labelledby="judul-modul-harian">
             <HubGroupLabel>Modul Harian</HubGroupLabel>
             <div id="judul-modul-harian" className="flex flex-col gap-2">
+              {canDasborEksekutif && (
+                <HubRow
+                  href="/dasbor-eksekutif"
+                  icon="dashboard"
+                  title="Dasbor Eksekutif"
+                  subtitle="Analitik kehadiran, keuangan & inventaris"
+                />
+              )}
               {canPresensiKelas && (
                 <HubRow
                   href="/presensi-kelas"

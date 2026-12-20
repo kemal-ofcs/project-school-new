@@ -20,7 +20,7 @@ use super::{
 /// `CURRENT_SCHEMA_VERSION` di `web-desktop/src/lib/db-schema.ts` setiap kali
 /// migrasi baru ditambahkan, karena keduanya membaca tabel `schema_migration`
 /// yang sama di Turso.
-pub const CLIENT_SCHEMA_VERSION: i64 = 91;
+pub const CLIENT_SCHEMA_VERSION: i64 = 92;
 
 /// Hanya `cloud > client` yang berbahaya; `cloud <= client` adalah kondisi normal.
 fn is_client_schema_outdated(cloud_version: i64) -> bool {
@@ -1351,6 +1351,7 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
             "catatan",
             "dicatat_oleh",
             "created_at",
+            "reason_code",
         ],
         conflict_column: "id_mutasi",
         entity_column: "id_mutasi",
@@ -1427,6 +1428,7 @@ const SNAPSHOT_TABLES: &[SnapshotTable] = &[
             "alasan_tutup",
             "created_at",
             "updated_at",
+            "reason_code",
         ],
         conflict_column: "id_pengajuan",
         entity_column: "id_pengajuan",
@@ -2270,6 +2272,7 @@ pub(crate) const CANONICAL_SYNC_ROUTES: &[(&str, &str)] = &[
     ("inventory-column", "save"),
     ("accounting-account", "save"),
     ("accounting-journal", "post"),
+    ("analytics-audit", "log"),
     ("loan", "save"),
     ("loan-deferral", "delete"),
     ("loan-deferral", "save"),
@@ -3616,6 +3619,140 @@ fn load_tombstone_cursor(state: &DesktopState) -> Result<i64, CommandError> {
         .unwrap_or(0))
 }
 
+pub(crate) const FINANCE_SNAPSHOT_TABLES: &[&str] = &[
+    "keu_cicilan",
+    "keu_cicilan_jadwal",
+    "keu_cicilan_bayar",
+    "keu_cicilan_bayar_batal",
+    "keu_akun",
+    "keu_jurnal",
+    "keu_jurnal_baris",
+    "keu_pinjaman",
+    "keu_pinjaman_mutasi",
+    "keu_pinjaman_tunda",
+    "keu_jenis_tagihan",
+    "keu_tarif_tagihan",
+    "keu_keringanan",
+    "keu_tagihan",
+    "keu_tagihan_batal",
+    "keu_seri_perangkat",
+    "keu_tutup_buku",
+    "keu_pembayaran",
+    "keu_pembayaran_alokasi",
+    "keu_pembayaran_batal",
+];
+
+pub(crate) const PAYROLL_SNAPSHOT_TABLES: &[&str] = &[
+    "salary_configs",
+    "overtime_tier_rules",
+    "tarif_jp",
+    "payroll_components",
+    "tax_rules",
+    "bpjs_rules",
+    "payroll_runs",
+    "payroll_items",
+    "payroll_audit_logs",
+    "payroll_rapel",
+];
+
+const FINANCE_OUTBOX_DOMAINS: &[&str] = &[
+    "accounting-account",
+    "accounting-journal",
+    "accounting-close",
+    "loan",
+    "loan-deferral",
+    "loan-mutation",
+    "billing",
+    "billing-cancel",
+    "billing-discount",
+    "billing-payment",
+    "billing-payment-cancel",
+    "billing-rate",
+    "billing-series",
+    "billing-type",
+    "installment",
+    "installment-payment",
+    "installment-payment-cancel",
+];
+
+const PAYROLL_OUTBOX_DOMAINS: &[&str] = &["payroll", "payroll-rapel"];
+
+/// Daftar tabel snapshot yang diizinkan masuk ke SQLite lokal berdasarkan izin
+/// sesi operator saat ini (Role-Gated Selective Pull).
+pub(crate) fn allowed_snapshot_tables_for_permissions(
+    permissions: &[String],
+    is_superadmin: bool,
+) -> HashSet<&'static str> {
+    let has = |key: &str| is_superadmin || permissions.iter().any(|p| p == key);
+    let finance_allowed = is_superadmin
+        || has("accounting.view")
+        || has("billing.view")
+        || has("loan.view")
+        || has("analytics.finance.view");
+    let payroll_allowed = is_superadmin || has("payroll.view") || has("analytics.finance.view");
+
+    SNAPSHOT_TABLES
+        .iter()
+        .map(|entry| entry.table)
+        .filter(|table| {
+            if !finance_allowed && FINANCE_SNAPSHOT_TABLES.contains(table) {
+                return false;
+            }
+            if !payroll_allowed && PAYROLL_SNAPSHOT_TABLES.contains(table) {
+                return false;
+            }
+            true
+        })
+        .collect()
+}
+
+/// Bersihkan tabel keuangan/payroll lokal yang tidak diizinkan bagi sesi aktif
+/// HANYA jika tidak ada mutasi offline tertunda di `desktop_sync_outbox`.
+pub(crate) fn purge_disallowed_local_tables(
+    conn: &rusqlite::Connection,
+    allowed_tables: &HashSet<&str>,
+) -> Result<usize, CommandError> {
+    let mut purged_tables = 0usize;
+    let groups: [(&[&str], &[&str]); 2] = [
+        (FINANCE_SNAPSHOT_TABLES, FINANCE_OUTBOX_DOMAINS),
+        (PAYROLL_SNAPSHOT_TABLES, PAYROLL_OUTBOX_DOMAINS),
+    ];
+    for (tables, domains) in groups {
+        let needs_purge = tables.iter().any(|t| !allowed_tables.contains(t));
+        if !needs_purge {
+            continue;
+        }
+        let placeholders = vec!["?"; domains.len()].join(", ");
+        let pending_sql = format!(
+            "SELECT COUNT(*) FROM desktop_sync_outbox
+             WHERE status IN ('pending', 'conflict', 'failed')
+               AND domain IN ({placeholders});"
+        );
+        let pending: i64 = conn
+            .query_row(
+                &pending_sql,
+                rusqlite::params_from_iter(domains.iter().copied()),
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        if pending > 0 {
+            continue;
+        }
+        for table in tables {
+            if allowed_tables.contains(table) {
+                continue;
+            }
+            let _ = conn.execute(&format!("DELETE FROM {table};"), []);
+            let _ = conn.execute(
+                "DELETE FROM desktop_sync_table_cursor WHERE table_name = ?;",
+                params![table],
+            );
+            purged_tables += 1;
+        }
+    }
+    Ok(purged_tables)
+}
+
 /// Tarik perubahan dari database yang dikonfigurasi (Turso, server sendiri,
 /// atau berkas lokal). Jalur HTTP ke server aplikasi (`/api/sync/snapshot`)
 /// sudah dipensiunkan; tanpa konfigurasi database, pull gagal dengan pesan
@@ -3641,7 +3778,7 @@ pub async fn pull_snapshot(state: &DesktopState) -> Result<DesktopSyncStatus, Co
     // tidak bisa melewatkan perubahan. Bila tidak ada yang berubah, siklus
     // sync selesai tanpa menarik satu baris pun.
     let pulse = turso.fetch_sync_pulse().await?;
-    let wanted = match pulse.as_ref() {
+    let mut wanted = match pulse.as_ref() {
         Some(pulse) => {
             let local = load_table_cursors(state)?;
             let stale = pulse
@@ -3657,6 +3794,33 @@ pub async fn pull_snapshot(state: &DesktopState) -> Result<DesktopSyncStatus, Co
         // Database cloud lama tanpa tabel pulse: jatuh ke pull penuh.
         None => None,
     };
+
+    // Role-Gated Selective Pull (Keputusan 5): perangkat tanpa izin keuangan
+    // atau payroll tidak boleh menarik `keu_*` / `payroll_*` ke SQLite lokal.
+    let active_perm_scope = state.session.lock().ok().and_then(|guard| {
+        guard
+            .as_ref()
+            .map(|s| (s.operator.permissions.clone(), s.operator.is_superadmin))
+    });
+    if let Some((permissions, is_superadmin)) = active_perm_scope {
+        let allowed = allowed_snapshot_tables_for_permissions(&permissions, is_superadmin);
+        if let Ok(conn) = storage::database(&state.data_dir) {
+            let _ = purge_disallowed_local_tables(&conn, &allowed);
+        }
+        wanted = match wanted {
+            Some(stale) => {
+                let filtered: HashSet<String> = stale
+                    .into_iter()
+                    .filter(|table| allowed.contains(table.as_str()))
+                    .collect();
+                if filtered.is_empty() {
+                    return status(state);
+                }
+                Some(filtered)
+            }
+            None => Some(allowed.into_iter().map(str::to_owned).collect()),
+        };
+    }
 
     let tombstone_cursor = load_tombstone_cursor(state)?;
     let append_cursors = load_append_cursors(state)?;
@@ -6776,5 +6940,96 @@ mod tests_identitas_klien {
             disemai,
             "identitasnya harus sama, dan dibaca tanpa menulis apa pun"
         );
+    }
+
+    #[test]
+    fn selective_pull_role_gated_permissions() {
+        use super::{
+            allowed_snapshot_tables_for_permissions, FINANCE_SNAPSHOT_TABLES,
+            PAYROLL_SNAPSHOT_TABLES,
+        };
+        let superadmin = allowed_snapshot_tables_for_permissions(&[], true);
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| superadmin.contains(t)));
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| superadmin.contains(t)));
+
+        let scanner = allowed_snapshot_tables_for_permissions(
+            &["home.view".into(), "scanner.use".into(), "sync.view".into()],
+            false,
+        );
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| !scanner.contains(t)));
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| !scanner.contains(t)));
+        assert!(scanner.contains("master_data"));
+        assert!(scanner.contains("absensi_harian"));
+
+        let finance_only =
+            allowed_snapshot_tables_for_permissions(&["accounting.view".into()], false);
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| finance_only.contains(t)));
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| !finance_only.contains(t)));
+
+        let payroll_only =
+            allowed_snapshot_tables_for_permissions(&["payroll.view".into()], false);
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| !payroll_only.contains(t)));
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| payroll_only.contains(t)));
+
+        let exec_finance =
+            allowed_snapshot_tables_for_permissions(&["analytics.finance.view".into()], false);
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| exec_finance.contains(t)));
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| exec_finance.contains(t)));
+    }
+
+    #[test]
+    fn purge_disallowed_tables_respects_pending_outbox() {
+        use super::{allowed_snapshot_tables_for_permissions, purge_disallowed_local_tables};
+        let (_dir, state) = fixture();
+        let conn = storage::database(&state.data_dir).expect("db");
+        conn.execute(
+            "INSERT INTO keu_akun (id_akun, kode, nama, kelompok, saldo_normal, is_aktif)
+             VALUES ('akun-uji', '1-1199', 'Kas Uji', 'Aset', 'Debit', 1);",
+            [],
+        )
+        .expect("seed keu_akun");
+        conn.execute(
+            "INSERT INTO desktop_sync_table_cursor (table_name, remote_revision, updated_at)
+             VALUES ('keu_akun', 42, 1);",
+            [],
+        )
+        .expect("seed cursor");
+
+        let scanner = allowed_snapshot_tables_for_permissions(&["scanner.use".into()], false);
+        // Dengan outbox keuangan pending, tabel TIDAK boleh dihapus.
+        conn.execute(
+            "INSERT INTO desktop_sync_outbox (event_id, client_id, domain, operation, entity_key, payload_json, status, created_at, updated_at)
+             VALUES ('ev-1', 'c1', 'accounting-account', 'save', 'akun-uji', '{}', 'pending', 1, 1);",
+            [],
+        )
+        .expect("seed outbox");
+        let purged_blocked = purge_disallowed_local_tables(&conn, &scanner).expect("purge");
+        assert_eq!(purged_blocked, super::PAYROLL_SNAPSHOT_TABLES.len());
+        let sisa: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM keu_akun WHERE id_akun = 'akun-uji';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("count");
+        assert_eq!(sisa, 1);
+
+        // Setelah outbox bersih, tabel dan kursornya dibersihkan aman.
+        conn.execute("DELETE FROM desktop_sync_outbox WHERE event_id = 'ev-1';", [])
+            .expect("clear outbox");
+        let purged = purge_disallowed_local_tables(&conn, &scanner).expect("purge");
+        assert!(purged > 0);
+        let sisa_after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM keu_akun;", [], |r| r.get(0))
+            .expect("count after");
+        assert_eq!(sisa_after, 0);
+        let kursor: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM desktop_sync_table_cursor WHERE table_name = 'keu_akun';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("count cursor");
+        assert_eq!(kursor, 0);
     }
 }

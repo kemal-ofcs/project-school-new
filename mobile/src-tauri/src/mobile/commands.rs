@@ -674,6 +674,13 @@ pub async fn desktop_login(
                         mode: SessionMode::Online,
                         license: license_grant,
                     });
+                if let Ok(conn) = storage::database(&state.data_dir) {
+                    let allowed = super::sync::allowed_snapshot_tables_for_permissions(
+                        &operator.permissions,
+                        operator.is_superadmin,
+                    );
+                    let _ = super::sync::purge_disallowed_local_tables(&conn, &allowed);
+                }
 
                 return Ok(MobileLoginResult {
                     sukses: true,
@@ -817,6 +824,13 @@ pub async fn desktop_login(
         mode: SessionMode::Offline,
         license: license_grant,
     });
+    if let Ok(conn) = storage::database(&state.data_dir) {
+        let allowed = super::sync::allowed_snapshot_tables_for_permissions(
+            &credential.operator.permissions,
+            credential.operator.is_superadmin,
+        );
+        let _ = super::sync::purge_disallowed_local_tables(&conn, &allowed);
+    }
     Ok(MobileLoginResult {
         sukses: true,
         pesan: "Database cloud tidak terjangkau. Login memakai snapshot offline tervalidasi."
@@ -8299,6 +8313,45 @@ pub fn desktop_open_external_url(
     Ok(())
 }
 
+/// Mengambil payload Dasbor Eksekutif (/dasbor-eksekutif) sesuai izin dan scope sesi.
+#[tauri::command]
+pub async fn desktop_get_executive_analytics(
+    state: State<'_, MobileState>,
+    filter: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "analytics.dashboard.view")?;
+    super::executive_analytics::get_executive_analytics(&state, &operator, filter).await
+}
+
+/// Mengambil rincian drill-down sensitif Dasbor Eksekutif dan mencatat audit log.
+#[tauri::command]
+pub fn desktop_get_executive_drilldown(
+    state: State<'_, MobileState>,
+    request: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "analytics.drilldown.sensitive")?;
+    super::executive_analytics::get_executive_drilldown(&state, &operator, request)
+}
+
+/// Mencatat jejak audit ekspor PDF/XLSX dari Dasbor Eksekutif.
+#[tauri::command]
+pub fn desktop_log_analytics_export(
+    state: State<'_, MobileState>,
+    request: Value,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "analytics.export")?;
+    super::executive_analytics::log_analytics_export(&state, &operator, request)
+}
+
+/// Menyimpan target persentase kehadiran default pada Dasbor Eksekutif.
+#[tauri::command]
+pub fn desktop_save_analytics_target(
+    state: State<'_, MobileState>,
+    target_persen: i64,
+) -> Result<Value, CommandError> {
+    require_any_permission(&state, &["analytics.scope.all", "settings.manage"])?;
+    super::executive_analytics::save_analytics_target(&state, target_persen)
+}
 
 #[cfg(test)]
 mod tests_password_baru {

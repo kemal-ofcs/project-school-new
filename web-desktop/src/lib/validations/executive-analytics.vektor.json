@@ -1,0 +1,179 @@
+{
+  "kehadiran_basis_poin": [
+    { "hadir": 0, "total": 0, "harapan": 0 },
+    { "hadir": 0, "total": 100, "harapan": 0 },
+    { "hadir": 100, "total": 100, "harapan": 10000 },
+    { "hadir": 120, "total": 100, "harapan": 10000 },
+    { "hadir": 90, "total": 100, "harapan": 9000 },
+    { "hadir": 91, "total": 100, "harapan": 9100 },
+    { "hadir": 2, "total": 3, "harapan": 6667 },
+    { "hadir": 1, "total": 3, "harapan": 3333 },
+    { "hadir": 457, "total": 500, "harapan": 9140 },
+    { "hadir": 89, "total": 100, "harapan": 8900 }
+  ],
+  "aging_spp": [
+    {
+      "jatuh_tempo": "2026-12-25",
+      "hari_ini": "2026-12-20",
+      "harapan": "LANCAR"
+    },
+    {
+      "jatuh_tempo": "2026-12-20",
+      "hari_ini": "2026-12-20",
+      "harapan": "LANCAR"
+    },
+    {
+      "jatuh_tempo": "2026-12-19",
+      "hari_ini": "2026-12-20",
+      "harapan": "HARI_1_30"
+    },
+    {
+      "jatuh_tempo": "2026-11-20",
+      "hari_ini": "2026-12-20",
+      "harapan": "HARI_1_30"
+    },
+    {
+      "jatuh_tempo": "2026-11-19",
+      "hari_ini": "2026-12-20",
+      "harapan": "HARI_31_60"
+    },
+    {
+      "jatuh_tempo": "2026-10-21",
+      "hari_ini": "2026-12-20",
+      "harapan": "HARI_31_60"
+    },
+    {
+      "jatuh_tempo": "2026-10-20",
+      "hari_ini": "2026-12-20",
+      "harapan": "LEBIH_60"
+    },
+    {
+      "jatuh_tempo": "2026-09-01",
+      "hari_ini": "2026-12-20",
+      "harapan": "LEBIH_60"
+    }
+  ],
+  "net_movement_akun": [
+    {
+      "saldo_normal": "Debit",
+      "debit": 5000000,
+      "kredit": 1500000,
+      "harapan": 3500000
+    },
+    {
+      "saldo_normal": "Debit",
+      "debit": 1000000,
+      "kredit": 2500000,
+      "harapan": -1500000
+    },
+    {
+      "saldo_normal": "Kredit",
+      "debit": 200000,
+      "kredit": 10000000,
+      "harapan": 9800000
+    },
+    {
+      "saldo_normal": "Kredit",
+      "debit": 3000000,
+      "kredit": 1000000,
+      "harapan": -2000000
+    }
+  ],
+  "moving_average_anomali": [
+    {
+      "historis": [100, 100, 100],
+      "saat_ini": 150,
+      "status": "NORMAL",
+      "rasio_persen": 150,
+      "rata_rata": 100
+    },
+    {
+      "historis": [100, 100, 100],
+      "saat_ini": 151,
+      "status": "LONJAKAN",
+      "rasio_persen": 151,
+      "rata_rata": 100
+    },
+    {
+      "historis": [100, 100, 100],
+      "saat_ini": 40,
+      "status": "NORMAL",
+      "rasio_persen": 40,
+      "rata_rata": 100
+    },
+    {
+      "historis": [100, 100, 100],
+      "saat_ini": 39,
+      "status": "ANJLOK",
+      "rasio_persen": 39,
+      "rata_rata": 100
+    },
+    {
+      "historis": [100, 200],
+      "saat_ini": 1000,
+      "status": "NORMAL",
+      "rasio_persen": 100,
+      "rata_rata": 1000
+    },
+    {
+      "historis": [0, 0, 0],
+      "saat_ini": 500,
+      "status": "NORMAL",
+      "rasio_persen": 100,
+      "rata_rata": 0
+    },
+    {
+      "historis": [10, 20, 30, 40, 50, 60],
+      "saat_ini": 60,
+      "status": "LONJAKAN",
+      "rasio_persen": 171,
+      "rata_rata": 35
+    }
+  ],
+  "normalisasi_reason_code": [
+    {
+      "reason_code": "AWAL_SEMESTER_UJIAN",
+      "alasan": "Pengadaan",
+      "penerima": null,
+      "harapan": "AWAL_SEMESTER_UJIAN"
+    },
+    {
+      "reason_code": "OPERASIONAL_RUTIN",
+      "alasan": "Pemakaian",
+      "penerima": "Unit UKS",
+      "harapan": "LONJAKAN_UKS"
+    },
+    {
+      "reason_code": null,
+      "alasan": "Kedaluwarsa",
+      "penerima": null,
+      "harapan": "GANTI_KEDALUWARSA"
+    },
+    {
+      "reason_code": "",
+      "alasan": "Rusak/Afkir",
+      "penerima": null,
+      "harapan": "GANTI_RUSAK_SERVIS"
+    },
+    {
+      "reason_code": "OPERASIONAL_RUTIN",
+      "alasan": "Selisih Opname",
+      "penerima": null,
+      "harapan": "SELISIH_OPNAME"
+    },
+    {
+      "reason_code": "TIDAK_DIKENAL",
+      "alasan": "Pemakaian",
+      "penerima": "Kelas 7A",
+      "harapan": "OPERASIONAL_RUTIN"
+    }
+  ],
+  "format_nominal_kompak": [
+    { "rupiah": 0, "harapan": "0" },
+    { "rupiah": 850, "harapan": "850" },
+    { "rupiah": 850000, "harapan": "850 rb" },
+    { "rupiah": 142500000, "harapan": "142,5 jt" },
+    { "rupiah": -2500000, "harapan": "-2,5 jt" },
+    { "rupiah": 1200000000, "harapan": "1,2 M" }
+  ]
+}

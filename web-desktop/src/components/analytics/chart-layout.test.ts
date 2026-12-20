@@ -1,0 +1,64 @@
+import { describe, expect, test } from "bun:test";
+import {
+  computeNiceScale,
+  formatCompactId,
+  type LabelBox,
+  maskPersonName,
+  maskSensitiveValue,
+  resolve2DLabelCollisions,
+  selectSmartLabelIndices,
+} from "./chart-layout";
+
+describe("chart-layout utilities", () => {
+  test("computeNiceScale returns clean ticks covering data range", () => {
+    const scale = computeNiceScale(0, 9500, 4);
+    expect(scale.min).toBeLessThanOrEqual(0);
+    expect(scale.max).toBeGreaterThanOrEqual(9500);
+    expect(scale.ticks.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test("formatCompactId and privacy masking", () => {
+    expect(formatCompactId(142_500_000, "currency")).toBe("Rp 142,5 jt");
+    expect(formatCompactId(9140, "percent_bp")).toBe("91,4%");
+    expect(maskSensitiveValue("Rp 142,5 jt", true, "currency")).toBe(
+      "Rp ••••••",
+    );
+    expect(maskSensitiveValue("Rp 142,5 jt", false, "currency")).toBe(
+      "Rp 142,5 jt",
+    );
+    expect(maskPersonName("Budi Santoso", true)).toBe("B• S•");
+    expect(maskPersonName("Budi Santoso", false)).toBe("Budi Santoso");
+  });
+
+  test("selectSmartLabelIndices keeps min, max, last, and anomalies on dense data", () => {
+    const vals = Array.from({ length: 30 }, (_, i) => i * 10);
+    vals[5] = 999;
+    const picked = selectSmartLabelIndices(vals, [12], true);
+    expect(picked.has(0)).toBe(true);
+    expect(picked.has(5)).toBe(true);
+    expect(picked.has(12)).toBe(true);
+    expect(picked.has(29)).toBe(true);
+    expect(picked.size).toBe(4);
+  });
+
+  test("resolve2DLabelCollisions displaces overlapping boxes", () => {
+    const boxes: LabelBox[] = [
+      { id: "a", x: 10, y: 50, width: 40, height: 14 },
+      { id: "b", x: 15, y: 52, width: 40, height: 14 },
+      { id: "c", x: 20, y: 54, width: 40, height: 14 },
+    ];
+    const resolved = resolve2DLabelCollisions(boxes);
+    for (let i = 0; i < resolved.length; i++) {
+      for (let j = i + 1; j < resolved.length; j++) {
+        const a = resolved[i];
+        const b = resolved[j];
+        const overlaps =
+          a.x < b.x + b.width &&
+          a.x + a.width > b.x &&
+          a.y < b.y + b.height &&
+          a.y + a.height > b.y;
+        expect(overlaps).toBe(false);
+      }
+    }
+  });
+});

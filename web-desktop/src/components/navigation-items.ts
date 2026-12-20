@@ -17,6 +17,12 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: "dashboard",
     label: "Dashboard",
   },
+  {
+    area: "dasbor_eksekutif",
+    href: "/dasbor-eksekutif",
+    icon: "dashboard",
+    label: "Dasbor Eksekutif",
+  },
   { area: "history", href: "/history", icon: "clock", label: "Riwayat" },
   { area: "karyawan", href: "/karyawan", icon: "user", label: "Karyawan" },
   {
@@ -222,7 +228,11 @@ interface NavigationGroupSpec {
  * aplikasi beserta role-nya, satu urusan dengan Riwayat Reset dan Pengaturan.
  */
 export const NAVIGATION_GROUPS: readonly NavigationGroupSpec[] = [
-  { label: "Utama", pinned: true, hrefs: ["/", "/scanner", "/dashboard"] },
+  {
+    label: "Utama",
+    pinned: true,
+    hrefs: ["/", "/scanner", "/dashboard", "/dasbor-eksekutif"],
+  },
   {
     label: "Kehadiran",
     hrefs: [

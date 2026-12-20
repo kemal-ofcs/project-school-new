@@ -15,6 +15,7 @@ pub mod turso;
 pub mod academic;
 pub mod accounting;
 pub mod attendance_dashboard;
+pub mod executive_analytics;
 pub mod attendance_ledger;
 pub mod billing;
 pub mod tutup_buku;

@@ -14,7 +14,10 @@ import {
   syaratDraftSchema,
 } from "@/lib/validations/cicilan";
 import {
+  defaultReasonCodeForMutation,
   type Hasil,
+  INVENTORY_REASON_CODES,
+  type InventoryReasonCode,
   isValidDate,
   MAKS_HARGA_SATUAN,
   MAKS_JUMLAH,
@@ -120,6 +123,7 @@ export const pengajuanDraftSchema = z
     cara_bayar: z.string().max(20).default("Tunai"),
     /** Syarat cicilan; hanya dibaca bila `cara_bayar` = Cicilan. */
     cicilan: syaratDraftSchema.nullable().optional(),
+    reason_code: z.enum(INVENTORY_REASON_CODES).nullish(),
   })
   .strict();
 export type PengajuanDraft = z.input<typeof pengajuanDraftSchema>;
@@ -156,6 +160,7 @@ export interface PengajuanValid {
   sumber_dana: string | null;
   catatan: string | null;
   cara_bayar: "Tunai" | "Cicilan";
+  reason_code?: InventoryReasonCode;
   /** Barang terdaftar membawa nama, satuan, dan desimal kosong; service mengisinya. */
   baris: BarisValid[];
 }
@@ -290,7 +295,15 @@ export function validatePengajuan(
   }
   return {
     ok: true,
-    value: { tanggal, keperluan, sumber_dana, catatan, cara_bayar, baris },
+    value: {
+      tanggal,
+      keperluan,
+      sumber_dana,
+      catatan,
+      cara_bayar,
+      reason_code: defaultReasonCodeForMutation("", draft.reason_code),
+      baris,
+    },
   };
 }
 

@@ -165,6 +165,10 @@ pub fn run() {
             // Bimbingan Konseling dan tinjauan antrean WhatsApp SENGAJA tidak
             // ikut — lihat catatan di gateway masing-masing.
             mobile::commands::desktop_get_attendance_dashboard_metrics,
+            mobile::commands::desktop_get_executive_analytics,
+            mobile::commands::desktop_get_executive_drilldown,
+            mobile::commands::desktop_log_analytics_export,
+            mobile::commands::desktop_save_analytics_target,
             // Bimbingan Konseling: murni cloud (`bk_kasus`/`bk_sesi` tidak
             // pernah ada di SQLite lokal), jadi tidak menyentuh outbox maupun
             // SNAPSHOT_TABLES. Halamannya WAJIB mengatakan saat jaringan mati.

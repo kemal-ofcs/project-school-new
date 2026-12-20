@@ -23,6 +23,7 @@ import {
   type DaftarInventaris,
   type DaftarJurnalInventaris,
   type DaftarPinjaman,
+  defaultReasonCodeForMutation,
   type DokumenInventaris,
   formatKodeBarang,
   formatKodeUnit,
@@ -734,8 +735,8 @@ function insertMutasiStatement(
             id_mutasi, id_barang, jenis, alasan, tanggal, jumlah, tempat_asal, kondisi_asal,
             tempat_tujuan, kondisi_tujuan, id_batch, tanggal_expired, id_ref, penerima_tipe,
             penerima_id, penerima_nama, keperluan, sumber_dana, nomor_dokumen, harga_satuan,
-            catatan, dicatat_oleh, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'));`,
+            catatan, dicatat_oleh, created_at, reason_code
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?);`,
     args: [
       idMutasi,
       idBarang,
@@ -759,6 +760,7 @@ function insertMutasiStatement(
       valid.harga_satuan,
       valid.catatan,
       dicatatOleh,
+      defaultReasonCodeForMutation(valid.alasan, valid.reason_code),
     ],
   };
 }

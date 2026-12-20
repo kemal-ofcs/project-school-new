@@ -42,6 +42,29 @@ pub const ALASAN_MUTASI: [&str; 13] = [
 ];
 pub const KONDISI_BARANG: [&str; 3] = ["Baik", "Rusak Ringan", "Rusak Berat"];
 pub const PENERIMA_TIPE: [&str; 4] = ["Personil", "Rombel", "Unit", "Umum"];
+pub const INVENTORY_REASON_CODES: [&str; 7] = [
+    "OPERASIONAL_RUTIN",
+    "AWAL_SEMESTER_UJIAN",
+    "GANTI_RUSAK_SERVIS",
+    "GANTI_KEDALUWARSA",
+    "LONJAKAN_UKS",
+    "SELISIH_OPNAME",
+    "LAINNYA",
+];
+
+pub fn default_reason_code_for_mutation(alasan: &str, explicit: Option<&str>) -> &'static str {
+    if let Some(raw) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(found) = INVENTORY_REASON_CODES.iter().copied().find(|c| *c == raw) {
+            return found;
+        }
+    }
+    match alasan {
+        "Kedaluwarsa" => "GANTI_KEDALUWARSA",
+        "Rusak/Afkir" => "GANTI_RUSAK_SERVIS",
+        "Selisih Opname" | "Opname" => "SELISIH_OPNAME",
+        _ => "OPERASIONAL_RUTIN",
+    }
+}
 /// Alasan yang bisa dicatat lewat `record_mutation`. Selisih Opname hanya
 /// lewat `record_opname` (saldo sistemnya dihitung ulang di backend), dan
 /// Pembatalan hanya lewat `cancel_mutation`.
@@ -996,6 +1019,8 @@ pub struct MutasiDraft {
     pub harga_satuan: Option<i64>,
     #[serde(default)]
     pub catatan: Option<String>,
+    #[serde(default)]
+    pub reason_code: Option<String>,
     /// Barang yang dicatat per unit: unit yang dikeluarkan atau dipindah.
     #[serde(default)]
     pub unit: Vec<String>,
@@ -1031,6 +1056,7 @@ pub struct MutasiValid {
     pub nomor_dokumen: Option<String>,
     pub harga_satuan: Option<i64>,
     pub catatan: Option<String>,
+    pub reason_code: String,
 }
 
 fn kondisi_for(barang: BarangInfo<'_>, raw: &Option<String>) -> Result<String, String> {
@@ -1192,6 +1218,14 @@ pub fn validate_mutation(
     valid.catatan = clean(&draft.catatan);
     if too_long(&valid.catatan, 500) {
         return Err("Catatan maksimal 500 karakter.".into());
+    }
+    if let Some(raw) = draft.reason_code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !INVENTORY_REASON_CODES.contains(&raw) {
+            return Err("Kategori penyebab mutasi tidak valid.".into());
+        }
+        valid.reason_code = raw.to_owned();
+    } else {
+        valid.reason_code = default_reason_code_for_mutation(&valid.alasan, None).to_owned();
     }
     Ok(valid)
 }
@@ -1852,7 +1886,7 @@ fn mutasi_json(connection: &Connection, id_mutasi: &str) -> Result<Option<Value>
             "SELECT id_mutasi, id_barang, jenis, alasan, tanggal, jumlah, tempat_asal, kondisi_asal,
                     tempat_tujuan, kondisi_tujuan, id_batch, tanggal_expired, id_ref, penerima_tipe,
                     penerima_id, penerima_nama, keperluan, sumber_dana, nomor_dokumen,
-                    harga_satuan, catatan, dicatat_oleh, created_at
+                    harga_satuan, catatan, dicatat_oleh, created_at, reason_code
              FROM inventory_mutasi WHERE id_mutasi = ?;",
             params![id_mutasi],
             |row| {
@@ -1880,6 +1914,7 @@ fn mutasi_json(connection: &Connection, id_mutasi: &str) -> Result<Option<Value>
                     "catatan": row.get::<_, Option<String>>(20)?,
                     "dicatat_oleh": row.get::<_, String>(21)?,
                     "created_at": row.get::<_, String>(22)?,
+                    "reason_code": row.get::<_, String>(23)?,
                 }))
             },
         )
@@ -2382,8 +2417,8 @@ fn insert_mutasi(
                 id_mutasi, id_barang, jenis, alasan, tanggal, jumlah, tempat_asal, kondisi_asal,
                 tempat_tujuan, kondisi_tujuan, id_batch, tanggal_expired, id_ref, penerima_tipe,
                 penerima_id, penerima_nama, keperluan, sumber_dana, nomor_dokumen, harga_satuan,
-                catatan, dicatat_oleh, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'));",
+                catatan, dicatat_oleh, created_at, reason_code
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?);",
             params![
                 id_mutasi,
                 id_barang,
@@ -2407,6 +2442,7 @@ fn insert_mutasi(
                 valid.harga_satuan,
                 valid.catatan,
                 dicatat_oleh,
+                default_reason_code_for_mutation(&valid.alasan, Some(&valid.reason_code)),
             ],
         )
         .map_err(|_| CommandError::internal())?;
@@ -4828,6 +4864,10 @@ pub fn cloud_mutation_values(row: &Value, entity_key: &str) -> Option<Vec<Value>
         json!(payload_text(row, "catatan")),
         json!(dicatat_oleh),
         json!(payload_text(row, "created_at")),
+        json!(default_reason_code_for_mutation(
+            &alasan,
+            payload_text(row, "reason_code").as_deref()
+        )),
     ])
 }
 
@@ -4866,8 +4906,8 @@ pub const CLOUD_INSERT_MUTATION_SQL: &str = "INSERT INTO inventory_mutasi (
         id_mutasi, id_barang, jenis, alasan, tanggal, jumlah, tempat_asal, kondisi_asal,
         tempat_tujuan, kondisi_tujuan, id_batch, tanggal_expired, id_ref, penerima_tipe,
         penerima_id, penerima_nama, keperluan, sumber_dana, nomor_dokumen, harga_satuan,
-        catatan, dicatat_oleh, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))
+        catatan, dicatat_oleh, created_at, reason_code
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?)
     ON CONFLICT(id_mutasi) DO NOTHING;";
 
 #[cfg(test)]

@@ -794,6 +794,8 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     // SENSITIVE_MUTATION_PERMISSIONS HRIS Fase 8 (§26.4)
     "hr.reimburse.decide",
     "hr.reimburse.pay",
+    // SENSITIVE_MUTATION_PERMISSIONS Analitik Eksekutif (v92)
+    "analytics.scope.all",
     // CONFIDENTIAL_PERMISSIONS (data rahasia pegawai, Q-33; SP dan keluar §22.4;
     // kinerja §23.4; pelamar §25.4; reimbursement §26.4)
     "hr.personal.view",
@@ -810,6 +812,8 @@ pub const ADMIN_DEFAULT_EXCLUDED_PERMISSIONS: &[&str] = &[
     "hr.recruit.view",
     "hr.recruit.manage",
     "hr.reimburse.view",
+    // CONFIDENTIAL_PERMISSIONS Analitik Eksekutif (v92)
+    "analytics.drilldown.sensitive",
 ];
 
 /// Paket role bawaan HRIS (Q-34). WAJIB sama dengan
@@ -845,6 +849,13 @@ pub const ROLE_HRIS_BAWAAN: &[(&str, &[&str])] = &[
             "hr.training.view",
             "hr.reimburse.view",
             "hr.reimburse.decide",
+            "analytics.dashboard.view",
+            "analytics.attendance.view",
+            "analytics.finance.view",
+            "analytics.inventory.view",
+            "analytics.drilldown.sensitive",
+            "analytics.export",
+            "analytics.scope.all",
         ],
     ),
     (
@@ -867,6 +878,12 @@ pub const ROLE_HRIS_BAWAAN: &[(&str, &[&str])] = &[
             "hr.reimburse.view",
             "hr.reimburse.submit",
             "hr.reimburse.decide",
+            "analytics.dashboard.view",
+            "analytics.attendance.view",
+            "analytics.finance.view",
+            "analytics.inventory.view",
+            "analytics.drilldown.sensitive",
+            "analytics.export",
         ],
     ),
     (
@@ -2976,7 +2993,10 @@ impl TursoClient {
                     harga_satuan INTEGER CHECK (harga_satuan IS NULL OR harga_satuan >= 0),
                     catatan TEXT,
                     dicatat_oleh TEXT NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN' CHECK (reason_code IN (
+                        'OPERASIONAL_RUTIN', 'AWAL_SEMESTER_UJIAN', 'GANTI_RUSAK_SERVIS',
+                        'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA'))
                 );"#,
                 vec![],
             ),
@@ -3073,7 +3093,10 @@ impl TursoClient {
                   alasan_tutup TEXT,
                   created_at TEXT NOT NULL DEFAULT (datetime('now')),
                   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                  cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan'))
+                  cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan')),
+                  reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN' CHECK (reason_code IN (
+                      'OPERASIONAL_RUTIN', 'AWAL_SEMESTER_UJIAN', 'GANTI_RUSAK_SERVIS',
+                      'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA'))
                 );"#,
                 vec![],
             ),
@@ -3910,7 +3933,14 @@ impl TursoClient {
                 ('hr.reimburse.submit', 'Ajukan Reimbursement', 'Kepegawaian', 'Mencatat klaim reimbursement atas nama pegawai beserta notanya.', 1, 1434),
                 ('hr.reimburse.decide', 'Putuskan Reimbursement', 'Kepegawaian', 'Menyetujui, menolak, atau membatalkan klaim reimbursement pegawai di unitnya.', 1, 1435),
                 ('hr.reimburse.pay', 'Bayar Reimbursement', 'Kepegawaian', 'Mencatat dan membatalkan pembayaran klaim reimbursement yang disetujui.', 1, 1436),
-                ('hr.reimburse.config', 'Atur Jenis Reimbursement', 'Kepegawaian', 'Mengatur jenis reimbursement, wajib nota, dan batas per bulan.', 1, 1437);"#,
+                ('hr.reimburse.config', 'Atur Jenis Reimbursement', 'Kepegawaian', 'Mengatur jenis reimbursement, wajib nota, dan batas per bulan.', 1, 1437),
+                ('analytics.dashboard.view', 'Lihat Dasbor Eksekutif', 'Analitik Eksekutif', 'Membuka halaman Dasbor Eksekutif (/dasbor-eksekutif) dan ringkasan sesuai izin domain.', 1, 1500),
+                ('analytics.attendance.view', 'Analitik Kehadiran Eksekutif', 'Analitik Eksekutif', 'Melihat grafik dan tren kehadiran eksekutif.', 1, 1501),
+                ('analytics.finance.view', 'Analitik Keuangan Eksekutif', 'Analitik Eksekutif', 'Melihat arus kas, laba rugi akrual ISAK 35, dan aging tunggakan SPP.', 1, 1502),
+                ('analytics.inventory.view', 'Analitik Inventaris Eksekutif', 'Analitik Eksekutif', 'Melihat korelasi pengadaan, burn rate, servis, opname, dan UKS.', 1, 1503),
+                ('analytics.drilldown.sensitive', 'Drill-Down Analitik Sensitif', 'Analitik Eksekutif', 'Membuka rincian individu, faktur, atau persetujuan transaksi dengan jejak audit.', 1, 1504),
+                ('analytics.export', 'Ekspor Laporan Eksekutif', 'Analitik Eksekutif', 'Mengekspor PDF/XLSX dari Dasbor Eksekutif dengan jejak audit.', 1, 1505),
+                ('analytics.scope.all', 'Cakupan Lintas Unit Analitik', 'Analitik Eksekutif', 'Melihat dan memfilter data analitik eksekutif seluruh unit sekolah.', 1, 1506);"#,
                 vec![],
             ),
             // Seed Default Role Permissions untuk Role Superadmin (lookup dinamis, bukan ID 1)
@@ -3969,7 +3999,8 @@ impl TursoClient {
                 ('anti_double_scan_seconds', '60'),
                 ('batas_multi_scan_menit', '5'),
                 ('auto_alfa_aktif', 'true'),
-                ('rbac_revision', '1');"#,
+                ('rbac_revision', '1'),
+                ('analytics_target_kehadiran_persen', '90');"#,
                 vec![],
             ),
             // Seed Company Profile
@@ -5110,6 +5141,47 @@ impl TursoClient {
                 vec![],
             ),
             Statement::new("CREATE INDEX IF NOT EXISTS idx_erapor_profile_jenjang ON erapor_export_profile(jenjang, is_aktif);", vec![]),
+            // ── v92: Executive Analytics Dashboard (/dasbor-eksekutif) ──
+            Statement::new(
+                r#"CREATE TABLE IF NOT EXISTS analitik_audit_log (
+                    id_log TEXT PRIMARY KEY,
+                    operator_id TEXT NOT NULL,
+                    operator_nama TEXT NOT NULL,
+                    role_key TEXT NOT NULL,
+                    action TEXT NOT NULL CHECK (action IN (
+                        'DRILLDOWN_ATTENDANCE', 'DRILLDOWN_FINANCE', 'DRILLDOWN_INVENTORY',
+                        'EXPORT_PDF', 'EXPORT_XLSX')),
+                    domain TEXT NOT NULL CHECK (domain IN ('ringkasan', 'kehadiran', 'keuangan', 'inventaris')),
+                    target_id TEXT,
+                    filter_json TEXT NOT NULL,
+                    timestamp_wib TEXT NOT NULL DEFAULT (datetime('now', '+7 hours'))
+                );"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TRIGGER IF NOT EXISTS trg_analitik_audit_log_no_update
+                BEFORE UPDATE ON analitik_audit_log
+                BEGIN
+                    SELECT RAISE(ABORT, 'analitik_audit_log bersifat append-only');
+                END;"#,
+                vec![],
+            ),
+            Statement::new(
+                r#"CREATE TRIGGER IF NOT EXISTS trg_analitik_audit_log_no_delete
+                BEFORE DELETE ON analitik_audit_log
+                BEGIN
+                    SELECT RAISE(ABORT, 'analitik_audit_log bersifat append-only');
+                END;"#,
+                vec![],
+            ),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_absensi_harian_tgl_status_karyawan ON absensi_harian (tanggal, status_kehadiran, id_karyawan);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_presensi_mapel_tgl_rombel ON presensi_mapel (tanggal, id_rombel, id_tahun_ajaran);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_keu_jurnal_tgl_sumber_batal ON keu_jurnal (tanggal, sumber, id_jurnal_batal);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_keu_jurnal_baris_akun_jurnal ON keu_jurnal_baris (id_akun, id_jurnal);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_keu_tagihan_jatuh_tempo_siswa ON keu_tagihan (jatuh_tempo, id_siswa);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_inventory_mutasi_barang_tgl_jenis ON inventory_mutasi (id_barang, tanggal, jenis, reason_code);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_inventory_pengajuan_tgl_reason ON inventory_pengajuan (tanggal, reason_code);", vec![]),
+            Statement::new("CREATE INDEX IF NOT EXISTS idx_analitik_audit_log_waktu ON analitik_audit_log (timestamp_wib DESC, operator_id);", vec![]),
             // ── v31: CMS Landing Page (Berita & Konten Publik) ──
             Statement::new(
                 r#"CREATE TABLE IF NOT EXISTS berita (
@@ -6781,6 +6853,19 @@ impl TursoClient {
             "ALTER TABLE payroll_components ADD COLUMN basis_persen TEXT NOT NULL DEFAULT 'BASIC' CHECK (basis_persen IN ('BASIC', 'GROSS'));",
         )
         .await?;
+        // v92: reason_code pada inventory_mutasi & inventory_pengajuan.
+        self.ensure_column(
+            "inventory_mutasi",
+            "reason_code",
+            "ALTER TABLE inventory_mutasi ADD COLUMN reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN';",
+        )
+        .await?;
+        self.ensure_column(
+            "inventory_pengajuan",
+            "reason_code",
+            "ALTER TABLE inventory_pengajuan ADD COLUMN reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN';",
+        )
+        .await?;
 
         self.ensure_sync_pulse().await?;
         self.purge_legacy_rate_rows().await?;
@@ -7317,6 +7402,17 @@ impl TursoClient {
         .await?;
         self.query_one(
             "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2070, 'wa-gowa-interval-anti-ban-v1', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        // v92 / -2071: Executive Analytics Dashboard (/dasbor-eksekutif).
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (92, 'executive-analytics-dashboard', datetime('now'));",
+            vec![],
+        )
+        .await?;
+        self.query_one(
+            "INSERT OR IGNORE INTO schema_migration (version, name, applied_at) VALUES (-2071, 'executive-analytics-dashboard-v1', datetime('now'));",
             vec![],
         )
         .await?;
@@ -8014,7 +8110,7 @@ impl TursoClient {
                 // Sentinel WAJIB dinaikkan setiap kali ensure_schema menambah
                 // tabel atau kolom — nilainya di sini dan pada INSERT di atas
                 // harus selalu sama.
-                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2070;",
+                "SELECT COUNT(*) AS total FROM schema_migration WHERE version = -2071;",
                 vec![],
             )
             .await
@@ -13450,6 +13546,7 @@ fn canonical_sync_route(domain: &str, operation: &str) -> Option<(&'static str, 
         ("holiday-whitelist" | "holiday_whitelist", "delete") => ("holiday-whitelist", "delete"),
         ("inventory-item", "save") => ("inventory-item", "save"),
         ("inventory-mutation", "create") => ("inventory-mutation", "create"),
+        ("analytics-audit", "log") => ("analytics-audit", "log"),
         ("inventory-unit", "save") => ("inventory-unit", "save"),
         ("inventory-service", "save") => ("inventory-service", "save"),
         ("inventory-service", "close") => ("inventory-service", "close"),
@@ -14847,6 +14944,54 @@ async fn apply_event_to_turso(
             if let Some(values) = inventory::cloud_mutation_values(payload, entity_key) {
                 turso
                     .query_one(inventory::CLOUD_INSERT_MUTATION_SQL, values)
+                    .await?;
+            }
+        }
+        ("analytics-audit", "log") => {
+            let id_log = payload
+                .get("id_log")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())
+                .unwrap_or(entity_key);
+            if !id_log.is_empty() {
+                let text = |key: &str| {
+                    json!(payload.get(key).and_then(Value::as_str).unwrap_or(""))
+                };
+                let target_id = payload
+                    .get("target_id")
+                    .and_then(Value::as_str)
+                    .filter(|v| !v.is_empty())
+                    .map(|v| json!(v))
+                    .unwrap_or(Value::Null);
+                let timestamp_wib = payload
+                    .get("timestamp_wib")
+                    .and_then(Value::as_str)
+                    .filter(|v| !v.is_empty())
+                    .map(|v| json!(v))
+                    .unwrap_or(Value::Null);
+                turso
+                    .query_one(
+                        "INSERT OR IGNORE INTO analitik_audit_log (
+                            id_log, operator_id, operator_nama, role_key, action, domain,
+                            target_id, filter_json, timestamp_wib
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now', '+7 hours')));",
+                        vec![
+                            json!(id_log),
+                            text("operator_id"),
+                            text("operator_nama"),
+                            text("role_key"),
+                            text("action"),
+                            text("domain"),
+                            target_id,
+                            json!(
+                                payload
+                                    .get("filter_json")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("{}")
+                            ),
+                            timestamp_wib,
+                        ],
+                    )
                     .await?;
             }
         }

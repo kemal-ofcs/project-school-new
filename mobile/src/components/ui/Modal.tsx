@@ -27,6 +27,7 @@ interface ModalProps {
    * sehingga "Simpan" bisa hilang dari layar pada dialog yang panjang.
    */
   footer?: ReactNode;
+  variant?: "center" | "drawer" | "sheet";
 }
 
 export function Modal({
@@ -39,6 +40,7 @@ export function Modal({
   maxWidth = "max-w-lg",
   hideFooter = false,
   footer,
+  variant = "center",
 }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   // Dialog baru dirender setelah komponen benar-benar terpasang.
@@ -83,18 +85,16 @@ export function Modal({
     }
   };
 
+  const isSheet = variant === "sheet" || variant === "drawer";
+
   return createPortal(
-    /*
-     * Modal dialog diposisikan tepat di tengah layar (center-aligned)
-     * dengan margin responsif, rounded-3xl modern, dan batasan tinggi
-     * aman dinamis sesuai Rule 4.17.
-     *
-     * `data-no-pull-refresh` mencegah gestur tarik-ke-bawah aktif di atas
-     * backdrop (lihat components/PullToRefresh.tsx).
-     */
     <div
       data-no-pull-refresh
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 p-3.5 sm:p-4 backdrop-blur-md animate-in fade-in duration-200"
+      className={`fixed inset-0 z-[80] flex bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200 ${
+        isSheet
+          ? "items-end justify-center p-0"
+          : "items-center justify-center p-3.5 sm:p-4"
+      }`}
     >
       <div
         ref={dialogRef}
@@ -103,8 +103,20 @@ export function Modal({
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={handleContainerKeyDown}
-        className={`flex w-full ${maxWidth} max-h-[min(88dvh,calc(100dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_1.5rem))] flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-900/98 shadow-2xl shadow-black/80 backdrop-blur-2xl transition-all animate-in zoom-in-95 duration-200`}
+        className={
+          isSheet
+            ? `flex w-full ${maxWidth} max-h-[88dvh] flex-col overflow-hidden rounded-t-3xl rounded-b-none border-t border-white/15 bg-slate-900/98 shadow-2xl shadow-black/80 backdrop-blur-2xl transition-all animate-in slide-in-from-bottom duration-200 pb-[env(safe-area-inset-bottom)]`
+            : `flex w-full ${maxWidth} max-h-[min(88dvh,calc(100dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_1.5rem))] flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-900/98 shadow-2xl shadow-black/80 backdrop-blur-2xl transition-all animate-in zoom-in-95 duration-200`
+        }
       >
+        {isSheet ? (
+          <div className="flex justify-center pt-2.5 pb-1 shrink-0 bg-slate-900/95">
+            <span
+              aria-hidden="true"
+              className="h-1 w-10 rounded-full bg-slate-500/50"
+            />
+          </div>
+        ) : null}
         {/* Sticky Modal Header */}
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-white/10 shrink-0 bg-slate-900/95 sm:py-4">
           <div className="min-w-0 flex-1">

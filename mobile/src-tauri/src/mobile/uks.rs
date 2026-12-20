@@ -268,6 +268,7 @@ pub fn obat_ke_mutasi(obat: &ObatDraft) -> MutasiDraft {
         penerima_tipe: Some("Unit".into()),
         penerima_nama: Some(UNIT_UKS.into()),
         keperluan: Some(KEPERLUAN_OBAT.into()),
+        reason_code: Some("LONJAKAN_UKS".into()),
         ..MutasiDraft::default()
     }
 }

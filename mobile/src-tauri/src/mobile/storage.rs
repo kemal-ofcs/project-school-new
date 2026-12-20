@@ -858,7 +858,10 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         harga_satuan INTEGER CHECK (harga_satuan IS NULL OR harga_satuan >= 0),
         catatan TEXT,
         dicatat_oleh TEXT NOT NULL,
-        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN' CHECK (reason_code IN (
+          'OPERASIONAL_RUTIN', 'AWAL_SEMESTER_UJIAN', 'GANTI_RUSAK_SERVIS',
+          'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA'))
       );
       CREATE INDEX IF NOT EXISTS idx_inventory_mutasi_barang_tanggal
         ON inventory_mutasi(id_barang, tanggal);
@@ -943,9 +946,25 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         alasan_tutup TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-        cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan'))
+        cara_bayar TEXT NOT NULL DEFAULT 'Tunai' CHECK (cara_bayar IN ('Tunai', 'Cicilan')),
+        reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN' CHECK (reason_code IN (
+          'OPERASIONAL_RUTIN', 'AWAL_SEMESTER_UJIAN', 'GANTI_RUSAK_SERVIS',
+          'GANTI_KEDALUWARSA', 'LONJAKAN_UKS', 'SELISIH_OPNAME', 'LAINNYA'))
       );
       CREATE INDEX IF NOT EXISTS idx_inventory_pengajuan_tanggal ON inventory_pengajuan(tanggal);
+      CREATE TABLE IF NOT EXISTS analitik_audit_log (
+        id_log TEXT PRIMARY KEY,
+        operator_id TEXT NOT NULL,
+        operator_nama TEXT NOT NULL,
+        role_key TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN (
+          'DRILLDOWN_ATTENDANCE', 'DRILLDOWN_FINANCE', 'DRILLDOWN_INVENTORY',
+          'EXPORT_PDF', 'EXPORT_XLSX')),
+        domain TEXT NOT NULL CHECK (domain IN ('ringkasan', 'kehadiran', 'keuangan', 'inventaris')),
+        target_id TEXT,
+        filter_json TEXT NOT NULL,
+        timestamp_wib TEXT NOT NULL DEFAULT (datetime('now', '+7 hours'))
+      );
       CREATE TABLE IF NOT EXISTS inventory_pengajuan_baris (
         id_baris TEXT PRIMARY KEY,
         id_pengajuan TEXT NOT NULL,
@@ -1872,6 +1891,22 @@ pub fn initialize(path: &Path) -> Result<(), String> {
         ON presensi_mapel_detail(id_presensi_mapel);
       CREATE INDEX IF NOT EXISTS idx_local_presensi_mapel_detail_siswa
         ON presensi_mapel_detail(id_siswa, created_at);
+      CREATE INDEX IF NOT EXISTS idx_absensi_harian_tgl_status_karyawan
+        ON absensi_harian (tanggal, status_kehadiran, id_karyawan);
+      CREATE INDEX IF NOT EXISTS idx_presensi_mapel_tgl_rombel
+        ON presensi_mapel (tanggal, id_rombel, id_tahun_ajaran);
+      CREATE INDEX IF NOT EXISTS idx_keu_jurnal_tgl_sumber_batal
+        ON keu_jurnal (tanggal, sumber, id_jurnal_batal);
+      CREATE INDEX IF NOT EXISTS idx_keu_jurnal_baris_akun_jurnal
+        ON keu_jurnal_baris (id_akun, id_jurnal);
+      CREATE INDEX IF NOT EXISTS idx_keu_tagihan_jatuh_tempo_siswa
+        ON keu_tagihan (jatuh_tempo, id_siswa);
+      CREATE INDEX IF NOT EXISTS idx_inventory_mutasi_barang_tgl_jenis
+        ON inventory_mutasi (id_barang, tanggal, jenis, reason_code);
+      CREATE INDEX IF NOT EXISTS idx_inventory_pengajuan_tgl_reason
+        ON inventory_pengajuan (tanggal, reason_code);
+      CREATE INDEX IF NOT EXISTS idx_analitik_audit_log_waktu
+        ON analitik_audit_log (timestamp_wib DESC, operator_id);
 
       -- ── v28: Modul nilai akademik ──
       --
@@ -2782,6 +2817,18 @@ pub fn initialize(path: &Path) -> Result<(), String> {
     }
 
     // Idempotent column migrations for legacy operational databases.
+    ensure_column(
+        &connection,
+        "inventory_mutasi",
+        "reason_code",
+        "ALTER TABLE inventory_mutasi ADD COLUMN reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN';",
+    )?;
+    ensure_column(
+        &connection,
+        "inventory_pengajuan",
+        "reason_code",
+        "ALTER TABLE inventory_pengajuan ADD COLUMN reason_code TEXT NOT NULL DEFAULT 'OPERASIONAL_RUTIN';",
+    )?;
     for (column, sql) in [
         (
             "timestamp_input",
@@ -2960,6 +3007,7 @@ pub(crate) const CLOUD_MIRRORED_TABLES: &[&str] = &[
     "fisik_kesehatan_sd",
     "catatan_wali_kelas",
     "erapor_export_profile",
+    "analitik_audit_log",
     // Di luar snapshot tetapi tetap milik database asalnya: foto didorong ke
     // cloud lewat outbox dan antrean WA berisi nomor wali siswa database lama.
     "absensi_foto",

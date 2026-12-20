@@ -52,6 +52,20 @@
   --app-gold: #f6c453;
   --app-gold-line: #86682a;
   --app-gold-text: #f6c453;
+  --chart-tepat: #10b981;
+  --chart-telat: #f59e0b;
+  --chart-izin: #8b5cf6;
+  --chart-alfa: #f43f5e;
+  --chart-kas-masuk: #34d399;
+  --chart-kas-keluar: #fb7185;
+  --chart-surplus: #38bdf8;
+  --chart-defisit: #f87171;
+  --chart-grid: rgba(148, 163, 184, 0.18);
+  --chart-axis: #94a3b8;
+  --chart-ref-line: #f6c453;
+  --chart-pill-bg: #0f172a;
+  --chart-pill-text: #f8fafc;
+  --chart-anomaly: #f97316;
   font-family:
     var(--font-sans, "Plus Jakarta Sans"), -apple-system, BlinkMacSystemFont,
     "Segoe UI", Roboto, sans-serif;
@@ -213,6 +227,20 @@ html.light {
   --app-tab-track: #dae3ef;
   --app-border: #cbd5e1;
   --app-primary: #2f4fbf;
+  --chart-tepat: #059669;
+  --chart-telat: #d97706;
+  --chart-izin: #7c3aed;
+  --chart-alfa: #e11d48;
+  --chart-kas-masuk: #047857;
+  --chart-kas-keluar: #be123c;
+  --chart-surplus: #0369a1;
+  --chart-defisit: #b91c1c;
+  --chart-grid: rgba(15, 23, 42, 0.12);
+  --chart-axis: #475569;
+  --chart-ref-line: #b45309;
+  --chart-pill-bg: #0f172a;
+  --chart-pill-text: #ffffff;
+  --chart-anomaly: #c2410c;
   --app-primary-strong: #10308a;
   --app-text: #0f172a;
   --app-text-muted: #475569;

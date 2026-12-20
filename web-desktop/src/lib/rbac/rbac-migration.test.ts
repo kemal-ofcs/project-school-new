@@ -240,6 +240,8 @@ describe("dynamic RBAC migration", () => {
       89,
       // v90 — integrasi GOWA & interval anti-ban WhatsApp.
       90,
+      // v92 — executive analytics dashboard (/dasbor-eksekutif).
+      92,
     ]);
 
     const sessionColumns = await client.execute(

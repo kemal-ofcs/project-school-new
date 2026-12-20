@@ -708,6 +708,42 @@ export const PERMISSION_CATALOG = [
     name: "Atur Jenis Reimbursement",
     group: "Kepegawaian",
   },
+  // Analitik Eksekutif (/dasbor-eksekutif, v92).
+  {
+    key: "analytics.dashboard.view",
+    name: "Lihat Dasbor Eksekutif",
+    group: "Analitik Eksekutif",
+  },
+  {
+    key: "analytics.attendance.view",
+    name: "Analitik Kehadiran Eksekutif",
+    group: "Analitik Eksekutif",
+  },
+  {
+    key: "analytics.finance.view",
+    name: "Analitik Keuangan Eksekutif",
+    group: "Analitik Eksekutif",
+  },
+  {
+    key: "analytics.inventory.view",
+    name: "Analitik Inventaris Eksekutif",
+    group: "Analitik Eksekutif",
+  },
+  {
+    key: "analytics.drilldown.sensitive",
+    name: "Drill-Down Analitik Sensitif",
+    group: "Analitik Eksekutif",
+  },
+  {
+    key: "analytics.export",
+    name: "Ekspor Laporan Eksekutif",
+    group: "Analitik Eksekutif",
+  },
+  {
+    key: "analytics.scope.all",
+    name: "Cakupan Lintas Unit Analitik",
+    group: "Analitik Eksekutif",
+  },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_CATALOG)[number]["key"];
@@ -857,6 +893,8 @@ export const SENSITIVE_MUTATION_PERMISSIONS = new Set<PermissionKey>([
   // pemutus dan pembayar sengaja dipisah (Q-164).
   "hr.reimburse.decide",
   "hr.reimburse.pay",
+  // Analitik Eksekutif (v92): membuka filter lintas unit sekolah.
+  "analytics.scope.all",
 ]);
 
 /**
@@ -885,6 +923,8 @@ export const CONFIDENTIAL_PERMISSIONS = new Set<PermissionKey>([
   "hr.recruit.manage",
   // Klaim dan nota reimbursement pegawai (§26.4).
   "hr.reimburse.view",
+  // Drill-down sensitif Analitik Eksekutif (v92): rincian individu & faktur.
+  "analytics.drilldown.sensitive",
 ]);
 
 export const SYSTEM_ROLE_KEYS = [
@@ -964,6 +1004,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     "hr.training.view",
     "hr.reimburse.view",
     "hr.reimburse.decide",
+    "analytics.dashboard.view",
+    "analytics.attendance.view",
+    "analytics.finance.view",
+    "analytics.inventory.view",
+    "analytics.drilldown.sensitive",
+    "analytics.export",
+    "analytics.scope.all",
   ],
   "kepala-sekolah": [
     "home.view",
@@ -983,6 +1030,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     "hr.reimburse.view",
     "hr.reimburse.submit",
     "hr.reimburse.decide",
+    "analytics.dashboard.view",
+    "analytics.attendance.view",
+    "analytics.finance.view",
+    "analytics.inventory.view",
+    "analytics.drilldown.sensitive",
+    "analytics.export",
   ],
   kepegawaian: [
     "home.view",
@@ -1053,6 +1106,10 @@ export const PERMISSION_HINTS: Partial<Record<PermissionKey, string>> = {
     "Khusus Superadmin: membuka kembali kunci Rapor Beku dengan alasan tercatat di audit log.",
   "grades.erapor_mapper":
     "Khusus Superadmin: memperbarui profil JSON mapper ekspor e-Rapor per jenjang.",
+  "analytics.drilldown.sensitive":
+    "Membuka rincian individu, faktur SPP, dan persetujuan pengadaan (tercatat di analitik_audit_log).",
+  "analytics.scope.all":
+    "Melihat dan memfilter analitik eksekutif lintas seluruh unit sekolah serta mengubah target kehadiran.",
 };
 
 export function normalizeRoleKey(value: string) {

@@ -181,6 +181,8 @@ pub struct PengajuanDraft {
     /// Syarat cicilan; hanya dibaca bila `cara_bayar` = Cicilan.
     #[serde(default)]
     pub cicilan: Option<cicilan::SyaratDraft>,
+    #[serde(default)]
+    pub reason_code: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -190,6 +192,7 @@ pub struct PengajuanValid {
     pub sumber_dana: Option<String>,
     pub catatan: Option<String>,
     pub cara_bayar: &'static str,
+    pub reason_code: &'static str,
     /// Baris barang terdaftar membawa nama, satuan, dan desimal kosong; I/O
     /// mengisinya dari `inventory_barang`.
     pub baris: Vec<BarisValid>,
@@ -316,6 +319,10 @@ pub fn validate_pengajuan(
         sumber_dana,
         catatan,
         cara_bayar,
+        reason_code: super::inventory::default_reason_code_for_mutation(
+            "",
+            draft.reason_code.as_deref(),
+        ),
         baris,
     })
 }
@@ -681,6 +688,7 @@ const KOLOM_PENGAJUAN: &[&str] = &[
     "alasan_tutup",
     "created_at",
     "updated_at",
+    "reason_code",
 ];
 
 // ── I/O lokal ───────────────────────────────────────────────────────────────
@@ -918,7 +926,7 @@ pub fn save_request(
             transaction
                 .execute(
                     "UPDATE inventory_pengajuan SET tanggal = ?, keperluan = ?, sumber_dana = ?,
-                            catatan = ?, sidik_baris = ?, cara_bayar = ?, updated_at = datetime('now')
+                            catatan = ?, sidik_baris = ?, cara_bayar = ?, reason_code = ?, updated_at = datetime('now')
                      WHERE id_pengajuan = ?;",
                     params![
                         valid.tanggal,
@@ -927,6 +935,7 @@ pub fn save_request(
                         valid.catatan,
                         sidik,
                         valid.cara_bayar,
+                        valid.reason_code,
                         id
                     ],
                 )
@@ -949,8 +958,8 @@ pub fn save_request(
                 .execute(
                     "INSERT INTO inventory_pengajuan (
                         id_pengajuan, tanggal, seri, nomor_urut, nomor, keperluan, sumber_dana,
-                        catatan, sidik_baris, diajukan_oleh, cara_bayar, created_at, updated_at
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'));",
+                        catatan, sidik_baris, diajukan_oleh, cara_bayar, created_at, updated_at, reason_code
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?);",
                     params![
                         id,
                         valid.tanggal,
@@ -962,7 +971,8 @@ pub fn save_request(
                         valid.catatan,
                         sidik,
                         operator,
-                        valid.cara_bayar
+                        valid.cara_bayar,
+                        valid.reason_code
                     ],
                 )
                 .map_err(|_| CommandError::internal())?;
@@ -1731,8 +1741,8 @@ pub fn receipt_photo_local(
 /// `CLOUD_UPSERT_PENGAJUAN_SQL`.
 pub const CLOUD_UPSERT_PENGAJUAN_SQL: &str = "INSERT INTO inventory_pengajuan (
         id_pengajuan, tanggal, seri, nomor_urut, nomor, keperluan, sumber_dana, catatan,
-        sidik_baris, diajukan_oleh, cara_bayar, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), datetime('now'))
+        sidik_baris, diajukan_oleh, cara_bayar, reason_code, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), datetime('now'))
     ON CONFLICT(id_pengajuan) DO UPDATE SET
         tanggal = excluded.tanggal,
         keperluan = excluded.keperluan,
@@ -1740,6 +1750,7 @@ pub const CLOUD_UPSERT_PENGAJUAN_SQL: &str = "INSERT INTO inventory_pengajuan (
         catatan = excluded.catatan,
         sidik_baris = excluded.sidik_baris,
         cara_bayar = excluded.cara_bayar,
+        reason_code = excluded.reason_code,
         updated_at = datetime('now')
     WHERE inventory_pengajuan.disetujui_pada IS NULL AND inventory_pengajuan.ditolak_pada IS NULL
       AND inventory_pengajuan.dibatalkan_pada IS NULL;";
@@ -1862,6 +1873,10 @@ pub fn cloud_save_statements(
             json!(sidik),
             json!(payload_text(header, "diajukan_oleh")?),
             json!(cara_bayar),
+            json!(super::inventory::default_reason_code_for_mutation(
+                "",
+                payload_text(header, "reason_code").as_deref(),
+            )),
             json!(payload_text(header, "created_at")),
         ],
     )];

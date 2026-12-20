@@ -218,6 +218,7 @@ export function obatKeMutasi(obat: ObatParsed): MutasiDraft {
     jumlah: obat.jumlah,
     tempat_asal: obat.tempat,
     kondisi_asal: obat.kondisi ?? null,
+    reason_code: "LONJAKAN_UKS",
     id_batch: obat.id_batch ?? null,
     penerima_tipe: "Unit",
     penerima_nama: UNIT_UKS,

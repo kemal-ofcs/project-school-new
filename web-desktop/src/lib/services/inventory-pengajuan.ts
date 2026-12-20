@@ -232,7 +232,7 @@ export async function savePengajuan(
       await wajibMenunggu(tx, idPengajuan);
       await tx.execute({
         sql: `UPDATE inventory_pengajuan SET tanggal = ?, keperluan = ?, sumber_dana = ?,
-                     catatan = ?, sidik_baris = ?, cara_bayar = ?, updated_at = datetime('now')
+                     catatan = ?, sidik_baris = ?, cara_bayar = ?, reason_code = ?, updated_at = datetime('now')
               WHERE id_pengajuan = ?;`,
         args: [
           isian.tanggal,
@@ -241,6 +241,7 @@ export async function savePengajuan(
           isian.catatan,
           sidik,
           isian.cara_bayar,
+          draft.reason_code ?? "OPERASIONAL_RUTIN",
           idPengajuan,
         ],
       });
@@ -258,8 +259,8 @@ export async function savePengajuan(
       await tx.execute({
         sql: `INSERT INTO inventory_pengajuan (
                 id_pengajuan, tanggal, seri, nomor_urut, nomor, keperluan, sumber_dana,
-                catatan, sidik_baris, diajukan_oleh, cara_bayar, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'));`,
+                catatan, sidik_baris, diajukan_oleh, cara_bayar, created_at, updated_at, reason_code
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?);`,
         args: [
           idPengajuan,
           isian.tanggal,
@@ -272,6 +273,7 @@ export async function savePengajuan(
           sidik,
           operator,
           isian.cara_bayar,
+          draft.reason_code ?? "OPERASIONAL_RUTIN",
         ],
       });
     }

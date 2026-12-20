@@ -7,6 +7,7 @@ export type AppArea =
   | "home"
   | "scanner"
   | "dashboard"
+  | "dasbor_eksekutif"
   | "history"
   | "akademik"
   | "siswa"
@@ -55,6 +56,7 @@ const AREA_PERMISSION: Record<
   home: "home.view",
   scanner: "scanner.use",
   dashboard: "dashboard.view",
+  dasbor_eksekutif: "analytics.dashboard.view",
   history: "dashboard.view",
   akademik: "academic.view",
   siswa: "students.view",

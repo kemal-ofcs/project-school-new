@@ -200,6 +200,15 @@ const filesToCopy = [
   "components/akademik/PilihRombelBanyak.tsx",
   // Dropdown multi-pilih mata pelajaran untuk Penugasan Guru Cepat.
   "components/akademik/PilihMapelDropdown.tsx",
+  // Dasbor Eksekutif (/dasbor-eksekutif): mesin grafik SVG zero-dep & workspace.
+  "components/analytics/chart-layout.ts",
+  "components/analytics/chart-layout.test.ts",
+  "components/analytics/ChartCardShell.tsx",
+  "components/analytics/TimeSeriesChart.tsx",
+  "components/analytics/CategoryChart.tsx",
+  "components/analytics/CalendarHeatmap.tsx",
+  "components/analytics/MiniSparkline.tsx",
+  "components/analytics/ExecutiveAnalyticsView.tsx",
 ];
 
 for (const file of filesToCopy) {
