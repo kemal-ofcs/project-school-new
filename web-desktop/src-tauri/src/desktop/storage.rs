@@ -3209,6 +3209,10 @@ pub(crate) const CLOUD_MIRRORED_TABLES: &[&str] = &[
     "analitik_audit_log",
     "siswa_riwayat_rombel",
     "akademik_transisi_batch",
+    "agenda_kegiatan",
+    "agenda_persiapan",
+    "inventory_rencana_belanja",
+    "inventory_rencana_baris",
     // Di luar snapshot tetapi tetap milik database asalnya: foto didorong ke
     // cloud lewat outbox dan antrean WA berisi nomor wali siswa database lama.
     "absensi_foto",
@@ -3603,8 +3607,8 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("migration count");
-        // Dua belas sejak v24 menambahkan `jadwal_mengajar` (jadwal mingguan).
-        assert_eq!(migrations, 12);
+        // Tiga belas sejak v94 menambahkan skema kalender/agenda & rencana belanja.
+        assert_eq!(migrations, 13);
     }
 
     /// Pindah database cloud harus membuang seluruh cache database lama, tetapi

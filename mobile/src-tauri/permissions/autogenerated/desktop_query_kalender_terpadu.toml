@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-query-kalender-terpadu"
+description = "Enables the desktop_query_kalender_terpadu command without any pre-configured scope."
+commands.allow = ["desktop_query_kalender_terpadu"]
+
+[[permission]]
+identifier = "deny-desktop-query-kalender-terpadu"
+description = "Denies the desktop_query_kalender_terpadu command without any pre-configured scope."
+commands.deny = ["desktop_query_kalender_terpadu"]

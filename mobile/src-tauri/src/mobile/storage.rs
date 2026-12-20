@@ -371,7 +371,7 @@ fn ensure_wa_notification_kind_values(connection: &Connection) -> Result<(), Str
     let Some(existing) = existing else {
         return Ok(());
     };
-    if existing.contains("'rapor'") {
+    if existing.contains("'radar_morning_digest'") {
         return Ok(());
     }
 
@@ -412,7 +412,7 @@ fn ensure_wa_notification_kind_values(connection: &Connection) -> Result<(), Str
         CREATE TABLE notifikasi_wa__rebuild (
           id_notifikasi TEXT PRIMARY KEY,
           dedupe_key TEXT NOT NULL,
-          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
+          jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor', 'radar_morning_digest')),
           id_siswa TEXT,
           tujuan_nomor TEXT NOT NULL,
           isi_pesan TEXT NOT NULL,
@@ -2384,7 +2384,7 @@ pub fn initialize(path: &Path) -> Result<(), String> {
       CREATE TABLE IF NOT EXISTS notifikasi_wa (
         id_notifikasi TEXT PRIMARY KEY,
         dedupe_key TEXT NOT NULL,
-        jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor')),
+        jenis TEXT NOT NULL CHECK (jenis IN ('scan_masuk', 'scan_pulang', 'bolos', 'ambang_alfa', 'koreksi_admin', 'import_manual', 'uks', 'tagihan', 'tutup_buku', 'rapor', 'radar_morning_digest')),
         id_siswa TEXT,
         tujuan_nomor TEXT NOT NULL,
         isi_pesan TEXT NOT NULL,
@@ -3146,6 +3146,10 @@ pub(crate) const CLOUD_MIRRORED_TABLES: &[&str] = &[
     "analitik_audit_log",
     "siswa_riwayat_rombel",
     "akademik_transisi_batch",
+    "agenda_kegiatan",
+    "agenda_persiapan",
+    "inventory_rencana_belanja",
+    "inventory_rencana_baris",
     // Di luar snapshot tetapi tetap milik database asalnya: foto didorong ke
     // cloud lewat outbox dan antrean WA berisi nomor wali siswa database lama.
     "absensi_foto",
@@ -3540,8 +3544,8 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("migration count");
-        // Dua belas sejak v24 menambahkan `jadwal_mengajar` (jadwal mingguan).
-        assert_eq!(migrations, 12);
+        // Tiga belas sejak v94 menambahkan skema kalender/agenda & rencana belanja.
+        assert_eq!(migrations, 13);
     }
 
     /// Pindah database cloud harus membuang seluruh cache database lama, tetapi

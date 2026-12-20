@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   bangunSeriTanggal,
@@ -128,10 +128,15 @@ describe("agenda-radar aturan murni (vektor kembar TS↔Rust)", () => {
   });
 
   test("SQL agregator kembar harfiah dengan agenda_radar.rs", () => {
-    const rustPath = join(
+    const desktopPath = join(
       __dirname,
       "../../../src-tauri/src/desktop/agenda_radar.rs",
     );
+    const mobilePath = join(
+      __dirname,
+      "../../../src-tauri/src/mobile/agenda_radar.rs",
+    );
+    const rustPath = existsSync(desktopPath) ? desktopPath : mobilePath;
     const rust = readFileSync(rustPath, "utf8");
     for (const [nama, sql] of [
       ["SQL_RADAR_TAGIHAN_AGREGAT", SQL_RADAR_TAGIHAN_AGREGAT],

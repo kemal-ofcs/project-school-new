@@ -1141,16 +1141,15 @@ export default function NotifikasiWaMobilePage() {
                 </button>
               </div>
               {testFeedback ? (
-                <p
-                  role="status"
-                  className={`text-[11px] ${
+                <output
+                  className={`block text-[11px] ${
                     testFeedback.tone === "success"
                       ? "text-emerald-300"
                       : "text-rose-300"
                   }`}
                 >
                   {testFeedback.message}
-                </p>
+                </output>
               ) : null}
             </fieldset>
             <button

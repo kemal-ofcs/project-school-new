@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-clone-academic-structure"
+description = "Enables the desktop_clone_academic_structure command without any pre-configured scope."
+commands.allow = ["desktop_clone_academic_structure"]
+
+[[permission]]
+identifier = "deny-desktop-clone-academic-structure"
+description = "Denies the desktop_clone_academic_structure command without any pre-configured scope."
+commands.deny = ["desktop_clone_academic_structure"]

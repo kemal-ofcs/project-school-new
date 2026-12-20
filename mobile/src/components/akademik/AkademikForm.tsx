@@ -3,7 +3,6 @@
 import { PilihMapelDropdown } from "@/components/akademik/PilihMapelDropdown";
 import {
   createInitialRombelMassalState,
-  createInitialRombelSatuanState,
   evaluateRombelMassal,
   RombelMassalFields,
   type RombelMassalState,

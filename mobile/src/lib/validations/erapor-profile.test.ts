@@ -9,7 +9,7 @@ import {
  * Vektor uji kembar dengan `desktop/erapor_profile.rs` (`mod tests`).
  */
 describe("erapor-profile (vektor kembar Rust)", () => {
-  test("memuat 5 profil bawaan resmi", () => {
+  test("memuat 6 profil bawaan resmi", () => {
     const list = defaultEraporProfiles();
     expect(list.map((p) => p.kode_profile)).toEqual([
       "erapor_sd_2026",
@@ -17,6 +17,7 @@ describe("erapor-profile (vektor kembar Rust)", () => {
       "erapor_sma_2026",
       "erapor_smk_2026",
       "erapor_generik_v1",
+      "erapor_kemendikdasmen_2026",
     ]);
     expect(pilihProfilUntukJenjang(list, "SMK")?.kode_profile).toBe(
       "erapor_smk_2026",

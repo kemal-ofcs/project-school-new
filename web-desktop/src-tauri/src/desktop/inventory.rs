@@ -6884,7 +6884,7 @@ mod tests {
             "tanggal": "2026-10-07", "jumlah": 2, "tempat_asal": "Gudang", "kondisi_asal": "Baik",
             "dicatat_oleh": "admin"
         });
-        assert_eq!(cloud_mutation_values(&good, "mts-1").unwrap().len(), 23);
+        assert_eq!(cloud_mutation_values(&good, "mts-1").unwrap().len(), 24);
         let mut bad = good.clone();
         bad["kondisi_asal"] = json!("Patah");
         assert!(cloud_mutation_values(&bad, "mts-1").is_none());
