@@ -17,9 +17,11 @@ tauri-build = { version = "2.7.4", features = [] }
 dotenvy = "0.15.7"
 
 [features]
-default = ["tauri-runtime"]
+default = ["tauri-runtime", "local-sqlcipher", "os-keyring"]
 tauri-runtime = []
 legacy-direct-db = []
+local-sqlcipher = []
+os-keyring = []
 
 [dependencies]
 # Timeout & jeda async (foto personil, pengirim WhatsApp). Tauri sudah memakai
@@ -36,7 +38,9 @@ tauri-plugin-stronghold = "2.3.1"
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider", "gzip", "brotli", "deflate"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
-rusqlite = { version = "0.41.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher"] }
+aes = "0.8"
+cbc = "0.1"
 sha2 = "0.10.9"
 # TOTP memakai SHA-1 (RFC 6238). Bukan pilihan gaya: Google Authenticator
 # mengabaikan parameter algorithm pada URI otpauth dan selalu memakai SHA-1,
@@ -71,6 +75,9 @@ windows-registry = "0.6"
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 keyring = { version = "3.6", features = ["windows-native", "apple-native"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
+
 [dev-dependencies]
 # Hanya untuk tes: `ensure_schema` bersifat async, dan menguji provisioning
 # mode lokal secara utuh menuntut sebuah runtime. Fitur `macros` sengaja tidak
@@ -94,6 +101,12 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.cbc]
 opt-level = 3
 
 [profile.release]

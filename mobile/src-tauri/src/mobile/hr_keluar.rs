@@ -1675,7 +1675,7 @@ mod tests {
                 reqwest::Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::mobile::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(
                 "INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, id_shift, jenis_personil, unit, tanggal_daftar, status_aktif) VALUES
                    ('P1', 'K1', 'Ani', 'Guru', 1, 'GURU', 'SMP', '2020-01-01', 'Aktif'),
@@ -1877,7 +1877,7 @@ mod tests {
         runtime.block_on(async {
             let (_dir, client, hub) = hub_uji();
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::mobile::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(DATA_PESANGON_SQL).expect("data uji");
             let galat_dari = |h: Result<Value, CommandError>| h.err().map(|e| e.message).unwrap_or_default();
             let yayasan = operator(None, &["hr.offboard.manage", "hr.offboard.decide", "hr.scope.all"]);
@@ -2035,7 +2035,7 @@ mod tests {
         runtime.block_on(async {
             let (_dir, client, hub) = hub_uji();
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::mobile::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(
                 "INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, id_shift, jenis_personil, unit, tanggal_daftar, status_aktif) VALUES
                    ('P1', 'K1', 'Ani', 'Guru', 1, 'GURU', 'SMP', '2020-01-01', 'Aktif'),
@@ -2138,7 +2138,7 @@ mod tests {
         runtime.block_on(async {
             let (_dir, client, hub) = hub_uji();
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::mobile::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(
                 "UPDATE master_operator SET status = 'Nonaktif';
                  INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, id_shift, jenis_personil, unit, tanggal_daftar, status_aktif) VALUES

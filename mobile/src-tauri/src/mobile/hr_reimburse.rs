@@ -1028,7 +1028,7 @@ mod tests {
                 reqwest::Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::mobile::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(include_str!("../../../src/lib/services/hr-reimburse.uji.sql")).expect("data uji");
             let hitung = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).expect(sql);
             let galat_dari = |h: Result<Value, CommandError>| h.err().map(|e| e.message).unwrap_or_default();

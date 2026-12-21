@@ -16,9 +16,11 @@ tauri-build = { version = "2.7.4", features = [] }
 dotenvy = "0.15.7"
 
 [features]
-default = ["tauri-runtime"]
+default = ["tauri-runtime", "local-sqlcipher", "os-keyring"]
 tauri-runtime = []
 legacy-direct-db = []
+local-sqlcipher = []
+os-keyring = []
 
 [dependencies]
 # Timeout & jeda async (foto personil, pengirim WhatsApp). Tauri sudah memakai
@@ -34,7 +36,9 @@ tauri-plugin-log = "2"
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider", "gzip", "brotli", "deflate"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
-rusqlite = { version = "0.41.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher"] }
+aes = "0.8"
+cbc = "0.1"
 sha2 = "0.10.9"
 # TOTP memakai SHA-1 (RFC 6238). Bukan pilihan gaya: Google Authenticator
 # mengabaikan parameter algorithm pada URI otpauth dan selalu memakai SHA-1,
@@ -63,6 +67,11 @@ obfstr = "0.4"
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.6"
 
+# Kunci vault / SQLCipher di Credential Manager / Keychain saat dev/test di host
+# Windows/macOS. Tidak pernah ditarik saat build Android (Android memakai KeystoreBridge.kt).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+keyring = { version = "3.6", features = ["windows-native", "apple-native"] }
+
 [dev-dependencies]
 # Hanya untuk tes: `ensure_schema` bersifat async, dan menguji provisioning
 # mode lokal secara utuh menuntut sebuah runtime. Fitur `macros` sengaja tidak
@@ -75,6 +84,12 @@ tempfile = "3.23.0"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls"] }
 
 [profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.cbc]
 opt-level = 3
 
 # Hashing password tanpa optimasi membuat satu tes login memakan lebih dari satu

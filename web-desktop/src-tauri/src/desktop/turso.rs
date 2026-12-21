@@ -577,6 +577,10 @@ pub struct BootstrapStatus {
     /// Status persetujuan perangkat saat pairing terenkripsi (`approved` | `pending` | `rejected` | `revoked`).
     pub approval_status: Option<String>,
     pub legacy_direct_db_allowed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub db_recovery: Option<super::db_key::DbRecoveryState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keychain_warning: Option<String>,
 }
 
 impl BootstrapStatus {
@@ -590,6 +594,8 @@ impl BootstrapStatus {
             message: Some(error.message.clone()),
             approval_status: None,
             legacy_direct_db_allowed: legacy_direct_db_allowed(),
+            db_recovery: None,
+            keychain_warning: None,
         }
     }
 }
@@ -8741,6 +8747,8 @@ impl TursoClient {
             message: None,
             approval_status: None,
             legacy_direct_db_allowed: legacy_direct_db_allowed(),
+            db_recovery: None,
+            keychain_warning: None,
         })
     }
 
@@ -22464,7 +22472,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            rusqlite::Connection::open(&hub)
+            crate::desktop::sql_backend::open_local_hub(&hub)
                 .expect("buka hub")
                 .execute_batch(
                     "INSERT INTO master_operator (id, kode_operator, nama_operator, username, password_hash, role, role_id)
@@ -22683,7 +22691,7 @@ mod tests {
             client.ensure_schema().await.expect("provisioning lokal");
         });
 
-        let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+        let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
         connection
             .execute_batch(
                 "INSERT INTO tbl_shift (id_shift, kode_shift, nama_shift, jam_masuk, jam_pulang, jam_kerja_normal_menit, istirahat_menit) VALUES
@@ -22742,7 +22750,7 @@ mod tests {
         runtime.block_on(async {
             client.ensure_schema().await.expect("provisioning lokal");
         });
-        let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+        let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
         let izin_admin = || -> Vec<String> {
             let mut statement = connection
                 .prepare(
@@ -22983,7 +22991,7 @@ mod tests {
                 .await
                 .expect("event diterapkan");
 
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             for statement in collector.finish().expect("mutasi") {
                 let args = statement
                     .args
@@ -23034,7 +23042,7 @@ mod tests {
             .ensure_schema()
             .await
             .expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, id_shift, jenis_personil, status_aktif, tanggal_selesai_aktif, id_keluar) VALUES
@@ -23130,7 +23138,7 @@ mod tests {
             .ensure_schema()
             .await
             .expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let terapkan = |operation: &'static str, id: &'static str, payload: Value| {
                 let connection = &connection;
                 async move {
@@ -23245,7 +23253,7 @@ mod tests {
             .ensure_schema()
             .await
             .expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
 
             for (id, isi) in [("wa_a", "dari A"), ("wa_b", "dari B"), ("wa_a", "dari A ulang")] {
                 let payload = json!({
@@ -23305,7 +23313,7 @@ mod tests {
             );
             client.ensure_schema().await.expect("provisioning lokal");
 
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
 
             // Ke-42 tabel yang dituntut `isDatabaseSchemaReady` di `db-schema.ts`.
             // Daftar ini sengaja dieja ulang di sini: kalau salah satunya berhenti
@@ -23410,7 +23418,7 @@ mod tests {
             );
             client.ensure_schema().await.expect("provisioning lokal");
 
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE riwayat_identitas_karyawan;
@@ -23446,7 +23454,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE inventory_unit;
@@ -23482,7 +23490,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE personil_wajah;
@@ -23520,7 +23528,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE keu_akun;
@@ -23562,7 +23570,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
 
             let diawasi = TABEL_JEJAK_MUTASI
                 .iter()
@@ -23661,7 +23669,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let jurnal = |id: &str| {
                 format!(
                     "INSERT INTO keu_jurnal (id_jurnal, tanggal, seri, nomor_urut, nomor, keterangan, sumber, dibuat_oleh)
@@ -23733,7 +23741,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE keu_pinjaman;
@@ -23771,7 +23779,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE keu_tagihan;
@@ -23807,7 +23815,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE keu_seri_perangkat;
@@ -23845,7 +23853,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE nilai_jenis;
@@ -23890,7 +23898,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, jabatan_status, id_shift, jenis_personil) VALUES
@@ -23993,7 +24001,7 @@ mod tests {
             );
             client.ensure_schema().await.expect("provisioning lokal");
             client.ensure_schema().await.expect("provisioning ulang");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let hitung = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).expect(sql);
             assert_eq!(hitung("SELECT COUNT(*) FROM hr_jenis_pengajuan;"), 10);
             assert_eq!(hitung("SELECT COUNT(*) FROM schema_migration WHERE version IN (69, -2045);"), 2);
@@ -24110,7 +24118,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
 
             // Keadaan v66: seed lama, satu lapis dan satu batas JP disunting admin.
             let seed = tarif_bawaan();
@@ -24254,7 +24262,7 @@ mod tests {
         );
         client.ensure_schema().await.expect("provisioning lokal");
 
-        let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+        let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
         let permissions: i64 = connection
             .query_row("SELECT COUNT(*) FROM app_permission;", [], |row| row.get(0))
             .expect("hitung permission");
@@ -24787,7 +24795,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE payroll_slip_email;
@@ -24835,7 +24843,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE guru_portal_session;
@@ -24879,7 +24887,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE ujian_gambar;
@@ -24919,7 +24927,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE ujian_jadwal;
@@ -24959,7 +24967,7 @@ mod tests {
                 Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE ujian_pelanggaran;
@@ -25092,7 +25100,7 @@ mod tests {
             );
             init_client.ensure_schema().await.expect("provisioning lokal");
 
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE erapor_export_profile;
@@ -25207,7 +25215,7 @@ mod tests {
             );
             init_client.ensure_schema().await.expect("provisioning lokal");
 
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             connection
                 .execute_batch(
                     "DROP TABLE app_wa_config;
@@ -25392,7 +25400,7 @@ mod tests {
                 .await
                 .expect("create_role berhasil");
 
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let allowed_super: i64 = connection
                 .query_row(
                     "SELECT COUNT(*) FROM role_permission rp
@@ -25632,7 +25640,7 @@ mod tests {
             });
             let _ = client.push_events(&[alfa]).await.expect("push alfa");
 
-            let connection = rusqlite::Connection::open(&hub).expect("buka hub");
+            let connection = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let (status_kehadiran, sumber, jam_pulang): (String, String, String) = connection
                 .query_row(
                     "SELECT status_kehadiran, sumber, jam_pulang FROM absensi_harian WHERE id_sesi = ?1;",
@@ -25684,7 +25692,7 @@ mod tests {
                 .await
                 .expect("update_operator");
 
-            let conn = rusqlite::Connection::open(&hub).expect("buka hub");
+            let conn = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let reason: Option<String> = conn
                 .query_row(
                     "SELECT revoked_reason FROM guru_portal_session WHERE session_id = 'gs-50';",

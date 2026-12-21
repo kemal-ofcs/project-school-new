@@ -1173,7 +1173,7 @@ mod tests {
             let hub = dir.path().join("sppg-hub.db");
             let client = klien("https://sentinel-2047.sppg.invalid", &hub);
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(
                 "DROP TABLE hr_lowongan; DROP TABLE hr_pelamar; DROP TABLE hr_pelamar_tahap;
                  DROP TABLE hr_pelamar_berkas; DROP TABLE hr_pelatihan; DROP TABLE hr_pelatihan_peserta;
@@ -1218,7 +1218,7 @@ mod tests {
             let hub = dir.path().join("sppg-hub.db");
             let client = klien("https://hr-rekrutmen.sppg.invalid", &hub);
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let hitung = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).expect(sql);
             let galat_dari = |h: Result<Value, CommandError>| h.err().map(|e| e.message).unwrap_or_default();
             let hari = hari_ini(&client).await.expect("hari ini");
@@ -1412,7 +1412,7 @@ mod tests {
             let hub = awan.path().join("sppg-hub.db");
             let client = klien("https://hr-hire.sppg.invalid", &hub);
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let db = storage::database(lokal.path()).expect("db lokal");
             db.execute(
                 "INSERT OR IGNORE INTO tbl_shift (id_shift, kode_shift, nama_shift, jam_masuk, jam_pulang, jam_kerja_normal_menit, hari_kerja) VALUES (1, 1, 'Pagi', '07:00', '15:00', 420, '1,2,3,4,5');",

@@ -1262,7 +1262,7 @@ mod tests {
             let hub = dir.path().join("sppg-hub.db");
             let client = klien("https://sentinel-2048.sppg.invalid", &hub);
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(
                 "DROP TABLE app_bank; DROP TABLE app_bank_rekening; DROP TABLE app_bank_format; DROP TABLE app_lapor_setting;
                  DROP TABLE hr_reimburse_jenis; DROP TABLE hr_reimburse; DROP TABLE hr_reimburse_keputusan;
@@ -1313,7 +1313,7 @@ mod tests {
             let hub = dir.path().join("sppg-hub.db");
             let client = klien("https://transfer.sppg.invalid", &hub);
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(include_str!("../../../src/lib/services/transfer.uji.sql")).expect("data uji");
 
             // Ganti nama bank bawaan: nama lama masuk alias.

@@ -1832,7 +1832,7 @@ mod tests {
             );
             client.ensure_schema().await.expect("schema");
 
-            let conn = rusqlite::Connection::open(&hub).expect("hub");
+            let conn = crate::desktop::sql_backend::open_local_hub(&hub).expect("hub");
             conn.execute_batch(
                 "INSERT INTO master_data (id_unik, nama, divisi, id_shift, email) VALUES
                     ('E1', 'Siti', 'Guru', 1, 'siti@sekolah.id'),

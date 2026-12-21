@@ -127,6 +127,8 @@ const filesToSync = [
   "tls_pinning.rs",
   "sync_client.rs",
   "anti_tamper.rs",
+  // Fase 4 (K-8 / T-16 / T-22): provider kripto SQLCipher, manajemen kunci OS, & auto-migrasi.
+  "db_key.rs",
 ];
 
 /**

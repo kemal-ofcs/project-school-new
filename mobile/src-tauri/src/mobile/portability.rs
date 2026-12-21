@@ -134,27 +134,11 @@ fn hub_path(state: &MobileState) -> Result<PathBuf, CommandError> {
     config.local_file_path()
 }
 
-/// Salinan konsisten dari database yang sedang berjalan.
-///
-/// `VACUUM INTO` menolak menulis ke berkas yang sudah ada, jadi sisa percobaan
-/// sebelumnya dibersihkan lebih dulu.
+/// Salinan konsisten dari database terenkripsi yang sedang berjalan ke SQLite polos
+/// sementara untuk dibungkus ke `.sppgbak` ber-passphrase.
 fn vacuum_into(source: &Path, destination: &Path) -> Result<(), CommandError> {
-    let _ = fs::remove_file(destination);
-    let connection = Connection::open(source).map_err(|error| {
-        CommandError::new(
-            "LOCAL_DB_UNAVAILABLE",
-            format!("Database lokal tidak dapat dibuka: {error}"),
-        )
-    })?;
-    connection
-        .execute("VACUUM INTO ?1;", [destination.to_string_lossy().as_ref()])
-        .map_err(|error| {
-            CommandError::new(
-                "BACKUP_FAILED",
-                format!("Salinan database tidak dapat dibuat: {error}"),
-            )
-        })?;
-    Ok(())
+    let key_dir = source.parent().unwrap_or_else(|| Path::new("."));
+    super::db_key::export_encrypted_to_plain(source, key_dir, destination)
 }
 
 fn encrypt_backup(plain: &[u8], passphrase: &str) -> Result<Vec<u8>, CommandError> {
@@ -268,7 +252,7 @@ pub fn export_database(
         CommandError::new("BACKUP_FAILED", "Salinan database tidak dapat dibaca.")
     })?);
     // Salinan polos tidak boleh tertinggal di disk, juga bila enkripsi gagal.
-    let _ = fs::remove_file(&plain_path);
+    super::db_key::zero_and_remove_file(&plain_path);
     let payload = encrypt_backup(&plain, passphrase)?;
     let size_bytes = payload.len() as u64;
     fs::write(&output, payload).map_err(|_| {
@@ -482,6 +466,14 @@ fn import_payload(
     let (schema_version, table_count) = inspect_candidate(&candidate)?;
     bersihkan_objek_skema(&candidate)?;
 
+    let encrypted_candidate = staging_dir.join("hub-import.enc.db");
+    let _ = fs::remove_file(&encrypted_candidate);
+    let key_dir = destination.parent().unwrap_or(&state.data_dir);
+    let encrypt_result =
+        super::db_key::encrypt_plain_file_into(&candidate, &encrypted_candidate, key_dir);
+    super::db_key::zero_and_remove_file(&candidate);
+    encrypt_result?;
+
     // Simpan berkas lama sebelum ditimpa. Pemulihan yang keliru tidak boleh
     // berarti kehilangan data yang sudah ada.
     let previous_backup = if destination.is_file() {
@@ -490,10 +482,11 @@ fn import_payload(
         match fs::rename(&destination, &kept) {
             Ok(()) => Some(kept.to_string_lossy().into_owned()),
             Err(_) => {
+                super::db_key::zero_and_remove_file(&encrypted_candidate);
                 return Err(CommandError::new(
                     "RESTORE_FAILED",
                     "Database lama tidak dapat diamankan, sehingga pemulihan dibatalkan.",
-                ))
+                ));
             }
         }
     } else {
@@ -508,16 +501,18 @@ fn import_payload(
         let _ = fs::remove_file(PathBuf::from(sidecar));
     }
 
-    if let Err(error) = fs::rename(&candidate, &destination) {
+    if let Err(error) = fs::rename(&encrypted_candidate, &destination) {
         // Kembalikan berkas lama agar perangkat tidak tertinggal tanpa database.
         if let Some(kept) = previous_backup.as_ref() {
             let _ = fs::rename(PathBuf::from(kept), &destination);
         }
+        super::db_key::zero_and_remove_file(&encrypted_candidate);
         return Err(CommandError::new(
             "RESTORE_FAILED",
             format!("Database cadangan tidak dapat dipasang: {error}"),
         ));
     }
+    super::db_key::invalidate_verified_path(&destination);
 
     // Hub baru belum diverifikasi: tanpa ini cache proses menganggapnya
     // mutakhir dan trigger/view yang baru dibuang tidak dipasang ulang.
@@ -529,6 +524,58 @@ fn import_payload(
         restored_from: label.to_owned(),
         previous_backup,
     })
+}
+
+/// Pulihkan cadangan `.sppgbak` terenkripsi saat kunci OS hilang/berubah.
+/// Seluruh validasi (`decrypt`, `inspect_candidate`, `bersihkan_objek_skema`)
+/// dijalankan SEBELUM berkas terkunci atau kunci OS lama disentuh.
+pub fn validate_encrypted_backup_for_recovery(
+    data_dir: &Path,
+    raw: &[u8],
+    passphrase: &str,
+) -> Result<(PathBuf, i64, i64), CommandError> {
+    if raw.len() as u64 > MAX_BACKUP_BYTES {
+        return Err(CommandError::new(
+            "BACKUP_TOO_LARGE",
+            "Ukuran berkas cadangan melebihi batas yang dapat diproses.",
+        ));
+    }
+    if !is_encrypted_backup(raw) {
+        return Err(CommandError::new(
+            "BACKUP_PASSPHRASE_REQUIRED",
+            "Pemulihan kunci hilang hanya menerima berkas cadangan terenkripsi (.sppgbak).",
+        ));
+    }
+    let trimmed = passphrase.trim();
+    if trimmed.is_empty() {
+        return Err(CommandError::new(
+            "BACKUP_PASSPHRASE_REQUIRED",
+            "Masukkan frasa sandi yang dipakai saat mengekspor cadangan (.sppgbak).",
+        ));
+    }
+    let staging_dir = data_dir.join("backup-staging");
+    fs::create_dir_all(&staging_dir).map_err(|_| {
+        CommandError::new(
+            "BACKUP_FAILED",
+            "Folder sementara cadangan tidak dapat dibuat.",
+        )
+    })?;
+    let candidate = staging_dir.join("hub-recovery-import.db");
+    let _ = fs::remove_file(&candidate);
+    let plain = Zeroizing::new(decrypt_backup(raw, trimmed)?);
+    fs::write(&candidate, plain.as_slice()).map_err(|_| {
+        CommandError::new("BACKUP_FAILED", "Berkas cadangan tidak dapat disiapkan.")
+    })?;
+    match inspect_candidate(&candidate).and_then(|res| {
+        bersihkan_objek_skema(&candidate)?;
+        Ok(res)
+    }) {
+        Ok((schema_version, table_count)) => Ok((candidate, schema_version, table_count)),
+        Err(err) => {
+            super::db_key::zero_and_remove_file(&candidate);
+            Err(err)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -590,7 +637,7 @@ mod tests {
     fn vacuum_into_menangkap_transaksi_terakhir_pada_mode_wal() {
         let dir = tempdir().expect("dir");
         let hub = dir.path().join("hub.db");
-        let connection = Connection::open(&hub).expect("buka");
+        let connection = super::super::sql_backend::open_local_hub(&hub).expect("buka");
         connection
             .execute_batch(
                 "PRAGMA journal_mode = WAL;
@@ -612,6 +659,43 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM absensi;", [], |row| row.get(0))
             .expect("hitung");
         assert_eq!(jumlah, 2, "baris terakhir wajib ikut tersalin");
+    }
+
+    #[test]
+    fn ekspor_dan_pulihkan_hub_terenkripsi_lintas_kunci_perangkat() {
+        let dir_a = tempdir().expect("dir_a");
+        let dir_b = tempdir().expect("dir_b");
+        let hub_a = dir_a.path().join("sppg-hub.db");
+        buat_hub(&hub_a);
+        super::super::db_key::invalidate_verified_path(&hub_a);
+        super::super::db_key::ensure_encrypted_db(&hub_a, dir_a.path()).expect("enkripsi A");
+
+        let plain_staging = dir_a.path().join("export-plain.db");
+        vacuum_into(&hub_a, &plain_staging).expect("ekspor dari hub terenkripsi A");
+        let plain_bytes = fs::read(&plain_staging).expect("baca staging");
+        super::super::db_key::zero_and_remove_file(&plain_staging);
+        let bak_bytes = encrypt_backup(&plain_bytes, "frasa-lintas-perangkat").expect("enkripsi bak");
+
+        let (candidate, schema_ver, _) =
+            validate_encrypted_backup_for_recovery(dir_b.path(), &bak_bytes, "frasa-lintas-perangkat")
+                .expect("validasi bak di perangkat B");
+        assert_eq!(schema_ver, CLIENT_SCHEMA_VERSION);
+
+        let hub_b = dir_b.path().join("sppg-hub.db");
+        super::super::db_key::reset_key(dir_b.path()).expect("kunci baru B");
+        super::super::db_key::encrypt_plain_file_into(&candidate, &hub_b, dir_b.path())
+            .expect("pasang hub B terenkripsi");
+        super::super::db_key::zero_and_remove_file(&candidate);
+
+        assert!(
+            !super::super::db_key::is_plaintext_sqlite_file(&hub_b).expect("cek header B"),
+            "hub B wajib terenkripsi di disk"
+        );
+        let conn_b = super::super::sql_backend::open_local_hub(&hub_b).expect("buka hub B");
+        let nama: String = conn_b
+            .query_row("SELECT nama FROM master_data WHERE id_unik = 'K-1';", [], |r| r.get(0))
+            .expect("baca data di B");
+        assert_eq!(nama, "Budi");
     }
 
     #[test]

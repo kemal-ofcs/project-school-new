@@ -236,7 +236,7 @@ mod tests {
         );
         client.ensure_schema().await.expect("ensure_schema");
 
-        let conn = rusqlite::Connection::open(&hub).expect("open hub");
+        let conn = crate::mobile::sql_backend::open_local_hub(&hub).expect("open hub");
         conn.execute_batch(
             "INSERT INTO akademik_rombel (id_rombel, id_tahun_ajaran, tingkat, nama_rombel)
              VALUES ('R-1', 'TA-1', 7, 'VII-A');
@@ -272,7 +272,7 @@ mod tests {
             let st1_after = get_status(&client, "S-1").await.expect("status sesudah");
             assert_eq!(st1_after["status"], "terbit");
 
-            let conn = rusqlite::Connection::open(&hub).expect("reopen hub");
+            let conn = crate::mobile::sql_backend::open_local_hub(&hub).expect("reopen hub");
             let revoked: Option<String> = conn
                 .query_row(
                     "SELECT revoked_reason FROM siswa_portal_session WHERE session_id = 'SES-1';",

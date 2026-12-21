@@ -510,7 +510,7 @@ mod tests {
     use std::sync::{Mutex, RwLock};
 
     use reqwest::Client;
-    use rusqlite::{params, Connection};
+    use rusqlite::params;
     use tempfile::TempDir;
 
     use super::{
@@ -633,8 +633,7 @@ mod tests {
         let state = test_state(&directory, "https://buyer-a.example", 24);
         let credential =
             provision(&state, test_operator(), "valid-password").expect("provision snapshot");
-        let connection =
-            Connection::open(directory.path().join("mobile-security.db")).expect("open test index");
+        let connection = storage::database(directory.path()).expect("open test index");
         connection
             .execute(
                 r#"

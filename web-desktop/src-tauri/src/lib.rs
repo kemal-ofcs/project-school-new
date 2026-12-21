@@ -38,6 +38,8 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             desktop::commands::desktop_install_license,
             desktop::commands::desktop_check_license_online,
             desktop::commands::desktop_get_bootstrap_status,
+            desktop::commands::desktop_recover_reset_for_repairing,
+            desktop::commands::desktop_recover_restore_local_backup,
             desktop::commands::desktop_bootstrap_superadmin,
             desktop::commands::desktop_check_bootstrap_database,
             desktop::commands::desktop_link_bootstrap_database,

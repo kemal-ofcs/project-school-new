@@ -584,7 +584,7 @@ mod tests {
                 reqwest::Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let hari_ini: String = c.query_row(HARI_INI_SQL, [], |r| r.get(0)).expect("hari ini");
             let v = vektor();
             for sql in v["muat"]["sql"].as_array().expect("sql") {

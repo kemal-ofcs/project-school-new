@@ -1,6 +1,7 @@
 mod administration;
 pub mod commands;
 pub mod config;
+pub mod db_key;
 pub mod models;
 mod operational;
 mod payroll_seed;

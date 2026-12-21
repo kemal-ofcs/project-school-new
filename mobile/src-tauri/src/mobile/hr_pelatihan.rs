@@ -576,7 +576,7 @@ mod tests {
                 reqwest::Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::mobile::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(
                 "INSERT INTO master_data (id_unik, kode_karyawan, nama, divisi, id_shift, status_aktif, unit, id_keluar) VALUES
                    ('G1', 'KG1', 'Ani', 'Guru', 1, 'Aktif', 'SD', NULL),

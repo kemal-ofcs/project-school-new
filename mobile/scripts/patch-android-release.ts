@@ -217,6 +217,7 @@ if (berubah) {
 const aturan = [
   "-keep class app.tauri.** { *; }",
   `-keep class ${identifier}.** { *; }`,
+  `-keep class ${identifier}.KeystoreBridge { *; }`,
 ];
 let isiProguard = existsSync(proguard) ? readFileSync(proguard, "utf8") : "";
 const hilang = aturan.filter((baris) => !isiProguard.includes(baris));
@@ -574,6 +575,190 @@ if (
   berubah = true;
 }
 
+// ── 4g. Jembatan Kotlin Android Keystore untuk SQLCipher (T-22 / K-8) ───────
+const keystoreBridgePath = join(
+  akarMobile,
+  "src-tauri/gen/android/app/src/main/java",
+  ...identifier.split("."),
+  "KeystoreBridge.kt",
+);
+const KEYSTORE_BRIDGE_KT = `package ${identifier}
+
+import android.content.Context
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
+import android.security.keystore.StrongBoxUnavailableException
+import java.io.File
+import java.security.KeyStore
+import java.security.ProviderException
+import java.security.SecureRandom
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Jembatan JNI tipis untuk membungkus kunci SQLCipher 256-bit menggunakan
+ * Android Keystore (AES-256-GCM, TEE dengan fallback otomatis dari StrongBox).
+ * Dihasilkan ulang & diverifikasi oleh mobile/scripts/patch-android-release.ts.
+ */
+object KeystoreBridge {
+  private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+  private const val KEY_ALIAS = "id.sekolah.manajemen.sqlcipher.master.v1"
+  private const val WRAPPED_FILE_NAME = "sqlcipher_db_key.wrapped"
+  private const val FORMAT_VERSION: Byte = 0x01
+  private const val IV_LEN = 12
+  private const val RAW_KEY_LEN = 32
+  private const val GCM_TAG_LEN = 16
+  private const val GCM_TAG_BITS = 128
+
+  private fun wrappedFile(context: Context): File {
+    return File(context.noBackupFilesDir, WRAPPED_FILE_NAME)
+  }
+
+  private fun generateMasterKey(useStrongBox: Boolean): SecretKey {
+    val generator = KeyGenerator.getInstance(
+      KeyProperties.KEY_ALGORITHM_AES,
+      ANDROID_KEYSTORE
+    )
+    val builder = KeyGenParameterSpec.Builder(
+      KEY_ALIAS,
+      KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+    )
+      .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+      .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+      .setKeySize(256)
+      .setRandomizedEncryptionRequired(true)
+
+    if (useStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      builder.setIsStrongBoxBacked(true)
+    }
+
+    generator.init(builder.build())
+    return generator.generateKey()
+  }
+
+  private fun getOrCreateMasterKey(): SecretKey {
+    val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+    if (ks.containsAlias(KEY_ALIAS)) {
+      val entry = ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
+      if (entry != null) return entry.secretKey
+    }
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      try {
+        generateMasterKey(useStrongBox = true)
+      } catch (_: StrongBoxUnavailableException) {
+        generateMasterKey(useStrongBox = false)
+      } catch (_: ProviderException) {
+        generateMasterKey(useStrongBox = false)
+      }
+    } else {
+      generateMasterKey(useStrongBox = false)
+    }
+  }
+
+  private fun toHex(bytes: ByteArray): String {
+    return bytes.joinToString("") { "%02x".format(it) }
+  }
+
+  @JvmStatic
+  fun getOrCreateWrappedDbKey(context: Context, createIfMissing: Boolean): String {
+    val file = wrappedFile(context)
+    return try {
+      val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+      if (file.isFile) {
+        if (!ks.containsAlias(KEY_ALIAS)) {
+          return "KEY_LOST:master_key_missing"
+        }
+        val payload = file.readBytes()
+        if (payload.size < 1 + IV_LEN + RAW_KEY_LEN + GCM_TAG_LEN || payload[0] != FORMAT_VERSION) {
+          return "KEY_LOST:wrapped_file_corrupt"
+        }
+        val iv = payload.copyOfRange(1, 1 + IV_LEN)
+        val ciphertext = payload.copyOfRange(1 + IV_LEN, payload.size)
+        val masterKey = (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+          ?: return "KEY_LOST:master_key_missing"
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, masterKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+        val plain = cipher.doFinal(ciphertext)
+        try {
+          if (plain.size != RAW_KEY_LEN) {
+            return "KEY_LOST:wrapped_key_length_invalid"
+          }
+          "OK:\${toHex(plain)}"
+        } finally {
+          plain.fill(0)
+        }
+      } else {
+        if (!createIfMissing) {
+          return "MISSING"
+        }
+        val rawKey = ByteArray(RAW_KEY_LEN)
+        try {
+          SecureRandom().nextBytes(rawKey)
+          val masterKey = getOrCreateMasterKey()
+          val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+          cipher.init(Cipher.ENCRYPT_MODE, masterKey)
+          val iv = cipher.iv
+          val ciphertext = cipher.doFinal(rawKey)
+          val out = ByteArray(1 + iv.size + ciphertext.size)
+          out[0] = FORMAT_VERSION
+          System.arraycopy(iv, 0, out, 1, iv.size)
+          System.arraycopy(ciphertext, 0, out, 1 + iv.size, ciphertext.size)
+          file.parentFile?.mkdirs()
+          val tmp = File(file.parentFile, "\${WRAPPED_FILE_NAME}.tmp")
+          tmp.writeBytes(out)
+          if (!tmp.renameTo(file)) {
+            file.writeBytes(out)
+            tmp.delete()
+          }
+          "OK:\${toHex(rawKey)}"
+        } finally {
+          rawKey.fill(0)
+        }
+      }
+    } catch (_: AEADBadTagException) {
+      "KEY_LOST:unwrap_failed"
+    } catch (_: KeyPermanentlyInvalidatedException) {
+      "KEY_LOST:unwrap_failed"
+    } catch (_: UnrecoverableKeyException) {
+      "KEY_LOST:unwrap_failed"
+    } catch (e: Exception) {
+      "ERR:\${e.javaClass.simpleName}"
+    }
+  }
+
+  @JvmStatic
+  fun resetWrappedDbKey(context: Context): Boolean {
+    return try {
+      val file = wrappedFile(context)
+      val tmp = File(file.parentFile, "\${WRAPPED_FILE_NAME}.tmp")
+      if (tmp.exists()) tmp.delete()
+      if (file.exists()) file.delete()
+      val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+      if (ks.containsAlias(KEY_ALIAS)) {
+        ks.deleteEntry(KEY_ALIAS)
+      }
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+}
+`;
+if (
+  !existsSync(keystoreBridgePath) ||
+  readFileSync(keystoreBridgePath, "utf8") !== KEYSTORE_BRIDGE_KT
+) {
+  mkdirSync(dirname(keystoreBridgePath), { recursive: true });
+  writeFileSync(keystoreBridgePath, KEYSTORE_BRIDGE_KT);
+  berubah = true;
+}
+
 // ── 5. Verifikasi — inilah yang membedakan skrip ini dari sekadar menambal ──
 const gradleAkhir = readFileSync(gradle, "utf8");
 const releaseAkhir = blokRelease.exec(gradleAkhir)?.[2] ?? "";
@@ -656,6 +841,22 @@ if (!existsSync(securityBridgePath)) {
   }
   if (!bridgeAkhir.includes("isDebuggerConnected")) {
     gagal.push("SecurityBridge.kt: `isDebuggerConnected` hilang");
+  }
+}
+if (!existsSync(keystoreBridgePath)) {
+  gagal.push("KeystoreBridge.kt tidak ditemukan");
+} else {
+  const ksAkhir = readFileSync(keystoreBridgePath, "utf8");
+  for (const penanda of [
+    "getOrCreateWrappedDbKey",
+    "resetWrappedDbKey",
+    "AndroidKeyStore",
+    "BLOCK_MODE_GCM",
+    "setIsStrongBoxBacked",
+  ]) {
+    if (!ksAkhir.includes(penanda)) {
+      gagal.push(`KeystoreBridge.kt: \`${penanda}\` hilang`);
+    }
   }
 }
 if (!/isMinifyEnabled\s*=\s*false/.test(releaseAkhir)) {

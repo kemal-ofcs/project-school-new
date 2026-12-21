@@ -2756,7 +2756,7 @@ mod tests {
             );
             client.ensure_schema().await.expect("provisioning lokal");
             client.ensure_schema().await.expect("provisioning ulang");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             let hitung = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).expect(sql);
             assert_eq!(hitung("SELECT COUNT(*) FROM hr_kinerja_template WHERE is_bawaan = 1;"), 2);
             assert_eq!(hitung("SELECT COUNT(*) FROM hr_kinerja_aspek;"), 14);
@@ -3092,7 +3092,7 @@ mod tests {
                 reqwest::Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::desktop::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(DATA_PENILAIAN_SQL).expect("data uji");
             let kepsek = operator_sesi(&["hr.performance.assess"], "K1", "kepsek");
             let yayasan = operator_sesi(

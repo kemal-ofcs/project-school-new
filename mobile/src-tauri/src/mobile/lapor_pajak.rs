@@ -826,7 +826,7 @@ mod tests {
                 reqwest::Client::new(),
             );
             client.ensure_schema().await.expect("provisioning lokal");
-            let c = rusqlite::Connection::open(&hub).expect("buka hub");
+            let c = crate::mobile::sql_backend::open_local_hub(&hub).expect("buka hub");
             c.execute_batch(include_str!("../../../src/lib/services/lapor-pajak.uji.sql"))
                 .expect("data uji");
 

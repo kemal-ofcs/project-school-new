@@ -120,6 +120,20 @@ pub struct LocalTransport {
     path: PathBuf,
 }
 
+/// Buka koneksi ke berkas hub SQLite lokal terenkripsi SQLCipher (dengan
+/// auto-migrasi zero-data-loss bila berkas lama masih polos).
+pub fn open_local_hub(path: &Path) -> Result<Connection, CommandError> {
+    let key_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    super::db_key::open_encrypted_connection(path, key_dir, LOCAL_PRAGMAS)
+        .map_err(super::db_key::DbOpenError::into_command_error)
+}
+
+/// Pastikan berkas hub lokal dapat dibuka dengan kunci perangkat aktif.
+pub fn ensure_local_hub_accessible(path: &Path) -> Result<(), super::db_key::DbOpenError> {
+    let key_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    super::db_key::ensure_encrypted_db(path, key_dir)
+}
+
 impl LocalTransport {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
@@ -132,19 +146,7 @@ impl LocalTransport {
     }
 
     fn open(&self) -> Result<Connection, CommandError> {
-        let connection = Connection::open(&self.path).map_err(|error| {
-            CommandError::new(
-                "LOCAL_DB_UNAVAILABLE",
-                format!("Berkas database lokal tidak dapat dibuka: {error}"),
-            )
-        })?;
-        connection.execute_batch(LOCAL_PRAGMAS).map_err(|error| {
-            CommandError::new(
-                "LOCAL_DB_UNAVAILABLE",
-                format!("Database lokal tidak dapat disiapkan: {error}"),
-            )
-        })?;
-        Ok(connection)
+        open_local_hub(&self.path)
     }
 
     /// Jalankan sederet pernyataan berurutan, tanpa transaksi.

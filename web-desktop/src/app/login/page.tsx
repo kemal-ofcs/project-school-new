@@ -10,6 +10,7 @@ import {
   DATABASE_NOT_CONFIGURED_TITLE,
   DatabaseNotConfiguredNotice,
 } from "@/components/DatabaseNotConfiguredNotice";
+import { DbKeyRecoveryPanel } from "@/components/DbKeyRecoveryPanel";
 import { DevicePairingPanel } from "@/components/DevicePairingPanel";
 import { DeviceSecurityNotice } from "@/components/DeviceSecurityNotice";
 import { LicenseActivationPanel } from "@/components/license/LicenseActivationPanel";
@@ -274,6 +275,21 @@ export default function LoginPage() {
       </LoginFrame>
     );
   }
+  if (bootstrapStatus?.dbRecovery?.required) {
+    return (
+      <DbKeyRecoveryPanel
+        recovery={bootstrapStatus.dbRecovery}
+        onRecoveredForPairing={() => {
+          setShowPairingPanel(true);
+          refreshBootstrapStatus();
+        }}
+        onRecoveredLocalBackup={() => {
+          refreshBootstrapStatus();
+          void refreshLicense();
+        }}
+      />
+    );
+  }
   if (bootstrapStatus && !bootstrapStatus.configured && !manualBootstrapMode) {
     return (
       <DevicePairingPanel
@@ -443,6 +459,11 @@ export default function LoginPage() {
   return (
     <LoginFrame appName={appName} companyName={companyName}>
       <DeviceSecurityNotice />
+      {bootstrapStatus?.keychainWarning ? (
+        <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-100">
+          {bootstrapStatus.keychainWarning}
+        </div>
+      ) : null}
       <VisualProvider />
       <div className="flex flex-wrap items-center justify-end gap-2">
         <span className="login-chip inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium">

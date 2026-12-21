@@ -231,6 +231,8 @@ const MOBILE_COMMANDS: &[&str] = &[
     "desktop_get_device_security_status",
     "desktop_get_pending_outbox_count",
     "desktop_migrate_to_app_server",
+    "desktop_recover_reset_for_repairing",
+    "desktop_recover_restore_local_backup",
     "desktop_get_turso_url",
     "desktop_get_database_config",
     "desktop_save_turso_config",

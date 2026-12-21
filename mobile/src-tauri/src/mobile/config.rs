@@ -4,8 +4,9 @@ use reqwest::Client;
 use tauri::{AppHandle, Manager};
 
 use super::{
+    db_key,
     models::{CommandError, MobileSession},
-    secrets, storage, sync,
+    secrets, sql_backend, storage, sync,
     turso::{DatabaseProvider, TursoClient, TursoConfig},
 };
 
@@ -100,7 +101,6 @@ impl MobileState {
             .map_err(|_| "Folder data lokal aplikasi tidak tersedia.")?;
         std::fs::create_dir_all(&data_dir)
             .map_err(|_| "Folder data lokal aplikasi tidak dapat dibuat.")?;
-        storage::initialize(&data_dir)?;
 
         let mut root_store = rustls::RootCertStore::empty();
         root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -119,6 +119,25 @@ impl MobileState {
             .user_agent("Manajemen-Sekolah-Mobile/0.1")
             .build()
             .map_err(|_| "HTTP client Mobile tidak dapat dibuat.")?;
+
+        if let Err(err) = storage::initialize_or_detect_key_loss(&data_dir) {
+            if err.is_key_recovery_required() {
+                let recovery =
+                    db_key::build_recovery_state(&data_dir, &err, &[storage::DATABASE_FILE_NAME]);
+                db_key::set_recovery_state(&data_dir, Some(recovery));
+                return Ok(Self {
+                    server_origin: std::sync::RwLock::new(UNCONFIGURED_ORIGIN.into()),
+                    offline_max_age_hours,
+                    data_dir,
+                    http,
+                    turso_config: std::sync::RwLock::new(None),
+                    session: std::sync::Mutex::new(None),
+                    vault_lock: std::sync::Mutex::new(()),
+                });
+            }
+            return Err(err.into_command_error().message);
+        }
+        db_key::set_recovery_state(&data_dir, None);
 
         let temp_state = Self {
             server_origin: std::sync::RwLock::new(UNCONFIGURED_ORIGIN.into()),
@@ -209,6 +228,25 @@ impl MobileState {
             UNCONFIGURED_ORIGIN.to_owned()
         };
 
+        if let Some(cfg) = resolved_config.as_ref() {
+            let has_hub = data_dir.join("sppg-hub.db").is_file();
+            db_key::save_storage_mode_hint(&data_dir, cfg.provider.as_str(), has_hub);
+            if cfg.provider.is_local_file() {
+                if let Ok(hub_path) = cfg.local_file_path() {
+                    if let Err(err) = sql_backend::ensure_local_hub_accessible(&hub_path) {
+                        if err.is_key_recovery_required() {
+                            let recovery = db_key::build_recovery_state(
+                                &data_dir,
+                                &err,
+                                &["sppg-hub.db"],
+                            );
+                            db_key::set_recovery_state(&data_dir, Some(recovery));
+                        }
+                    }
+                }
+            }
+        }
+
         let state = Self {
             server_origin: std::sync::RwLock::new(server_origin),
             offline_max_age_hours,
@@ -255,6 +293,14 @@ impl MobileState {
     pub fn is_app_server_mode(&self) -> bool {
         self.turso_config()
             .is_some_and(|cfg| cfg.provider.is_app_server())
+    }
+
+    pub fn db_recovery_state(&self) -> Option<db_key::DbRecoveryState> {
+        db_key::get_recovery_state(&self.data_dir)
+    }
+
+    pub fn is_db_recovery_required(&self) -> bool {
+        db_key::get_recovery_state(&self.data_dir).is_some()
     }
 
     pub fn get_sync_client(&self) -> Result<super::sync_client::SyncServerClient, CommandError> {
@@ -462,6 +508,13 @@ impl MobileState {
             .write()
             .map_err(|_| CommandError::internal())? = origin.clone();
 
+        db_key::save_storage_mode_hint(
+            &self.data_dir,
+            self.turso_config()
+                .map(|c| c.provider.as_str())
+                .unwrap_or("server_aplikasi"),
+            self.local_hub_path().is_file(),
+        );
         self.seed_client_identity();
 
         Ok(origin)

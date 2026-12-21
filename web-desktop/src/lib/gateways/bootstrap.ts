@@ -1,9 +1,19 @@
 "use client";
 
 import { requestWebApi } from "@/lib/client/api-client";
+import type { ImportReport } from "@/lib/gateways/database-portability";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import { invokeDesktop } from "@/lib/runtime/desktop-commands";
 import type { DatabaseProvider } from "@/lib/validations/database-endpoint";
+
+export type DbRecoveryState = {
+  required: boolean;
+  reasonCode: string;
+  message: string;
+  lastProvider: string;
+  hasLocalHub: boolean;
+  lockedFiles: string[];
+};
 
 export type BootstrapStatus = {
   configured: boolean;
@@ -24,6 +34,10 @@ export type BootstrapStatus = {
   approvalStatus?: "approved" | "pending" | "rejected" | "revoked" | null;
   /** Apakah koneksi 2-tier langsung diizinkan oleh build saat ini. */
   legacyDirectDbAllowed?: boolean;
+  /** Terisi bila kunci OS Keychain/Keystore hilang atau tidak cocok dengan DB terenkripsi. */
+  dbRecovery?: DbRecoveryState | null;
+  /** Peringatan non-blokir bila keyring OS (mis. Linux headless) tidak tersedia. */
+  keychainWarning?: string | null;
 };
 
 export type BootstrapDraft = {
@@ -133,6 +147,36 @@ export async function createWebSuperadmin(
 export async function getBootstrapStatus(): Promise<BootstrapStatus | null> {
   if (!isDesktopRuntime()) return null;
   return invokeDesktop<BootstrapStatus>("desktop_get_bootstrap_status");
+}
+
+export async function recoverResetForRepairing(
+  konfirmasi: boolean,
+): Promise<{ ok: boolean }> {
+  if (!isDesktopRuntime()) {
+    throw new Error(
+      "Pemulihan kunci perangkat hanya tersedia pada aplikasi desktop/mobile.",
+    );
+  }
+  return invokeDesktop<{ ok: boolean }>("desktop_recover_reset_for_repairing", {
+    konfirmasi,
+  });
+}
+
+export async function recoverRestoreLocalBackup(input: {
+  fileName: string;
+  base64Data: string;
+  passphrase: string;
+}): Promise<ImportReport> {
+  if (!isDesktopRuntime()) {
+    throw new Error(
+      "Pemulihan cadangan lokal hanya tersedia pada aplikasi desktop/mobile.",
+    );
+  }
+  return invokeDesktop<ImportReport>("desktop_recover_restore_local_backup", {
+    fileName: input.fileName,
+    base64Data: input.base64Data,
+    passphrase: input.passphrase,
+  });
 }
 
 /**

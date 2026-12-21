@@ -44,6 +44,8 @@ pub fn run() {
             mobile::commands::desktop_install_license,
             mobile::commands::desktop_check_license_online,
             mobile::commands::desktop_get_bootstrap_status,
+            mobile::commands::desktop_recover_reset_for_repairing,
+            mobile::commands::desktop_recover_restore_local_backup,
             mobile::commands::desktop_bootstrap_superadmin,
             mobile::commands::desktop_check_bootstrap_database,
             mobile::commands::desktop_link_bootstrap_database,

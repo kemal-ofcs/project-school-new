@@ -233,6 +233,9 @@ pub fn desktop_get_session(
     state: State<'_, MobileState>,
 ) -> Result<Option<OperatorUser>, CommandError> {
     akses_publik("layar login menanyakan apakah sudah ada sesi");
+    if state.is_db_recovery_required() {
+        return Ok(None);
+    }
     let session = state.session.lock().map_err(|_| CommandError::internal())?;
     Ok(session.as_ref().map(|session| session.operator.clone()))
 }
@@ -242,6 +245,15 @@ pub fn desktop_get_runtime_status(
     state: State<'_, MobileState>,
 ) -> Result<MobileRuntimeStatus, CommandError> {
     akses_publik("status runtime dibaca sebelum login");
+    if state.is_db_recovery_required() {
+        return Ok(MobileRuntimeStatus {
+            configured: false,
+            server_origin: String::new(),
+            offline_max_age_hours: state.offline_max_age_hours,
+            has_active_session: false,
+            mode: None,
+        });
+    }
     let session = state.session.lock().map_err(|_| CommandError::internal())?;
     Ok(MobileRuntimeStatus {
         configured: true,
@@ -260,6 +272,12 @@ pub async fn desktop_get_license_status(
     state: State<'_, MobileState>,
 ) -> Result<license::LicenseStatus, CommandError> {
     akses_publik("layar aktivasi lisensi tampil sebelum login");
+    if state.is_db_recovery_required() {
+        return Err(CommandError::new(
+            "DB_KEY_RECOVERY_REQUIRED",
+            "Kunci keamanan database lokal perlu dipulihkan terlebih dahulu.",
+        ));
+    }
     license::status(&state).await
 }
 
@@ -310,6 +328,20 @@ pub async fn desktop_get_bootstrap_status(
 ) -> Result<turso::BootstrapStatus, CommandError> {
     akses_publik("layar provisioning Superadmin pertama");
     let allow_legacy = turso::legacy_direct_db_allowed();
+    let keychain_warning = super::db_key::get_keychain_warning(&state.data_dir);
+    if let Some(recovery) = state.db_recovery_state() {
+        return Ok(turso::BootstrapStatus {
+            configured: false,
+            required: true,
+            server_origin: String::new(),
+            reachable: false,
+            message: Some(recovery.message.clone()),
+            approval_status: None,
+            legacy_direct_db_allowed: allow_legacy,
+            db_recovery: Some(recovery),
+            keychain_warning,
+        });
+    }
     if state.is_app_server_mode() {
         let pending_local = perangkat::sedang_menunggu_persetujuan(&state);
         if pending_local {
@@ -323,6 +355,8 @@ pub async fn desktop_get_bootstrap_status(
                         message: None,
                         approval_status: Some("approved".into()),
                         legacy_direct_db_allowed: allow_legacy,
+                        db_recovery: None,
+                        keychain_warning: keychain_warning.clone(),
                     }),
                     Some("ditolak") => Ok(turso::BootstrapStatus {
                         configured: false,
@@ -332,6 +366,8 @@ pub async fn desktop_get_bootstrap_status(
                         message: val.get("pesan").and_then(Value::as_str).map(str::to_owned),
                         approval_status: Some("rejected".into()),
                         legacy_direct_db_allowed: allow_legacy,
+                        db_recovery: None,
+                        keychain_warning: keychain_warning.clone(),
                     }),
                     Some("dicabut") => Ok(turso::BootstrapStatus {
                         configured: false,
@@ -341,6 +377,8 @@ pub async fn desktop_get_bootstrap_status(
                         message: val.get("pesan").and_then(Value::as_str).map(str::to_owned),
                         approval_status: Some("revoked".into()),
                         legacy_direct_db_allowed: allow_legacy,
+                        db_recovery: None,
+                        keychain_warning: keychain_warning.clone(),
                     }),
                     _ => Ok(turso::BootstrapStatus {
                         configured: true,
@@ -350,6 +388,8 @@ pub async fn desktop_get_bootstrap_status(
                         message: None,
                         approval_status: Some("pending".into()),
                         legacy_direct_db_allowed: allow_legacy,
+                        db_recovery: None,
+                        keychain_warning: keychain_warning.clone(),
                     }),
                 },
                 Err(_) => Ok(turso::BootstrapStatus {
@@ -363,6 +403,8 @@ pub async fn desktop_get_bootstrap_status(
                     ),
                     approval_status: Some("pending".into()),
                     legacy_direct_db_allowed: allow_legacy,
+                    db_recovery: None,
+                    keychain_warning: keychain_warning.clone(),
                 }),
             };
         }
@@ -385,6 +427,8 @@ pub async fn desktop_get_bootstrap_status(
             },
             approval_status: Some("approved".into()),
             legacy_direct_db_allowed: allow_legacy,
+            db_recovery: None,
+            keychain_warning,
         });
     }
     match state.get_turso_client() {
@@ -413,6 +457,8 @@ pub async fn desktop_get_bootstrap_status(
                                                 .map(str::to_owned),
                                             approval_status: Some("rejected".into()),
                                             legacy_direct_db_allowed: allow_legacy,
+                                            db_recovery: None,
+                                            keychain_warning: keychain_warning.clone(),
                                         });
                                     }
                                     Some("dicabut") => {
@@ -427,6 +473,8 @@ pub async fn desktop_get_bootstrap_status(
                                                 .map(str::to_owned),
                                             approval_status: Some("revoked".into()),
                                             legacy_direct_db_allowed: allow_legacy,
+                                            db_recovery: None,
+                                            keychain_warning: keychain_warning.clone(),
                                         });
                                     }
                                     _ => {
@@ -441,6 +489,7 @@ pub async fn desktop_get_bootstrap_status(
                     } else {
                         status.approval_status = Some("approved".into());
                     }
+                    status.keychain_warning = keychain_warning;
                     Ok(status)
                 }
                 Err(_) => Ok(turso::BootstrapStatus {
@@ -454,6 +503,8 @@ pub async fn desktop_get_bootstrap_status(
                     ),
                     approval_status: Some(if pending_local { "pending" } else { "approved" }.into()),
                     legacy_direct_db_allowed: allow_legacy,
+                    db_recovery: None,
+                    keychain_warning,
                 }),
             }
         }
@@ -465,6 +516,8 @@ pub async fn desktop_get_bootstrap_status(
             message: None,
             approval_status: None,
             legacy_direct_db_allowed: allow_legacy,
+            db_recovery: None,
+            keychain_warning,
         }),
         Err(error) => Err(error),
     }
@@ -3833,6 +3886,139 @@ pub async fn desktop_cancel_device_pairing(
     turso::lupakan_skema_terverifikasi();
     perangkat::reset_jeda();
     Ok(json!({ "sukses": true }))
+}
+
+fn clear_stale_credentials_dir(data_dir: &std::path::Path) {
+    let creds = data_dir.join("credentials");
+    if let Ok(entries) = std::fs::read_dir(&creds) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("turso_config.")
+                || name.ends_with(".stronghold")
+                || name.ends_with(".vault")
+                || name.ends_with(".salt")
+            {
+                super::db_key::zero_and_remove_file(&path);
+            }
+        }
+    }
+}
+
+fn remove_locked_device_db(data_dir: &std::path::Path) {
+    let db_path = data_dir.join(storage::DATABASE_FILE_NAME);
+    let _ = std::fs::remove_file(&db_path);
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut os = db_path.as_os_str().to_os_string();
+        os.push(suffix);
+        let _ = std::fs::remove_file(std::path::PathBuf::from(os));
+    }
+    super::db_key::invalidate_verified_path(&db_path);
+}
+
+/// Reset database lokal yang terkunci akibat kunci OS Keychain/Keystore hilang,
+/// lalu buat kunci baru agar perangkat dapat melakukan pairing ulang (`KOSP2`).
+#[tauri::command]
+pub fn desktop_recover_reset_for_repairing(
+    state: State<'_, MobileState>,
+    konfirmasi: bool,
+) -> Result<Value, CommandError> {
+    akses_publik("pemulihan kunci database lokal hilang untuk pairing ulang KOSP2");
+    if !state.is_db_recovery_required() {
+        return Err(CommandError::new(
+            "RECOVERY_NOT_REQUIRED",
+            "Database lokal tidak sedang dalam status terkunci.",
+        ));
+    }
+    if !konfirmasi {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Konfirmasi penghapusan database lokal terkunci wajib dicentang.",
+        ));
+    }
+    remove_locked_device_db(&state.data_dir);
+    clear_stale_credentials_dir(&state.data_dir);
+    super::db_key::reset_key(&state.data_dir).map_err(super::db_key::DbOpenError::into_command_error)?;
+    storage::initialize(&state.data_dir).map_err(|msg| CommandError::new("LOCAL_DB_UNAVAILABLE", msg))?;
+    if let Ok(mut cfg) = state.turso_config.write() {
+        *cfg = None;
+    }
+    if let Ok(mut session) = state.session.lock() {
+        *session = None;
+    }
+    super::db_key::set_recovery_state(&state.data_dir, None);
+    turso::lupakan_skema_terverifikasi();
+    perangkat::reset_jeda();
+    Ok(json!({ "ok": true }))
+}
+
+/// Pulihkan perangkat mode `local_file` dari cadangan `.sppgbak` terenkripsi
+/// ketika kunci OS Keychain/Keystore hilang atau berubah.
+#[tauri::command]
+pub fn desktop_recover_restore_local_backup(
+    state: State<'_, MobileState>,
+    file_name: String,
+    base64_data: String,
+    passphrase: String,
+) -> Result<portability::ImportReport, CommandError> {
+    akses_publik("pemulihan mode local_file dari cadangan .sppgbak saat kunci OS hilang");
+    if !state.is_db_recovery_required() {
+        return Err(CommandError::new(
+            "RECOVERY_NOT_REQUIRED",
+            "Database lokal tidak sedang dalam status terkunci.",
+        ));
+    }
+    let payload = BASE64_STANDARD.decode(base64_data.trim()).map_err(|_| {
+        CommandError::new("BACKUP_CORRUPT", "Isi berkas cadangan tidak dapat dibaca.")
+    })?;
+    // Validasi cadangan `.sppgbak` SEBELUM menyentuh berkas terkunci maupun kunci OS.
+    let (candidate, schema_version, table_count) =
+        portability::validate_encrypted_backup_for_recovery(&state.data_dir, &payload, &passphrase)?;
+
+    let hub_dest = state.local_hub_path();
+    let previous_backup = if hub_dest.is_file() {
+        let stamp = storage::now_epoch_seconds();
+        let kept = hub_dest.with_extension(format!("locked-{stamp}.db"));
+        std::fs::rename(&hub_dest, &kept)
+            .ok()
+            .map(|_| kept.to_string_lossy().into_owned())
+    } else {
+        None
+    };
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut os = hub_dest.as_os_str().to_os_string();
+        os.push(suffix);
+        let _ = std::fs::remove_file(std::path::PathBuf::from(os));
+    }
+    super::db_key::invalidate_verified_path(&hub_dest);
+
+    remove_locked_device_db(&state.data_dir);
+    clear_stale_credentials_dir(&state.data_dir);
+    if let Err(err) = super::db_key::reset_key(&state.data_dir) {
+        super::db_key::zero_and_remove_file(&candidate);
+        return Err(err.into_command_error());
+    }
+    let enc_res = super::db_key::encrypt_plain_file_into(&candidate, &hub_dest, &state.data_dir);
+    super::db_key::zero_and_remove_file(&candidate);
+    enc_res?;
+
+    storage::initialize(&state.data_dir).map_err(|msg| CommandError::new("LOCAL_DB_UNAVAILABLE", msg))?;
+    let local_cfg = turso::TursoConfig::new(
+        hub_dest.to_string_lossy().into_owned(),
+        String::new(),
+        turso::DatabaseProvider::LocalFile,
+        false,
+    );
+    state.set_database_config(&local_cfg)?;
+    super::db_key::set_recovery_state(&state.data_dir, None);
+    turso::lupakan_skema_terverifikasi();
+
+    Ok(portability::ImportReport {
+        schema_version,
+        table_count,
+        restored_from: file_name.trim().to_owned(),
+        previous_backup,
+    })
 }
 
 /// T-55: pemulihan menimpa seluruh hub, termasuk operator dan role-nya.

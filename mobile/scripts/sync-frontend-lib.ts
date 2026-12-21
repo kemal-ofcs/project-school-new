@@ -42,6 +42,8 @@ const filesToCopy = [
   "components/PerangkatTerdaftarCard.tsx",
   // Pairing perangkat baru terenkripsi (`KOSP2`/`KOSP1`) + layar menunggu persetujuan.
   "components/DevicePairingPanel.tsx",
+  // Layar pemulihan saat kunci OS Keychain/Android Keystore hilang/korup (Fase 4).
+  "components/DbKeyRecoveryPanel.tsx",
   // Penjaga integritas perangkat (anti-repackaging/Frida) & banner root (K-9).
   "components/DeviceSecurityNotice.tsx",
   // Banner migrasi 1-klik dari 2-tier lama ke Server Aplikasi 3-Tier (KOSP2).

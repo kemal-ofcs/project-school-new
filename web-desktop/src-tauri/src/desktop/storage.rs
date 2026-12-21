@@ -8,16 +8,17 @@ use super::models::{CommandError, OfflineCredential};
 use super::payroll_seed;
 
 const DATABASE_NAME: &str = "desktop-security.db";
+pub const DATABASE_FILE_NAME: &str = DATABASE_NAME;
+const LOCAL_PRAGMAS: &str = "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -64000;";
 
 pub(crate) fn database(path: &Path) -> Result<Connection, CommandError> {
-    let connection =
-        Connection::open(path.join(DATABASE_NAME)).map_err(|_| CommandError::internal())?;
-    connection
-        .execute_batch(
-            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -64000;",
-        )
-        .map_err(|_| CommandError::internal())?;
-    Ok(connection)
+    super::db_key::open_encrypted_connection(&path.join(DATABASE_NAME), path, LOCAL_PRAGMAS)
+        .map_err(super::db_key::DbOpenError::into_command_error)
+}
+
+pub fn initialize_or_detect_key_loss(path: &Path) -> Result<(), super::db_key::DbOpenError> {
+    super::db_key::ensure_encrypted_db(&path.join(DATABASE_NAME), path)?;
+    initialize(path).map_err(super::db_key::DbOpenError::SqlOrIo)
 }
 
 pub fn now_epoch_seconds() -> i64 {

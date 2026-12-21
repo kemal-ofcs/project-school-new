@@ -1,0 +1,4 @@
+[env]
+# Provider kripto RustCrypto (AES-256-CBC + HMAC-SHA512 + PBKDF2) untuk SQLCipher
+# agar build Windows x64, macOS, Linux, dan Android ARM64 NDK bebas OpenSSL/Perl/NASM.
+LIBSQLITE3_FLAGS = "-DSQLCIPHER_CRYPTO_CUSTOM=sekolah_sqlcipher_crypto_setup"
