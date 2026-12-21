@@ -87,7 +87,9 @@ describe("Schema Consistency & Zero-Drift Guard", () => {
         'siswa_riwayat_rombel',
         'akademik_transisi_batch',
         'agenda_kegiatan', 'agenda_persiapan',
-        'inventory_rencana_belanja', 'inventory_rencana_baris'
+        'inventory_rencana_belanja', 'inventory_rencana_baris',
+        'app_security_canary', 'keamanan_log_kejadian',
+        'sync_device_session', 'pairing_enrollment_token'
       );
     `);
     const tableCount = Number(tablesRes.rows[0]?.count ?? 0);

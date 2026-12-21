@@ -29,24 +29,32 @@ export function DeviceSecurityNotice() {
 
   if (status.tamperBlocked) {
     return (
-      <div
-        role="alertdialog"
+      <dialog
+        open
         aria-modal="true"
-        className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950 p-6 text-slate-100"
+        aria-labelledby="device-security-block-title"
+        aria-describedby="device-security-block-desc"
+        className="fixed inset-0 z-[200] m-0 flex h-dvh max-h-none w-dvw max-w-none items-center justify-center border-0 bg-slate-950 p-6 text-slate-100"
       >
         <div className="w-full max-w-md rounded-3xl border border-rose-500/40 bg-slate-900 p-6 shadow-2xl">
           <p className="text-xs font-black uppercase tracking-wider text-rose-300">
             Integritas Aplikasi Ditolak
           </p>
-          <h2 className="mt-2 text-xl font-black text-white">
+          <h2
+            id="device-security-block-title"
+            className="mt-2 text-xl font-black text-white"
+          >
             Akses Dihentikan Sementara
           </h2>
-          <p className="mt-3 text-sm leading-6 text-slate-300">
+          <p
+            id="device-security-block-desc"
+            className="mt-3 text-sm leading-6 text-slate-300"
+          >
             {status.tamperReason ||
               "Modifikasi paket atau alat instrumentasi terdeteksi pada perangkat ini. Pasang ulang aplikasi resmi dari sekolah."}
           </p>
         </div>
-      </div>
+      </dialog>
     );
   }
 

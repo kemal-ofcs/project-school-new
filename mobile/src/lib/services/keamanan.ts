@@ -109,22 +109,7 @@ export async function isCanaryUsername(
   }
 }
 
-export async function assertNotCanaryUsername(
-  client: Client,
-  username: string,
-): Promise<void> {
-  const norm = normalisasiUsernameCanary(username);
-  if (!norm) return;
-  const res = await client.execute({
-    sql: "SELECT username_norm FROM app_security_canary WHERE username_norm = ? LIMIT 1;",
-    args: [norm],
-  });
-  if (res.rows.length > 0) {
-    throw new Error(
-      "Username tersebut sedang dipakai sebagai akun jebakan (Canary).",
-    );
-  }
-}
+export { assertNotCanaryUsername } from "@/lib/operators/operator-admin";
 
 export async function isNewSuperadminIp(
   client: Client,

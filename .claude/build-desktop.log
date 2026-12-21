@@ -1,0 +1,1102 @@
+$ tauri build
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `bun run build:desktop`
+$ bun scripts/build-target.ts desktop
+▲ Next.js 16.4.6 (Turbopack)
+- Environments: .env
+✓ Running next.config.ts took 176ms
+- Experiments (use with caution):
+  ⨯ serverSourceMaps
+  ⨯ turbopackSourceMaps
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 2.4min
+  Running TypeScript ...
+✓ Finished writing to filesystem cache in 12.4s
+  Finished TypeScript in 28.1s ...
+  Collecting page data using 3 workers ...
+  Generating static pages using 3 workers (0/499) ...
+  Generating static pages using 3 workers (124/499) 
+  Generating static pages using 3 workers (249/499) 
+  Generating static pages using 3 workers (374/499) 
+✓ Generating static pages using 3 workers (499/499) in 7.4s
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /akademik
+├ ƒ /api/academic/assignments
+├ ƒ /api/academic/assignments/query
+├ ƒ /api/academic/attendance/delete
+├ ƒ /api/academic/attendance/detail/query
+├ ƒ /api/academic/attendance/reconciliation/query
+├ ƒ /api/academic/attendance/roster/query
+├ ƒ /api/academic/attendance/save
+├ ƒ /api/academic/attendance/save-gabungan
+├ ƒ /api/academic/attendance/sessions/query
+├ ƒ /api/academic/classes
+├ ƒ /api/academic/classes/query
+├ ƒ /api/academic/counseling/cases/create
+├ ƒ /api/academic/counseling/cases/delete
+├ ƒ /api/academic/counseling/cases/get
+├ ƒ /api/academic/counseling/cases/query
+├ ƒ /api/academic/counseling/cases/update
+├ ƒ /api/academic/counseling/portal/query
+├ ƒ /api/academic/counseling/portal/save
+├ ƒ /api/academic/counseling/sessions/create
+├ ƒ /api/academic/counseling/sessions/delete
+├ ƒ /api/academic/dashboard/metrics/query
+├ ƒ /api/academic/departments
+├ ƒ /api/academic/departments/query
+├ ƒ /api/academic/grades/cocurricular/dimensions
+├ ƒ /api/academic/grades/cocurricular/projects/delete
+├ ƒ /api/academic/grades/cocurricular/projects/query
+├ ƒ /api/academic/grades/cocurricular/projects/save
+├ ƒ /api/academic/grades/cocurricular/scores/query
+├ ƒ /api/academic/grades/cocurricular/scores/save
+├ ƒ /api/academic/grades/config
+├ ƒ /api/academic/grades/delete
+├ ƒ /api/academic/grades/delete-type
+├ ƒ /api/academic/grades/description/save
+├ ƒ /api/academic/grades/ekskul/master/delete
+├ ƒ /api/academic/grades/ekskul/master/query
+├ ƒ /api/academic/grades/ekskul/master/save
+├ ƒ /api/academic/grades/ekskul/scores/delete
+├ ƒ /api/academic/grades/ekskul/scores/query
+├ ƒ /api/academic/grades/ekskul/scores/save
+├ ƒ /api/academic/grades/erapor
+├ ƒ /api/academic/grades/erapor/profiles/delete
+├ ƒ /api/academic/grades/erapor/profiles/query
+├ ƒ /api/academic/grades/erapor/profiles/save
+├ ƒ /api/academic/grades/fisik/pull-uks
+├ ƒ /api/academic/grades/fisik/query
+├ ƒ /api/academic/grades/fisik/save
+├ ƒ /api/academic/grades/formative/query
+├ ƒ /api/academic/grades/formative/save
+├ ƒ /api/academic/grades/get
+├ ƒ /api/academic/grades/homeroom/bk-summary
+├ ƒ /api/academic/grades/homeroom/notes/save
+├ ƒ /api/academic/grades/homeroom/workspace
+├ ƒ /api/academic/grades/pkl/delete
+├ ƒ /api/academic/grades/pkl/query
+├ ƒ /api/academic/grades/pkl/save
+├ ƒ /api/academic/grades/prestasi/delete
+├ ƒ /api/academic/grades/prestasi/query
+├ ƒ /api/academic/grades/prestasi/save
+├ ƒ /api/academic/grades/query
+├ ƒ /api/academic/grades/rapor/bundle
+├ ƒ /api/academic/grades/rapor/freeze
+├ ƒ /api/academic/grades/rapor/notify-wa
+├ ƒ /api/academic/grades/rapor/preflight
+├ ƒ /api/academic/grades/rapor/publish
+├ ƒ /api/academic/grades/rapor/snapshots
+├ ƒ /api/academic/grades/rapor/unfreeze
+├ ƒ /api/academic/grades/rapor/unpublish
+├ ƒ /api/academic/grades/recap
+├ ƒ /api/academic/grades/save
+├ ƒ /api/academic/grades/save-school-days
+├ ƒ /api/academic/grades/save-type
+├ ƒ /api/academic/grades/save-unit-config
+├ ƒ /api/academic/grades/save-weights
+├ ƒ /api/academic/grades/scores
+├ ƒ /api/academic/grades/set-lock
+├ ƒ /api/academic/grades/tp/copy
+├ ƒ /api/academic/grades/tp/delete
+├ ƒ /api/academic/grades/tp/import
+├ ƒ /api/academic/grades/tp/query
+├ ƒ /api/academic/grades/tp/save
+├ ƒ /api/academic/grades/workspace/query
+├ ƒ /api/academic/id-cards/backfill
+├ ƒ /api/academic/journal/delete
+├ ƒ /api/academic/journal/query
+├ ƒ /api/academic/journal/save
+├ ƒ /api/academic/ledger/delete
+├ ƒ /api/academic/ledger/freeze
+├ ƒ /api/academic/ledger/preview
+├ ƒ /api/academic/ledger/query
+├ ƒ /api/academic/periods
+├ ƒ /api/academic/pmb/files/delete
+├ ƒ /api/academic/pmb/files/get
+├ ƒ /api/academic/pmb/files/save
+├ ƒ /api/academic/pmb/registrants/delete
+├ ƒ /api/academic/pmb/registrants/get
+├ ƒ /api/academic/pmb/registrants/payment
+├ ƒ /api/academic/pmb/registrants/payment-cancel
+├ ƒ /api/academic/pmb/registrants/payment-deadline
+├ ƒ /api/academic/pmb/registrants/promote
+├ ƒ /api/academic/pmb/registrants/query
+├ ƒ /api/academic/pmb/registrants/status
+├ ƒ /api/academic/pmb/waves/delete
+├ ƒ /api/academic/pmb/waves/query
+├ ƒ /api/academic/pmb/waves/save
+├ ƒ /api/academic/schedules
+├ ƒ /api/academic/student-credentials
+├ ƒ /api/academic/subjects
+├ ƒ /api/academic/subjects/query
+├ ƒ /api/academic/transition/batches
+├ ƒ /api/academic/transition/clone
+├ ƒ /api/academic/transition/execute
+├ ƒ /api/academic/transition/preview
+├ ƒ /api/academic/transition/rollback
+├ ƒ /api/academic/units
+├ ƒ /api/academic/units/query
+├ ƒ /api/academic/wali-credentials
+├ ƒ /api/academic/years
+├ ƒ /api/academic/years/query
+├ ƒ /api/accounting/accounts/delete
+├ ƒ /api/accounting/accounts/query
+├ ƒ /api/accounting/accounts/save
+├ ƒ /api/accounting/close
+├ ƒ /api/accounting/close-decide
+├ ƒ /api/accounting/close-notify
+├ ƒ /api/accounting/close-review
+├ ƒ /api/accounting/close-revise
+├ ƒ /api/accounting/close-status
+├ ƒ /api/accounting/journals/get
+├ ƒ /api/accounting/journals/post
+├ ƒ /api/accounting/journals/query
+├ ƒ /api/accounting/journals/reverse
+├ ƒ /api/accounting/ledger
+├ ƒ /api/accounting/reopen
+├ ƒ /api/accounting/report-activity
+├ ƒ /api/accounting/report-cashflow
+├ ƒ /api/accounting/report-position
+├ ƒ /api/accounting/trial-balance
+├ ƒ /api/agenda/kegiatan
+├ ƒ /api/agenda/persiapan
+├ ƒ /api/agenda/query
+├ ƒ /api/agenda/rencana-belanja
+├ ƒ /api/agenda/settings
+├ ƒ /api/alfa/trigger
+├ ƒ /api/analytics/executive/audit
+├ ƒ /api/analytics/executive/drilldown
+├ ƒ /api/analytics/executive/query
+├ ƒ /api/analytics/executive/target
+├ ƒ /api/attendance-audit
+├ ƒ /api/attendance-audit/query
+├ ƒ /api/attendance-photos
+├ ƒ /api/attendance-photos/query
+├ ƒ /api/auth/bootstrap
+├ ƒ /api/auth/change-password
+├ ƒ /api/auth/login
+├ ƒ /api/auth/profile
+├ ƒ /api/auth/provisioning-status
+├ ƒ /api/auth/session
+├ ƒ /api/auth/two-factor
+├ ƒ /api/backups
+├ ƒ /api/backups/query
+├ ƒ /api/billing/account
+├ ƒ /api/billing/cancel
+├ ƒ /api/billing/cancel-payment
+├ ƒ /api/billing/delete-rate
+├ ƒ /api/billing/discounts
+├ ƒ /api/billing/issue
+├ ƒ /api/billing/list
+├ ƒ /api/billing/master
+├ ƒ /api/billing/move-to-deposit
+├ ƒ /api/billing/pay
+├ ƒ /api/billing/payment-detail
+├ ƒ /api/billing/payments
+├ ƒ /api/billing/preview
+├ ƒ /api/billing/recap-receipts
+├ ƒ /api/billing/recap-rombel
+├ ƒ /api/billing/remind
+├ ƒ /api/billing/remind-auto
+├ ƒ /api/billing/review
+├ ƒ /api/billing/save-discount
+├ ƒ /api/billing/save-portal
+├ ƒ /api/billing/save-rate
+├ ƒ /api/billing/save-series
+├ ƒ /api/billing/save-type
+├ ƒ /api/billing/series
+├ ƒ /api/billing/students
+├ ƒ /api/content/articles/delete
+├ ƒ /api/content/articles/get
+├ ƒ /api/content/articles/query
+├ ƒ /api/content/articles/save
+├ ƒ /api/content/images/query
+├ ƒ /api/content/images/upload
+├ ƒ /api/content/pages/query
+├ ƒ /api/content/pages/save
+├ ƒ /api/corrections
+├ ƒ /api/corrections/query
+├ ƒ /api/dashboard/query
+├ ƒ /api/employees
+├ ƒ /api/employees/identity-history/query
+├ ƒ /api/employees/query
+├ ƒ /api/face-template
+├ ƒ /api/history
+├ ƒ /api/holidays
+├ ƒ /api/holidays/bulk
+├ ƒ /api/holidays/query
+├ ƒ /api/holidays/special-days/query
+├ ƒ /api/holidays/special-days/save
+├ ƒ /api/holidays/whitelist
+├ ƒ /api/holidays/whitelist/query
+├ ƒ /api/id-cards
+├ ƒ /api/id-cards/query
+├ ƒ /api/id-cards/templates
+├ ƒ /api/id-cards/templates/query
+├ ƒ /api/installment/close
+├ ƒ /api/installment/payment
+├ ƒ /api/installment/payment-cancel
+├ ƒ /api/installment/query
+├ ƒ /api/installment/reapprove
+├ ƒ /api/inventory/code-prefixes
+├ ƒ /api/inventory/column
+├ ƒ /api/inventory/column/delete
+├ ƒ /api/inventory/document
+├ ƒ /api/inventory/item
+├ ƒ /api/inventory/item/delete
+├ ƒ /api/inventory/journal
+├ ƒ /api/inventory/journal/query
+├ ƒ /api/inventory/loans
+├ ƒ /api/inventory/mutation
+├ ƒ /api/inventory/mutation/cancel
+├ ƒ /api/inventory/opname
+├ ƒ /api/inventory/opname-history
+├ ƒ /api/inventory/procurement
+├ ƒ /api/inventory/query
+├ ƒ /api/inventory/receipt
+├ ƒ /api/inventory/receipt/photo
+├ ƒ /api/inventory/recipients
+├ ƒ /api/inventory/request
+├ ƒ /api/inventory/request/cancel
+├ ƒ /api/inventory/request/close
+├ ƒ /api/inventory/request/decide
+├ ƒ /api/inventory/request/query
+├ ƒ /api/inventory/service
+├ ƒ /api/inventory/service/cancel
+├ ƒ /api/inventory/service/close
+├ ƒ /api/inventory/service/query
+├ ƒ /api/inventory/stock-card
+├ ƒ /api/inventory/units/register
+├ ƒ /api/inventory/units/save
+├ ƒ /api/kepegawaian/attention/query
+├ ƒ /api/kepegawaian/certification
+├ ƒ /api/kepegawaian/contracts
+├ ƒ /api/kepegawaian/contracts/cancel
+├ ƒ /api/kepegawaian/contracts/query
+├ ƒ /api/kepegawaian/document-types
+├ ƒ /api/kepegawaian/documents
+├ ƒ /api/kepegawaian/documents/file
+├ ƒ /api/kepegawaian/documents/file/query
+├ ƒ /api/kepegawaian/documents/query
+├ ƒ /api/kepegawaian/duties
+├ ƒ /api/kepegawaian/duties/cancel
+├ ƒ /api/kepegawaian/duties/query
+├ ƒ /api/kepegawaian/duty-type
+├ ƒ /api/kepegawaian/education
+├ ƒ /api/kepegawaian/letters/query
+├ ƒ /api/kepegawaian/letters/settings
+├ ƒ /api/kepegawaian/master/delete
+├ ƒ /api/kepegawaian/offboarding/apply
+├ ƒ /api/kepegawaian/offboarding/cancel
+├ ƒ /api/kepegawaian/offboarding/detail
+├ ƒ /api/kepegawaian/offboarding/query
+├ ƒ /api/kepegawaian/offboarding/reasons
+├ ƒ /api/kepegawaian/offboarding/save
+├ ƒ /api/kepegawaian/org/query
+├ ƒ /api/kepegawaian/performance/decide
+├ ƒ /api/kepegawaian/performance/detail
+├ ƒ /api/kepegawaian/performance/query
+├ ƒ /api/kepegawaian/performance/save
+├ ƒ /api/kepegawaian/performance/settings
+├ ƒ /api/kepegawaian/performance/template-save
+├ ƒ /api/kepegawaian/performance/templates
+├ ƒ /api/kepegawaian/position
+├ ƒ /api/kepegawaian/profile/finance
+├ ƒ /api/kepegawaian/profile/personal
+├ ƒ /api/kepegawaian/profile/query
+├ ƒ /api/kepegawaian/ptk/query
+├ ƒ /api/kepegawaian/recruitment/applicants/delete
+├ ƒ /api/kepegawaian/recruitment/applicants/file
+├ ƒ /api/kepegawaian/recruitment/applicants/file/query
+├ ƒ /api/kepegawaian/recruitment/applicants/hire
+├ ƒ /api/kepegawaian/recruitment/applicants/query
+├ ƒ /api/kepegawaian/recruitment/applicants/save
+├ ƒ /api/kepegawaian/recruitment/applicants/stage
+├ ƒ /api/kepegawaian/recruitment/cleanup
+├ ƒ /api/kepegawaian/recruitment/vacancies/query
+├ ƒ /api/kepegawaian/recruitment/vacancies/save
+├ ƒ /api/kepegawaian/reimburse/decide
+├ ƒ /api/kepegawaian/reimburse/file
+├ ƒ /api/kepegawaian/reimburse/file/query
+├ ƒ /api/kepegawaian/reimburse/pay
+├ ƒ /api/kepegawaian/reimburse/pay/cancel
+├ ƒ /api/kepegawaian/reimburse/query
+├ ƒ /api/kepegawaian/reimburse/save
+├ ƒ /api/kepegawaian/reimburse/types/query
+├ ƒ /api/kepegawaian/reimburse/types/save
+├ ƒ /api/kepegawaian/section
+├ ƒ /api/kepegawaian/section/merge
+├ ƒ /api/kepegawaian/settings
+├ ƒ /api/kepegawaian/teaching-load/query
+├ ƒ /api/kepegawaian/training/certificate
+├ ƒ /api/kepegawaian/training/certificate/file/query
+├ ƒ /api/kepegawaian/training/participants
+├ ƒ /api/kepegawaian/training/query
+├ ƒ /api/kepegawaian/training/save
+├ ƒ /api/kepegawaian/warnings/query
+├ ƒ /api/kepegawaian/warnings/revoke
+├ ƒ /api/kepegawaian/warnings/save
+├ ƒ /api/license/check-online
+├ ƒ /api/license/install
+├ ƒ /api/license/status
+├ ƒ /api/loans/decide
+├ ƒ /api/loans/defer
+├ ƒ /api/loans/detail
+├ ƒ /api/loans/pay-off
+├ ƒ /api/loans/people
+├ ƒ /api/loans/query
+├ ƒ /api/loans/save
+├ ƒ /api/loans/undefer
+├ ƒ /api/notifications/wa/cancel
+├ ƒ /api/notifications/wa/config/query
+├ ƒ /api/notifications/wa/config/save
+├ ƒ /api/notifications/wa/drain
+├ ƒ /api/notifications/wa/query
+├ ƒ /api/notifications/wa/queue
+├ ƒ /api/notifications/wa/templates/query
+├ ƒ /api/notifications/wa/templates/save
+├ ƒ /api/notifications/wa/test
+├ ƒ /api/offline-import
+├ ƒ /api/offline-import/query
+├ ƒ /api/operational
+├ ƒ /api/operators
+├ ƒ /api/operators/query
+├ ƒ /api/password-reset
+├ ƒ /api/password-reset/history
+├ ƒ /api/password-reset/history/approve
+├ ƒ /api/password-reset/history/query
+├ ƒ /api/payroll/config/bpjs
+├ ƒ /api/payroll/config/components
+├ ƒ /api/payroll/config/jp-rates
+├ ƒ /api/payroll/config/overtime
+├ ƒ /api/payroll/config/pajak-status
+├ ƒ /api/payroll/config/pajak-status/query
+├ ƒ /api/payroll/config/salary
+├ ƒ /api/payroll/config/salary/bulk
+├ ƒ /api/payroll/config/tax
+├ ƒ /api/payroll/config/teacher-overtime
+├ ƒ /api/payroll/rapel/cancel
+├ ƒ /api/payroll/rapel/detect
+├ ƒ /api/payroll/rapel/query
+├ ƒ /api/payroll/rapel/save
+├ ƒ /api/payroll/recap
+├ ƒ /api/payroll/reports/a1/query
+├ ƒ /api/payroll/reports/bpjs/query
+├ ƒ /api/payroll/reports/pph/query
+├ ƒ /api/payroll/reports/setting/query
+├ ƒ /api/payroll/reports/setting/save
+├ ƒ /api/payroll/runs
+├ ƒ /api/payroll/sesi-luar-jadwal/query
+├ ƒ /api/payroll/slip-email/cancel
+├ ƒ /api/payroll/slip-email/drain
+├ ƒ /api/payroll/slip-email/enqueue
+├ ƒ /api/payroll/slip-email/settings/query
+├ ƒ /api/payroll/slip-email/settings/save
+├ ƒ /api/payroll/slip-email/status/query
+├ ƒ /api/payroll/transfer/banks/query
+├ ƒ /api/payroll/transfer/export
+├ ƒ /api/payroll/transfer/preview
+├ ƒ /api/payroll/transfer/settings/query
+├ ƒ /api/payroll/transfer/settings/save
+├ ƒ /api/pengajuan/decide
+├ ƒ /api/pengajuan/file
+├ ƒ /api/pengajuan/file/query
+├ ƒ /api/pengajuan/files/query
+├ ƒ /api/pengajuan/jp/mine/query
+├ ƒ /api/pengajuan/jp/query
+├ ƒ /api/pengajuan/jp/substitute
+├ ƒ /api/pengajuan/leave/adjust
+├ ƒ /api/pengajuan/leave/query
+├ ƒ /api/pengajuan/leave/settings
+├ ƒ /api/pengajuan/query
+├ ƒ /api/pengajuan/save
+├ ƒ /api/pengajuan/types
+├ ƒ /api/personnel/photo/delete
+├ ƒ /api/personnel/photo/query
+├ ƒ /api/personnel/photo/status
+├ ƒ /api/personnel/photo/upload
+├ ƒ /api/roles
+├ ƒ /api/roles/query
+├ ƒ /api/scanner
+├ ƒ /api/settings/alfa
+├ ƒ /api/settings/app-name
+├ ƒ /api/settings/branding/query
+├ ƒ /api/settings/company-profile
+├ ƒ /api/settings/company-profile/query
+├ ƒ /api/settings/devices
+├ ƒ /api/settings/devices/pairing
+├ ƒ /api/settings/devices/query
+├ ƒ /api/settings/geofence
+├ ƒ /api/settings/jp
+├ ƒ /api/settings/kbm-schedule-lock
+├ ƒ /api/settings/keamanan/canary
+├ ƒ /api/settings/keamanan/query
+├ ƒ /api/settings/keamanan/root-policy
+├ ƒ /api/settings/mail
+├ ƒ /api/settings/mail/query
+├ ƒ /api/settings/scan-security
+├ ƒ /api/settings/scanner
+├ ƒ /api/settings/telegram
+├ ƒ /api/settings/telegram/groups
+├ ƒ /api/settings/telegram/query
+├ ƒ /api/settings/telegram/test
+├ ƒ /api/shifts
+├ ƒ /api/shifts/query
+├ ƒ /api/students
+├ ƒ /api/students/dapodik/clear
+├ ƒ /api/students/dapodik/query
+├ ƒ /api/students/dapodik/save
+├ ƒ /api/students/files/delete
+├ ƒ /api/students/files/get
+├ ƒ /api/students/files/query
+├ ƒ /api/students/files/save
+├ ƒ /api/students/history/query
+├ ƒ /api/students/query
+├ ƒ /api/teachers
+├ ƒ /api/teachers/query
+├ ƒ /api/telegram/drain
+├ ƒ /api/uks/delete
+├ ƒ /api/uks/form-data
+├ ƒ /api/uks/medicines
+├ ƒ /api/uks/open
+├ ƒ /api/uks/query
+├ ƒ /api/uks/save
+├ ○ /audit-absensi
+├ ○ /bimbingan-konseling
+├ ○ /dasbor-eksekutif
+├ ○ /dasbor-kehadiran
+├ ○ /dashboard
+├ ○ /forbidden
+├ ○ /foto-absensi
+├ ○ /guru
+├ ○ /history
+├ ○ /holidays
+├ ○ /id-cards
+├ ○ /inventaris
+├ ○ /jam-kosong
+├ ○ /jurnal-mengajar
+├ ○ /kalender
+├ ○ /karyawan
+├ ○ /kasbon
+├ ○ /kebijakan-privasi
+├ ○ /kepegawaian
+├ ○ /keuangan
+├ ○ /konten
+├ ○ /leger-kehadiran
+├ ○ /login
+├ ○ /lupa-password
+├ ○ /lupa-password/reset
+├ ○ /nilai
+├ ○ /notifikasi-wa
+├ ○ /operational
+├ ○ /operators
+├ ○ /payroll
+├ ○ /payroll/config
+├ ○ /payroll/config/bpjs-rules
+├ ○ /payroll/config/jp-rates
+├ ○ /payroll/config/overtime-rules
+├ ○ /payroll/config/tax-rules
+├ ○ /payroll/pelaporan
+├ ○ /payroll/rapel
+├ ○ /payroll/runs
+├ ○ /payroll/runs/detail
+├ ○ /pengajuan
+├ ○ /pmb
+├ ○ /presensi-kelas
+├ ○ /privacy-policy
+├ ○ /profil
+├ ○ /riwayat-identitas-karyawan
+├ ○ /riwayat-reset-password
+├ ○ /scanner
+├ ○ /settings
+├ ○ /setup
+├ ○ /shift
+├ ○ /siswa
+├ ○ /tagihan
+├ ○ /uks
+└ ○ /wajah
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+   Compiling cc v1.10.0
+   Compiling windows-sys v0.61.2
+   Compiling getrandom v0.4.3
+   Compiling uuid v1.29.0
+   Compiling cfb v0.14.0
+   Compiling schemars v0.8.22
+   Compiling infer v0.22.0
+   Compiling vswhom-sys v0.1.3
+   Compiling windows-link v0.101.0
+   Compiling windows-sys v0.101.0
+   Compiling winapi-util v0.1.11
+   Compiling same-file v1.0.6
+   Compiling winreg v0.56.0
+   Compiling walkdir v2.5.0
+   Compiling tauri-utils v2.10.2
+   Compiling vswhom v0.1.0
+   Compiling embed-resource v3.0.12
+   Compiling tauri-winres v0.3.7
+   Compiling ring v0.17.14
+   Compiling dirs-sys v0.5.0
+   Compiling dirs v7.0.0
+   Compiling libsodium-sys-stable v1.24.3
+   Compiling rustls v0.23.46
+   Compiling slab v0.4.12
+   Compiling futures-util v0.3.34
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.4
+   Compiling tokio v1.54.1
+   Compiling tauri-build v2.7.4
+   Compiling tauri-plugin v2.7.2
+   Compiling rustls-webpki v0.103.16
+   Compiling tauri-runtime v2.12.2
+   Compiling tauri-codegen v2.7.4
+   Compiling softbuffer v0.4.8
+   Compiling tauri v2.12.5
+   Compiling sqlcipher-src v421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2
+   Compiling libsqlite3-sys v0.41.0
+   Compiling hyper v1.12.0
+   Compiling muda v0.20.0
+   Compiling tauri-runtime-wry v2.12.3
+   Compiling tauri-macros v2.7.4
+   Compiling tauri-plugin-log v2.10.1
+   Compiling tauri-plugin-stronghold v2.4.0
+   Compiling stronghold-runtime v2.0.1
+   Compiling window-vibrancy v0.8.1
+   Compiling stronghold_engine v2.0.1
+   Compiling tokio-util v0.7.20
+   Compiling hyper-util v0.1.21
+   Compiling tower v0.5.3
+   Compiling tokio-rustls v0.26.6
+   Compiling async-compression v0.4.51
+   Compiling manajemen_sekolah_desktop v1.0.0 (C:\dev\sekolah\web-desktop\src-tauri)
+   Compiling iota_stronghold v2.1.0
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.10
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling webpki-roots v1.0.12
+   Compiling webpki-roots v0.26.11
+   Compiling reqwest v0.13.5
+   Compiling rusqlite v0.44.0
+   Compiling cbc v0.1.2
+   Compiling obfstr v0.4.6
+warning: function `rows_as_json` is never used
+   --> src\desktop\administration.rs:739:4
+    |
+739 | fn rows_as_json(connection: &rusqlite::Connection, sql: &str) -> Result<Value, CommandError> {
+    |    ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `create_correction` is never used
+   --> src\desktop\administration.rs:874:8
+    |
+874 | pub fn create_correction(
+    |        ^^^^^^^^^^^^^^^^^
+
+warning: function `import_offline` is never used
+    --> src\desktop\administration.rs:1966:8
+     |
+1966 | pub fn import_offline(
+     |        ^^^^^^^^^^^^^^
+
+warning: function `rekap_per_tanggal` is never used
+    --> src\desktop\administration.rs:2773:4
+     |
+2773 | fn rekap_per_tanggal(
+     |    ^^^^^^^^^^^^^^^^^
+
+warning: function `delete_correction` is never used
+    --> src\desktop\administration.rs:3348:8
+     |
+3348 | pub fn delete_correction(
+     |        ^^^^^^^^^^^^^^^^^
+
+warning: function `update_attendance` is never used
+    --> src\desktop\administration.rs:3459:8
+     |
+3459 | pub fn update_attendance(
+     |        ^^^^^^^^^^^^^^^^^
+
+warning: function `delete_attendance` is never used
+    --> src\desktop\administration.rs:3758:8
+     |
+3758 | pub fn delete_attendance(
+     |        ^^^^^^^^^^^^^^^^^
+
+warning: function `delete_log_scan` is never used
+    --> src\desktop\administration.rs:3840:8
+     |
+3840 | pub fn delete_log_scan(
+     |        ^^^^^^^^^^^^^^^
+
+warning: function `delete_import_offline` is never used
+    --> src\desktop\administration.rs:4007:8
+     |
+4007 | pub fn delete_import_offline(
+     |        ^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `execute_atomic` is never used
+   --> src\desktop\sql_backend.rs:175:12
+    |
+137 | impl LocalTransport {
+    | ------------------- method in this implementation
+...
+175 |     pub fn execute_atomic(&self, statements: Vec<Statement>) -> Result<(), CommandError> {
+    |            ^^^^^^^^^^^^^^
+
+warning: function `is_excluded_from_pull_setting` is never used
+    --> src\desktop\sync.rs:2613:8
+     |
+2613 | pub fn is_excluded_from_pull_setting(key: &str) -> bool {
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `payload_key` is never used
+    --> src\desktop\sync.rs:2647:12
+     |
+2637 | impl SnapshotTable {
+     | ------------------ method in this implementation
+...
+2647 |     pub fn payload_key(&self) -> &'static str {
+     |            ^^^^^^^^^^^
+
+warning: field `kode_perangkat` is never read
+  --> src\desktop\sync_client.rs:33:9
+   |
+32 | pub struct PairRedeemResult {
+   |            ---------------- field in this struct
+33 |     pub kode_perangkat: String,
+   |         ^^^^^^^^^^^^^^
+   |
+   = note: `PairRedeemResult` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: fields `kode_perangkat` and `alasan_cabut` are never read
+  --> src\desktop\sync_client.rs:43:9
+   |
+42 | pub struct PairStatusResult {
+   |            ---------------- fields in this struct
+43 |     pub kode_perangkat: String,
+   |         ^^^^^^^^^^^^^^
+...
+46 |     pub alasan_cabut: Option<String>,
+   |         ^^^^^^^^^^^^
+   |
+   = note: `PairStatusResult` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: fields `expires_at`, `read_only`, and `read_only_reason` are never read
+  --> src\desktop\sync_client.rs:58:9
+   |
+55 | pub struct AuthSessionResult {
+   |            ----------------- fields in this struct
+...
+58 |     pub expires_at: i64,
+   |         ^^^^^^^^^^
+59 |     #[serde(default)]
+60 |     pub read_only: bool,
+   |         ^^^^^^^^^
+61 |     #[serde(default)]
+62 |     pub read_only_reason: Option<String>,
+   |         ^^^^^^^^^^^^^^^^
+   |
+   = note: `AuthSessionResult` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `base_url` is never used
+   --> src\desktop\sync_client.rs:182:12
+    |
+163 | impl SyncServerClient {
+    | --------------------- method in this implementation
+...
+182 |     pub fn base_url(&self) -> &Url {
+    |            ^^^^^^^^
+
+warning: constant `TLS_MODE_PUBLIC_CA` is never used
+  --> src\desktop\tls_pinning.rs:25:11
+   |
+25 | pub const TLS_MODE_PUBLIC_CA: &str = "public_ca";
+   |           ^^^^^^^^^^^^^^^^^^
+
+warning: constant `TLS_MODE_INTERNAL_CA` is never used
+  --> src\desktop\tls_pinning.rs:26:11
+   |
+26 | pub const TLS_MODE_INTERNAL_CA: &str = "internal_ca";
+   |           ^^^^^^^^^^^^^^^^^^^^
+
+warning: method `as_str` is never used
+  --> src\desktop\tls_pinning.rs:35:12
+   |
+34 | impl TlsPinMode {
+   | --------------- method in this implementation
+35 |     pub fn as_str(self) -> &'static str {
+   |            ^^^^^^
+
+warning: function `sha256_cert_hex` is never used
+   --> src\desktop\tls_pinning.rs:168:8
+    |
+168 | pub fn sha256_cert_hex(cert_der: &[u8]) -> String {
+    |        ^^^^^^^^^^^^^^^
+
+warning: function `sha256_spki_hex` is never used
+   --> src\desktop\tls_pinning.rs:172:8
+    |
+172 | pub fn sha256_spki_hex(cert_der: &[u8]) -> Option<String> {
+    |        ^^^^^^^^^^^^^^^
+
+warning: associated function `unreachable` is never used
+   --> src\desktop\turso.rs:588:12
+    |
+586 | impl BootstrapStatus {
+    | -------------------- associated function in this implementation
+587 |     /// Kredensial tersimpan tetapi database cloud-nya tidak menjawab.
+588 |     pub fn unreachable(server_origin: String, error: &CommandError) -> Self {
+    |            ^^^^^^^^^^^
+
+warning: function `verify_totp` is never used
+     --> src\desktop\turso.rs:21750:8
+      |
+21750 | pub fn verify_totp(secret_base32: &str, code: &str, unix_seconds: i64, window: i64) -> bool {
+      |        ^^^^^^^^^^^
+
+warning: function `hitung_semester_id_dapodik` is never used
+   --> src\desktop\academic.rs:615:8
+    |
+615 | pub fn hitung_semester_id_dapodik(nama_tahun: Option<&str>, semester: Option<&str>) -> Option<String> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `mode` is never read
+   --> src\desktop\academic_transition.rs:154:9
+    |
+151 | pub struct CloneStructureInput {
+    |            ------------------- field in this struct
+...
+154 |     pub mode: TransitionMode,
+    |         ^^^^
+    |
+    = note: `CloneStructureInput` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+warning: function `ct_eq_bytes` is never used
+  --> src\desktop\anti_tamper.rs:17:4
+   |
+17 | fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+   |    ^^^^^^^^^^^
+
+warning: function `parse_tracer_pid` is never used
+  --> src\desktop\anti_tamper.rs:53:8
+   |
+53 | pub fn parse_tracer_pid(status_content: &str) -> i64 {
+   |        ^^^^^^^^^^^^^^^^
+
+warning: function `detect_frida_in_maps` is never used
+  --> src\desktop\anti_tamper.rs:62:8
+   |
+62 | pub fn detect_frida_in_maps(maps_content: &str) -> Option<&'static str> {
+   |        ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `verify_apk_signature_sha256` is never used
+  --> src\desktop\anti_tamper.rs:82:8
+   |
+82 | pub fn verify_apk_signature_sha256(actual_hex: &str, expected_hex: &str) -> bool {
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `detect_root_indicators` is never used
+   --> src\desktop\anti_tamper.rs:102:8
+    |
+102 | pub fn detect_root_indicators(
+    |        ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `integer` is never used
+  --> src\desktop\attendance_ledger.rs:53:4
+   |
+53 | fn integer(value: &Value, key: &str, fallback: i64) -> i64 {
+   |    ^^^^^^^
+
+warning: function `float` is never used
+  --> src\desktop\attendance_ledger.rs:57:4
+   |
+57 | fn float(value: &Value, key: &str, fallback: f64) -> f64 {
+   |    ^^^^^
+
+warning: constant `PESAN_BUKAN_WALI_KELAS` is never used
+   --> src\desktop\grades.rs:439:11
+    |
+439 | pub const PESAN_BUKAN_WALI_KELAS: &str = "Aksi ini hanya dapat dilakukan oleh wali kelas rombel tersebut atau pemegang izin semua g...
+    |           ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `wali_kelas_ditolak` is never used
+   --> src\desktop\grades.rs:506:8
+    |
+506 | pub fn wali_kelas_ditolak(
+    |        ^^^^^^^^^^^^^^^^^^
+
+warning: function `cakupkan_wali_kelas` is never used
+   --> src\desktop\grades.rs:525:8
+    |
+525 | pub fn cakupkan_wali_kelas(
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: constant `AKUN_BEBAN_REIMBURSE` is never used
+   --> src\desktop\hr_reimburse.rs:439:11
+    |
+439 | pub const AKUN_BEBAN_REIMBURSE: &str = "akun-beban-reimburse";
+    |           ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `JENIS_MASTER_HAPUS` is never used
+  --> src\desktop\hris.rs:96:11
+   |
+96 | pub const JENIS_MASTER_HAPUS: [&str; 4] = ["bagian", "jabatan", "jenis_tugas", "jenis_pengajuan"];
+   |           ^^^^^^^^^^^^^^^^^^
+
+warning: constant `DIPAKAI_BAGIAN_CLOUD_SQL` is never used
+   --> src\desktop\hris.rs:124:11
+    |
+124 | pub const DIPAKAI_BAGIAN_CLOUD_SQL: &str = "SELECT (SELECT COUNT(*) FROM master_data WHERE id_bagian = ?1) + (SELECT COUNT(*) FROM ...
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `DIPAKAI_JABATAN_CLOUD_SQL` is never used
+   --> src\desktop\hris.rs:126:11
+    |
+126 | pub const DIPAKAI_JABATAN_CLOUD_SQL: &str = "SELECT (SELECT COUNT(*) FROM master_data WHERE id_jabatan = ?1) + (SELECT COUNT(*) FRO...
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `KEJADIAN_KEAMANAN` is never used
+  --> src\desktop\keamanan_canary.rs:18:11
+   |
+18 | pub const KEJADIAN_KEAMANAN: [&str; 6] = [
+   |           ^^^^^^^^^^^^^^^^^
+
+warning: function `evaluate` is never used
+   --> src\desktop\license.rs:445:8
+    |
+445 | pub fn evaluate(
+    |        ^^^^^^^^
+
+warning: function `product_public_key_bytes` is never used
+   --> src\desktop\license.rs:986:8
+    |
+986 | pub fn product_public_key_bytes() -> [u8; 32] {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `build_date_str` is never used
+   --> src\desktop\license.rs:995:8
+    |
+995 | pub fn build_date_str() -> &'static str {
+    |        ^^^^^^^^^^^^^^
+
+warning: function `instance_code_from_id` is never used
+   --> src\desktop\license.rs:999:8
+    |
+999 | pub fn instance_code_from_id(raw_id: &str) -> String {
+    |        ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `evaluate_web_with_directive` is never used
+    --> src\desktop\license.rs:1005:8
+     |
+1005 | pub fn evaluate_web_with_directive(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `PAIRING_DEFAULT_DURATION_MINUTES` is never used
+  --> src\desktop\pairing.rs:33:11
+   |
+33 | pub const PAIRING_DEFAULT_DURATION_MINUTES: u32 = 15;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `expires_at_epoch` is never read
+  --> src\desktop\pairing.rs:56:9
+   |
+51 | pub struct AppServerPairingCredentials {
+   |            --------------------------- field in this struct
+...
+56 |     pub expires_at_epoch: i64,
+   |         ^^^^^^^^^^^^^^^^
+   |
+   = note: `AppServerPairingCredentials` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: function `tegakkan` is never used
+   --> src\desktop\perangkat.rs:257:14
+    |
+257 | pub async fn tegakkan(state: &DesktopState) {
+    |              ^^^^^^^^
+
+warning: constant `BATAS_PERINGATAN_LUNAK_TP` is never used
+  --> src\desktop\master_tp.rs:22:11
+   |
+22 | pub const BATAS_PERINGATAN_LUNAK_TP: usize = 100;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BATAS_PERINGATAN_KERAS_TP` is never used
+  --> src\desktop\master_tp.rs:23:11
+   |
+23 | pub const BATAS_PERINGATAN_KERAS_TP: usize = 150;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BATAS_DAFTAR_TP` is never used
+  --> src\desktop\master_tp.rs:26:11
+   |
+26 | pub const BATAS_DAFTAR_TP: usize = 500;
+   |           ^^^^^^^^^^^^^^^
+
+warning: struct `EvaluasiPanjangTp` is never constructed
+  --> src\desktop\master_tp.rs:33:12
+   |
+33 | pub struct EvaluasiPanjangTp {
+   |            ^^^^^^^^^^^^^^^^^
+
+warning: function `evaluasi_panjang_rumusan_tp` is never used
+   --> src\desktop\master_tp.rs:173:8
+    |
+173 | pub fn evaluasi_panjang_rumusan_tp(rumusan: &str) -> EvaluasiPanjangTp {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `pilih_profil_untuk_jenjang` is never used
+   --> src\desktop\erapor_profile.rs:102:8
+    |
+102 | pub fn pilih_profil_untuk_jenjang<'a>(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `pilih_sesi_gabungan` is never used
+   --> src\desktop\teaching_journal.rs:606:8
+    |
+606 | pub fn pilih_sesi_gabungan(baris: &[(String, String, String)]) -> Vec<String> {
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: `manajemen_sekolah_desktop` (lib) generated 55 warnings
+warning: linker stderr: rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(utils.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(core.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(randombytes.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(runtime.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(generichash_blake2b.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(onetimeauth_poly1305.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(argon2-core.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(scalarmult_curve25519.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(stream_chacha20.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(stream_salsa20.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(aead_aegis128l.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(aead_aegis256.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(randombytes_sysrandom.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(blake2b-ref.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(poly1305_donna.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(argon2-fill-block-ref.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(argon2-fill-block-avx512f.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(argon2-fill-block-avx2.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(argon2-fill-block-ssse3.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(blake2b-long.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(x25519_ref10.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(chacha20_ref.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(chacha20_dolbeau-avx512.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(chacha20_dolbeau-avx2.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(chacha20_dolbeau-ssse3.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(salsa20_ref.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(salsa20_xmm6int-sse2.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(salsa20_xmm6int-avx2.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(salsa20_xmm6int-avx512.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(aegis128l_soft.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(aegis128l_aesni.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(aegis256_soft.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(aegis256_aesni.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(blake2b-compress-ref.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(blake2b-compress-ssse3.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(blake2b-compress-sse41.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(blake2b-compress-avx2.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(verify.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(ed25519_ref10.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(core_salsa_ref.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory␍
+         ␍
+         rust-lld: Cannot use debug info for 'liblibsodium_sys-049e030cd3b2a15b.rlib(softaes.obj)' [LNK4099]␍
+         >>> failed to load reference 'D:\a\1\s\bin\x64\Release\v143\static\libsodium.pdb': no such file or directory
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `manajemen_sekolah_desktop` (bin "manajemen_sekolah_desktop") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 19m 41s
+       Built application at: C:\dev\sekolah\web-desktop\src-tauri\target\release\manajemen-sekolah-app.exe
+        Info Patching C:\dev\sekolah\web-desktop\src-tauri\target\release\manajemen-sekolah-app.exe with bundle type information: nsis
+        Info Target: x64
+     Running makensis to produce C:\dev\sekolah\web-desktop\src-tauri\target\release\bundle\nsis\Manajemen Sekolah_1.0.0_x64-setup.exe
+    Finished 1 bundle at:
+        C:\dev\sekolah\web-desktop\src-tauri\target\release\bundle\nsis\Manajemen Sekolah_1.0.0_x64-setup.exe (17.65 MiB)
+

@@ -4,7 +4,7 @@
 // Sunting sumbernya: `web-desktop/src-tauri/src/desktop/db_key.rs`.
 
 //! Manajemen kunci enkripsi database lokal (SQLCipher AES-256-CBC + HMAC-SHA512),
-//! auto-migrasi zero-data-loss (SQLite polos → SQLCipher), dan provider kripto
+//! auto-migrasi zero-data-loss (SQLite polos ke SQLCipher), dan provider kripto
 //! pure-Rust (`RustCrypto`) agar build Windows x64, macOS, Linux, dan Android
 //! ARM64 NDK bebas OpenSSL/Perl/NASM (Fase 4 / K-8 / T-16 / T-22).
 
@@ -945,7 +945,7 @@ fn load_or_create_key_platform(
     set_keychain_warning(
         key_dir,
         Some(
-            "Daemon Secret Service (keyring Linux) tidak tersedia. Kunci enkripsi disimpan di berkas lokal berizin 0600 — proteksi lokal berkurang dibanding desktop ber-keyring."
+            "Daemon Secret Service (keyring Linux) tidak tersedia. Kunci enkripsi disimpan di berkas lokal berizin 0600; proteksi lokal berkurang dibanding desktop ber-keyring."
                 .to_owned(),
         ),
     );
@@ -1154,7 +1154,6 @@ pub fn ensure_encrypted_db(db_path: &Path, key_dir: &Path) -> Result<(), DbOpenE
         }
     }
 
-    // Langkah 1: Deteksi format berkas.
     let file_len = fs::metadata(db_path).map(|m| m.len()).unwrap_or(0);
     if !db_path.is_file() || file_len == 0 {
         let key = load_or_create_key(key_dir, true)?;
@@ -1183,10 +1182,10 @@ pub fn ensure_encrypted_db(db_path: &Path, key_dir: &Path) -> Result<(), DbOpenE
         return Ok(());
     }
 
-    // Berkas masih SQLite polos → jalankan migrasi zero-data-loss.
+    // Berkas masih SQLite polos; jalankan migrasi zero-data-loss.
     let key = load_or_create_key(key_dir, true)?;
 
-    // Langkah 2: Checkpoint WAL & catat baseline jumlah baris seluruh tabel pengguna.
+    // Checkpoint WAL dan catat jumlah baris awal seluruh tabel pengguna.
     let (baseline_counts, user_version) = {
         let plain_conn = Connection::open(db_path).map_err(|e| {
             DbOpenError::MigrationFailed(format!("Database polos asal tidak dapat dibuka: {e}"))
@@ -1203,7 +1202,6 @@ pub fn ensure_encrypted_db(db_path: &Path, key_dir: &Path) -> Result<(), DbOpenE
         (counts, user_version)
     };
 
-    // Langkah 3: Cadangan sementara aman.
     let bak_path = sidecar_path(db_path, ".pre-cipher.bak");
     let enc_tmp_path = sidecar_path(db_path, ".enc.tmp");
     if enc_tmp_path.is_dir() {
@@ -1218,7 +1216,6 @@ pub fn ensure_encrypted_db(db_path: &Path, key_dir: &Path) -> Result<(), DbOpenE
         DbOpenError::MigrationFailed(format!("Gagal membuat cadangan sementara migrasi: {e}"))
     })?;
 
-    // Langkah 4: Ekspor ke berkas sementara terenkripsi SQLCipher.
     let enc_result = (|| -> Result<(), String> {
         let plain_conn = Connection::open(db_path)
             .map_err(|e| format!("Gagal membuka kembali database polos: {e}"))?;
@@ -1240,7 +1237,6 @@ pub fn ensure_encrypted_db(db_path: &Path, key_dir: &Path) -> Result<(), DbOpenE
         return Err(DbOpenError::MigrationFailed(reason));
     }
 
-    // Langkah 5: Verifikasi integritas ketat.
     let verify_result = (|| -> Result<(), String> {
         let enc_conn = Connection::open(&enc_tmp_path)
             .map_err(|e| format!("Gagal membuka hasil migrasi terenkripsi: {e}"))?;
@@ -1279,7 +1275,6 @@ pub fn ensure_encrypted_db(db_path: &Path, key_dir: &Path) -> Result<(), DbOpenE
         return Err(DbOpenError::MigrationFailed(reason));
     }
 
-    // Langkah 6: Pertukaran atomik & pembersihan aman.
     if let Err(primary_err) = fs::rename(&enc_tmp_path, db_path) {
         let old_path = sidecar_path(db_path, ".plain.old");
         let _ = fs::remove_file(&old_path);

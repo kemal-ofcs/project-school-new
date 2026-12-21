@@ -246,6 +246,10 @@ describe("dynamic RBAC migration", () => {
       93,
       // v94 — kalender, agenda kegiatan, checklist persiapan & rencana belanja.
       94,
+      // v95 — security hardening (Canary, log keamanan & status root).
+      95,
+      // v96 — sync server 3-tier.
+      96,
     ]);
 
     const sessionColumns = await client.execute(

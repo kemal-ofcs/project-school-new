@@ -74,6 +74,11 @@ const isFastExport = !isStandaloneBuild && process.env.SPPG_FAST_EXPORT === "1";
 
 const nextConfig: NextConfig = {
   productionBrowserSourceMaps: false,
+  enablePrerenderSourceMaps: false,
+  experimental: {
+    serverSourceMaps: false,
+    turbopackSourceMaps: false,
+  },
   env: {
     KOS_LICENSE_ENFORCED: licenseEnforced,
     KOS_BUILD_DATE: buildDateWib,

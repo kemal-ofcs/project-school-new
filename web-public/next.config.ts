@@ -26,6 +26,11 @@ const buildDateWib = new Intl.DateTimeFormat("en-CA", {
 
 const nextConfig: NextConfig = {
   productionBrowserSourceMaps: false,
+  enablePrerenderSourceMaps: false,
+  experimental: {
+    serverSourceMaps: false,
+    turbopackSourceMaps: false,
+  },
   ...(isStandaloneBuild ? { output: "standalone" as const } : {}),
   env: {
     KOS_LICENSE_ENFORCED: licenseEnforced,

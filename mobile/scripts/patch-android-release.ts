@@ -575,7 +575,7 @@ if (
   berubah = true;
 }
 
-// ── 4g. Jembatan Kotlin Android Keystore untuk SQLCipher (T-22 / K-8) ───────
+// Jembatan Kotlin Android Keystore untuk SQLCipher (T-22 / K-8).
 const keystoreBridgePath = join(
   akarMobile,
   "src-tauri/gen/android/app/src/main/java",

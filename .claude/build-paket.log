@@ -1,0 +1,867 @@
+$ bun scripts/build-paket.ts --versi "1.0.0"
+
+$ bun run build:web
+$ bun scripts/build-target.ts web
+▲ Next.js 16.4.6 (Turbopack)
+- Environments: .env
+✓ Running next.config.ts took 190ms
+- Experiments (use with caution):
+  ⨯ serverSourceMaps
+  ⨯ turbopackSourceMaps
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 85s
+  Running TypeScript ...
+✓ Finished filesystem cache database compaction in 10.5s
+  Finished TypeScript in 23.7s ...
+  Collecting page data using 3 workers ...
+  Generating static pages using 3 workers (0/499) ...
+  Generating static pages using 3 workers (124/499) 
+  Generating static pages using 3 workers (249/499) 
+  Generating static pages using 3 workers (374/499) 
+✓ Generating static pages using 3 workers (499/499) in 7.1s
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /akademik
+├ ƒ /api/academic/assignments
+├ ƒ /api/academic/assignments/query
+├ ƒ /api/academic/attendance/delete
+├ ƒ /api/academic/attendance/detail/query
+├ ƒ /api/academic/attendance/reconciliation/query
+├ ƒ /api/academic/attendance/roster/query
+├ ƒ /api/academic/attendance/save
+├ ƒ /api/academic/attendance/save-gabungan
+├ ƒ /api/academic/attendance/sessions/query
+├ ƒ /api/academic/classes
+├ ƒ /api/academic/classes/query
+├ ƒ /api/academic/counseling/cases/create
+├ ƒ /api/academic/counseling/cases/delete
+├ ƒ /api/academic/counseling/cases/get
+├ ƒ /api/academic/counseling/cases/query
+├ ƒ /api/academic/counseling/cases/update
+├ ƒ /api/academic/counseling/portal/query
+├ ƒ /api/academic/counseling/portal/save
+├ ƒ /api/academic/counseling/sessions/create
+├ ƒ /api/academic/counseling/sessions/delete
+├ ƒ /api/academic/dashboard/metrics/query
+├ ƒ /api/academic/departments
+├ ƒ /api/academic/departments/query
+├ ƒ /api/academic/grades/cocurricular/dimensions
+├ ƒ /api/academic/grades/cocurricular/projects/delete
+├ ƒ /api/academic/grades/cocurricular/projects/query
+├ ƒ /api/academic/grades/cocurricular/projects/save
+├ ƒ /api/academic/grades/cocurricular/scores/query
+├ ƒ /api/academic/grades/cocurricular/scores/save
+├ ƒ /api/academic/grades/config
+├ ƒ /api/academic/grades/delete
+├ ƒ /api/academic/grades/delete-type
+├ ƒ /api/academic/grades/description/save
+├ ƒ /api/academic/grades/ekskul/master/delete
+├ ƒ /api/academic/grades/ekskul/master/query
+├ ƒ /api/academic/grades/ekskul/master/save
+├ ƒ /api/academic/grades/ekskul/scores/delete
+├ ƒ /api/academic/grades/ekskul/scores/query
+├ ƒ /api/academic/grades/ekskul/scores/save
+├ ƒ /api/academic/grades/erapor
+├ ƒ /api/academic/grades/erapor/profiles/delete
+├ ƒ /api/academic/grades/erapor/profiles/query
+├ ƒ /api/academic/grades/erapor/profiles/save
+├ ƒ /api/academic/grades/fisik/pull-uks
+├ ƒ /api/academic/grades/fisik/query
+├ ƒ /api/academic/grades/fisik/save
+├ ƒ /api/academic/grades/formative/query
+├ ƒ /api/academic/grades/formative/save
+├ ƒ /api/academic/grades/get
+├ ƒ /api/academic/grades/homeroom/bk-summary
+├ ƒ /api/academic/grades/homeroom/notes/save
+├ ƒ /api/academic/grades/homeroom/workspace
+├ ƒ /api/academic/grades/pkl/delete
+├ ƒ /api/academic/grades/pkl/query
+├ ƒ /api/academic/grades/pkl/save
+├ ƒ /api/academic/grades/prestasi/delete
+├ ƒ /api/academic/grades/prestasi/query
+├ ƒ /api/academic/grades/prestasi/save
+├ ƒ /api/academic/grades/query
+├ ƒ /api/academic/grades/rapor/bundle
+├ ƒ /api/academic/grades/rapor/freeze
+├ ƒ /api/academic/grades/rapor/notify-wa
+├ ƒ /api/academic/grades/rapor/preflight
+├ ƒ /api/academic/grades/rapor/publish
+├ ƒ /api/academic/grades/rapor/snapshots
+├ ƒ /api/academic/grades/rapor/unfreeze
+├ ƒ /api/academic/grades/rapor/unpublish
+├ ƒ /api/academic/grades/recap
+├ ƒ /api/academic/grades/save
+├ ƒ /api/academic/grades/save-school-days
+├ ƒ /api/academic/grades/save-type
+├ ƒ /api/academic/grades/save-unit-config
+├ ƒ /api/academic/grades/save-weights
+├ ƒ /api/academic/grades/scores
+├ ƒ /api/academic/grades/set-lock
+├ ƒ /api/academic/grades/tp/copy
+├ ƒ /api/academic/grades/tp/delete
+├ ƒ /api/academic/grades/tp/import
+├ ƒ /api/academic/grades/tp/query
+├ ƒ /api/academic/grades/tp/save
+├ ƒ /api/academic/grades/workspace/query
+├ ƒ /api/academic/id-cards/backfill
+├ ƒ /api/academic/journal/delete
+├ ƒ /api/academic/journal/query
+├ ƒ /api/academic/journal/save
+├ ƒ /api/academic/ledger/delete
+├ ƒ /api/academic/ledger/freeze
+├ ƒ /api/academic/ledger/preview
+├ ƒ /api/academic/ledger/query
+├ ƒ /api/academic/periods
+├ ƒ /api/academic/pmb/files/delete
+├ ƒ /api/academic/pmb/files/get
+├ ƒ /api/academic/pmb/files/save
+├ ƒ /api/academic/pmb/registrants/delete
+├ ƒ /api/academic/pmb/registrants/get
+├ ƒ /api/academic/pmb/registrants/payment
+├ ƒ /api/academic/pmb/registrants/payment-cancel
+├ ƒ /api/academic/pmb/registrants/payment-deadline
+├ ƒ /api/academic/pmb/registrants/promote
+├ ƒ /api/academic/pmb/registrants/query
+├ ƒ /api/academic/pmb/registrants/status
+├ ƒ /api/academic/pmb/waves/delete
+├ ƒ /api/academic/pmb/waves/query
+├ ƒ /api/academic/pmb/waves/save
+├ ƒ /api/academic/schedules
+├ ƒ /api/academic/student-credentials
+├ ƒ /api/academic/subjects
+├ ƒ /api/academic/subjects/query
+├ ƒ /api/academic/transition/batches
+├ ƒ /api/academic/transition/clone
+├ ƒ /api/academic/transition/execute
+├ ƒ /api/academic/transition/preview
+├ ƒ /api/academic/transition/rollback
+├ ƒ /api/academic/units
+├ ƒ /api/academic/units/query
+├ ƒ /api/academic/wali-credentials
+├ ƒ /api/academic/years
+├ ƒ /api/academic/years/query
+├ ƒ /api/accounting/accounts/delete
+├ ƒ /api/accounting/accounts/query
+├ ƒ /api/accounting/accounts/save
+├ ƒ /api/accounting/close
+├ ƒ /api/accounting/close-decide
+├ ƒ /api/accounting/close-notify
+├ ƒ /api/accounting/close-review
+├ ƒ /api/accounting/close-revise
+├ ƒ /api/accounting/close-status
+├ ƒ /api/accounting/journals/get
+├ ƒ /api/accounting/journals/post
+├ ƒ /api/accounting/journals/query
+├ ƒ /api/accounting/journals/reverse
+├ ƒ /api/accounting/ledger
+├ ƒ /api/accounting/reopen
+├ ƒ /api/accounting/report-activity
+├ ƒ /api/accounting/report-cashflow
+├ ƒ /api/accounting/report-position
+├ ƒ /api/accounting/trial-balance
+├ ƒ /api/agenda/kegiatan
+├ ƒ /api/agenda/persiapan
+├ ƒ /api/agenda/query
+├ ƒ /api/agenda/rencana-belanja
+├ ƒ /api/agenda/settings
+├ ƒ /api/alfa/trigger
+├ ƒ /api/analytics/executive/audit
+├ ƒ /api/analytics/executive/drilldown
+├ ƒ /api/analytics/executive/query
+├ ƒ /api/analytics/executive/target
+├ ƒ /api/attendance-audit
+├ ƒ /api/attendance-audit/query
+├ ƒ /api/attendance-photos
+├ ƒ /api/attendance-photos/query
+├ ƒ /api/auth/bootstrap
+├ ƒ /api/auth/change-password
+├ ƒ /api/auth/login
+├ ƒ /api/auth/profile
+├ ƒ /api/auth/provisioning-status
+├ ƒ /api/auth/session
+├ ƒ /api/auth/two-factor
+├ ƒ /api/backups
+├ ƒ /api/backups/query
+├ ƒ /api/billing/account
+├ ƒ /api/billing/cancel
+├ ƒ /api/billing/cancel-payment
+├ ƒ /api/billing/delete-rate
+├ ƒ /api/billing/discounts
+├ ƒ /api/billing/issue
+├ ƒ /api/billing/list
+├ ƒ /api/billing/master
+├ ƒ /api/billing/move-to-deposit
+├ ƒ /api/billing/pay
+├ ƒ /api/billing/payment-detail
+├ ƒ /api/billing/payments
+├ ƒ /api/billing/preview
+├ ƒ /api/billing/recap-receipts
+├ ƒ /api/billing/recap-rombel
+├ ƒ /api/billing/remind
+├ ƒ /api/billing/remind-auto
+├ ƒ /api/billing/review
+├ ƒ /api/billing/save-discount
+├ ƒ /api/billing/save-portal
+├ ƒ /api/billing/save-rate
+├ ƒ /api/billing/save-series
+├ ƒ /api/billing/save-type
+├ ƒ /api/billing/series
+├ ƒ /api/billing/students
+├ ƒ /api/content/articles/delete
+├ ƒ /api/content/articles/get
+├ ƒ /api/content/articles/query
+├ ƒ /api/content/articles/save
+├ ƒ /api/content/images/query
+├ ƒ /api/content/images/upload
+├ ƒ /api/content/pages/query
+├ ƒ /api/content/pages/save
+├ ƒ /api/corrections
+├ ƒ /api/corrections/query
+├ ƒ /api/dashboard/query
+├ ƒ /api/employees
+├ ƒ /api/employees/identity-history/query
+├ ƒ /api/employees/query
+├ ƒ /api/face-template
+├ ƒ /api/history
+├ ƒ /api/holidays
+├ ƒ /api/holidays/bulk
+├ ƒ /api/holidays/query
+├ ƒ /api/holidays/special-days/query
+├ ƒ /api/holidays/special-days/save
+├ ƒ /api/holidays/whitelist
+├ ƒ /api/holidays/whitelist/query
+├ ƒ /api/id-cards
+├ ƒ /api/id-cards/query
+├ ƒ /api/id-cards/templates
+├ ƒ /api/id-cards/templates/query
+├ ƒ /api/installment/close
+├ ƒ /api/installment/payment
+├ ƒ /api/installment/payment-cancel
+├ ƒ /api/installment/query
+├ ƒ /api/installment/reapprove
+├ ƒ /api/inventory/code-prefixes
+├ ƒ /api/inventory/column
+├ ƒ /api/inventory/column/delete
+├ ƒ /api/inventory/document
+├ ƒ /api/inventory/item
+├ ƒ /api/inventory/item/delete
+├ ƒ /api/inventory/journal
+├ ƒ /api/inventory/journal/query
+├ ƒ /api/inventory/loans
+├ ƒ /api/inventory/mutation
+├ ƒ /api/inventory/mutation/cancel
+├ ƒ /api/inventory/opname
+├ ƒ /api/inventory/opname-history
+├ ƒ /api/inventory/procurement
+├ ƒ /api/inventory/query
+├ ƒ /api/inventory/receipt
+├ ƒ /api/inventory/receipt/photo
+├ ƒ /api/inventory/recipients
+├ ƒ /api/inventory/request
+├ ƒ /api/inventory/request/cancel
+├ ƒ /api/inventory/request/close
+├ ƒ /api/inventory/request/decide
+├ ƒ /api/inventory/request/query
+├ ƒ /api/inventory/service
+├ ƒ /api/inventory/service/cancel
+├ ƒ /api/inventory/service/close
+├ ƒ /api/inventory/service/query
+├ ƒ /api/inventory/stock-card
+├ ƒ /api/inventory/units/register
+├ ƒ /api/inventory/units/save
+├ ƒ /api/kepegawaian/attention/query
+├ ƒ /api/kepegawaian/certification
+├ ƒ /api/kepegawaian/contracts
+├ ƒ /api/kepegawaian/contracts/cancel
+├ ƒ /api/kepegawaian/contracts/query
+├ ƒ /api/kepegawaian/document-types
+├ ƒ /api/kepegawaian/documents
+├ ƒ /api/kepegawaian/documents/file
+├ ƒ /api/kepegawaian/documents/file/query
+├ ƒ /api/kepegawaian/documents/query
+├ ƒ /api/kepegawaian/duties
+├ ƒ /api/kepegawaian/duties/cancel
+├ ƒ /api/kepegawaian/duties/query
+├ ƒ /api/kepegawaian/duty-type
+├ ƒ /api/kepegawaian/education
+├ ƒ /api/kepegawaian/letters/query
+├ ƒ /api/kepegawaian/letters/settings
+├ ƒ /api/kepegawaian/master/delete
+├ ƒ /api/kepegawaian/offboarding/apply
+├ ƒ /api/kepegawaian/offboarding/cancel
+├ ƒ /api/kepegawaian/offboarding/detail
+├ ƒ /api/kepegawaian/offboarding/query
+├ ƒ /api/kepegawaian/offboarding/reasons
+├ ƒ /api/kepegawaian/offboarding/save
+├ ƒ /api/kepegawaian/org/query
+├ ƒ /api/kepegawaian/performance/decide
+├ ƒ /api/kepegawaian/performance/detail
+├ ƒ /api/kepegawaian/performance/query
+├ ƒ /api/kepegawaian/performance/save
+├ ƒ /api/kepegawaian/performance/settings
+├ ƒ /api/kepegawaian/performance/template-save
+├ ƒ /api/kepegawaian/performance/templates
+├ ƒ /api/kepegawaian/position
+├ ƒ /api/kepegawaian/profile/finance
+├ ƒ /api/kepegawaian/profile/personal
+├ ƒ /api/kepegawaian/profile/query
+├ ƒ /api/kepegawaian/ptk/query
+├ ƒ /api/kepegawaian/recruitment/applicants/delete
+├ ƒ /api/kepegawaian/recruitment/applicants/file
+├ ƒ /api/kepegawaian/recruitment/applicants/file/query
+├ ƒ /api/kepegawaian/recruitment/applicants/hire
+├ ƒ /api/kepegawaian/recruitment/applicants/query
+├ ƒ /api/kepegawaian/recruitment/applicants/save
+├ ƒ /api/kepegawaian/recruitment/applicants/stage
+├ ƒ /api/kepegawaian/recruitment/cleanup
+├ ƒ /api/kepegawaian/recruitment/vacancies/query
+├ ƒ /api/kepegawaian/recruitment/vacancies/save
+├ ƒ /api/kepegawaian/reimburse/decide
+├ ƒ /api/kepegawaian/reimburse/file
+├ ƒ /api/kepegawaian/reimburse/file/query
+├ ƒ /api/kepegawaian/reimburse/pay
+├ ƒ /api/kepegawaian/reimburse/pay/cancel
+├ ƒ /api/kepegawaian/reimburse/query
+├ ƒ /api/kepegawaian/reimburse/save
+├ ƒ /api/kepegawaian/reimburse/types/query
+├ ƒ /api/kepegawaian/reimburse/types/save
+├ ƒ /api/kepegawaian/section
+├ ƒ /api/kepegawaian/section/merge
+├ ƒ /api/kepegawaian/settings
+├ ƒ /api/kepegawaian/teaching-load/query
+├ ƒ /api/kepegawaian/training/certificate
+├ ƒ /api/kepegawaian/training/certificate/file/query
+├ ƒ /api/kepegawaian/training/participants
+├ ƒ /api/kepegawaian/training/query
+├ ƒ /api/kepegawaian/training/save
+├ ƒ /api/kepegawaian/warnings/query
+├ ƒ /api/kepegawaian/warnings/revoke
+├ ƒ /api/kepegawaian/warnings/save
+├ ƒ /api/license/check-online
+├ ƒ /api/license/install
+├ ƒ /api/license/status
+├ ƒ /api/loans/decide
+├ ƒ /api/loans/defer
+├ ƒ /api/loans/detail
+├ ƒ /api/loans/pay-off
+├ ƒ /api/loans/people
+├ ƒ /api/loans/query
+├ ƒ /api/loans/save
+├ ƒ /api/loans/undefer
+├ ƒ /api/notifications/wa/cancel
+├ ƒ /api/notifications/wa/config/query
+├ ƒ /api/notifications/wa/config/save
+├ ƒ /api/notifications/wa/drain
+├ ƒ /api/notifications/wa/query
+├ ƒ /api/notifications/wa/queue
+├ ƒ /api/notifications/wa/templates/query
+├ ƒ /api/notifications/wa/templates/save
+├ ƒ /api/notifications/wa/test
+├ ƒ /api/offline-import
+├ ƒ /api/offline-import/query
+├ ƒ /api/operational
+├ ƒ /api/operators
+├ ƒ /api/operators/query
+├ ƒ /api/password-reset
+├ ƒ /api/password-reset/history
+├ ƒ /api/password-reset/history/approve
+├ ƒ /api/password-reset/history/query
+├ ƒ /api/payroll/config/bpjs
+├ ƒ /api/payroll/config/components
+├ ƒ /api/payroll/config/jp-rates
+├ ƒ /api/payroll/config/overtime
+├ ƒ /api/payroll/config/pajak-status
+├ ƒ /api/payroll/config/pajak-status/query
+├ ƒ /api/payroll/config/salary
+├ ƒ /api/payroll/config/salary/bulk
+├ ƒ /api/payroll/config/tax
+├ ƒ /api/payroll/config/teacher-overtime
+├ ƒ /api/payroll/rapel/cancel
+├ ƒ /api/payroll/rapel/detect
+├ ƒ /api/payroll/rapel/query
+├ ƒ /api/payroll/rapel/save
+├ ƒ /api/payroll/recap
+├ ƒ /api/payroll/reports/a1/query
+├ ƒ /api/payroll/reports/bpjs/query
+├ ƒ /api/payroll/reports/pph/query
+├ ƒ /api/payroll/reports/setting/query
+├ ƒ /api/payroll/reports/setting/save
+├ ƒ /api/payroll/runs
+├ ƒ /api/payroll/sesi-luar-jadwal/query
+├ ƒ /api/payroll/slip-email/cancel
+├ ƒ /api/payroll/slip-email/drain
+├ ƒ /api/payroll/slip-email/enqueue
+├ ƒ /api/payroll/slip-email/settings/query
+├ ƒ /api/payroll/slip-email/settings/save
+├ ƒ /api/payroll/slip-email/status/query
+├ ƒ /api/payroll/transfer/banks/query
+├ ƒ /api/payroll/transfer/export
+├ ƒ /api/payroll/transfer/preview
+├ ƒ /api/payroll/transfer/settings/query
+├ ƒ /api/payroll/transfer/settings/save
+├ ƒ /api/pengajuan/decide
+├ ƒ /api/pengajuan/file
+├ ƒ /api/pengajuan/file/query
+├ ƒ /api/pengajuan/files/query
+├ ƒ /api/pengajuan/jp/mine/query
+├ ƒ /api/pengajuan/jp/query
+├ ƒ /api/pengajuan/jp/substitute
+├ ƒ /api/pengajuan/leave/adjust
+├ ƒ /api/pengajuan/leave/query
+├ ƒ /api/pengajuan/leave/settings
+├ ƒ /api/pengajuan/query
+├ ƒ /api/pengajuan/save
+├ ƒ /api/pengajuan/types
+├ ƒ /api/personnel/photo/delete
+├ ƒ /api/personnel/photo/query
+├ ƒ /api/personnel/photo/status
+├ ƒ /api/personnel/photo/upload
+├ ƒ /api/roles
+├ ƒ /api/roles/query
+├ ƒ /api/scanner
+├ ƒ /api/settings/alfa
+├ ƒ /api/settings/app-name
+├ ƒ /api/settings/branding/query
+├ ƒ /api/settings/company-profile
+├ ƒ /api/settings/company-profile/query
+├ ƒ /api/settings/devices
+├ ƒ /api/settings/devices/pairing
+├ ƒ /api/settings/devices/query
+├ ƒ /api/settings/geofence
+├ ƒ /api/settings/jp
+├ ƒ /api/settings/kbm-schedule-lock
+├ ƒ /api/settings/keamanan/canary
+├ ƒ /api/settings/keamanan/query
+├ ƒ /api/settings/keamanan/root-policy
+├ ƒ /api/settings/mail
+├ ƒ /api/settings/mail/query
+├ ƒ /api/settings/scan-security
+├ ƒ /api/settings/scanner
+├ ƒ /api/settings/telegram
+├ ƒ /api/settings/telegram/groups
+├ ƒ /api/settings/telegram/query
+├ ƒ /api/settings/telegram/test
+├ ƒ /api/shifts
+├ ƒ /api/shifts/query
+├ ƒ /api/students
+├ ƒ /api/students/dapodik/clear
+├ ƒ /api/students/dapodik/query
+├ ƒ /api/students/dapodik/save
+├ ƒ /api/students/files/delete
+├ ƒ /api/students/files/get
+├ ƒ /api/students/files/query
+├ ƒ /api/students/files/save
+├ ƒ /api/students/history/query
+├ ƒ /api/students/query
+├ ƒ /api/teachers
+├ ƒ /api/teachers/query
+├ ƒ /api/telegram/drain
+├ ƒ /api/uks/delete
+├ ƒ /api/uks/form-data
+├ ƒ /api/uks/medicines
+├ ƒ /api/uks/open
+├ ƒ /api/uks/query
+├ ƒ /api/uks/save
+├ ○ /audit-absensi
+├ ○ /bimbingan-konseling
+├ ○ /dasbor-eksekutif
+├ ○ /dasbor-kehadiran
+├ ○ /dashboard
+├ ○ /forbidden
+├ ○ /foto-absensi
+├ ○ /guru
+├ ○ /history
+├ ○ /holidays
+├ ○ /id-cards
+├ ○ /inventaris
+├ ○ /jam-kosong
+├ ○ /jurnal-mengajar
+├ ○ /kalender
+├ ○ /karyawan
+├ ○ /kasbon
+├ ○ /kebijakan-privasi
+├ ○ /kepegawaian
+├ ○ /keuangan
+├ ○ /konten
+├ ○ /leger-kehadiran
+├ ○ /login
+├ ○ /lupa-password
+├ ○ /lupa-password/reset
+├ ○ /nilai
+├ ○ /notifikasi-wa
+├ ○ /operational
+├ ○ /operators
+├ ○ /payroll
+├ ○ /payroll/config
+├ ○ /payroll/config/bpjs-rules
+├ ○ /payroll/config/jp-rates
+├ ○ /payroll/config/overtime-rules
+├ ○ /payroll/config/tax-rules
+├ ○ /payroll/pelaporan
+├ ○ /payroll/rapel
+├ ○ /payroll/runs
+├ ○ /payroll/runs/detail
+├ ○ /pengajuan
+├ ○ /pmb
+├ ○ /presensi-kelas
+├ ○ /privacy-policy
+├ ○ /profil
+├ ○ /riwayat-identitas-karyawan
+├ ○ /riwayat-reset-password
+├ ○ /scanner
+├ ○ /settings
+├ ○ /setup
+├ ○ /shift
+├ ○ /siswa
+├ ○ /tagihan
+├ ○ /uks
+└ ○ /wajah
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+$ bun run build
+$ next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 148ms
+- Experiments (use with caution):
+  ⨯ serverSourceMaps
+  ⨯ turbopackSourceMaps
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 22.9s
+  Running TypeScript ...
+  Finished TypeScript in 20.3s ...
+  Collecting page data using 3 workers ...
+  Generating static pages using 3 workers (0/28) ...
+  Generating static pages using 3 workers (7/28) 
+  Generating static pages using 3 workers (14/28) 
+  Generating static pages using 3 workers (21/28) 
+✓ Generating static pages using 3 workers (28/28) in 1014ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /[unit]
+├ ƒ /[unit]/kontak
+├ ƒ /[unit]/profil
+├ ƒ /[unit]/program
+├ ƒ /api/guru/bank-soal/butir
+├ ƒ /api/guru/bank-soal/butir/[id]
+├ ƒ /api/guru/bank-soal/butir/duplikat
+├ ƒ /api/guru/bank-soal/butir/impor
+├ ƒ /api/guru/bank-soal/butir/urutkan
+├ ƒ /api/guru/bank-soal/gambar
+├ ƒ /api/guru/bank-soal/paket
+├ ƒ /api/guru/bank-soal/paket/[id]
+├ ƒ /api/guru/bank-soal/video
+├ ƒ /api/guru/bank-soal/video/[id]
+├ ƒ /api/guru/keluar
+├ ƒ /api/guru/masuk
+├ ƒ /api/guru/ujian
+├ ƒ /api/guru/ujian/[id]
+├ ƒ /api/guru/ujian/[id]/koreksi
+├ ƒ /api/guru/ujian/[id]/pengawasan
+├ ƒ /api/guru/ujian/[id]/pengawasan/buka-kunci
+├ ƒ /api/guru/ujian/[id]/pengawasan/paksa-kumpul
+├ ƒ /api/guru/ujian/[id]/pengawasan/reset-perangkat
+├ ƒ /api/guru/ujian/[id]/ralat-butir
+├ ƒ /api/guru/ujian/[id]/sinkron-nilai
+├ ƒ /api/guru/ujian/[id]/statistik
+├ ƒ /api/konten/berita/[slug]/gambar
+├ ƒ /api/konten/gambar/[id]
+├ ƒ /api/pmb/daftar
+├ ƒ /api/pmb/status
+├ ƒ /api/pmb/status/minta-otp
+├ ƒ /api/siswa/keluar
+├ ƒ /api/siswa/masuk
+├ ƒ /api/siswa/ujian
+├ ƒ /api/siswa/ujian/[id]
+├ ƒ /api/siswa/ujian/[id]/gambar
+├ ƒ /api/siswa/ujian/[id]/jawaban
+├ ƒ /api/siswa/ujian/[id]/kumpul
+├ ƒ /api/siswa/ujian/[id]/mulai
+├ ƒ /api/siswa/ujian/[id]/pelanggaran
+├ ƒ /api/siswa/ujian/[id]/status-kunci
+├ ƒ /api/ujian/gambar/[id]
+├ ƒ /api/ujian/video/[id]
+├ ƒ /api/wali/ganti-password
+├ ƒ /api/wali/keluar
+├ ƒ /api/wali/masuk
+├ ƒ /api/wali/minta-otp
+├ ƒ /berita
+├ ƒ /berita/[slug]
+├ ƒ /guru
+├ ƒ /guru/bank-soal
+├ ƒ /guru/bank-soal/[id]
+├ ƒ /guru/ujian
+├ ƒ /guru/ujian/[id]/koreksi
+├ ƒ /guru/ujian/[id]/statistik
+├ ƒ /kebijakan-privasi
+├ ƒ /kontak
+├ ƒ /pmb
+├ ƒ /pmb/daftar
+├ ƒ /pmb/status
+├ ƒ /privacy-policy
+├ ƒ /profil
+├ ƒ /program
+├ ƒ /robots.txt
+├ ƒ /siswa
+├ ƒ /siswa/rapor
+├ ƒ /siswa/riwayat
+├ ƒ /siswa/ujian/[id]
+├ ƒ /siswa/ujian/[id]/pembahasan
+├ ƒ /sitemap.xml
+├ ƒ /wali
+├ ƒ /wali/bk
+├ ƒ /wali/ganti-password
+├ ƒ /wali/kehadiran
+├ ƒ /wali/nilai
+├ ƒ /wali/nilai/ujian/[id]
+├ ƒ /wali/presensi
+├ ƒ /wali/profil
+├ ƒ /wali/rapor
+└ ƒ /wali/tagihan
+
+
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+
+
+$ cargo build --manifest-path crates/sekolah-sync-server/Cargo.toml --profile release-dist
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling cfg-if v1.0.5
+   Compiling getrandom v0.2.17
+   Compiling version_check v0.9.5
+   Compiling typenum v1.20.1
+   Compiling generic-array v0.14.7
+   Compiling windows-link v0.2.1
+   Compiling rand_core v0.6.4
+   Compiling subtle v2.6.1
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.18
+   Compiling stable_deref_trait v1.2.1
+   Compiling bytes v1.12.2
+   Compiling syn v3.0.10
+   Compiling crypto-common v0.1.7
+   Compiling cc v1.15.0
+   Compiling pin-project-lite v0.2.19
+   Compiling windows-sys v0.61.2
+   Compiling itoa v1.0.19
+   Compiling futures-core v0.3.34
+   Compiling smallvec v1.16.7
+   Compiling windows-link v0.101.0
+   Compiling http v1.6.0
+   Compiling ring v0.17.14
+   Compiling serde_core v1.0.230
+   Compiling log v0.4.35
+   Compiling zeroize v1.9.2
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling utf_types v1.0.0
+   Compiling synstructure v0.14.0
+   Compiling utf8_iter v1.1.0
+   Compiling rustls-pki-types v1.16.0
+   Compiling http-body v1.1.0
+   Compiling tracing-core v0.1.37
+   Compiling mio v1.2.6
+   Compiling socket2 v0.6.7
+   Compiling icu_normalizer_data v2.4.0
+   Compiling icu_properties_data v2.4.0
+   Compiling percent-encoding v2.3.2
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling tokio-macros v2.7.2
+   Compiling tracing v0.1.45
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling sync_wrapper v1.0.3
+   Compiling block-buffer v0.10.4
+   Compiling tokio v1.55.0
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling cpufeatures v0.2.17
+   Compiling untrusted v0.9.0
+   Compiling crc32fast v1.5.6
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_locale_core v2.4.0
+   Compiling icu_collections v2.4.0
+   Compiling alloc-no-stdlib v3.0.0
+   Compiling slab v0.4.12
+   Compiling icu_provider v2.4.0
+   Compiling futures-task v0.3.34
+   Compiling tower-service v0.3.3
+   Compiling httparse v1.10.1
+   Compiling futures-util v0.3.34
+   Compiling alloc-stdlib v0.3.0
+   Compiling digest v0.10.7
+   Compiling simd-adler32 v0.3.10
+   Compiling libc v0.2.192
+   Compiling adler2 v2.0.1
+   Compiling try-lock v0.2.5
+   Compiling serde v1.0.230
+   Compiling rustls v0.23.49
+   Compiling memchr v2.8.4
+   Compiling want v0.3.2
+   Compiling rustls-webpki v0.103.17
+   Compiling miniz_oxide v0.9.1
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling brotli-decompressor v6.4.2
+   Compiling form_urlencoded v1.2.3
+   Compiling serde_derive v1.0.230
+   Compiling httpdate v1.0.4
+   Compiling tower-layer v0.3.3
+   Compiling zmij v1.0.23
+   Compiling atomic-waker v1.1.2
+   Compiling once_cell v1.21.4
+   Compiling hyper v1.13.1
+   Compiling brotli v9.1.6
+   Compiling idna_adapter v1.2.2
+   Compiling flate2 v1.1.11
+   Compiling http-body-util v0.1.5
+   Compiling futures-channel v0.3.34
+   Compiling inout v0.1.4
+   Compiling compression-core v0.4.34
+   Compiling vcpkg v0.2.15
+   Compiling ipnet v2.12.3
+   Compiling autocfg v1.5.2
+   Compiling base64 v0.23.1
+   Compiling serde_json v1.0.157
+   Compiling pkg-config v0.3.34
+   Compiling compression-codecs v0.4.49
+   Compiling libsqlite3-sys v0.41.0
+   Compiling hyper-util v0.1.22
+   Compiling num-traits v0.2.19
+   Compiling cipher v0.4.4
+   Compiling idna v1.1.0
+   Compiling tower v0.5.3
+   Compiling universal-hash v0.5.1
+   Compiling bitflags v2.13.2
+   Compiling futures-sink v0.3.34
+   Compiling opaque-debug v0.3.1
+   Compiling foldhash v0.2.0
+   Compiling polyval v0.6.2
+   Compiling tokio-util v0.7.20
+   Compiling hashbrown v0.17.2
+   Compiling url v2.5.9
+   Compiling async-compression v0.4.54
+   Compiling tokio-rustls v0.26.6
+   Compiling rust_decimal v1.43.0
+   Compiling base64ct v1.8.3
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.11
+   Compiling password-hash v0.5.0
+   Compiling hashlink v0.12.3
+   Compiling ghash v0.5.1
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling blake2 v0.10.6
+   Compiling hmac v0.12.1
+   Compiling webpki-roots v1.0.12
+   Compiling aead v0.5.2
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling arrayvec v0.7.9
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling mime v0.3.18
+   Compiling ryu v1.0.23
+   Compiling sekolah-core v1.0.0 (C:\dev\sekolah\crates\sekolah-core)
+   Compiling fallible-iterator v0.3.0
+   Compiling serde_urlencoded v0.7.1
+   Compiling axum-core v0.5.6
+   Compiling windows-registry v0.6.1
+   Compiling aes-gcm v0.10.3
+   Compiling webpki-roots v0.26.11
+   Compiling pbkdf2 v0.12.2
+   Compiling argon2 v0.5.3
+   Compiling reqwest v0.13.5
+   Compiling sha2 v0.10.9
+   Compiling sha1 v0.10.7
+   Compiling serde_path_to_error v0.1.20
+   Compiling obfstr v0.4.6
+   Compiling base64 v0.22.1
+   Compiling matchit v0.8.4
+   Compiling hex v0.4.3
+   Compiling axum v0.8.9
+   Compiling rusqlite v0.44.0
+warning: unused import: `sql_backend`
+  --> crates\sekolah-core\src\..\..\..\web-desktop\src-tauri\src\desktop\config.rs:10:14
+   |
+10 |     secrets, sql_backend, storage, sync,
+   |              ^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused imports: `KontrakIsian`, `simpan_kontrak_id`, and `validasi_kontrak`
+  --> crates\sekolah-core\src\..\..\..\web-desktop\src-tauri\src\desktop\hr_rekrutmen.rs:22:27
+   |
+22 | use super::hris::{new_id, simpan_kontrak_id, validasi_kontrak, KontrakIsian, HARI_INI_SQL};
+   |                           ^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^
+
+warning: unused imports: `academic` and `operational`
+  --> crates\sekolah-core\src\..\..\..\web-desktop\src-tauri\src\desktop\hr_rekrutmen.rs:32:13
+   |
+32 | use super::{academic, operational, storage};
+   |             ^^^^^^^^  ^^^^^^^^^^^
+
+warning: use of deprecated function `rustls::crypto::ring::default_provider`: no support for post-quantum algorithms
+   --> crates\sekolah-core\src\..\..\..\web-desktop\src-tauri\src\desktop\tls_pinning.rs:338:31
+    |
+338 |         rustls::crypto::ring::default_provider(),
+    |                               ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated function `rustls::crypto::ring::default_provider`: no support for post-quantum algorithms
+   --> crates\sekolah-core\src\..\..\..\web-desktop\src-tauri\src\desktop\tls_pinning.rs:247:44
+    |
+247 |             Arc::new(rustls::crypto::ring::default_provider()),
+    |                                            ^^^^^^^^^^^^^^^^
+
+   Compiling sekolah-sync-server v1.0.0 (C:\dev\sekolah\crates\sekolah-sync-server)
+warning: use of deprecated function `rustls::crypto::ring::default_provider`: no support for post-quantum algorithms
+   --> crates\sekolah-sync-server\src\config.rs:113:35
+    |
+113 |             rustls::crypto::ring::default_provider(),
+    |                                   ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `sekolah-sync-server` (lib) generated 1 warning
+warning: `sekolah-core` (lib) generated 5 warnings (run `cargo fix --lib -p sekolah-core` to apply 3 suggestions)
+warning: use of deprecated function `rustls::crypto::ring::default_provider`: no support for post-quantum algorithms
+ --> crates\sekolah-sync-server\src\main.rs:5:35
+  |
+5 |     let _ = rustls::crypto::ring::default_provider().install_default();
+  |                                   ^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: `sekolah-sync-server` (bin "sekolah-sync-server") generated 1 warning
+    Finished `release-dist` profile [optimized] target(s) in 12m 41s
+
+$ C:\Windows\System32\tar.exe -xf C:\dev\sekolah\rilis\.cache\caddy-2.11.4.zip -C C:\dev\sekolah\rilis\manajemen-sekolah-1.0.0-windows\runtime caddy.exe LICENSE
+
+$ C:\Windows\System32\tar.exe -a -c -f C:\dev\sekolah\rilis\manajemen-sekolah-1.0.0-windows.zip -C C:\dev\sekolah\rilis manajemen-sekolah-1.0.0-windows
+
+Paket Windows 1.0.0 siap diserahkan:
+  C:\dev\sekolah\rilis\manajemen-sekolah-1.0.0-windows.zip (107 MB)
+  9280 berkas, Node v22.23.4, Caddy v2.11.4 (WAF bawaan)
+  Disisir terhadap 5 nilai rahasia dari .env pengembang: bersih.
+
+Lisensi diterbitkan terpisah, setelah pembeli mengirim kode server dari halaman /setup.

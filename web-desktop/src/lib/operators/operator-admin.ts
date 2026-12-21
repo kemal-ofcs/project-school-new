@@ -11,8 +11,26 @@ import {
   generateRecoveryCodes,
   normalizeRecoveryCode,
 } from "@/lib/security/totp";
-import { assertNotCanaryUsername } from "@/lib/services/keamanan";
 import { PEGAWAI_SQL } from "@/lib/validations/hris";
+import { normalisasiUsernameCanary } from "@/lib/validations/keamanan-canary";
+
+/** Tolak username yang terdaftar sebagai akun jebakan (Canary). */
+export async function assertNotCanaryUsername(
+  client: Client,
+  username: string,
+): Promise<void> {
+  const norm = normalisasiUsernameCanary(username);
+  if (!norm) return;
+  const res = await client.execute({
+    sql: "SELECT username_norm FROM app_security_canary WHERE username_norm = ? LIMIT 1;",
+    args: [norm],
+  });
+  if (res.rows.length > 0) {
+    throw new Error(
+      "Username tersebut sedang dipakai sebagai akun jebakan (Canary).",
+    );
+  }
+}
 
 /** Pola `role-admin.ts`: revisi naik satu, sesi Desktop/Mobile dimuat ulang. */
 const NAIKKAN_RBAC_REVISION_SQL = `INSERT INTO setting_gex_system (key, value) VALUES ('rbac_revision', '2')
