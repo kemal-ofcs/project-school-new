@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/context/AuthContext";
 import { useAppName } from "@/lib/hooks/useAppName";
 import { useCompanyName } from "@/lib/hooks/useCompanyName";
 import { useOnlineStatus } from "@/lib/hooks/useOnlineStatus";
+import { useSafeLogout } from "@/lib/hooks/useSafeLogout";
 import {
   groupNavigation,
   NAVIGATION,
@@ -221,7 +222,8 @@ function SidebarNav({
  * merender daftar yang sama dari `navigation-items.ts`.
  */
 export function AppSidebar() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const { requestLogout, dialogKonfirmasi } = useSafeLogout();
   const { desktopOpen, drawerOpen } = useSidebarState();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -312,7 +314,7 @@ export function AppSidebar() {
             type="button"
             onClick={() => {
               closeDrawer();
-              logout();
+              void requestLogout();
             }}
             className="flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-rose-400/20 bg-rose-400/10 px-3 text-sm font-semibold text-rose-200 transition-colors hover:bg-rose-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
           >
@@ -321,6 +323,7 @@ export function AppSidebar() {
           </button>
         </div>
       </dialog>
+      {dialogKonfirmasi}
     </>
   );
 }

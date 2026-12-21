@@ -2608,6 +2608,19 @@ pub fn is_protected_cloud_setting(key: &str) -> bool {
     PROTECTED_CLOUD_SETTING_KEYS.contains(&key)
 }
 
+/// Kunci `setting_gex_system` yang tidak boleh dikirim saat `POST /_sync/pull`.
+/// Mencakup seluruh kunci lokal perangkat serta kunci server yang sensitif.
+pub fn is_excluded_from_pull_setting(key: &str) -> bool {
+    let lower = key.trim().to_ascii_lowercase();
+    is_device_local_setting(&lower)
+        || lower == "web_instance_id"
+        || lower == "password_reset_route"
+        || lower.starts_with("smtp_")
+        || lower.starts_with("telegram_")
+        || lower.starts_with("mail_")
+        || lower.starts_with("secret_")
+}
+
 /// Definisi snapshot untuk sebuah nama tabel.
 ///
 /// `turso.rs` memakainya untuk menyusun trigger tombstone: trigger itu perlu
@@ -3772,6 +3785,85 @@ fn load_tombstone_cursor(state: &DesktopState) -> Result<i64, CommandError> {
         .unwrap_or(0))
 }
 
+/// Kelompok cakupan sinkronisasi per izin untuk `SNAPSHOT_TABLES`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SnapshotScope {
+    Core,
+    PersonnelDirectory,
+    AttendanceOps,
+    StudentDirectory,
+    WaliCredential,
+    TeachingScheduleAndKbm,
+    AcademicGradesAndRapor,
+    Calendar,
+    Inventory,
+    Finance,
+    Payroll,
+    Hr,
+}
+
+const PERSONNEL_DIRECTORY_TABLES: &[&str] = &["master_data"];
+const ATTENDANCE_OPS_TABLES: &[&str] = &[
+    "id_card",
+    "id_card_template",
+    "backup_karyawan",
+    "koreksi_admin",
+    "import_offline",
+    "absensi_harian",
+    "log_scan",
+    "personil_wajah",
+];
+const STUDENT_DIRECTORY_TABLES: &[&str] = &[
+    "siswa_data",
+    "akademik_rombel",
+    "akademik_jurusan",
+    "siswa_riwayat_rombel",
+];
+const WALI_CREDENTIAL_TABLES: &[&str] = &["wali_kredensial"];
+const TEACHING_SCHEDULE_TABLES: &[&str] = &[
+    "guru_data",
+    "akademik_mapel",
+    "akademik_guru_mapel",
+    "akademik_jam_pelajaran",
+    "jadwal_mengajar",
+    "presensi_mapel",
+    "jurnal_mengajar",
+];
+const ACADEMIC_GRADES_TABLES: &[&str] = &[
+    "presensi_mapel_detail",
+    "leger_kehadiran",
+    "nilai_jenis",
+    "nilai_penilaian",
+    "nilai_siswa",
+    "penilaian_config",
+    "master_tp",
+    "nilai_penilaian_tp",
+    "nilai_formatif_tp",
+    "nilai_deskripsi_mapel",
+    "kokurikuler_projek",
+    "kokurikuler_nilai",
+    "ekskul_master",
+    "ekskul_anggota_nilai",
+    "prestasi_siswa",
+    "pkl_nilai_smk",
+    "fisik_kesehatan_sd",
+    "catatan_wali_kelas",
+    "erapor_export_profile",
+    "akademik_transisi_batch",
+];
+const CALENDAR_TABLES: &[&str] = &["agenda_kegiatan", "agenda_persiapan"];
+const INVENTORY_TABLES: &[&str] = &[
+    "inventory_rencana_belanja",
+    "inventory_rencana_baris",
+    "inventory_barang",
+    "inventory_mutasi",
+    "inventory_servis",
+    "inventory_pengajuan",
+    "inventory_pengajuan_baris",
+    "inventory_penerimaan",
+    "inventory_unit",
+    "inventory_kolom",
+];
 pub(crate) const FINANCE_SNAPSHOT_TABLES: &[&str] = &[
     "keu_cicilan",
     "keu_cicilan_jadwal",
@@ -3794,7 +3886,6 @@ pub(crate) const FINANCE_SNAPSHOT_TABLES: &[&str] = &[
     "keu_pembayaran_alokasi",
     "keu_pembayaran_batal",
 ];
-
 pub(crate) const PAYROLL_SNAPSHOT_TABLES: &[&str] = &[
     "salary_configs",
     "overtime_tier_rules",
@@ -3807,10 +3898,229 @@ pub(crate) const PAYROLL_SNAPSHOT_TABLES: &[&str] = &[
     "payroll_audit_logs",
     "payroll_rapel",
 ];
+const HR_SNAPSHOT_TABLES: &[&str] = &[
+    "hr_bagian",
+    "hr_bagian_nama",
+    "hr_jabatan",
+    "hr_tugas_jenis",
+    "hr_tugas_tambahan",
+    "hr_kontrak",
+    "hr_jenis_pengajuan",
+    "hr_pengajuan",
+    "hr_pengajuan_keputusan",
+    "hr_cuti_penyesuaian",
+    "hr_jp_penanganan",
+];
 
+/// Pemetaan lengkap seluruh 101 tabel `SNAPSHOT_TABLES` ke kelompok izinnya.
+pub const SNAPSHOT_TABLE_SCOPE: &[(&str, SnapshotScope)] = &[
+    // Core (7)
+    ("company_profile", SnapshotScope::Core),
+    ("setting_gex_system", SnapshotScope::Core),
+    ("tbl_shift", SnapshotScope::Core),
+    ("tbl_hari_libur", SnapshotScope::Core),
+    ("hari_libur_whitelist", SnapshotScope::Core),
+    ("akademik_tahun_ajaran", SnapshotScope::Core),
+    ("akademik_unit", SnapshotScope::Core),
+    // PersonnelDirectory (1)
+    ("master_data", SnapshotScope::PersonnelDirectory),
+    // AttendanceOps (8)
+    ("id_card", SnapshotScope::AttendanceOps),
+    ("id_card_template", SnapshotScope::AttendanceOps),
+    ("backup_karyawan", SnapshotScope::AttendanceOps),
+    ("koreksi_admin", SnapshotScope::AttendanceOps),
+    ("import_offline", SnapshotScope::AttendanceOps),
+    ("absensi_harian", SnapshotScope::AttendanceOps),
+    ("log_scan", SnapshotScope::AttendanceOps),
+    ("personil_wajah", SnapshotScope::AttendanceOps),
+    // StudentDirectory (4)
+    ("siswa_data", SnapshotScope::StudentDirectory),
+    ("akademik_rombel", SnapshotScope::StudentDirectory),
+    ("akademik_jurusan", SnapshotScope::StudentDirectory),
+    ("siswa_riwayat_rombel", SnapshotScope::StudentDirectory),
+    // WaliCredential (1)
+    ("wali_kredensial", SnapshotScope::WaliCredential),
+    // TeachingScheduleAndKbm (7)
+    ("guru_data", SnapshotScope::TeachingScheduleAndKbm),
+    ("akademik_mapel", SnapshotScope::TeachingScheduleAndKbm),
+    ("akademik_guru_mapel", SnapshotScope::TeachingScheduleAndKbm),
+    (
+        "akademik_jam_pelajaran",
+        SnapshotScope::TeachingScheduleAndKbm,
+    ),
+    ("jadwal_mengajar", SnapshotScope::TeachingScheduleAndKbm),
+    ("presensi_mapel", SnapshotScope::TeachingScheduleAndKbm),
+    ("jurnal_mengajar", SnapshotScope::TeachingScheduleAndKbm),
+    // AcademicGradesAndRapor (20)
+    (
+        "presensi_mapel_detail",
+        SnapshotScope::AcademicGradesAndRapor,
+    ),
+    ("leger_kehadiran", SnapshotScope::AcademicGradesAndRapor),
+    ("nilai_jenis", SnapshotScope::AcademicGradesAndRapor),
+    ("nilai_penilaian", SnapshotScope::AcademicGradesAndRapor),
+    ("nilai_siswa", SnapshotScope::AcademicGradesAndRapor),
+    ("penilaian_config", SnapshotScope::AcademicGradesAndRapor),
+    ("master_tp", SnapshotScope::AcademicGradesAndRapor),
+    ("nilai_penilaian_tp", SnapshotScope::AcademicGradesAndRapor),
+    ("nilai_formatif_tp", SnapshotScope::AcademicGradesAndRapor),
+    (
+        "nilai_deskripsi_mapel",
+        SnapshotScope::AcademicGradesAndRapor,
+    ),
+    ("kokurikuler_projek", SnapshotScope::AcademicGradesAndRapor),
+    ("kokurikuler_nilai", SnapshotScope::AcademicGradesAndRapor),
+    ("ekskul_master", SnapshotScope::AcademicGradesAndRapor),
+    (
+        "ekskul_anggota_nilai",
+        SnapshotScope::AcademicGradesAndRapor,
+    ),
+    ("prestasi_siswa", SnapshotScope::AcademicGradesAndRapor),
+    ("pkl_nilai_smk", SnapshotScope::AcademicGradesAndRapor),
+    ("fisik_kesehatan_sd", SnapshotScope::AcademicGradesAndRapor),
+    ("catatan_wali_kelas", SnapshotScope::AcademicGradesAndRapor),
+    (
+        "erapor_export_profile",
+        SnapshotScope::AcademicGradesAndRapor,
+    ),
+    (
+        "akademik_transisi_batch",
+        SnapshotScope::AcademicGradesAndRapor,
+    ),
+    // Calendar (2)
+    ("agenda_kegiatan", SnapshotScope::Calendar),
+    ("agenda_persiapan", SnapshotScope::Calendar),
+    // Inventory (10)
+    ("inventory_rencana_belanja", SnapshotScope::Inventory),
+    ("inventory_rencana_baris", SnapshotScope::Inventory),
+    ("inventory_barang", SnapshotScope::Inventory),
+    ("inventory_mutasi", SnapshotScope::Inventory),
+    ("inventory_servis", SnapshotScope::Inventory),
+    ("inventory_pengajuan", SnapshotScope::Inventory),
+    ("inventory_pengajuan_baris", SnapshotScope::Inventory),
+    ("inventory_penerimaan", SnapshotScope::Inventory),
+    ("inventory_unit", SnapshotScope::Inventory),
+    ("inventory_kolom", SnapshotScope::Inventory),
+    // Finance (20)
+    ("keu_cicilan", SnapshotScope::Finance),
+    ("keu_cicilan_jadwal", SnapshotScope::Finance),
+    ("keu_cicilan_bayar", SnapshotScope::Finance),
+    ("keu_cicilan_bayar_batal", SnapshotScope::Finance),
+    ("keu_akun", SnapshotScope::Finance),
+    ("keu_jurnal", SnapshotScope::Finance),
+    ("keu_jurnal_baris", SnapshotScope::Finance),
+    ("keu_pinjaman", SnapshotScope::Finance),
+    ("keu_pinjaman_mutasi", SnapshotScope::Finance),
+    ("keu_pinjaman_tunda", SnapshotScope::Finance),
+    ("keu_jenis_tagihan", SnapshotScope::Finance),
+    ("keu_tarif_tagihan", SnapshotScope::Finance),
+    ("keu_keringanan", SnapshotScope::Finance),
+    ("keu_tagihan", SnapshotScope::Finance),
+    ("keu_tagihan_batal", SnapshotScope::Finance),
+    ("keu_seri_perangkat", SnapshotScope::Finance),
+    ("keu_tutup_buku", SnapshotScope::Finance),
+    ("keu_pembayaran", SnapshotScope::Finance),
+    ("keu_pembayaran_alokasi", SnapshotScope::Finance),
+    ("keu_pembayaran_batal", SnapshotScope::Finance),
+    // Payroll (10)
+    ("salary_configs", SnapshotScope::Payroll),
+    ("overtime_tier_rules", SnapshotScope::Payroll),
+    ("tarif_jp", SnapshotScope::Payroll),
+    ("payroll_components", SnapshotScope::Payroll),
+    ("tax_rules", SnapshotScope::Payroll),
+    ("bpjs_rules", SnapshotScope::Payroll),
+    ("payroll_runs", SnapshotScope::Payroll),
+    ("payroll_items", SnapshotScope::Payroll),
+    ("payroll_audit_logs", SnapshotScope::Payroll),
+    ("payroll_rapel", SnapshotScope::Payroll),
+    // Hr (11)
+    ("hr_bagian", SnapshotScope::Hr),
+    ("hr_bagian_nama", SnapshotScope::Hr),
+    ("hr_jabatan", SnapshotScope::Hr),
+    ("hr_tugas_jenis", SnapshotScope::Hr),
+    ("hr_tugas_tambahan", SnapshotScope::Hr),
+    ("hr_kontrak", SnapshotScope::Hr),
+    ("hr_jenis_pengajuan", SnapshotScope::Hr),
+    ("hr_pengajuan", SnapshotScope::Hr),
+    ("hr_pengajuan_keputusan", SnapshotScope::Hr),
+    ("hr_cuti_penyesuaian", SnapshotScope::Hr),
+    ("hr_jp_penanganan", SnapshotScope::Hr),
+];
+
+pub fn snapshot_table_scope(table: &str) -> Option<SnapshotScope> {
+    SNAPSHOT_TABLE_SCOPE
+        .iter()
+        .find(|(name, _)| *name == table)
+        .map(|(_, scope)| *scope)
+}
+
+const PERSONNEL_OUTBOX_DOMAINS: &[&str] = &["employee", "personnel-photo"];
+const ATTENDANCE_OUTBOX_DOMAINS: &[&str] = &[
+    "id-card",
+    "id-card-template",
+    "backup",
+    "correction",
+    "offline-import",
+    "attendance",
+    "log-scan",
+    "face-template",
+];
+const STUDENT_OUTBOX_DOMAINS: &[&str] = &[
+    "student",
+    "academic-class",
+    "academic-department",
+    "student-class-history",
+];
+const WALI_CREDENTIAL_OUTBOX_DOMAINS: &[&str] = &["wali-credential"];
+const TEACHING_SCHEDULE_OUTBOX_DOMAINS: &[&str] = &[
+    "teacher",
+    "academic-subject",
+    "academic-assignment",
+    "academic-period",
+    "teaching-schedule",
+    "class-attendance",
+    "teaching-journal",
+];
+const ACADEMIC_GRADES_OUTBOX_DOMAINS: &[&str] = &[
+    "class-attendance-detail",
+    "attendance-ledger",
+    "grade-type",
+    "grade",
+    "grade-detail",
+    "grade-config",
+    "grade-tp",
+    "grade-tp-link",
+    "grade-formative",
+    "grade-description",
+    "cocurricular-project",
+    "cocurricular-score",
+    "extracurricular-master",
+    "extracurricular-score",
+    "achievement",
+    "pkl-score",
+    "physical-health",
+    "homeroom-note",
+    "erapor-profile",
+    "academic-transition-batch",
+];
+const CALENDAR_OUTBOX_DOMAINS: &[&str] = &["agenda-event", "agenda-prep"];
+const INVENTORY_OUTBOX_DOMAINS: &[&str] = &[
+    "inventory-plan",
+    "inventory-plan-line",
+    "inventory-item",
+    "inventory-mutation",
+    "inventory-service",
+    "inventory-request",
+    "inventory-request-line",
+    "inventory-receipt",
+    "inventory-receipt-photo",
+    "inventory-unit",
+    "inventory-column",
+];
 const FINANCE_OUTBOX_DOMAINS: &[&str] = &[
     "accounting-account",
     "accounting-journal",
+    "accounting-journal-line",
     "accounting-close",
     "loan",
     "loan-deferral",
@@ -3819,16 +4129,138 @@ const FINANCE_OUTBOX_DOMAINS: &[&str] = &[
     "billing-cancel",
     "billing-discount",
     "billing-payment",
+    "billing-payment-allocation",
     "billing-payment-cancel",
     "billing-rate",
     "billing-series",
     "billing-type",
     "installment",
+    "installment-schedule",
     "installment-payment",
     "installment-payment-cancel",
 ];
-
 const PAYROLL_OUTBOX_DOMAINS: &[&str] = &["payroll", "payroll-rapel"];
+const HR_OUTBOX_DOMAINS: &[&str] = &[
+    "hr-section",
+    "hr-section-name",
+    "hr-position",
+    "hr-duty-type",
+    "hr-duty",
+    "hr-contract",
+    "hr-request-type",
+    "hr-request",
+    "hr-request-decision",
+    "hr-leave-adjustment",
+    "hr-substitute",
+];
+
+fn scope_allowed(scope: SnapshotScope, permissions: &[String], is_superadmin: bool) -> bool {
+    if is_superadmin {
+        return true;
+    }
+    let has = |key: &str| permissions.iter().any(|p| p == key);
+    let has_any = |keys: &[&str]| keys.iter().any(|k| has(k));
+    let has_prefix = |prefixes: &[&str]| {
+        permissions
+            .iter()
+            .any(|p| prefixes.iter().any(|prefix| p.starts_with(prefix)))
+    };
+
+    match scope {
+        SnapshotScope::Core => true,
+        SnapshotScope::PersonnelDirectory => !permissions.is_empty(),
+        SnapshotScope::AttendanceOps => {
+            has_any(&[
+                "home.view",
+                "scanner.use",
+                "dashboard.view",
+                "dashboard.export",
+                "alfa.trigger",
+                "attendance_audit.view",
+                "analytics.attendance.view",
+                "analytics.dashboard.view",
+            ]) || has_prefix(&[
+                "employees.",
+                "shifts.",
+                "holidays.",
+                "corrections.",
+                "backups.",
+                "operational.",
+                "history.",
+                "face_template.",
+                "attendance_photo.",
+                "payroll.",
+                "hr.",
+            ])
+        }
+        SnapshotScope::StudentDirectory => {
+            has_any(&[
+                "scanner.use",
+                "attendance_dashboard.view",
+                "analytics.dashboard.view",
+                "analytics.attendance.view",
+                "analytics.finance.view",
+            ]) || has_prefix(&[
+                "academic.",
+                "students.",
+                "teachers.",
+                "class_attendance.",
+                "teaching_journal.",
+                "attendance_ledger.",
+                "grades.",
+                "counseling.",
+                "uks.",
+                "billing.",
+                "inventory.",
+                "hr.",
+                "notification.",
+            ])
+        }
+        SnapshotScope::WaliCredential => has("students.reset_wali_password"),
+        SnapshotScope::TeachingScheduleAndKbm => {
+            has_any(&[
+                "attendance_dashboard.view",
+                "analytics.dashboard.view",
+                "analytics.attendance.view",
+            ]) || has_prefix(&[
+                "academic.",
+                "students.",
+                "teachers.",
+                "class_attendance.",
+                "teaching_journal.",
+                "attendance_ledger.",
+                "grades.",
+                "payroll.",
+                "hr.",
+            ])
+        }
+        SnapshotScope::AcademicGradesAndRapor => {
+            has_any(&[
+                "attendance_dashboard.view",
+                "analytics.dashboard.view",
+                "analytics.attendance.view",
+            ]) || has_prefix(&[
+                "academic.",
+                "students.",
+                "teachers.",
+                "class_attendance.",
+                "teaching_journal.",
+                "attendance_ledger.",
+                "grades.",
+            ])
+        }
+        SnapshotScope::Calendar => has_prefix(&["calendar."]),
+        SnapshotScope::Inventory => has("analytics.inventory.view") || has_prefix(&["inventory."]),
+        SnapshotScope::Finance => {
+            has("analytics.finance.view")
+                || has_prefix(&["accounting.", "billing.", "loan.", "installment."])
+        }
+        SnapshotScope::Payroll => has("analytics.finance.view") || has_prefix(&["payroll."]),
+        SnapshotScope::Hr => {
+            has("alfa.trigger") || has_prefix(&["hr.", "employees.", "teachers.", "payroll."])
+        }
+    }
+}
 
 /// Daftar tabel snapshot yang diizinkan masuk ke SQLite lokal berdasarkan izin
 /// sesi operator saat ini (Role-Gated Selective Pull).
@@ -3836,39 +4268,35 @@ pub fn allowed_snapshot_tables_for_permissions(
     permissions: &[String],
     is_superadmin: bool,
 ) -> HashSet<&'static str> {
-    let has = |key: &str| is_superadmin || permissions.iter().any(|p| p == key);
-    let finance_allowed = is_superadmin
-        || has("accounting.view")
-        || has("billing.view")
-        || has("loan.view")
-        || has("analytics.finance.view");
-    let payroll_allowed = is_superadmin || has("payroll.view") || has("analytics.finance.view");
-
     SNAPSHOT_TABLES
         .iter()
         .map(|entry| entry.table)
-        .filter(|table| {
-            if !finance_allowed && FINANCE_SNAPSHOT_TABLES.contains(table) {
-                return false;
-            }
-            if !payroll_allowed && PAYROLL_SNAPSHOT_TABLES.contains(table) {
-                return false;
-            }
-            true
+        .filter(|table| match snapshot_table_scope(table) {
+            Some(scope) => scope_allowed(scope, permissions, is_superadmin),
+            None => is_superadmin,
         })
         .collect()
 }
 
-/// Bersihkan tabel keuangan/payroll lokal yang tidak diizinkan bagi sesi aktif
-/// HANYA jika tidak ada mutasi offline tertunda di `desktop_sync_outbox`.
+/// Bersihkan tabel lokal di luar cakupan izin sesi aktif HANYA jika tidak ada
+/// mutasi offline tertunda di `desktop_sync_outbox` untuk kelompok tabel itu.
 pub(crate) fn purge_disallowed_local_tables(
     conn: &rusqlite::Connection,
     allowed_tables: &HashSet<&str>,
 ) -> Result<usize, CommandError> {
     let mut purged_tables = 0usize;
-    let groups: [(&[&str], &[&str]); 2] = [
+    let groups: [(&[&str], &[&str]); 11] = [
+        (PERSONNEL_DIRECTORY_TABLES, PERSONNEL_OUTBOX_DOMAINS),
+        (ATTENDANCE_OPS_TABLES, ATTENDANCE_OUTBOX_DOMAINS),
+        (STUDENT_DIRECTORY_TABLES, STUDENT_OUTBOX_DOMAINS),
+        (WALI_CREDENTIAL_TABLES, WALI_CREDENTIAL_OUTBOX_DOMAINS),
+        (TEACHING_SCHEDULE_TABLES, TEACHING_SCHEDULE_OUTBOX_DOMAINS),
+        (ACADEMIC_GRADES_TABLES, ACADEMIC_GRADES_OUTBOX_DOMAINS),
+        (CALENDAR_TABLES, CALENDAR_OUTBOX_DOMAINS),
+        (INVENTORY_TABLES, INVENTORY_OUTBOX_DOMAINS),
         (FINANCE_SNAPSHOT_TABLES, FINANCE_OUTBOX_DOMAINS),
         (PAYROLL_SNAPSHOT_TABLES, PAYROLL_OUTBOX_DOMAINS),
+        (HR_SNAPSHOT_TABLES, HR_OUTBOX_DOMAINS),
     ];
     for (tables, domains) in groups {
         let needs_purge = tables.iter().any(|t| !allowed_tables.contains(t));
@@ -3900,10 +4328,43 @@ pub(crate) fn purge_disallowed_local_tables(
                 "DELETE FROM desktop_sync_table_cursor WHERE table_name = ?;",
                 params![table],
             );
+            let _ = conn.execute(
+                "DELETE FROM desktop_sync_cursor WHERE domain = ?;",
+                params![format!("append:{table}")],
+            );
             purged_tables += 1;
         }
     }
     Ok(purged_tables)
+}
+
+/// Hitung antrean outbox yang belum terkirim: `(pending, failed, conflict)`.
+pub fn count_unsynced_outbox(state: &DesktopState) -> Result<(i64, i64, i64), CommandError> {
+    let conn = storage::database(&state.data_dir)?;
+    let mut pending = 0i64;
+    let mut failed = 0i64;
+    let mut conflict = 0i64;
+    let mut stmt = conn
+        .prepare(
+            "SELECT status, COUNT(*) FROM desktop_sync_outbox
+             WHERE status IN ('pending', 'failed', 'conflict')
+             GROUP BY status;",
+        )
+        .map_err(|_| CommandError::internal())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })
+        .map_err(|_| CommandError::internal())?;
+    for row in rows.flatten() {
+        match row.0.as_str() {
+            "pending" => pending = row.1,
+            "failed" => failed = row.1,
+            "conflict" => conflict = row.1,
+            _ => {}
+        }
+    }
+    Ok((pending, failed, conflict))
 }
 
 /// Tarik perubahan dari database yang dikonfigurasi (Turso, server sendiri,
@@ -4016,10 +4477,14 @@ async fn pull_snapshot_app_server(
             .as_ref()
             .map(|s| (s.operator.permissions.clone(), s.operator.is_superadmin))
     });
-    if let Some((permissions, is_superadmin)) = active_perm_scope {
-        let allowed = allowed_snapshot_tables_for_permissions(&permissions, is_superadmin);
+    let allowed_tables: Option<HashSet<&'static str>> = active_perm_scope
+        .as_ref()
+        .map(|(permissions, is_superadmin)| {
+            allowed_snapshot_tables_for_permissions(permissions, *is_superadmin)
+        });
+    if let Some(allowed) = allowed_tables.as_ref() {
         if let Ok(conn) = storage::database(&state.data_dir) {
-            let _ = purge_disallowed_local_tables(&conn, &allowed);
+            let _ = purge_disallowed_local_tables(&conn, allowed);
         }
     }
 
@@ -4077,6 +4542,11 @@ async fn pull_snapshot_app_server(
         pulse
             .iter()
             .filter(|(table, _)| !terpotong.contains(table.as_str()))
+            .filter(|(table, _)| {
+                allowed_tables
+                    .as_ref()
+                    .is_none_or(|allowed| allowed.contains(table.as_str()))
+            })
             .map(|(table, revision)| (table.clone(), *revision))
             .collect::<HashMap<String, i64>>()
     });
@@ -7310,7 +7780,7 @@ mod tests_identitas_klien {
         )
         .expect("seed outbox");
         let purged_blocked = purge_disallowed_local_tables(&conn, &scanner).expect("purge");
-        assert_eq!(purged_blocked, super::PAYROLL_SNAPSHOT_TABLES.len());
+        assert!(purged_blocked >= super::PAYROLL_SNAPSHOT_TABLES.len());
         let sisa: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM keu_akun WHERE id_akun = 'akun-uji';",
@@ -7337,5 +7807,179 @@ mod tests_identitas_klien {
             )
             .expect("count cursor");
         assert_eq!(kursor, 0);
+    }
+
+    #[test]
+    fn snapshot_table_scope_covers_all_snapshot_tables_exhaustively() {
+        use super::{snapshot_table_scope, SNAPSHOT_TABLES, SNAPSHOT_TABLE_SCOPE};
+        use std::collections::HashSet;
+
+        let mut seen = HashSet::new();
+        for (table, _) in SNAPSHOT_TABLE_SCOPE {
+            assert!(
+                seen.insert(*table),
+                "Duplikasi tabel di SNAPSHOT_TABLE_SCOPE: {table}"
+            );
+        }
+        for def in SNAPSHOT_TABLES {
+            assert!(
+                snapshot_table_scope(def.table).is_some(),
+                "Tabel SNAPSHOT_TABLES belum dipetakan di SNAPSHOT_TABLE_SCOPE: {}",
+                def.table
+            );
+        }
+        assert_eq!(SNAPSHOT_TABLE_SCOPE.len(), SNAPSHOT_TABLES.len());
+    }
+
+    #[test]
+    fn selective_pull_full_role_matrix() {
+        use super::{
+            allowed_snapshot_tables_for_permissions, FINANCE_SNAPSHOT_TABLES, HR_SNAPSHOT_TABLES,
+            INVENTORY_TABLES, PAYROLL_SNAPSHOT_TABLES, SNAPSHOT_TABLES,
+        };
+
+        let superadmin = allowed_snapshot_tables_for_permissions(&[], true);
+        assert_eq!(superadmin.len(), SNAPSHOT_TABLES.len());
+
+        let scanner = allowed_snapshot_tables_for_permissions(
+            &["home.view".into(), "scanner.use".into(), "sync.view".into()],
+            false,
+        );
+        assert!(scanner.contains("company_profile"));
+        assert!(scanner.contains("master_data"));
+        assert!(scanner.contains("absensi_harian"));
+        assert!(scanner.contains("siswa_data"));
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| !scanner.contains(t)));
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| !scanner.contains(t)));
+        assert!(INVENTORY_TABLES.iter().all(|t| !scanner.contains(t)));
+        assert!(HR_SNAPSHOT_TABLES.iter().all(|t| !scanner.contains(t)));
+        assert!(!scanner.contains("nilai_jenis"));
+        assert!(!scanner.contains("wali_kredensial"));
+
+        let bendahara = allowed_snapshot_tables_for_permissions(
+            &["accounting.view".into(), "billing.view".into(), "sync.view".into()],
+            false,
+        );
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| bendahara.contains(t)));
+        assert!(bendahara.contains("siswa_data"));
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| !bendahara.contains(t)));
+        assert!(INVENTORY_TABLES.iter().all(|t| !bendahara.contains(t)));
+        assert!(!bendahara.contains("nilai_jenis"));
+        assert!(!bendahara.contains("wali_kredensial"));
+
+        let guru = allowed_snapshot_tables_for_permissions(
+            &["class_attendance.view".into(), "grades.view".into()],
+            false,
+        );
+        assert!(guru.contains("jadwal_mengajar"));
+        assert!(guru.contains("nilai_jenis"));
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| !guru.contains(t)));
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| !guru.contains(t)));
+        assert!(INVENTORY_TABLES.iter().all(|t| !guru.contains(t)));
+        assert!(!guru.contains("wali_kredensial"));
+
+        let inventaris = allowed_snapshot_tables_for_permissions(
+            &["inventory.view".into()],
+            false,
+        );
+        assert!(INVENTORY_TABLES.iter().all(|t| inventaris.contains(t)));
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| !inventaris.contains(t)));
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| !inventaris.contains(t)));
+        assert!(!inventaris.contains("nilai_jenis"));
+        assert!(!inventaris.contains("wali_kredensial"));
+
+        let payroll = allowed_snapshot_tables_for_permissions(
+            &["payroll.view".into()],
+            false,
+        );
+        assert!(PAYROLL_SNAPSHOT_TABLES.iter().all(|t| payroll.contains(t)));
+        assert!(payroll.contains("jadwal_mengajar"));
+        assert!(HR_SNAPSHOT_TABLES.iter().all(|t| payroll.contains(t)));
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| !payroll.contains(t)));
+        assert!(INVENTORY_TABLES.iter().all(|t| !payroll.contains(t)));
+        assert!(!payroll.contains("nilai_jenis"));
+
+        let wali_admin = allowed_snapshot_tables_for_permissions(
+            &["students.reset_wali_password".into()],
+            false,
+        );
+        assert!(wali_admin.contains("wali_kredensial"));
+        assert!(FINANCE_SNAPSHOT_TABLES.iter().all(|t| !wali_admin.contains(t)));
+    }
+
+    #[test]
+    fn shared_pc_role_switch_purge_and_cursor_reset() {
+        use super::{allowed_snapshot_tables_for_permissions, purge_disallowed_local_tables};
+        let (_dir, state) = fixture();
+        let conn = storage::database(&state.data_dir).expect("db");
+
+        conn.execute(
+            "INSERT INTO keu_akun (id_akun, kode, nama, kelompok, saldo_normal, is_aktif)
+             VALUES ('akun-pc', '1-1101', 'Kas PC', 'Aset', 'Debit', 1);",
+            [],
+        )
+        .expect("seed keu_akun");
+        conn.execute(
+            "INSERT INTO keu_pembayaran (id_pembayaran, id_siswa, nama_siswa, tanggal, seri, nomor_urut, nomor, metode, id_akun_kas, total, dibuat_oleh, created_at)
+             VALUES ('pay-1', 's-1', 'Siswa Uji', '2026-12-01', 'A', 1, 'KW-1', 'Tunai', 'akun-pc', 100000, 'bendahara', '2026-12-01 08:00:00');",
+            [],
+        )
+        .expect("seed keu_pembayaran");
+        conn.execute(
+            "INSERT INTO desktop_sync_table_cursor (table_name, remote_revision, updated_at)
+             VALUES ('keu_pembayaran', 99, 1);",
+            [],
+        )
+        .expect("seed pulse cursor");
+        conn.execute(
+            "INSERT OR REPLACE INTO desktop_sync_cursor (domain, last_revision, updated_at)
+             VALUES ('append:keu_pembayaran', 55, 1);",
+            [],
+        )
+        .expect("seed append cursor");
+
+        let scanner = allowed_snapshot_tables_for_permissions(&["scanner.use".into()], false);
+        let purged = purge_disallowed_local_tables(&conn, &scanner).expect("purge");
+        assert!(purged >= super::FINANCE_SNAPSHOT_TABLES.len());
+
+        let count_akun: i64 = conn
+            .query_row("SELECT COUNT(*) FROM keu_akun;", [], |r| r.get(0))
+            .expect("count akun");
+        let count_pay: i64 = conn
+            .query_row("SELECT COUNT(*) FROM keu_pembayaran;", [], |r| r.get(0))
+            .expect("count pay");
+        let count_pulse: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM desktop_sync_table_cursor WHERE table_name = 'keu_pembayaran';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("count pulse");
+        let count_append: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM desktop_sync_cursor WHERE domain = 'append:keu_pembayaran';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("count append");
+        assert_eq!(count_akun, 0);
+        assert_eq!(count_pay, 0);
+        assert_eq!(count_pulse, 0);
+        assert_eq!(count_append, 0);
+    }
+
+    #[test]
+    fn setting_pull_exclusion_filters_device_local_and_sensitive_keys() {
+        use super::is_excluded_from_pull_setting;
+        assert!(is_excluded_from_pull_setting("turso_database_url"));
+        assert!(is_excluded_from_pull_setting("turso_auth_token"));
+        assert!(is_excluded_from_pull_setting("web_instance_id"));
+        assert!(is_excluded_from_pull_setting("password_reset_route"));
+        assert!(is_excluded_from_pull_setting("smtp_password"));
+        assert!(is_excluded_from_pull_setting("telegram_bot_token"));
+        assert!(is_excluded_from_pull_setting("mail_host"));
+        assert!(is_excluded_from_pull_setting("secret_key"));
+        assert!(!is_excluded_from_pull_setting("anti_double_scan_seconds"));
+        assert!(!is_excluded_from_pull_setting("auto_alfa_aktif"));
     }
 }

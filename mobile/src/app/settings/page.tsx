@@ -9,13 +9,15 @@ import { Icon } from "@/components/ui/Icon";
 import { canAccessArea, hasPermission } from "@/lib/auth/access";
 import { triggerHaptic } from "@/lib/client/haptics";
 import { useAuth } from "@/lib/context/AuthContext";
-import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { useLicenseStatus } from "@/lib/hooks/useLicenseStatus";
 import { useOnlineStatus } from "@/lib/hooks/useOnlineStatus";
+import { useSafeLogout } from "@/lib/hooks/useSafeLogout";
 
 export default function SettingsPage() {
-  const { konfirmasi, dialogKonfirmasi } = useConfirmDialog();
-  const { user, isAuthenticated, isLoading: authLoading, logout } = useAuth();
+  const { requestLogout, dialogKonfirmasi } = useSafeLogout({
+    alwaysConfirm: true,
+  });
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const router = useRouter();
   const isOnline = useOnlineStatus();
   const pemegangLisensi = useLicenseStatus().status?.license?.holder;
@@ -41,17 +43,7 @@ export default function SettingsPage() {
 
   const handleLogout = async () => {
     triggerHaptic("warning");
-    if (
-      await konfirmasi({
-        title: "Keluar dari akun ini?",
-        description:
-          "Sesi di perangkat ini diakhiri dan Anda perlu masuk kembali dengan kata sandi.",
-        preserved:
-          "Data yang sudah tersimpan dan antrean sinkronisasi tidak hilang.",
-        confirmLabel: "Ya, keluar",
-      })
-    ) {
-      await logout();
+    if (await requestLogout()) {
       router.replace("/login");
     }
   };

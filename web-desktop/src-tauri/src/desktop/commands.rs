@@ -303,6 +303,7 @@ pub async fn desktop_get_bootstrap_status(
     state: State<'_, DesktopState>,
 ) -> Result<turso::BootstrapStatus, CommandError> {
     akses_publik("layar provisioning Superadmin pertama");
+    let allow_legacy = turso::legacy_direct_db_allowed();
     if state.is_app_server_mode() {
         let pending_local = perangkat::sedang_menunggu_persetujuan(&state);
         if pending_local {
@@ -315,6 +316,7 @@ pub async fn desktop_get_bootstrap_status(
                         reachable: true,
                         message: None,
                         approval_status: Some("approved".into()),
+                        legacy_direct_db_allowed: allow_legacy,
                     }),
                     Some("ditolak") => Ok(turso::BootstrapStatus {
                         configured: false,
@@ -323,6 +325,7 @@ pub async fn desktop_get_bootstrap_status(
                         reachable: true,
                         message: val.get("pesan").and_then(Value::as_str).map(str::to_owned),
                         approval_status: Some("rejected".into()),
+                        legacy_direct_db_allowed: allow_legacy,
                     }),
                     Some("dicabut") => Ok(turso::BootstrapStatus {
                         configured: false,
@@ -331,6 +334,7 @@ pub async fn desktop_get_bootstrap_status(
                         reachable: true,
                         message: val.get("pesan").and_then(Value::as_str).map(str::to_owned),
                         approval_status: Some("revoked".into()),
+                        legacy_direct_db_allowed: allow_legacy,
                     }),
                     _ => Ok(turso::BootstrapStatus {
                         configured: true,
@@ -339,6 +343,7 @@ pub async fn desktop_get_bootstrap_status(
                         reachable: true,
                         message: None,
                         approval_status: Some("pending".into()),
+                        legacy_direct_db_allowed: allow_legacy,
                     }),
                 },
                 Err(_) => Ok(turso::BootstrapStatus {
@@ -351,6 +356,7 @@ pub async fn desktop_get_bootstrap_status(
                             .into(),
                     ),
                     approval_status: Some("pending".into()),
+                    legacy_direct_db_allowed: allow_legacy,
                 }),
             };
         }
@@ -372,6 +378,7 @@ pub async fn desktop_get_bootstrap_status(
                 )
             },
             approval_status: Some("approved".into()),
+            legacy_direct_db_allowed: allow_legacy,
         });
     }
     match state.get_turso_client() {
@@ -399,6 +406,7 @@ pub async fn desktop_get_bootstrap_status(
                                                 .and_then(Value::as_str)
                                                 .map(str::to_owned),
                                             approval_status: Some("rejected".into()),
+                                            legacy_direct_db_allowed: allow_legacy,
                                         });
                                     }
                                     Some("dicabut") => {
@@ -412,6 +420,7 @@ pub async fn desktop_get_bootstrap_status(
                                                 .and_then(Value::as_str)
                                                 .map(str::to_owned),
                                             approval_status: Some("revoked".into()),
+                                            legacy_direct_db_allowed: allow_legacy,
                                         });
                                     }
                                     _ => {
@@ -438,6 +447,7 @@ pub async fn desktop_get_bootstrap_status(
                             .into(),
                     ),
                     approval_status: Some(if pending_local { "pending" } else { "approved" }.into()),
+                    legacy_direct_db_allowed: allow_legacy,
                 }),
             }
         }
@@ -448,6 +458,7 @@ pub async fn desktop_get_bootstrap_status(
             reachable: false,
             message: None,
             approval_status: None,
+            legacy_direct_db_allowed: allow_legacy,
         }),
         Err(error) => Err(error),
     }
@@ -575,6 +586,8 @@ fn resolve_bootstrap_turso_config(
             false,
         ));
     }
+
+    turso::ensure_provider_allowed_for_save(requested_provider)?;
 
     if url.is_empty() {
         return stored.ok_or_else(|| {
@@ -2696,6 +2709,26 @@ pub fn desktop_get_sync_status(
     sync::status(&state)
 }
 
+/// Ringkasan jumlah antrean outbox yang belum terkirim untuk peringatan logout PC bersama.
+#[tauri::command]
+pub fn desktop_get_pending_outbox_count(
+    state: State<'_, DesktopState>,
+) -> Result<Value, CommandError> {
+    require_session(&state)?;
+    let (pending, failed, conflict) = sync::count_unsynced_outbox(&state)?;
+    let total_unsynced = pending + failed + conflict;
+    let local_mode = state
+        .turso_config()
+        .is_some_and(|c| c.provider.is_local_file());
+    Ok(json!({
+        "pending": pending,
+        "failed": failed,
+        "conflict": conflict,
+        "totalUnsynced": total_unsynced,
+        "localMode": local_mode,
+    }))
+}
+
 const CONNECTIVITY_FALLBACK_PROBES: [&str; 2] = [
     "https://connectivitycheck.gstatic.com/generate_204",
     "https://cp.cloudflare.com/generate_204",
@@ -3242,6 +3275,13 @@ pub async fn desktop_save_turso_config(
     let provider = provider
         .or_else(|| stored.as_ref().map(|config| config.provider))
         .unwrap_or_default();
+    if provider.is_app_server() {
+        return Err(CommandError::new(
+            "APP_SERVER_USE_PAIRING",
+            "Koneksi Server Aplikasi (3-Tier) dikonfigurasi melalui kode koneksi KOSP2 dari Superadmin.",
+        ));
+    }
+    turso::ensure_provider_allowed_for_save(provider)?;
     let allow_insecure_transport = allow_insecure_transport
         .or_else(|| {
             stored
@@ -3576,7 +3616,45 @@ pub async fn desktop_generate_device_pairing(
     })
 }
 
-/// Hubungkan perangkat baru menggunakan paket kode koneksi terenkripsi (`KOSP1`) dan PIN.
+async fn redeem_kosp2_credentials(
+    state: &DesktopState,
+    creds: pairing::AppServerPairingCredentials,
+) -> Result<(turso::TursoConfig, String, String, String, Option<String>), CommandError> {
+    let base_url =
+        turso::normalize_database_url(&creds.server_url, turso::DatabaseProvider::AppServer, false)?;
+    let http = if base_url.scheme() == "https" {
+        super::tls_pinning::build_pinned_http_client(&creds.tls_mode, &creds.tls_pins, 30)?
+    } else {
+        state.http.clone()
+    };
+    let kode_perangkat = license::current_device_code(state)?;
+    let nama_perangkat = license::device_name().unwrap_or_default();
+    let redeemed = super::sync_client::SyncServerClient::pair_redeem(
+        &base_url,
+        &http,
+        &creds.enrollment_token,
+        &kode_perangkat,
+        &nama_perangkat,
+        std::env::consts::OS,
+    )
+    .await?;
+    let app_cfg = turso::TursoConfig::app_server(
+        base_url.to_string().trim_end_matches('/').to_owned(),
+        redeemed.device_secret,
+        creds.tls_mode,
+        creds.tls_pins,
+        base_url.scheme() == "http",
+    );
+    Ok((
+        app_cfg,
+        redeemed.status,
+        kode_perangkat,
+        nama_perangkat,
+        redeemed.nama_sekolah,
+    ))
+}
+
+/// Hubungkan perangkat baru menggunakan paket kode koneksi terenkripsi (`KOSP2` atau `KOSP1` dev).
 #[tauri::command]
 pub async fn desktop_pair_device(
     state: State<'_, DesktopState>,
@@ -3587,45 +3665,28 @@ pub async fn desktop_pair_device(
     ensure_bootstrap_window_open(&state)?;
     let decoded = pairing::decrypt_any_pairing_package(&kode_terenkripsi, &pin)?;
     if let pairing::DecodedPairing::AppServer(creds) = decoded {
-        let base_url =
-            turso::normalize_database_url(&creds.server_url, turso::DatabaseProvider::AppServer, false)?;
-        let http = if base_url.scheme() == "https" {
-            super::tls_pinning::build_pinned_http_client(&creds.tls_mode, &creds.tls_pins, 30)?
-        } else {
-            state.http.clone()
-        };
-        let kode_perangkat = license::current_device_code(&state)?;
-        let nama_perangkat = license::device_name().unwrap_or_default();
-        let redeemed = super::sync_client::SyncServerClient::pair_redeem(
-            &base_url,
-            &http,
-            &creds.enrollment_token,
-            &kode_perangkat,
-            &nama_perangkat,
-            std::env::consts::OS,
-        )
-        .await?;
-        let app_cfg = turso::TursoConfig::app_server(
-            base_url.to_string().trim_end_matches('/').to_owned(),
-            redeemed.device_secret,
-            creds.tls_mode,
-            creds.tls_pins,
-            base_url.scheme() == "http",
-        );
+        let (app_cfg, status, kode_perangkat, nama_perangkat, nama_sekolah) =
+            redeem_kosp2_credentials(&state, creds).await?;
         state.set_database_config(&app_cfg)?;
-        if redeemed.status == "disetujui" {
+        if status == "disetujui" {
             perangkat::tandai_menunggu_persetujuan(&state, false)?;
             let _ = license::resolve(&state).await;
         } else {
             perangkat::tandai_menunggu_persetujuan(&state, true)?;
         }
-        storage::audit(&state.data_dir, None, "device-paired-kosp2", Some(&redeemed.status));
+        storage::audit(&state.data_dir, None, "device-paired-kosp2", Some(&status));
         return Ok(json!({
-            "status": redeemed.status,
+            "status": status,
             "kodePerangkat": kode_perangkat,
             "namaPerangkat": nama_perangkat,
-            "namaSekolah": redeemed.nama_sekolah,
+            "namaSekolah": nama_sekolah,
         }));
+    }
+    if !turso::legacy_direct_db_allowed() {
+        return Err(CommandError::new(
+            "LEGACY_PAIRING_DISABLED",
+            "Kode koneksi lama (KOSP1) sudah dipensiunkan pada rilis produksi. Minta kode KOSP2 baru kepada Superadmin.",
+        ));
     }
     let pairing::DecodedPairing::LegacyDirect(payload) = decoded else {
         unreachable!();
@@ -3679,6 +3740,63 @@ pub async fn desktop_pair_device(
         "kodePerangkat": kode_perangkat,
         "namaPerangkat": nama_perangkat,
         "namaSekolah": check.company_name,
+    }))
+}
+
+/// Migrasikan perangkat 2-tier lama (`turso`/`self_hosted`) ke Server Aplikasi 3-Tier (`KOSP2`),
+/// mendorong outbox tertunda lebih dulu lalu menghapus permanen token database lama dari vault.
+#[tauri::command]
+pub async fn desktop_migrate_to_app_server(
+    state: State<'_, DesktopState>,
+    kode_terenkripsi: String,
+    pin: String,
+    flush_outbox_dulu: Option<bool>,
+) -> Result<Value, CommandError> {
+    let operator = require_permission(&state, "settings.manage")?;
+    tolak_bukan_superadmin(&operator)?;
+    if state.is_app_server_mode() {
+        return Err(CommandError::new(
+            "ALREADY_APP_SERVER",
+            "Perangkat ini sudah terhubung ke Server Aplikasi (3-Tier).",
+        ));
+    }
+    let is_remote_legacy = state
+        .turso_config()
+        .is_some_and(|cfg| !cfg.provider.is_local_file());
+    if is_remote_legacy && flush_outbox_dulu.unwrap_or(true) {
+        let _ = sync::push_outbox(&state).await;
+    }
+    let (pending, failed, conflict) = sync::count_unsynced_outbox(&state)?;
+    let total_unsynced = pending + failed + conflict;
+    if total_unsynced > 0 {
+        return Err(CommandError::new(
+            "MIGRATION_OUTBOX_PENDING",
+            format!(
+                "Masih ada {total_unsynced} antrean sinkronisasi offline yang belum terkirim ke server lama. Pastikan koneksi internet aktif lalu selesaikan sinkronisasi sebelum migrasi."
+            ),
+        ));
+    }
+    let creds = pairing::decrypt_kosp2_package(&kode_terenkripsi, &pin)?;
+    let (app_cfg, status, kode_perangkat, nama_perangkat, nama_sekolah) =
+        redeem_kosp2_credentials(&state, creds).await?;
+    state.set_database_config(&app_cfg)?;
+    perangkat::tandai_menunggu_persetujuan(&state, status != "disetujui")?;
+    scanner::reset_jam_acuan();
+    if let Ok(mut guard) = state.session.lock() {
+        *guard = None;
+    }
+    storage::audit(
+        &state.data_dir,
+        Some(operator.id),
+        "migrate-legacy-to-app-server",
+        Some(&status),
+    );
+    Ok(json!({
+        "status": status,
+        "kodePerangkat": kode_perangkat,
+        "namaPerangkat": nama_perangkat,
+        "namaSekolah": nama_sekolah,
+        "tokenLamaDihapus": true,
     }))
 }
 

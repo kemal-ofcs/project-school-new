@@ -8,6 +8,7 @@ import { MailSettingsCard } from "@/components/MailSettingsCard";
 import { MobileAppShell } from "@/components/MobileAppShell";
 import { PerangkatTerdaftarCard } from "@/components/PerangkatTerdaftarCard";
 import { CompanyProfileCard } from "@/components/settings/CompanyProfileCard";
+import { MigrasiServerAmanBanner } from "@/components/settings/MigrasiServerAmanBanner";
 import { BackHeader } from "@/components/ui/HubRow";
 import { Icon } from "@/components/ui/Icon";
 import { Sakelar } from "@/components/ui/Sakelar";
@@ -30,7 +31,7 @@ import {
 } from "@/lib/gateways/turso-config";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import {
-  DATABASE_PROVIDER_OPTIONS,
+  availableDatabaseProviders,
   type DatabaseProvider,
   describeProvider,
   providerNeedsEndpoint,
@@ -40,7 +41,7 @@ import {
 export default function SistemInfrastrukturPage() {
   const { konfirmasi, dialogKonfirmasi } = useConfirmDialog();
   const isSubmittingRef = useRef(false);
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading, logout } = useAuth();
   const router = useRouter();
 
   const canManageCompanyProfile = hasPermission(user, "settings.manage");
@@ -60,6 +61,9 @@ export default function SistemInfrastrukturPage() {
   const [tursoProvider, setTursoProvider] = useState<DatabaseProvider>("turso");
   const [tursoAllowInsecure, setTursoAllowInsecure] = useState(false);
   const [tursoTokenSaved, setTursoTokenSaved] = useState(false);
+  const [tursoTlsMode, setTursoTlsMode] = useState<string | null>(null);
+  const [tursoTlsPinCount, setTursoTlsPinCount] = useState(0);
+  const [legacyDirectDbAllowed, setLegacyDirectDbAllowed] = useState(true);
   const [tursoToken, setTursoToken] = useState("");
   const [showTursoToken, setShowTursoToken] = useState(false);
   const [tursoBusy, setTursoBusy] = useState(false);
@@ -110,11 +114,15 @@ export default function SistemInfrastrukturPage() {
       // alamat LAN-nya sendiri.
       getDatabaseConfig()
         .then((config) => {
-          if (cancelled || !config.configured) return;
+          if (cancelled) return;
+          setLegacyDirectDbAllowed(config.legacyDirectDbAllowed ?? true);
+          if (!config.configured) return;
           setTursoUrl(config.databaseUrl);
           setTursoProvider(config.provider);
           setTursoAllowInsecure(config.allowInsecureTransport);
           setTursoTokenSaved(config.authTokenSaved);
+          setTursoTlsMode(config.tlsMode ?? null);
+          setTursoTlsPinCount(config.tlsPinCount ?? 0);
         })
         .catch(() => undefined);
     }
@@ -190,6 +198,12 @@ export default function SistemInfrastrukturPage() {
     tursoAllowInsecure,
   );
   const tursoProviderInfo = describeProvider(tursoProvider);
+  const databaseProviderOptions = availableDatabaseProviders(
+    legacyDirectDbAllowed,
+  );
+  const isLegacyActive =
+    tursoProvider === "turso" || tursoProvider === "self_hosted";
+  const isAppServerActive = tursoProvider === "server_aplikasi";
 
   const handleTursoSave = async () => {
     if (isSubmittingRef.current) return;
@@ -509,11 +523,20 @@ export default function SistemInfrastrukturPage() {
             </div>
 
             <div className="space-y-3 pt-1">
+              {isLegacyActive ? (
+                <MigrasiServerAmanBanner
+                  onMigrated={(pesan) => {
+                    setSaveMessage(pesan);
+                    logout();
+                  }}
+                />
+              ) : null}
+
               <fieldset className="space-y-2">
                 <legend className="block text-[11px] font-bold text-slate-300">
                   Jenis Database
                 </legend>
-                {DATABASE_PROVIDER_OPTIONS.map((option) => (
+                {databaseProviderOptions.map((option) => (
                   <label
                     key={option.value}
                     className={`grid min-w-0 cursor-pointer gap-1 rounded-xl border p-2.5 text-[11px] leading-4 transition ${
@@ -544,7 +567,29 @@ export default function SistemInfrastrukturPage() {
                 ))}
               </fieldset>
 
-              {providerNeedsEndpoint(tursoProvider) ? (
+              {isAppServerActive ? (
+                <div className="space-y-2 rounded-xl border border-emerald-400/25 bg-emerald-950/25 p-3 text-[11px] text-emerald-100">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-emerald-200">
+                      Server Aplikasi (3-Tier Aman)
+                    </span>
+                    <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-200">
+                      Nol token database
+                    </span>
+                  </div>
+                  <p className="truncate font-mono text-white">
+                    {tursoUrl || "Belum dipasangkan via KOSP2"}
+                  </p>
+                  <p className="text-emerald-200/80">
+                    TLS:{" "}
+                    <strong className="font-mono">
+                      {tursoTlsMode ?? "public_ca"}
+                    </strong>{" "}
+                    · Pin aktif:{" "}
+                    <strong className="font-mono">{tursoTlsPinCount}</strong>
+                  </p>
+                </div>
+              ) : providerNeedsEndpoint(tursoProvider) ? (
                 <div>
                   <label
                     htmlFor="turso-url-input"
@@ -601,7 +646,7 @@ export default function SistemInfrastrukturPage() {
                 </label>
               ) : null}
 
-              {providerNeedsEndpoint(tursoProvider) ? (
+              {!isAppServerActive && providerNeedsEndpoint(tursoProvider) ? (
                 <div>
                   <label
                     htmlFor="turso-token-input"
@@ -650,14 +695,16 @@ export default function SistemInfrastrukturPage() {
               ) : null}
 
               <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleTursoSave}
-                  disabled={tursoBusy || tursoTesting}
-                  className="flex-1 min-h-10 rounded-xl bg-cyan-400 px-3 text-xs font-black text-slate-950 shadow-md active:scale-95 transition disabled:opacity-50"
-                >
-                  {tursoBusy ? "Menyimpan..." : "Simpan ke Vault"}
-                </button>
+                {!isAppServerActive ? (
+                  <button
+                    type="button"
+                    onClick={handleTursoSave}
+                    disabled={tursoBusy || tursoTesting}
+                    className="flex-1 min-h-10 rounded-xl bg-cyan-400 px-3 text-xs font-black text-slate-950 shadow-md active:scale-95 transition disabled:opacity-50"
+                  >
+                    {tursoBusy ? "Menyimpan..." : "Simpan ke Vault"}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={handleTursoTest}

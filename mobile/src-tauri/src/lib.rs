@@ -248,6 +248,8 @@ pub fn run() {
             mobile::commands::desktop_delete_canary_account,
             mobile::commands::desktop_save_root_block_policy,
             mobile::commands::desktop_get_device_security_status,
+            mobile::commands::desktop_get_pending_outbox_count,
+            mobile::commands::desktop_migrate_to_app_server,
             mobile::commands::desktop_get_turso_url,
             mobile::commands::desktop_get_database_config,
             mobile::commands::desktop_save_turso_config,

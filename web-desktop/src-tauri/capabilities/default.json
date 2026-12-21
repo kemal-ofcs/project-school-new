@@ -483,6 +483,8 @@
     "allow-desktop-delete-canary-account",
     "allow-desktop-save-root-block-policy",
     "allow-desktop-get-device-security-status",
+    "allow-desktop-get-pending-outbox-count",
+    "allow-desktop-migrate-to-app-server",
     "allow-desktop-list-counseling-cases",
     "allow-desktop-get-counseling-case",
     "allow-desktop-create-counseling-case",

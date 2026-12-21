@@ -18,6 +18,7 @@ dotenvy = "0.15.7"
 [features]
 default = ["tauri-runtime"]
 tauri-runtime = []
+legacy-direct-db = []
 
 [dependencies]
 # Timeout & jeda async (foto personil, pengirim WhatsApp). Tauri sudah memakai

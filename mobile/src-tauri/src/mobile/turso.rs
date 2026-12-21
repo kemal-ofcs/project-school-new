@@ -462,6 +462,29 @@ impl TursoConfig {
     }
 }
 
+/// Apakah mode koneksi database langsung (2-tier: `turso`/`self_hosted`) masih diizinkan.
+/// Aktif pada build debug atau saat feature `legacy-direct-db` dinyalakan eksplisit.
+pub const fn legacy_direct_db_allowed() -> bool {
+    cfg!(any(debug_assertions, feature = "legacy-direct-db"))
+}
+
+pub fn ensure_provider_allowed_with_flag(
+    provider: DatabaseProvider,
+    allow_legacy: bool,
+) -> Result<(), CommandError> {
+    if !allow_legacy && matches!(provider, DatabaseProvider::Turso | DatabaseProvider::SelfHosted) {
+        return Err(CommandError::new(
+            "LEGACY_DIRECT_DB_DISABLED",
+            "Mode koneksi database langsung (2-tier) sudah dipensiunkan pada rilis produksi. Gunakan kode koneksi KOSP2 (Server Aplikasi 3-Tier) atau Mode Database Lokal.",
+        ));
+    }
+    Ok(())
+}
+
+pub fn ensure_provider_allowed_for_save(provider: DatabaseProvider) -> Result<(), CommandError> {
+    ensure_provider_allowed_with_flag(provider, legacy_direct_db_allowed())
+}
+
 /// Ringkasan konfigurasi database yang aman ditampilkan di UI.
 ///
 /// Auth Token TIDAK PERNAH ikut. Frontend hanya perlu tahu bahwa token sudah
@@ -480,19 +503,29 @@ pub struct DatabaseConfigView {
     pub auth_token_saved: bool,
     pub tls_mode: Option<String>,
     pub tls_pin_count: usize,
+    pub legacy_direct_db_allowed: bool,
+    pub is_legacy_direct_db: bool,
 }
 
 impl DatabaseConfigView {
     pub fn empty() -> Self {
+        let allow_legacy = legacy_direct_db_allowed();
+        let default_provider = if allow_legacy {
+            DatabaseProvider::Turso
+        } else {
+            DatabaseProvider::AppServer
+        };
         Self {
             configured: false,
             database_url: String::new(),
-            provider: DatabaseProvider::Turso.as_str().to_owned(),
-            provider_label: DatabaseProvider::Turso.label().to_owned(),
+            provider: default_provider.as_str().to_owned(),
+            provider_label: default_provider.label().to_owned(),
             allow_insecure_transport: false,
             auth_token_saved: false,
             tls_mode: None,
             tls_pin_count: 0,
+            legacy_direct_db_allowed: allow_legacy,
+            is_legacy_direct_db: false,
         }
     }
 
@@ -514,6 +547,11 @@ impl DatabaseConfigView {
                 Some(config.tls_mode.clone())
             },
             tls_pin_count: config.tls_pins.len(),
+            legacy_direct_db_allowed: legacy_direct_db_allowed(),
+            is_legacy_direct_db: matches!(
+                config.provider,
+                DatabaseProvider::Turso | DatabaseProvider::SelfHosted
+            ),
         }
     }
 }
@@ -544,6 +582,7 @@ pub struct BootstrapStatus {
     pub message: Option<String>,
     /// Status persetujuan perangkat saat pairing terenkripsi (`approved` | `pending` | `rejected` | `revoked`).
     pub approval_status: Option<String>,
+    pub legacy_direct_db_allowed: bool,
 }
 
 impl BootstrapStatus {
@@ -556,6 +595,7 @@ impl BootstrapStatus {
             reachable: false,
             message: Some(error.message.clone()),
             approval_status: None,
+            legacy_direct_db_allowed: legacy_direct_db_allowed(),
         }
     }
 }
@@ -8706,6 +8746,7 @@ impl TursoClient {
             reachable: true,
             message: None,
             approval_status: None,
+            legacy_direct_db_allowed: legacy_direct_db_allowed(),
         })
     }
 
@@ -25685,5 +25726,25 @@ mod tests {
                 { "type": "integer", "value": "0" }
             ])
         );
+    }
+
+    #[test]
+    fn release_gate_blocks_legacy_direct_db_providers() {
+        assert!(ensure_provider_allowed_with_flag(DatabaseProvider::AppServer, false).is_ok());
+        assert!(ensure_provider_allowed_with_flag(DatabaseProvider::LocalFile, false).is_ok());
+        assert_eq!(
+            ensure_provider_allowed_with_flag(DatabaseProvider::Turso, false)
+                .unwrap_err()
+                .code,
+            "LEGACY_DIRECT_DB_DISABLED"
+        );
+        assert_eq!(
+            ensure_provider_allowed_with_flag(DatabaseProvider::SelfHosted, false)
+                .unwrap_err()
+                .code,
+            "LEGACY_DIRECT_DB_DISABLED"
+        );
+        assert!(ensure_provider_allowed_with_flag(DatabaseProvider::Turso, true).is_ok());
+        assert!(ensure_provider_allowed_with_flag(DatabaseProvider::SelfHosted, true).is_ok());
     }
 }

@@ -8,6 +8,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useAuth } from "@/lib/context/AuthContext";
+import { useSafeLogout } from "@/lib/hooks/useSafeLogout";
 import {
   BrandLink,
   setDrawerOpen,
@@ -24,7 +25,8 @@ const MENU_BUTTON_CLASS =
  * layar sempit tombol Keluar ikut pindah ke dalam laci.
  */
 export function HeaderBar() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const { requestLogout, dialogKonfirmasi } = useSafeLogout();
   const { desktopOpen, drawerOpen } = useSidebarState();
   // Ganti password ada di sini, bukan di Pengaturan: halaman itu dijaga izin
   // `settings`, sedangkan setiap akun (guru, staf) perlu bisa memakainya.
@@ -101,7 +103,7 @@ export function HeaderBar() {
 
           <button
             type="button"
-            onClick={logout}
+            onClick={() => void requestLogout()}
             aria-label="Keluar dari aplikasi"
             title="Keluar"
             className="hidden size-10 place-items-center rounded-xl border border-rose-400/20 bg-rose-400/10 text-rose-200 transition hover:bg-rose-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 lg:grid"
@@ -119,6 +121,7 @@ export function HeaderBar() {
           <GantiPasswordForm />
         </Modal>
       ) : null}
+      {dialogKonfirmasi}
     </header>
   );
 }

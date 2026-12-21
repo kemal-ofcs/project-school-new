@@ -35,17 +35,33 @@ export interface DatabaseConfigView {
   provider: DatabaseProvider;
   providerLabel: string;
   allowInsecureTransport: boolean;
-  /** Vault menyimpan Auth Token; nilainya sendiri tidak pernah keluar. */
+  /** Vault menyimpan Auth Token / device secret; nilainya sendiri tidak pernah keluar. */
   authTokenSaved: boolean;
+  tlsMode?: string | null;
+  tlsPinCount?: number;
+  legacyDirectDbAllowed?: boolean;
+  isLegacyDirectDb?: boolean;
+}
+
+export interface MigrasiServerAmanResult {
+  status: "menunggu" | "disetujui";
+  kodePerangkat: string;
+  namaPerangkat: string;
+  namaSekolah: string;
+  tokenLamaDihapus: boolean;
 }
 
 const EMPTY_DATABASE_CONFIG: DatabaseConfigView = {
   configured: false,
   databaseUrl: "",
-  provider: "turso",
-  providerLabel: "Turso Cloud",
+  provider: "server_aplikasi",
+  providerLabel: "Server Aplikasi (3-Tier Aman)",
   allowInsecureTransport: false,
   authTokenSaved: false,
+  tlsMode: null,
+  tlsPinCount: 0,
+  legacyDirectDbAllowed: true,
+  isLegacyDirectDb: false,
 };
 
 /**
@@ -131,4 +147,24 @@ export async function testTursoConnection(
 export async function clearTursoConfig(): Promise<void> {
   if (!isDesktopRuntime()) return;
   await invokeDesktop<void>("desktop_clear_turso_config");
+}
+
+export async function migrateLegacyToAppServer(
+  kodeTerenkripsi: string,
+  pin: string,
+  flushOutboxDulu = true,
+): Promise<MigrasiServerAmanResult> {
+  if (!isDesktopRuntime()) {
+    throw new Error(
+      "Migrasi ke Server Aplikasi hanya didukung pada aplikasi desktop/mobile.",
+    );
+  }
+  return invokeDesktop<MigrasiServerAmanResult>(
+    "desktop_migrate_to_app_server",
+    {
+      kodeTerenkripsi,
+      pin,
+      flushOutboxDulu,
+    },
+  );
 }

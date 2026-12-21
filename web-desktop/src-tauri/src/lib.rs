@@ -508,6 +508,8 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             desktop::commands::desktop_delete_canary_account,
             desktop::commands::desktop_save_root_block_policy,
             desktop::commands::desktop_get_device_security_status,
+            desktop::commands::desktop_get_pending_outbox_count,
+            desktop::commands::desktop_migrate_to_app_server,
             desktop::commands::desktop_list_counseling_cases,
             desktop::commands::desktop_get_counseling_case,
             desktop::commands::desktop_create_counseling_case,

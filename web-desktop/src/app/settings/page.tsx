@@ -182,7 +182,7 @@ export default function SettingsPage() {
   const isHydrated = useHydrated();
   const isOnline = useOnlineStatus();
   const logoUrl = useAppLogo();
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading, logout } = useAuth();
   const { status: licenseStatus } = useLicenseStatus();
   const [selectedTab, setSelectedTab] = useState<SettingsTab>(readTabFromUrl);
   const [feedback, setFeedback] = useState<FeedbackMessage | null>(null);
@@ -195,6 +195,10 @@ export default function SettingsPage() {
   const [tursoProvider, setTursoProvider] = useState<DatabaseProvider>("turso");
   const [tursoAllowInsecure, setTursoAllowInsecure] = useState<boolean>(false);
   const [tursoTokenSaved, setTursoTokenSaved] = useState<boolean>(false);
+  const [tursoTlsMode, setTursoTlsMode] = useState<string | null>(null);
+  const [tursoTlsPinCount, setTursoTlsPinCount] = useState<number>(0);
+  const [legacyDirectDbAllowed, setLegacyDirectDbAllowed] =
+    useState<boolean>(true);
   const [tursoToken, setTursoToken] = useState<string>("");
   const [showTursoToken, setShowTursoToken] = useState<boolean>(false);
   const [tursoTestStatus, setTursoTestStatus] =
@@ -321,11 +325,15 @@ export default function SettingsPage() {
     // berikutnya akan menolak alamat LAN-nya sendiri.
     getDatabaseConfig()
       .then((config) => {
-        if (cancelled || !config.configured) return;
+        if (cancelled) return;
+        setLegacyDirectDbAllowed(config.legacyDirectDbAllowed ?? true);
+        if (!config.configured) return;
         setTursoUrl(config.databaseUrl);
         setTursoProvider(config.provider);
         setTursoAllowInsecure(config.allowInsecureTransport);
         setTursoTokenSaved(config.authTokenSaved);
+        setTursoTlsMode(config.tlsMode ?? null);
+        setTursoTlsPinCount(config.tlsPinCount ?? 0);
       })
       .catch(() => undefined);
 
@@ -1467,6 +1475,13 @@ export default function SettingsPage() {
                 tursoTesting={tursoTesting}
                 tursoEndpoint={tursoEndpoint}
                 tursoProviderInfo={tursoProviderInfo}
+                legacyDirectDbAllowed={legacyDirectDbAllowed}
+                tlsMode={tursoTlsMode}
+                tlsPinCount={tursoTlsPinCount}
+                onMigratedToAppServer={(pesan) => {
+                  setFeedback({ type: "success", message: pesan });
+                  logout();
+                }}
                 handleTursoSave={handleTursoSave}
                 handleTursoTest={handleTursoTest}
                 handleTursoClear={handleTursoClear}

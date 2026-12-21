@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  availableDatabaseProviders,
   describeProvider,
   isPrivateNetworkHost,
   normalizeProvider,
@@ -184,5 +185,15 @@ describe("mode Server Aplikasi (3-tier)", () => {
     expect(httpLan.valid).toBe(true);
     expect(httpLan.tokenRequired).toBe(false);
     expect(normalizeProvider("server_aplikasi")).toBe("server_aplikasi");
+  });
+
+  test("availableDatabaseProviders menyembunyikan 2-tier pada build rilis", () => {
+    const release = availableDatabaseProviders(false).map((o) => o.value);
+    expect(release).toEqual(["server_aplikasi", "local_file"]);
+    const dev = availableDatabaseProviders(true).map((o) => o.value);
+    expect(dev).toContain("turso");
+    expect(dev).toContain("self_hosted");
+    expect(dev).toContain("server_aplikasi");
+    expect(dev).toContain("local_file");
   });
 });

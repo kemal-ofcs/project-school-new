@@ -101,6 +101,25 @@ export function isDesktopSyncAvailable() {
   return isDesktopRuntime();
 }
 
+export interface PendingOutboxSummary {
+  pending: number;
+  failed: number;
+  conflict: number;
+  totalUnsynced: number;
+  localMode: boolean;
+}
+
+export async function getPendingOutboxCount(): Promise<PendingOutboxSummary | null> {
+  if (!isDesktopRuntime()) return null;
+  try {
+    return await invokeDesktop<PendingOutboxSummary>(
+      "desktop_get_pending_outbox_count",
+    );
+  } catch {
+    return null;
+  }
+}
+
 export async function getSyncStatus() {
   if (!isDesktopRuntime()) return null;
   return invokeDesktop<SyncStatus>("desktop_get_sync_status");

@@ -1264,6 +1264,13 @@ pub async fn sync_pull(
         None => allowed.iter().map(|t| (*t).to_owned()).collect(),
     };
 
+    let filtered_pulse = pulse.as_ref().map(|p| {
+        p.iter()
+            .filter(|(table, _)| allowed.contains(table.as_str()))
+            .map(|(table, rev)| (table.clone(), *rev))
+            .collect::<HashMap<String, i64>>()
+    });
+
     if pulse.is_some() && wanted.is_empty() {
         let tls_pins = sign_tls_pins_bundle(
             &state.config.tls_pins,
@@ -1274,7 +1281,7 @@ pub async fn sync_pull(
             Json(json!({
                 "ok": true,
                 "snapshot": { "revision": req.last_revision },
-                "pulse": pulse,
+                "pulse": filtered_pulse,
                 "serverTimeEpoch": now_epoch_secs(),
                 "tlsPins": tls_pins,
             })),
@@ -1296,17 +1303,48 @@ pub async fn sync_pull(
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.code, e.message),
     };
 
-    // Saring payload sesuai izin operator (mencegah tabel di luar izin ikut terkirim).
+    // Saring payload sesuai izin operator (mencegah tabel di luar izin ikut terkirim)
+    // sambil mempertahankan metadata sinkronisasi inkremental dan tombstone.
     if let Some(snapshot_obj) = payload.get_mut("snapshot").and_then(Value::as_object_mut) {
         let mut allowed_keys = std::collections::HashSet::new();
         allowed_keys.insert("revision");
         allowed_keys.insert("truncatedTables");
+        allowed_keys.insert("appendCursors");
+        allowed_keys.insert("appendTruncated");
+        allowed_keys.insert("windows");
+        allowed_keys.insert("tombstones");
+        allowed_keys.insert("tombstoneCursor");
+        allowed_keys.insert("partialKeys");
         for table_name in &allowed {
             if let Some(spec) = sync::snapshot_table_by_name(table_name) {
                 allowed_keys.insert(spec.payload_key());
             }
         }
         snapshot_obj.retain(|k, _| allowed_keys.contains(k.as_str()));
+
+        if let Some(tombstones) = snapshot_obj
+            .get_mut("tombstones")
+            .and_then(Value::as_array_mut)
+        {
+            tombstones.retain(|item| {
+                let table = item
+                    .get("table_name")
+                    .or_else(|| item.get("table"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                allowed.contains(table)
+            });
+        }
+
+        if let Some(settings) = snapshot_obj
+            .get_mut("settings")
+            .and_then(Value::as_array_mut)
+        {
+            settings.retain(|item| {
+                let key = item.get("key").and_then(Value::as_str).unwrap_or("");
+                !key.is_empty() && !sync::is_excluded_from_pull_setting(key)
+            });
+        }
     }
 
     let tls_pins = sign_tls_pins_bundle(
@@ -1318,7 +1356,7 @@ pub async fn sync_pull(
         Json(json!({
             "ok": true,
             "snapshot": payload.get("snapshot").cloned().unwrap_or(json!({})),
-            "pulse": pulse,
+            "pulse": filtered_pulse,
             "serverTimeEpoch": now_epoch_secs(),
             "tlsPins": tls_pins,
         })),

@@ -63,7 +63,17 @@ export function BootstrapPanel({
   onCompleted,
   onCancel,
 }: BootstrapPanelProps) {
-  const [provider, setProvider] = useState<DatabaseProvider>("turso");
+  const legacyAllowed = status.legacyDirectDbAllowed ?? true;
+  const providerOptions = legacyAllowed
+    ? DATABASE_PROVIDER_OPTIONS.filter(
+        (option) => option.value !== "server_aplikasi",
+      )
+    : DATABASE_PROVIDER_OPTIONS.filter(
+        (option) => option.value === "local_file",
+      );
+  const [provider, setProvider] = useState<DatabaseProvider>(
+    legacyAllowed ? "turso" : "local_file",
+  );
   const [allowInsecure, setAllowInsecure] = useState(false);
   const [databaseUrl, setDatabaseUrl] = useState("");
   const [authToken, setAuthToken] = useState("");
@@ -338,8 +348,17 @@ export function BootstrapPanel({
                 <legend className="bootstrap-panel-legend text-xs font-bold text-slate-300">
                   Jenis database
                 </legend>
+                {!legacyAllowed ? (
+                  <p className="rounded-xl border border-emerald-400/25 bg-emerald-950/25 p-3 text-[11px] leading-5 text-emerald-100">
+                    Pada build rilis, perangkat yang bergabung ke server sekolah
+                    memakai <strong>kode koneksi KOSP2</strong> (tombol{" "}
+                    <em>Kembali ke layar login</em> / pairing). Formulir ini
+                    khusus menyiapkan <strong>Mode Database Lokal</strong> untuk
+                    satu perangkat offline.
+                  </p>
+                ) : null}
                 <div className="grid gap-2">
-                  {DATABASE_PROVIDER_OPTIONS.map((option) => (
+                  {providerOptions.map((option) => (
                     <label
                       key={option.value}
                       className={`bootstrap-provider-option grid min-w-0 cursor-pointer gap-1 rounded-2xl border p-3 text-xs leading-4 transition ${

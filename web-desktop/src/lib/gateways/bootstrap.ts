@@ -22,6 +22,8 @@ export type BootstrapStatus = {
   message: string | null;
   /** Status persetujuan perangkat saat pairing terenkripsi. */
   approvalStatus?: "approved" | "pending" | "rejected" | "revoked" | null;
+  /** Apakah koneksi 2-tier langsung diizinkan oleh build saat ini. */
+  legacyDirectDbAllowed?: boolean;
 };
 
 export type BootstrapDraft = {

@@ -44,6 +44,8 @@ const filesToCopy = [
   "components/DevicePairingPanel.tsx",
   // Penjaga integritas perangkat (anti-repackaging/Frida) & banner root (K-9).
   "components/DeviceSecurityNotice.tsx",
+  // Banner migrasi 1-klik dari 2-tier lama ke Server Aplikasi 3-Tier (KOSP2).
+  "components/settings/MigrasiServerAmanBanner.tsx",
   // Bel sekolah per perangkat (v60): runner di shell dan panel pengaturannya.
   "components/BelSekolahRunner.tsx",
   "components/BelPerangkatPanel.tsx",

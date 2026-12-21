@@ -1,11 +1,12 @@
 "use client";
 
 import type { Dispatch, FormEvent, SetStateAction } from "react";
+import { MigrasiServerAmanBanner } from "@/components/settings/MigrasiServerAmanBanner";
 import { Icon } from "@/components/ui/Icon";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { TursoConnectionStatus } from "@/lib/gateways/turso-config";
 import {
-  DATABASE_PROVIDER_OPTIONS,
+  availableDatabaseProviders,
   type DatabaseProvider,
   type describeProvider,
   providerNeedsEndpoint,
@@ -41,6 +42,10 @@ export interface KonfigurasiDatabaseCardProps {
   tursoTesting: boolean;
   tursoEndpoint: ReturnType<typeof reviewDatabaseEndpoint>;
   tursoProviderInfo: ReturnType<typeof describeProvider>;
+  legacyDirectDbAllowed?: boolean;
+  tlsMode?: string | null;
+  tlsPinCount?: number;
+  onMigratedToAppServer?: (pesan: string) => void;
   handleTursoSave: (e: FormEvent) => Promise<void>;
   handleTursoTest: () => Promise<void>;
   handleTursoClear: () => Promise<void>;
@@ -64,10 +69,18 @@ export function KonfigurasiDatabaseCard({
   tursoTesting,
   tursoEndpoint,
   tursoProviderInfo,
+  legacyDirectDbAllowed = true,
+  tlsMode = null,
+  tlsPinCount = 0,
+  onMigratedToAppServer,
   handleTursoSave,
   handleTursoTest,
   handleTursoClear,
 }: KonfigurasiDatabaseCardProps) {
+  const providerOptions = availableDatabaseProviders(legacyDirectDbAllowed);
+  const isLegacyActive =
+    tursoProvider === "turso" || tursoProvider === "self_hosted";
+  const isAppServerActive = tursoProvider === "server_aplikasi";
   return (
     <section className="app-panel rounded-3xl p-5 sm:p-7">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -109,13 +122,23 @@ export function KonfigurasiDatabaseCard({
         </StatusBadge>
       </div>
 
+      {isLegacyActive ? (
+        <div className="mt-5">
+          <MigrasiServerAmanBanner
+            onMigrated={(pesan) => {
+              onMigratedToAppServer?.(pesan);
+            }}
+          />
+        </div>
+      ) : null}
+
       <form onSubmit={handleTursoSave} className="mt-6 space-y-4">
         <fieldset className="space-y-2">
           <legend className="text-xs font-bold text-slate-300">
             Jenis Database
           </legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            {DATABASE_PROVIDER_OPTIONS.map((option) => (
+            {providerOptions.map((option) => (
               <label
                 key={option.value}
                 className={`grid min-w-0 cursor-pointer gap-1 rounded-xl border p-3 text-xs leading-4 transition ${
@@ -147,7 +170,50 @@ export function KonfigurasiDatabaseCard({
           </div>
         </fieldset>
 
-        {providerNeedsEndpoint(tursoProvider) ? (
+        {isAppServerActive ? (
+          <div className="space-y-3 rounded-2xl border border-emerald-400/25 bg-emerald-950/25 p-4 text-xs text-emerald-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-black text-emerald-200">
+                Server Aplikasi (3-Tier Aman)
+              </span>
+              <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-200">
+                Nol token database di perangkat
+              </span>
+            </div>
+            <dl className="grid gap-2 sm:grid-cols-3">
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/70">
+                  Alamat Server
+                </dt>
+                <dd className="truncate font-mono text-xs text-white">
+                  {tursoUrl || "Belum dipasangkan via KOSP2"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/70">
+                  Mode TLS
+                </dt>
+                <dd className="font-mono text-xs text-white">
+                  {tlsMode ?? "public_ca"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/70">
+                  Pin TLS Aktif
+                </dt>
+                <dd className="font-mono text-xs text-white">{tlsPinCount}</dd>
+              </div>
+            </dl>
+            {!tursoUrl ? (
+              <p className="text-[11px] leading-5 text-amber-200">
+                Untuk menghubungkan perangkat ini ke Server Sekolah, reset
+                konfigurasi lokal lalu masukkan kode koneksi{" "}
+                <code className="font-mono font-bold">KOSP2</code> dari
+                Superadmin pada layar awal.
+              </p>
+            ) : null}
+          </div>
+        ) : providerNeedsEndpoint(tursoProvider) ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="space-y-1.5 text-xs font-bold text-slate-300 sm:col-span-2">
               {tursoProvider === "turso"
@@ -297,18 +363,20 @@ export function KonfigurasiDatabaseCard({
         ) : null}
 
         <div className="flex flex-wrap items-center gap-3 pt-2">
-          <button
-            type="submit"
-            disabled={tursoBusy || tursoTesting}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cyan-400 px-5 text-xs font-black text-slate-950 shadow-lg shadow-cyan-950/20 transition hover:bg-cyan-300 disabled:opacity-50"
-          >
-            <Icon name="check" className="size-4" />
-            <span>
-              {tursoBusy
-                ? "Menyimpan ke Vault..."
-                : "Simpan Konfigurasi Database"}
-            </span>
-          </button>
+          {!isAppServerActive ? (
+            <button
+              type="submit"
+              disabled={tursoBusy || tursoTesting}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cyan-400 px-5 text-xs font-black text-slate-950 shadow-lg shadow-cyan-950/20 transition hover:bg-cyan-300 disabled:opacity-50"
+            >
+              <Icon name="check" className="size-4" />
+              <span>
+                {tursoBusy
+                  ? "Menyimpan ke Vault..."
+                  : "Simpan Konfigurasi Database"}
+              </span>
+            </button>
+          ) : null}
 
           <button
             type="button"

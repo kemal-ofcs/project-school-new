@@ -728,3 +728,200 @@ async fn e2e_kosp2_pairing_status_lisensi_pull_dan_revoke() {
     assert_eq!(st_ref, StatusCode::UNAUTHORIZED);
     assert_eq!(body_ref["code"], "DEVICE_REVOKED");
 }
+
+#[tokio::test]
+async fn e2e_role_scoped_pull_dan_pc_bersama() {
+    let dir = TempDir::new().expect("tempdir");
+    let (app, turso) = setup_app(&dir).await;
+
+    // Seed data lintas domain & setting sensitif vs operasional.
+    turso
+        .query_one(
+            "INSERT INTO keu_akun (id_akun, kode, nama, kelompok, saldo_normal, is_aktif)
+             VALUES ('akun-1', '1-1101', 'Kas Sekolah', 'Aset', 'Debit', 1);",
+            vec![],
+        )
+        .await
+        .expect("seed keu_akun");
+    turso
+        .query_one(
+            "INSERT INTO setting_gex_system (key, value) VALUES ('web_instance_id', 'inst-rahasia-123')
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+            vec![],
+        )
+        .await
+        .expect("seed web_instance_id");
+    turso
+        .query_one(
+            "INSERT INTO setting_gex_system (key, value) VALUES ('anti_double_scan_seconds', '45')
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+            vec![],
+        )
+        .await
+        .expect("seed anti_double_scan_seconds");
+
+    turso
+        .query_one(
+            "INSERT INTO app_role (role_key, nama_role, is_system, is_superadmin, status, created_at, updated_at)
+             VALUES ('scanner_uji', 'Scanner Uji', 0, 0, 'Aktif', datetime('now'), datetime('now'));",
+            vec![],
+        )
+        .await
+        .expect("seed scanner role");
+    turso
+        .query_one(
+            "INSERT INTO app_role (role_key, nama_role, is_system, is_superadmin, status, created_at, updated_at)
+             VALUES ('bendahara_uji', 'Bendahara Uji', 0, 0, 'Aktif', datetime('now'), datetime('now'));",
+            vec![],
+        )
+        .await
+        .expect("seed bendahara role");
+
+    let scanner_role_id: i64 = turso
+        .query_one("SELECT id FROM app_role WHERE role_key = 'scanner_uji' LIMIT 1;", vec![])
+        .await
+        .expect("query scanner role")
+        .to_objects()
+        .into_iter()
+        .next()
+        .and_then(|r| r.get("id").and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok())))
+        .expect("scanner role id");
+    let bendahara_role_id: i64 = turso
+        .query_one("SELECT id FROM app_role WHERE role_key = 'bendahara_uji' LIMIT 1;", vec![])
+        .await
+        .expect("query bendahara role")
+        .to_objects()
+        .into_iter()
+        .next()
+        .and_then(|r| r.get("id").and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok())))
+        .expect("bendahara role id");
+
+    for perm in ["home.view", "scanner.use", "sync.view", "accounting.view", "billing.view"] {
+        turso
+            .query_one(
+                "INSERT OR IGNORE INTO app_permission (permission_key, nama, grup, is_active, sort_order)
+                 VALUES (?, ?, 'Uji', 1, 0);",
+                vec![json!(perm), json!(perm)],
+            )
+            .await
+            .expect("seed app_permission");
+    }
+    for perm in ["home.view", "scanner.use", "sync.view"] {
+        turso
+            .query_one(
+                "INSERT OR REPLACE INTO role_permission (role_id, permission_key, is_allowed, updated_at)
+                 VALUES (?, ?, 1, datetime('now'));",
+                vec![json!(scanner_role_id), json!(perm)],
+            )
+            .await
+            .expect("seed scanner perm");
+    }
+    for perm in ["accounting.view", "billing.view", "sync.view"] {
+        turso
+            .query_one(
+                "INSERT OR REPLACE INTO role_permission (role_id, permission_key, is_allowed, updated_at)
+                 VALUES (?, ?, 1, datetime('now'));",
+                vec![json!(bendahara_role_id), json!(perm)],
+            )
+            .await
+            .expect("seed bendahara perm");
+    }
+
+    let hash = sekolah_core::turso::hash_password_pbkdf2("RahasiaUji!123");
+    turso
+        .query_one(
+            "INSERT INTO master_operator (kode_operator, nama_operator, username, email, no_hp, password_hash, role, role_id, status)
+             VALUES ('OPRS01', 'Operator Scanner', 'scanner_uji', 'scanner@sekolah.sch.id', '081200000001', ?, 'Scanner', ?, 'Aktif');",
+            vec![json!(hash), json!(scanner_role_id)],
+        )
+        .await
+        .expect("seed scanner operator");
+    turso
+        .query_one(
+            "INSERT INTO master_operator (kode_operator, nama_operator, username, email, no_hp, password_hash, role, role_id, status)
+             VALUES ('OPRB01', 'Operator Bendahara', 'bendahara_uji', 'bendahara@sekolah.sch.id', '081200000002', ?, 'Operator', ?, 'Aktif');",
+            vec![json!(hash), json!(bendahara_role_id)],
+        )
+        .await
+        .expect("seed bendahara operator");
+
+    seed_approved_device(&turso, "D-PC1", "sec-pc1").await;
+
+    // 1. Login Scanner -> pull harus bebas finance/payroll/inventory/grades/wali & setting sensitif.
+    let (st_s, body_s) = post_json(
+        &app,
+        "/_sync/auth/login",
+        json!({
+            "kodePerangkat": "D-PC1",
+            "deviceSecret": "sec-pc1",
+            "username": "scanner_uji",
+            "password": "RahasiaUji!123",
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(st_s, StatusCode::OK, "scanner login gagal: {body_s}");
+    let scanner_bearer = format!("Bearer {}", body_s["accessToken"].as_str().unwrap());
+
+    let (st_pull_s, pull_s) = post_json(
+        &app,
+        "/_sync/pull",
+        json!({ "lastRevision": 0, "tombstoneCursor": 0 }),
+        &[("authorization", &scanner_bearer), ("x-device-secret", "sec-pc1")],
+    )
+    .await;
+    assert_eq!(st_pull_s, StatusCode::OK, "scanner pull gagal: {pull_s}");
+    let snap_s = pull_s["snapshot"].as_object().expect("snapshot object");
+    assert!(!snap_s.contains_key("accountingAccounts"));
+    assert!(!snap_s.contains_key("payrollRuns"));
+    assert!(!snap_s.contains_key("salaryConfigs"));
+    assert!(!snap_s.contains_key("inventoryItems"));
+    assert!(!snap_s.contains_key("gradeTypes"));
+    assert!(!snap_s.contains_key("waliCredentials"));
+    assert!(snap_s.contains_key("tombstoneCursor"));
+    if let Some(pulse_s) = pull_s["pulse"].as_object() {
+        assert!(!pulse_s.contains_key("keu_akun"));
+        assert!(!pulse_s.contains_key("payroll_runs"));
+    }
+    let settings_s = snap_s["settings"].as_array().expect("settings array");
+    assert!(!settings_s
+        .iter()
+        .any(|row| row["key"].as_str() == Some("web_instance_id")));
+    assert!(settings_s
+        .iter()
+        .any(|row| row["key"].as_str() == Some("anti_double_scan_seconds")));
+
+    // 2. Login Bendahara -> pull menerima keuangan, tetapi bukan payroll/inventaris/wali.
+    let (st_b, body_b) = post_json(
+        &app,
+        "/_sync/auth/login",
+        json!({
+            "kodePerangkat": "D-PC1",
+            "deviceSecret": "sec-pc1",
+            "username": "bendahara_uji",
+            "password": "RahasiaUji!123",
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(st_b, StatusCode::OK, "bendahara login gagal: {body_b}");
+    let bendahara_bearer = format!("Bearer {}", body_b["accessToken"].as_str().unwrap());
+
+    let (st_pull_b, pull_b) = post_json(
+        &app,
+        "/_sync/pull",
+        json!({ "lastRevision": 0, "tombstoneCursor": 0 }),
+        &[("authorization", &bendahara_bearer), ("x-device-secret", "sec-pc1")],
+    )
+    .await;
+    assert_eq!(st_pull_b, StatusCode::OK, "bendahara pull gagal: {pull_b}");
+    let snap_b = pull_b["snapshot"].as_object().expect("snapshot object");
+    assert!(snap_b
+        .get("accountingAccounts")
+        .and_then(Value::as_array)
+        .is_some_and(|rows| !rows.is_empty()));
+    assert!(!snap_b.contains_key("payrollRuns"));
+    assert!(!snap_b.contains_key("salaryConfigs"));
+    assert!(!snap_b.contains_key("inventoryItems"));
+    assert!(!snap_b.contains_key("waliCredentials"));
+}
