@@ -237,10 +237,15 @@ export async function catatKejadianKeamanan(
 export async function getKeamananPanel(
   client: Client,
 ): Promise<KeamananPanelData> {
-  const [canaryRes, logRes] = await Promise.all([
+  const [canaryRes, logRes, rootRes] = await Promise.all([
     client.execute(SQL_LIST_CANARY),
     client.execute(SQL_LIST_LOG_KEAMANAN),
+    client.execute(
+      "SELECT value FROM setting_gex_system WHERE key = 'keamanan_blokir_root' LIMIT 1;",
+    ),
   ]);
+  const rootRaw = teks(rootRes.rows[0]?.value).trim().toLowerCase();
+  const blokirRoot = rootRaw === "1" || rootRaw === "true";
   const canary: CanaryAccountRecord[] = canaryRes.rows.map((row) => ({
     usernameNorm: teks(row.username_norm),
     catatan: teks(row.catatan),
@@ -262,7 +267,18 @@ export async function getKeamananPanel(
     waktuWib: teks(row.waktu_wib),
     createdAt: teks(row.created_at),
   }));
-  return { canary, logs };
+  return { canary, logs, blokirRoot };
+}
+
+export async function saveRootBlockPolicy(
+  client: Client,
+  blokirRoot: boolean,
+): Promise<{ blokirRoot: boolean }> {
+  await client.execute({
+    sql: "INSERT INTO setting_gex_system (key, value) VALUES ('keamanan_blokir_root', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+    args: [blokirRoot ? "1" : "0"],
+  });
+  return { blokirRoot };
 }
 
 async function countActiveCanary(client: Client): Promise<number> {

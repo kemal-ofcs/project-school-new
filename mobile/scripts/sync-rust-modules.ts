@@ -123,6 +123,10 @@ const filesToSync = [
   "siswa_kredensial.rs",
   // Pengamanan akun jebakan (Canary) & log kejadian (v95, cloud-only).
   "keamanan_canary.rs",
+  // 3-tier: TLS pinning TOFU, klien HTTP sync-server, dan anti-tamper Android.
+  "tls_pinning.rs",
+  "sync_client.rs",
+  "anti_tamper.rs",
 ];
 
 /**

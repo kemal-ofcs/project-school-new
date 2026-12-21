@@ -3912,6 +3912,9 @@ pub(crate) fn purge_disallowed_local_tables(
 /// yang menyuruh mengatur koneksi, bukan diam-diam kembali tanpa data.
 pub async fn pull_snapshot(state: &DesktopState) -> Result<DesktopSyncStatus, CommandError> {
     super::perangkat::tolak_jika_menunggu_persetujuan(state)?;
+    if state.is_app_server_mode() {
+        return pull_snapshot_app_server(state).await;
+    }
     let turso = state.get_turso_client()?;
     let (last_rev, _) = {
         let connection = storage::database(&state.data_dir)?;
@@ -4000,6 +4003,84 @@ pub async fn pull_snapshot(state: &DesktopState) -> Result<DesktopSyncStatus, Co
             .collect::<HashMap<String, i64>>()
     });
     let written = apply_snapshot_with_pulse(state, &payload, applied_pulse.as_ref())?;
+    let mut result = status(state)?;
+    result.changed_rows = i64::try_from(written).unwrap_or(i64::MAX);
+    Ok(result)
+}
+
+async fn pull_snapshot_app_server(
+    state: &DesktopState,
+) -> Result<DesktopSyncStatus, CommandError> {
+    let active_perm_scope = state.session.lock().ok().and_then(|guard| {
+        guard
+            .as_ref()
+            .map(|s| (s.operator.permissions.clone(), s.operator.is_superadmin))
+    });
+    if let Some((permissions, is_superadmin)) = active_perm_scope {
+        let allowed = allowed_snapshot_tables_for_permissions(&permissions, is_superadmin);
+        if let Ok(conn) = storage::database(&state.data_dir) {
+            let _ = purge_disallowed_local_tables(&conn, &allowed);
+        }
+    }
+
+    let last_rev: i64 = storage::database(&state.data_dir)?
+        .query_row(
+            "SELECT last_revision FROM desktop_sync_cursor WHERE domain = 'operational';",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap_or(0);
+    let table_revisions = load_table_cursors(state)?;
+    let tombstone_cursor = load_tombstone_cursor(state)?;
+    let append_cursors = load_append_cursors(state)?;
+    let req = super::sync_client::SyncPullPayload {
+        last_revision: last_rev,
+        tombstone_cursor,
+        table_revisions,
+        append_cursors,
+    };
+
+    let pulled = super::sync_client::call_with_refresh(state, |c| {
+        let payload = req.clone();
+        async move { c.pull_snapshot(&payload).await }
+    })
+    .await?;
+
+    if let Some(epoch) = pulled.server_time_epoch {
+        super::scanner::catat_jam_acuan(epoch);
+    }
+    if let Some(bundle) = pulled.tls_pins.as_ref() {
+        if let Some(cfg) = state.turso_config() {
+            let expected_pub = if cfg.pin_public_key.trim().is_empty() {
+                None
+            } else {
+                Some(cfg.pin_public_key.as_str())
+            };
+            if let Some(rotated) = super::tls_pinning::verify_signed_tls_pins_bundle(
+                bundle,
+                expected_pub,
+                cfg.pin_issued_at,
+            ) {
+                let _ = state.update_app_server_tokens(None, None, Some(rotated));
+            }
+        }
+    }
+
+    let wrapped = json!({ "snapshot": pulled.snapshot });
+    let terpotong: HashSet<String> = pulled
+        .snapshot
+        .get("appendTruncated")
+        .and_then(Value::as_array)
+        .map(|tables| tables.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default();
+    let applied_pulse = pulled.pulse.as_ref().map(|pulse| {
+        pulse
+            .iter()
+            .filter(|(table, _)| !terpotong.contains(table.as_str()))
+            .map(|(table, revision)| (table.clone(), *revision))
+            .collect::<HashMap<String, i64>>()
+    });
+    let written = apply_snapshot_with_pulse(state, &wrapped, applied_pulse.as_ref())?;
     let mut result = status(state)?;
     result.changed_rows = i64::try_from(written).unwrap_or(i64::MAX);
     Ok(result)
@@ -4891,6 +4972,56 @@ const MAX_PUSH_BATCHES_PER_CYCLE: usize = 40;
 /// begitu koneksi diatur.
 pub async fn push_outbox(state: &DesktopState) -> Result<(), CommandError> {
     let _ = ensure_unsynced_payroll_data_enqueued(state);
+    if state.is_app_server_mode() {
+        for _ in 0..MAX_PUSH_BATCHES_PER_CYCLE {
+            let (_client_id, events) = pending_events(state)?;
+            if events.is_empty() {
+                return Ok(());
+            }
+            let event_ids = events
+                .iter()
+                .filter_map(|event| event.get("eventId").and_then(Value::as_str))
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            let pushed = super::sync_client::call_with_refresh(state, |c| {
+                let batch = events.clone();
+                async move { c.push_events(&batch).await }
+            })
+            .await;
+            let push_res = match pushed {
+                Ok(res) => res,
+                Err(error) => {
+                    if !matches!(
+                        error.code,
+                        "DEVICE_REVOKED"
+                            | "DEVICE_REJECTED"
+                            | "OPERATOR_INACTIVE"
+                            | "DEVICE_ROOT_BLOCKED"
+                            | "ROOT_RESTRICTED"
+                            | "LICENSE_READ_ONLY"
+                    ) {
+                        mark_batch_failed(state, &event_ids, &error.message);
+                    }
+                    return Err(error);
+                }
+            };
+            if let Some(epoch) = push_res.server_time_epoch {
+                super::scanner::catat_jam_acuan(epoch);
+            }
+            if let Err(error) = apply_push_results(state, &event_ids, &push_res.results) {
+                mark_batch_failed(
+                    state,
+                    &event_ids,
+                    "Respons server sinkronisasi tidak lengkap atau tidak valid.",
+                );
+                return Err(error);
+            }
+            if event_ids.len() < 50 {
+                return Ok(());
+            }
+        }
+        return Ok(());
+    }
     let turso = state.get_turso_client()?;
     // Diperiksa sekali per siklus push, dan hanya bila benar-benar ada yang
     // dikirim, supaya sync idle tidak menambah round-trip ke Turso.
@@ -4994,7 +5125,7 @@ pub async fn synchronize(state: &DesktopState) -> Result<DesktopSyncStatus, Comm
     enforce_rbac_revision(state).await;
     // Jam acuan scanner dari jam database (T-02). Hanya bila tarikan berhasil:
     // itulah bukti database terjangkau saat ini.
-    if pulled.is_ok() {
+    if pulled.is_ok() && !state.is_app_server_mode() {
         if let Ok(turso) = state.get_turso_client() {
             if let Ok(jam) = turso.database_unix_seconds().await {
                 super::scanner::catat_jam_acuan(jam);
@@ -5063,6 +5194,28 @@ async fn enforce_rbac_revision(state: &DesktopState) {
         return;
     };
     if local_revision == known_revision {
+        return;
+    }
+
+    if state.is_app_server_mode() {
+        if let Ok(client) = state.get_sync_client() {
+            if client.has_refresh_token() {
+                if let Ok(refreshed) = client.auth_refresh().await {
+                    let _ = state.update_app_server_tokens(
+                        Some(refreshed.access_token),
+                        Some(refreshed.refresh_token),
+                        None,
+                    );
+                    if let Ok(mut guard) = state.session.lock() {
+                        if let Some(session) = guard.as_mut() {
+                            if session.operator.id == operator_id {
+                                session.operator = refreshed.operator;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         return;
     }
 

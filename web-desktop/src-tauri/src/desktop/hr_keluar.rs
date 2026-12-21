@@ -2188,6 +2188,7 @@ mod tests {
             operator: OperatorUser { is_superadmin: superadmin, ..operator(id, &["employees.view"]) },
             mode: super::super::models::SessionMode::Offline,
             license: super::super::license::LicenseGrant::default(),
+            root_terdeteksi: false,
         };
         #[cfg(feature = "tauri-runtime")]
         {

@@ -475,6 +475,8 @@ const DESKTOP_COMMANDS: &[&str] = &[
     "desktop_add_canary_account",
     "desktop_toggle_canary_account",
     "desktop_delete_canary_account",
+    "desktop_save_root_block_policy",
+    "desktop_get_device_security_status",
     "desktop_list_counseling_cases",
     "desktop_get_counseling_case",
     "desktop_create_counseling_case",

@@ -30,6 +30,8 @@ use super::{
 
 pub const PAIRING_PREFIX: &str = "KOSP1.";
 pub const PAIRING_VERSION: u8 = 1;
+pub const PAIRING_V2_PREFIX: &str = "KOSP2.";
+pub const PAIRING_V2_VERSION: u8 = 2;
 pub const PAIRING_PIN_ALPHABET: &str = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 pub const PAIRING_PIN_LENGTH: usize = 8;
 pub const PAIRING_DURATIONS_MINUTES: [u32; 3] = [15, 60, 1440];
@@ -50,6 +52,21 @@ pub struct PairingCredentials {
     pub expires_at_epoch: i64,
 }
 
+#[derive(Debug)]
+pub struct AppServerPairingCredentials {
+    pub server_url: String,
+    pub enrollment_token: Zeroizing<String>,
+    pub tls_mode: String,
+    pub tls_pins: Vec<String>,
+    pub expires_at_epoch: i64,
+}
+
+#[derive(Debug)]
+pub enum DecodedPairing {
+    LegacyDirect(PairingCredentials),
+    AppServer(AppServerPairingCredentials),
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneratedPairing {
@@ -66,6 +83,16 @@ struct PairingPayload {
     u: String,
     t: String,
     i: bool,
+    e: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PairingV2Payload {
+    v: u8,
+    u: String,
+    t: String,
+    m: String,
+    p: Vec<String>,
     e: i64,
 }
 
@@ -296,6 +323,240 @@ fn decrypt_with_params(
     })
 }
 
+/// Enkripsi paket pairing 3-tier `KOSP2.` (nol token database, membawa
+/// `enrollment_token` sekali pakai, mode TLS, dan pin SPKI/CA SHA-256 TOFU).
+pub fn encrypt_kosp2_package(
+    server_url: &str,
+    enrollment_token: &str,
+    tls_mode: &str,
+    tls_pins: &[String],
+    expires_at_epoch: i64,
+    pin: &str,
+) -> Result<String, CommandError> {
+    encrypt_kosp2_with_params(
+        server_url,
+        enrollment_token,
+        tls_mode,
+        tls_pins,
+        expires_at_epoch,
+        pin,
+        production_argon2_params()?,
+    )
+}
+
+fn encrypt_kosp2_with_params(
+    server_url: &str,
+    enrollment_token: &str,
+    tls_mode: &str,
+    tls_pins: &[String],
+    expires_at_epoch: i64,
+    pin: &str,
+    params: Params,
+) -> Result<String, CommandError> {
+    let trimmed_url = server_url.trim().trim_end_matches('/');
+    if trimmed_url.is_empty() {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Alamat server aplikasi belum dikonfigurasi.",
+        ));
+    }
+    normalize_database_url(trimmed_url, DatabaseProvider::AppServer, false)?;
+
+    let token = enrollment_token.trim();
+    if token.len() < 16 {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Token pendaftaran (enrollment_token) tidak sah.",
+        ));
+    }
+    let mode_norm = tls_mode.trim().to_ascii_lowercase();
+    if !super::tls_pinning::is_valid_tls_mode(&mode_norm) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Mode TLS pairing harus public_ca atau internal_ca.",
+        ));
+    }
+    if tls_pins.len() > 2 {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Daftar pin TLS pairing maksimal 2 entri.",
+        ));
+    }
+    if mode_norm == "internal_ca" && tls_pins.is_empty() {
+        return Err(CommandError::new(
+            "TLS_PIN_REQUIRED",
+            "Mode internal_ca wajib menyertakan 1 sampai 2 pin SHA-256 sertifikat server.",
+        ));
+    }
+    let mut clean_pins = Vec::with_capacity(tls_pins.len());
+    for raw_pin in tls_pins {
+        let p = raw_pin.trim();
+        if super::tls_pinning::normalize_pin(p).is_none() {
+            return Err(CommandError::new(
+                "TLS_PIN_INVALID",
+                "Format pin SHA-256 pada paket pairing KOSP2 tidak valid.",
+            ));
+        }
+        clean_pins.push(p.to_owned());
+    }
+
+    let normalized_pin = normalize_pairing_pin(pin)?;
+    let payload = PairingV2Payload {
+        v: PAIRING_V2_VERSION,
+        u: trimmed_url.to_owned(),
+        t: token.to_owned(),
+        m: mode_norm,
+        p: clean_pins,
+        e: expires_at_epoch,
+    };
+    let plaintext =
+        Zeroizing::new(serde_json::to_vec(&payload).map_err(|_| CommandError::internal())?);
+
+    let mut salt = [0u8; SALT_LEN];
+    let mut nonce_bytes = [0u8; NONCE_LEN];
+    OsRng.fill_bytes(&mut salt);
+    OsRng.fill_bytes(&mut nonce_bytes);
+
+    let key = derive_key(&normalized_pin, &salt, params)?;
+    let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| CommandError::internal())?;
+    let ciphertext = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: plaintext.as_slice(),
+                aad: obfstr::obfbytes!(b"KOSP2\x02"),
+            },
+        )
+        .map_err(|_| CommandError::internal())?;
+
+    let mut packet = Vec::with_capacity(1 + SALT_LEN + NONCE_LEN + ciphertext.len());
+    packet.push(PAIRING_V2_VERSION);
+    packet.extend_from_slice(&salt);
+    packet.extend_from_slice(&nonce_bytes);
+    packet.extend_from_slice(&ciphertext);
+
+    Ok(format!("{PAIRING_V2_PREFIX}{}", URL_SAFE_NO_PAD.encode(packet)))
+}
+
+pub fn decrypt_kosp2_package(
+    raw_code: &str,
+    pin: &str,
+) -> Result<AppServerPairingCredentials, CommandError> {
+    decrypt_kosp2_with_params(raw_code, pin, production_argon2_params()?)
+}
+
+fn decrypt_kosp2_with_params(
+    raw_code: &str,
+    pin: &str,
+    params: Params,
+) -> Result<AppServerPairingCredentials, CommandError> {
+    let cleaned: String = raw_code.chars().filter(|ch| !ch.is_whitespace()).collect();
+    if cleaned.is_empty() || cleaned.len() > PAIRING_MAX_CODE_BYTES {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Format kode koneksi tidak valid.",
+        ));
+    }
+    let encoded = cleaned.strip_prefix(PAIRING_V2_PREFIX).ok_or_else(|| {
+        CommandError::new("VALIDATION_ERROR", "Kode koneksi harus berawalan KOSP2.")
+    })?;
+    let packet = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| {
+        CommandError::new("VALIDATION_ERROR", "Kode koneksi rusak atau tidak lengkap.")
+    })?;
+    if packet.len() < MIN_PACKET_BYTES || packet[0] != PAIRING_V2_VERSION {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Versi atau struktur kode koneksi KOSP2 tidak dikenali.",
+        ));
+    }
+
+    let normalized_pin = normalize_pairing_pin(pin)?;
+    let salt = &packet[1..1 + SALT_LEN];
+    let nonce_bytes = &packet[1 + SALT_LEN..1 + SALT_LEN + NONCE_LEN];
+    let ciphertext = &packet[1 + SALT_LEN + NONCE_LEN..];
+
+    let key = derive_key(&normalized_pin, salt, params)?;
+    let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| CommandError::internal())?;
+    let plaintext = Zeroizing::new(
+        cipher
+            .decrypt(
+                Nonce::from_slice(nonce_bytes),
+                Payload {
+                    msg: ciphertext,
+                    aad: obfstr::obfbytes!(b"KOSP2\x02"),
+                },
+            )
+            .map_err(|_| {
+                CommandError::new(
+                    "PAIRING_DECRYPT_FAILED",
+                    "Kode koneksi atau PIN akses tidak cocok.",
+                )
+            })?,
+    );
+
+    let payload: PairingV2Payload = serde_json::from_slice(plaintext.as_slice()).map_err(|_| {
+        CommandError::new(
+            "PAIRING_DECRYPT_FAILED",
+            "Isi kode koneksi KOSP2 tidak dapat dibaca.",
+        )
+    })?;
+    if payload.v != PAIRING_V2_VERSION || payload.t.trim().len() < 16 {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Muatan kode koneksi KOSP2 tidak valid.",
+        ));
+    }
+    let mode_norm = payload.m.trim().to_ascii_lowercase();
+    if !super::tls_pinning::is_valid_tls_mode(&mode_norm) {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Mode TLS pada kode koneksi KOSP2 tidak dikenali.",
+        ));
+    }
+    if mode_norm == "internal_ca" && payload.p.is_empty() {
+        return Err(CommandError::new(
+            "TLS_PIN_REQUIRED",
+            "Kode koneksi LAN wajib menyertakan pin SHA-256 server.",
+        ));
+    }
+    for p in &payload.p {
+        if super::tls_pinning::normalize_pin(p).is_none() {
+            return Err(CommandError::new(
+                "TLS_PIN_INVALID",
+                "Pin SHA-256 pada kode koneksi KOSP2 tidak valid.",
+            ));
+        }
+    }
+    let clean_url = payload.u.trim().trim_end_matches('/').to_owned();
+    normalize_database_url(&clean_url, DatabaseProvider::AppServer, false)?;
+
+    Ok(AppServerPairingCredentials {
+        server_url: clean_url,
+        enrollment_token: Zeroizing::new(payload.t),
+        tls_mode: mode_norm,
+        tls_pins: payload.p,
+        expires_at_epoch: payload.e,
+    })
+}
+
+/// Dekripsi paket pairing `KOSP2.` (3-tier) atau `KOSP1.` (legacy 2-tier).
+pub fn decrypt_any_pairing_package(
+    raw_code: &str,
+    pin: &str,
+) -> Result<DecodedPairing, CommandError> {
+    let cleaned: String = raw_code.chars().filter(|ch| !ch.is_whitespace()).collect();
+    if cleaned.starts_with(PAIRING_V2_PREFIX) {
+        decrypt_kosp2_package(&cleaned, pin).map(DecodedPairing::AppServer)
+    } else if cleaned.starts_with(PAIRING_PREFIX) {
+        decrypt_pairing_package(&cleaned, pin).map(DecodedPairing::LegacyDirect)
+    } else {
+        Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Kode koneksi harus berawalan KOSP2. atau KOSP1.",
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,5 +661,45 @@ mod tests {
 
         // 2026-12-09T00:00:00Z = 2026-12-09 07:00:00 WIB (epoch 1796774400)
         assert_eq!(format_wib_timestamp(1_796_774_400), "2026-12-09 07:00:00 WIB");
+    }
+
+    #[test]
+    fn roundtrip_kosp2_dan_isolasi_aad_terhadap_kosp1() {
+        let pin_tls = format!("spki:{}", "a".repeat(64));
+        let kode = encrypt_kosp2_with_params(
+            "https://sekolah.domain-uji.sch.id/",
+            "enr_0123456789abcdef0123456789abcdef",
+            "internal_ca",
+            &[pin_tls.clone()],
+            1_800_000_000,
+            "K7M9-P4X2",
+            test_params(),
+        )
+        .expect("enkripsi kosp2");
+        assert!(kode.starts_with(PAIRING_V2_PREFIX));
+
+        let dec = decrypt_kosp2_with_params(&kode, "k7m9 p4x2", test_params())
+            .expect("dekripsi kosp2");
+        assert_eq!(dec.server_url, "https://sekolah.domain-uji.sch.id");
+        assert_eq!(dec.tls_mode, "internal_ca");
+        assert_eq!(dec.tls_pins, vec![pin_tls]);
+        assert_eq!(dec.expires_at_epoch, 1_800_000_000);
+        assert!(dec.enrollment_token.starts_with("enr_"));
+
+        // Ganti prefix KOSP2. -> KOSP1. harus gagal karena AAD berbeda.
+        let spoofed = kode.replacen(PAIRING_V2_PREFIX, PAIRING_PREFIX, 1);
+        assert!(decrypt_with_params(&spoofed, "K7M9-P4X2", test_params()).is_err());
+
+        // Mode internal_ca tanpa pin ditolak.
+        assert!(encrypt_kosp2_with_params(
+            "https://sekolah.lan",
+            "enr_0123456789abcdef0123456789abcdef",
+            "internal_ca",
+            &[],
+            1_800_000_000,
+            "K7M9-P4X2",
+            test_params(),
+        )
+        .is_err());
     }
 }

@@ -4,5 +4,6 @@
 pub mod desktop;
 
 pub use desktop::{
-    keamanan_canary, license, models, pairing, perangkat, sql_backend, sync, telegram, turso,
+    anti_tamper, keamanan_canary, license, models, pairing, perangkat, sql_backend, sync,
+    sync_client, telegram, tls_pinning, turso,
 };

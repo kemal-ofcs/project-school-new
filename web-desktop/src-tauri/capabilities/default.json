@@ -481,6 +481,8 @@
     "allow-desktop-add-canary-account",
     "allow-desktop-toggle-canary-account",
     "allow-desktop-delete-canary-account",
+    "allow-desktop-save-root-block-policy",
+    "allow-desktop-get-device-security-status",
     "allow-desktop-list-counseling-cases",
     "allow-desktop-get-counseling-case",
     "allow-desktop-create-counseling-case",

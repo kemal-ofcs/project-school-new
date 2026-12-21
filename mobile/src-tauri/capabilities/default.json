@@ -200,6 +200,8 @@
     "allow-desktop-add-canary-account",
     "allow-desktop-toggle-canary-account",
     "allow-desktop-delete-canary-account",
+    "allow-desktop-save-root-block-policy",
+    "allow-desktop-get-device-security-status",
     "allow-desktop-get-turso-url",
     "allow-desktop-get-database-config",
     "allow-desktop-save-turso-config",

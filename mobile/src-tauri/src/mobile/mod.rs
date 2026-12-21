@@ -9,11 +9,14 @@ pub mod secrets;
 pub mod sql_backend;
 pub mod storage;
 pub mod sync;
+pub mod sync_client;
+pub mod tls_pinning;
 mod time_policy;
 pub mod turso;
 
 pub mod academic;
 pub mod academic_transition;
+pub mod anti_tamper;
 // Akuntansi (K1): SALINAN `desktop/accounting.rs` oleh sync-rust-modules.ts.
 pub mod accounting;
 // Kalender & Radar (v94): SALINAN `desktop/agenda_radar.rs` oleh sync-rust-modules.ts.

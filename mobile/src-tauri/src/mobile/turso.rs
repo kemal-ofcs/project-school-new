@@ -95,6 +95,15 @@ pub enum DatabaseProvider {
     /// akan mengubah arti data yang sudah tersimpan di perangkat pelanggan.
     #[serde(alias = "localFile", alias = "local-file", alias = "file")]
     LocalFile,
+    /// Server aplikasi 3-tier (`sekolah-sync-server`): klien tidak pernah
+    /// memegang token database; seluruh push/pull lewat `/_sync/*`.
+    #[serde(
+        rename = "server_aplikasi",
+        alias = "app_server",
+        alias = "appServer",
+        alias = "app-server"
+    )]
+    AppServer,
 }
 
 impl DatabaseProvider {
@@ -107,11 +116,17 @@ impl DatabaseProvider {
         matches!(self, Self::LocalFile)
     }
 
+    /// Apakah perangkat terhubung ke server aplikasi 3-tier (tanpa token DB).
+    pub fn is_app_server(self) -> bool {
+        matches!(self, Self::AppServer)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Turso => "turso",
             Self::SelfHosted => "self_hosted",
             Self::LocalFile => "local_file",
+            Self::AppServer => "server_aplikasi",
         }
     }
 
@@ -120,6 +135,7 @@ impl DatabaseProvider {
             Self::Turso => "Turso Cloud",
             Self::SelfHosted => "Server Database Sendiri",
             Self::LocalFile => "Database Lokal (Tanpa Server)",
+            Self::AppServer => "Server Aplikasi (3-Tier Aman)",
         }
     }
 }
@@ -220,9 +236,10 @@ pub fn normalize_database_url(
     }
 
     // `libsql://` dan `ws(s)://` hanyalah ejaan lain dari endpoint HTTP yang
-    // sama. Server libSQL self-hosted kerap dicetak dengan salah satu bentuk itu
-    // di dokumentasinya, jadi keduanya diterima dan dipetakan ke http(s).
-    let https_url_str = if let Some(stripped) = trimmed.strip_prefix("libsql://") {
+    // sama. Untuk `AppServer`, hanya `https://` (atau `http://` privat) yang sah.
+    let https_url_str = if provider.is_app_server() {
+        trimmed.to_owned()
+    } else if let Some(stripped) = trimmed.strip_prefix("libsql://") {
         format!("https://{stripped}")
     } else if let Some(stripped) = trimmed.strip_prefix("wss://") {
         format!("https://{stripped}")
@@ -238,6 +255,7 @@ pub fn normalize_database_url(
             match provider {
                 DatabaseProvider::Turso => "Format URL database Turso tidak valid (contoh: libsql://db-name.turso.io atau https://db-name.turso.io).",
                 DatabaseProvider::SelfHosted => "Format URL server database tidak valid (contoh: http://192.168.1.10:8080 atau https://db.kantor-anda.com).",
+                DatabaseProvider::AppServer => "Format URL server aplikasi tidak valid (contoh: https://sekolah.domain-anda.sch.id).",
                 // Tidak terjangkau: mode lokal sudah kembali di awal fungsi.
                 DatabaseProvider::LocalFile => "Mode Database Lokal tidak memakai URL.",
             },
@@ -247,7 +265,11 @@ pub fn normalize_database_url(
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(CommandError::new(
             "TURSO_URL_INVALID",
-            "URL database harus memakai protokol libsql://, https://, atau http://.",
+            if provider.is_app_server() {
+                "URL server aplikasi harus memakai protokol https:// (atau http:// untuk pengujian jaringan privat)."
+            } else {
+                "URL database harus memakai protokol libsql://, https://, atau http://."
+            },
         ));
     }
     if parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some() {
@@ -269,6 +291,9 @@ pub fn normalize_database_url(
             // LAN, jadi HTTP polos diizinkan pada build rilis sekalipun. Di luar
             // jaringan privat, pengguna harus menyatakan risikonya secara sadar.
             DatabaseProvider::SelfHosted => is_private || allow_insecure_transport,
+            DatabaseProvider::AppServer => {
+                is_private && (cfg!(debug_assertions) || allow_insecure_transport)
+            }
             DatabaseProvider::LocalFile => true,
         };
         if !allowed {
@@ -278,6 +303,9 @@ pub fn normalize_database_url(
                 }
                 DatabaseProvider::SelfHosted => {
                     "Alamat server ini berada di luar jaringan privat, sehingga HTTP polos akan mengirim Auth Token dan data absensi tanpa enkripsi. Pasang HTTPS di server (misalnya lewat Caddy/Nginx), pakai alamat LAN/VPN, atau centang \"Izinkan koneksi tanpa enkripsi\" bila Anda menerima risikonya."
+                }
+                DatabaseProvider::AppServer => {
+                    "Alamat server aplikasi wajib memakai HTTPS agar sesi perangkat dan data sekolah tetap terenkripsi."
                 }
                 DatabaseProvider::LocalFile => "Mode Database Lokal tidak memakai URL.",
             };
@@ -299,10 +327,26 @@ pub struct TursoConfig {
     /// dan `auth_token` — tetap terbaca apa adanya setelah aplikasi diperbarui.
     #[serde(default)]
     pub provider: DatabaseProvider,
-    /// Hanya bermakna untuk [`DatabaseProvider::SelfHosted`]: izin eksplisit
-    /// memakai HTTP polos ke host di luar jaringan privat.
+    /// Hanya bermakna untuk [`DatabaseProvider::SelfHosted`] (atau pengujian
+    /// lokal [`DatabaseProvider::AppServer`]).
     #[serde(default)]
     pub allow_insecure_transport: bool,
+    /// Kredensial khusus mode 3-tier (`DatabaseProvider::AppServer`).
+    /// Selalu disimpan di vault terenkripsi dan tidak pernah memuat token DB.
+    #[serde(default)]
+    pub device_secret: String,
+    #[serde(default)]
+    pub access_token: String,
+    #[serde(default)]
+    pub refresh_token: String,
+    #[serde(default)]
+    pub tls_mode: String,
+    #[serde(default)]
+    pub tls_pins: Vec<String>,
+    #[serde(default)]
+    pub pin_public_key: String,
+    #[serde(default)]
+    pub pin_issued_at: i64,
 }
 
 impl TursoConfig {
@@ -316,10 +360,38 @@ impl TursoConfig {
             database_url,
             auth_token,
             provider,
-            // Flag ini tidak punya arti di luar mode server sendiri; memaksanya
-            // `false` mencegah nilai basi ikut aktif kalau pengguna berpindah
-            // balik ke Turso lalu kembali lagi ke server sendiri.
-            allow_insecure_transport: provider.is_self_hosted() && allow_insecure_transport,
+            allow_insecure_transport: (provider.is_self_hosted() || provider.is_app_server())
+                && allow_insecure_transport,
+            device_secret: String::new(),
+            access_token: String::new(),
+            refresh_token: String::new(),
+            tls_mode: String::new(),
+            tls_pins: Vec::new(),
+            pin_public_key: String::new(),
+            pin_issued_at: 0,
+        }
+    }
+
+    /// Konfigurasi mode 3-tier (`server_aplikasi`): selalu nol token DB.
+    pub fn app_server(
+        server_url: String,
+        device_secret: String,
+        tls_mode: String,
+        tls_pins: Vec<String>,
+        allow_insecure_transport: bool,
+    ) -> Self {
+        Self {
+            database_url: server_url,
+            auth_token: String::new(),
+            provider: DatabaseProvider::AppServer,
+            allow_insecure_transport,
+            device_secret,
+            access_token: String::new(),
+            refresh_token: String::new(),
+            tls_mode,
+            tls_pins,
+            pin_public_key: String::new(),
+            pin_issued_at: 0,
         }
     }
 
@@ -380,6 +452,8 @@ impl TursoConfig {
             DatabaseProvider::Turso => true,
             // Tidak ada jaringan, tidak ada pihak yang perlu diyakinkan.
             DatabaseProvider::LocalFile => false,
+            // Mode 3-tier tidak pernah memakai token database.
+            DatabaseProvider::AppServer => false,
             DatabaseProvider::SelfHosted => self
                 .normalized_url()
                 .ok()
@@ -404,6 +478,8 @@ pub struct DatabaseConfigView {
     pub provider_label: String,
     pub allow_insecure_transport: bool,
     pub auth_token_saved: bool,
+    pub tls_mode: Option<String>,
+    pub tls_pin_count: usize,
 }
 
 impl DatabaseConfigView {
@@ -415,6 +491,8 @@ impl DatabaseConfigView {
             provider_label: DatabaseProvider::Turso.label().to_owned(),
             allow_insecure_transport: false,
             auth_token_saved: false,
+            tls_mode: None,
+            tls_pin_count: 0,
         }
     }
 
@@ -425,7 +503,17 @@ impl DatabaseConfigView {
             provider: config.provider.as_str().to_owned(),
             provider_label: config.provider.label().to_owned(),
             allow_insecure_transport: config.allow_insecure_transport,
-            auth_token_saved: !config.auth_token.trim().is_empty(),
+            auth_token_saved: if config.provider.is_app_server() {
+                !config.device_secret.trim().is_empty()
+            } else {
+                !config.auth_token.trim().is_empty()
+            },
+            tls_mode: if config.tls_mode.trim().is_empty() {
+                None
+            } else {
+                Some(config.tls_mode.clone())
+            },
+            tls_pin_count: config.tls_pins.len(),
         }
     }
 }
@@ -1772,6 +1860,13 @@ impl TursoClient {
             return Ok(Self::local_file(base_url, config.local_file_path()?, http));
         }
 
+        if config.provider.is_app_server() {
+            return Err(CommandError::new(
+                "APP_SERVER_MODE_NO_DIRECT_DB",
+                "Perangkat ini memakai mode Server Aplikasi (3-tier) dan tidak boleh membuka koneksi database langsung.",
+            ));
+        }
+
         if config.auth_token.trim().is_empty() && config.requires_auth_token() {
             return Err(CommandError::new(
                 "TURSO_TOKEN_REQUIRED",
@@ -1782,6 +1877,7 @@ impl TursoClient {
                     DatabaseProvider::SelfHosted => {
                         "Server database ini dapat dijangkau dari internet, jadi Auth Token wajib diisi."
                     }
+                    DatabaseProvider::AppServer => "Mode Server Aplikasi tidak memakai Auth Token database.",
                     // Tidak terjangkau: mode lokal sudah kembali di atas.
                     DatabaseProvider::LocalFile => "Mode Database Lokal tidak memakai Auth Token.",
                 },

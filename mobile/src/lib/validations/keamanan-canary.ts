@@ -249,7 +249,15 @@ export interface KeamananLogRecord {
   createdAt: string;
 }
 
+export interface DeviceSecurityStatus {
+  tamperBlocked: boolean;
+  tamperReason?: string | null;
+  rootDetected: boolean;
+  rootIndicators: string[];
+}
+
 export interface KeamananPanelData {
   canary: CanaryAccountRecord[];
   logs: KeamananLogRecord[];
+  blokirRoot?: boolean;
 }

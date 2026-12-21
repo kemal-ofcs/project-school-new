@@ -11,6 +11,7 @@ import {
   DatabaseNotConfiguredNotice,
 } from "@/components/DatabaseNotConfiguredNotice";
 import { DevicePairingPanel } from "@/components/DevicePairingPanel";
+import { DeviceSecurityNotice } from "@/components/DeviceSecurityNotice";
 import { LicenseActivationPanel } from "@/components/license/LicenseActivationPanel";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Icon } from "@/components/ui/Icon";
@@ -441,6 +442,7 @@ export default function LoginPage() {
 
   return (
     <LoginFrame appName={appName} companyName={companyName}>
+      <DeviceSecurityNotice />
       <VisualProvider />
       <div className="flex flex-wrap items-center justify-end gap-2">
         <span className="login-chip inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium">

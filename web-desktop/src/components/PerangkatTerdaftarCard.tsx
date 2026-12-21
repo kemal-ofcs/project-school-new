@@ -18,7 +18,6 @@ import {
   setujuiPerangkat,
   tolakPerangkat,
 } from "@/lib/gateways/perangkat";
-import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import {
   ALASAN_CABUT_MAKS,
   ALASAN_CABUT_MIN,
@@ -84,7 +83,7 @@ export function PerangkatTerdaftarCard() {
 
   const [busy, setBusy] = useState(false);
   const isSubmittingRef = useRef(false);
-  const bisaBuatKode = isDesktopRuntime();
+  const bisaBuatKode = true;
 
   const muat = useCallback(async () => {
     try {

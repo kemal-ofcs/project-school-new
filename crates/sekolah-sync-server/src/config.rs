@@ -17,6 +17,7 @@ pub struct ServerConfig {
     pub token_secret: Vec<u8>,
     pub security_log_file: Option<PathBuf>,
     pub license_enforced: bool,
+    pub tls_mode: String,
     pub tls_pins: Vec<String>,
     pub pin_signing_key_hex: Option<String>,
 }
@@ -70,6 +71,15 @@ impl ServerConfig {
         let license_enforced = env_trim("KOS_LICENSE_ENFORCED")
             .map(|v| parse_bool(Some(&v)))
             .unwrap_or(false);
+        let tls_mode = match env_trim("KOS_TLS_MODE")
+            .or_else(|| env_trim("KOS_TLS"))
+            .as_deref()
+            .map(|v| v.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("internal") | Some("internal_ca") => "internal_ca".to_owned(),
+            _ => "public_ca".to_owned(),
+        };
         let tls_pins = env_trim("KOS_TLS_PINS")
             .map(|raw| {
                 raw.split(',')
@@ -90,6 +100,7 @@ impl ServerConfig {
             token_secret,
             security_log_file,
             license_enforced,
+            tls_mode,
             tls_pins,
             pin_signing_key_hex,
         })
@@ -98,9 +109,13 @@ impl ServerConfig {
     pub fn build_http_client() -> Result<Client, String> {
         let mut root_store = rustls::RootCertStore::empty();
         root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let tls_config = rustls::ClientConfig::builder()
-            .with_root_certificates(root_store)
-            .with_no_client_auth();
+        let tls_config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("Versi protokol TLS tidak valid: {e}"))?
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
         Client::builder()
             .use_preconfigured_tls(tls_config)
             .connect_timeout(Duration::from_secs(15))

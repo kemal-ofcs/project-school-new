@@ -1187,9 +1187,6 @@ fn evaluate_text(
 /// Baris lokal yang event outbox-nya masih menggantung (lisensi yang baru saja
 /// dipasang saat offline) tidak ditimpa, sama seperti aturan pull biasa.
 async fn refresh_from_cloud(state: &DesktopState) -> Result<(), CommandError> {
-    let Ok(client) = state.get_turso_client() else {
-        return Ok(());
-    };
     let pending: bool = storage::database(&state.data_dir)?
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM desktop_sync_outbox WHERE domain = 'setting' AND entity_key = ? AND status IN ('pending', 'failed', 'conflict') LIMIT 1);",
@@ -1200,6 +1197,54 @@ async fn refresh_from_cloud(state: &DesktopState) -> Result<(), CommandError> {
     if pending {
         return Ok(());
     }
+
+    if state.is_app_server_mode() {
+        let sync_client = state.get_sync_client()?;
+        let (cloud_lic, cloud_dir) = if sync_client.has_access_token() {
+            match sync_client.cloud_action("license/status", json!({})).await {
+                Ok(val) => (
+                    val.get("licenseText")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_owned),
+                    val.get("directiveText")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_owned),
+                ),
+                Err(_) => {
+                    let st = sync_client.pair_status().await?;
+                    (st.license_text, st.directive_text)
+                }
+            }
+        } else {
+            let st = sync_client.pair_status().await?;
+            (st.license_text, st.directive_text)
+        };
+        if let Some(value) = cloud_lic {
+            storage::set_system_setting(&state.data_dir, LICENSE_SETTING_KEY, &value)?;
+        }
+        if let Some(value) = cloud_dir {
+            if let Ok(incoming) = parse_directive(&value, &product_public_key()) {
+                let current = stored_directive(state)
+                    .ok()
+                    .flatten()
+                    .and_then(|raw| parse_directive(&raw, &product_public_key()).ok());
+                if should_accept_directive(&incoming, current.as_ref()) {
+                    let _ = storage::set_system_setting(
+                        &state.data_dir,
+                        LICENSE_DIRECTIVE_SETTING_KEY,
+                        &value,
+                    );
+                }
+            }
+        }
+        return Ok(());
+    }
+
+    let Ok(client) = state.get_turso_client() else {
+        return Ok(());
+    };
     let cloud = client
         .query_one(
             "SELECT value FROM setting_gex_system WHERE key = ? LIMIT 1;",
@@ -1644,7 +1689,15 @@ pub async fn install(state: &DesktopState, text: &str) -> Result<LicenseStatus, 
         store_local_and_enqueue(state, &text)?;
     }
 
-    if let Ok(client) = state.get_turso_client() {
+    if state.is_app_server_mode() {
+        if let Ok(client) = state.get_sync_client() {
+            if client.has_access_token() {
+                let _ = client
+                    .cloud_action("license/install", json!({ "licenseText": text }))
+                    .await;
+            }
+        }
+    } else if let Ok(client) = state.get_turso_client() {
         let _ = client
             .query_one(
                 "INSERT INTO setting_gex_system (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",

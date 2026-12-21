@@ -264,6 +264,25 @@ pub async fn tegakkan(state: &MobileState) {
 }
 
 async fn laporkan(state: &MobileState) -> Result<StatusAksesPerangkat, CommandError> {
+    if state.is_app_server_mode() {
+        let res = state.get_sync_client()?.pair_status().await?;
+        if let Some(lic) = res.license_text.filter(|s| !s.trim().is_empty()) {
+            let _ = storage::set_system_setting(&state.data_dir, license::LICENSE_SETTING_KEY, &lic);
+        }
+        if let Some(dir) = res.directive_text.filter(|s| !s.trim().is_empty()) {
+            let _ = storage::set_system_setting(
+                &state.data_dir,
+                license::LICENSE_DIRECTIVE_SETTING_KEY,
+                &dir,
+            );
+        }
+        return Ok(match res.status.as_str() {
+            "ditolak" => StatusAksesPerangkat::Ditolak,
+            "dicabut" => StatusAksesPerangkat::Dicabut,
+            "menunggu" => StatusAksesPerangkat::Menunggu,
+            _ => StatusAksesPerangkat::Disetujui,
+        });
+    }
     let operator = state.session.lock().ok().and_then(|guard| {
         guard
             .as_ref()
@@ -311,6 +330,28 @@ pub(crate) fn lepaskan(state: &MobileState) {
 
 pub async fn daftar(state: &MobileState) -> Result<Value, CommandError> {
     let kode_ini = license::current_device_code(state).unwrap_or_default();
+    if state.is_app_server_mode() {
+        let val = super::sync_client::call_with_refresh(state, |c| async move {
+            c.cloud_action("devices/list", json!({})).await
+        })
+        .await?;
+        let baris = val
+            .get("devices")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|mut row| {
+                if let Some(obj) = row.as_object_mut() {
+                    let ini = obj.get("kode_perangkat").and_then(Value::as_str)
+                        == Some(kode_ini.as_str());
+                    obj.insert("perangkat_ini".to_owned(), json!(ini));
+                }
+                row
+            })
+            .collect::<Vec<_>>();
+        return Ok(json!(baris));
+    }
     let baris = state
         .get_turso_client()?
         .query_one(SQL_DAFTAR, vec![])
@@ -341,6 +382,20 @@ pub async fn cabut(
             "Perangkat yang sedang Anda pakai tidak bisa dicabut dari sini.",
         ));
     }
+    if state.is_app_server_mode() {
+        let kode_c = kode.clone();
+        let alasan_c = alasan.clone();
+        super::sync_client::call_with_refresh(state, |c| {
+            let k = kode_c.clone();
+            let a = alasan_c.clone();
+            async move {
+                c.cloud_action("devices/revoke", json!({ "kodePerangkat": k, "alasan": a }))
+                    .await
+            }
+        })
+        .await?;
+        return Ok(json!({ "sukses": true }));
+    }
     let turso = state.get_turso_client()?;
     turso
         .query_one(SQL_CABUT, vec![json!(oleh), json!(alasan), json!(kode)])
@@ -365,6 +420,18 @@ pub async fn cabut(
 
 pub async fn pulihkan(state: &MobileState, kode: &str) -> Result<Value, CommandError> {
     let kode = validasi_kode(kode)?;
+    if state.is_app_server_mode() {
+        let kode_c = kode.clone();
+        super::sync_client::call_with_refresh(state, |c| {
+            let k = kode_c.clone();
+            async move {
+                c.cloud_action("devices/restore", json!({ "kodePerangkat": k }))
+                    .await
+            }
+        })
+        .await?;
+        return Ok(json!({ "sukses": true }));
+    }
     let turso = state.get_turso_client()?;
     turso.query_one(SQL_PULIHKAN, vec![json!(kode)]).await?;
     super::keamanan_canary::catat_kejadian_keamanan(
@@ -391,6 +458,18 @@ pub async fn setujui(
     kode: &str,
 ) -> Result<Value, CommandError> {
     let kode = validasi_kode(kode)?;
+    if state.is_app_server_mode() {
+        let kode_c = kode.clone();
+        super::sync_client::call_with_refresh(state, |c| {
+            let k = kode_c.clone();
+            async move {
+                c.cloud_action("devices/approve", json!({ "kodePerangkat": k }))
+                    .await
+            }
+        })
+        .await?;
+        return Ok(json!({ "sukses": true }));
+    }
     let turso = state.get_turso_client()?;
     turso
         .query_one(SQL_SETUJUI, vec![json!(oleh), json!(kode)])
@@ -426,6 +505,20 @@ pub async fn tolak(
             "VALIDATION_ERROR",
             "Perangkat yang sedang Anda pakai tidak bisa ditolak dari sini.",
         ));
+    }
+    if state.is_app_server_mode() {
+        let kode_c = kode.clone();
+        let alasan_c = alasan.clone();
+        super::sync_client::call_with_refresh(state, |c| {
+            let k = kode_c.clone();
+            let a = alasan_c.clone();
+            async move {
+                c.cloud_action("devices/reject", json!({ "kodePerangkat": k, "alasan": a }))
+                    .await
+            }
+        })
+        .await?;
+        return Ok(json!({ "sukses": true }));
     }
     let turso = state.get_turso_client()?;
     turso
@@ -496,6 +589,63 @@ pub async fn cek_status_persetujuan(state: &MobileState) -> Result<Value, Comman
             "pesan": "Perangkat belum terhubung ke sekolah."
         }));
     };
+    if state.is_app_server_mode() {
+        let res = state
+            .get_sync_client()?
+            .pair_status()
+            .await
+            .map_err(|_| {
+                CommandError::new(
+                    "PAIRING_SERVER_UNREACHABLE",
+                    "Tidak dapat terhubung ke server sekolah. Periksa koneksi internet perangkat Anda.",
+                )
+            })?;
+        let status_str = match res.status.as_str() {
+            "disetujui" => {
+                tandai_menunggu_persetujuan(state, false)?;
+                if let Some(lic) = res.license_text.filter(|s| !s.trim().is_empty()) {
+                    let _ = storage::set_system_setting(
+                        &state.data_dir,
+                        license::LICENSE_SETTING_KEY,
+                        &lic,
+                    );
+                }
+                if let Some(dir) = res.directive_text.filter(|s| !s.trim().is_empty()) {
+                    let _ = storage::set_system_setting(
+                        &state.data_dir,
+                        license::LICENSE_DIRECTIVE_SETTING_KEY,
+                        &dir,
+                    );
+                }
+                let _ = license::resolve(state).await;
+                "disetujui"
+            }
+            "ditolak" => {
+                lepaskan(state);
+                "ditolak"
+            }
+            "dicabut" => {
+                lepaskan(state);
+                "dicabut"
+            }
+            _ => {
+                tandai_menunggu_persetujuan(state, true)?;
+                "menunggu"
+            }
+        };
+        let pesan = match status_str {
+            "disetujui" => "Perangkat telah disetujui oleh Superadmin.",
+            "ditolak" => "Pengajuan perangkat ditolak oleh Superadmin. Silakan hubungi Superadmin untuk mendapatkan kode koneksi baru.",
+            "dicabut" => "Akses perangkat ini telah dicabut oleh Superadmin.",
+            _ => "Menunggu persetujuan Superadmin.",
+        };
+        return Ok(json!({
+            "status": status_str,
+            "kodePerangkat": kode,
+            "namaPerangkat": nama,
+            "pesan": pesan
+        }));
+    }
     let turso = state.get_turso_client()?;
     if turso.is_local() {
         return Ok(json!({

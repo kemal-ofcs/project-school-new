@@ -9,7 +9,11 @@
  * harus setuju, perubahan aturan di satu sisi wajib diikuti sisi lainnya.
  */
 
-export type DatabaseProvider = "turso" | "self_hosted" | "local_file";
+export type DatabaseProvider =
+  | "server_aplikasi"
+  | "turso"
+  | "self_hosted"
+  | "local_file";
 
 export interface DatabaseProviderOption {
   readonly value: DatabaseProvider;
@@ -22,6 +26,15 @@ export interface DatabaseProviderOption {
 }
 
 export const DATABASE_PROVIDER_OPTIONS: readonly DatabaseProviderOption[] = [
+  {
+    value: "server_aplikasi",
+    label: "Server Aplikasi (3-Tier Aman)",
+    description:
+      "Direkomendasikan. Perangkat terhubung ke server sekolah tanpa menyimpan token database.",
+    urlPlaceholder: "https://sekolah.domain-anda.sch.id",
+    tokenPlaceholder: "Tidak memakai token database",
+    tokenAlwaysRequired: false,
+  },
   {
     value: "turso",
     label: "Turso Cloud",
@@ -52,7 +65,12 @@ export const DATABASE_PROVIDER_OPTIONS: readonly DatabaseProviderOption[] = [
 ] as const;
 
 export function isDatabaseProvider(value: unknown): value is DatabaseProvider {
-  return value === "turso" || value === "self_hosted" || value === "local_file";
+  return (
+    value === "server_aplikasi" ||
+    value === "turso" ||
+    value === "self_hosted" ||
+    value === "local_file"
+  );
 }
 
 /**
@@ -200,12 +218,14 @@ export function reviewDatabaseEndpoint(
 
   // `libsql://` dan `ws(s)://` adalah ejaan lain dari endpoint HTTP yang sama.
   let candidate = trimmed;
-  if (candidate.startsWith("libsql://")) {
-    candidate = `https://${candidate.slice("libsql://".length)}`;
-  } else if (candidate.startsWith("wss://")) {
-    candidate = `https://${candidate.slice("wss://".length)}`;
-  } else if (candidate.startsWith("ws://")) {
-    candidate = `http://${candidate.slice("ws://".length)}`;
+  if (provider !== "server_aplikasi") {
+    if (candidate.startsWith("libsql://")) {
+      candidate = `https://${candidate.slice("libsql://".length)}`;
+    } else if (candidate.startsWith("wss://")) {
+      candidate = `https://${candidate.slice("wss://".length)}`;
+    } else if (candidate.startsWith("ws://")) {
+      candidate = `http://${candidate.slice("ws://".length)}`;
+    }
   }
 
   let parsed: URL;
@@ -214,16 +234,20 @@ export function reviewDatabaseEndpoint(
   } catch {
     return rejected(
       "MALFORMED",
-      provider === "turso"
-        ? "Format URL database Turso tidak valid (contoh: libsql://db-name.turso.io)."
-        : "Format URL server database tidak valid (contoh: http://192.168.1.10:8080).",
+      provider === "server_aplikasi"
+        ? "Format URL server aplikasi tidak valid (contoh: https://sekolah.domain-anda.sch.id)."
+        : provider === "turso"
+          ? "Format URL database Turso tidak valid (contoh: libsql://db-name.turso.io)."
+          : "Format URL server database tidak valid (contoh: http://192.168.1.10:8080).",
     );
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return rejected(
       "SCHEME",
-      "URL database harus memakai protokol libsql://, https://, atau http://.",
+      provider === "server_aplikasi"
+        ? "URL server aplikasi harus memakai protokol https:// (atau http:// untuk jaringan privat)."
+        : "URL database harus memakai protokol libsql://, https://, atau http://.",
     );
   }
   if (!parsed.hostname || parsed.username || parsed.password) {
@@ -235,6 +259,22 @@ export function reviewDatabaseEndpoint(
 
   const privateNetwork = isPrivateNetworkHost(parsed.hostname);
   const plaintext = parsed.protocol === "http:";
+
+  if (provider === "server_aplikasi") {
+    if (plaintext && !privateNetwork) {
+      return rejected(
+        "SCHEME",
+        "Alamat server aplikasi wajib memakai HTTPS agar sesi perangkat dan data sekolah tetap terenkripsi.",
+      );
+    }
+    return {
+      valid: true,
+      issue: null,
+      privateNetwork,
+      plaintext,
+      tokenRequired: false,
+    };
+  }
 
   if (plaintext && !privateNetwork) {
     if (provider === "turso") {

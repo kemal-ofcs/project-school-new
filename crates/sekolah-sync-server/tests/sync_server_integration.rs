@@ -53,6 +53,7 @@ async fn setup_app(dir: &TempDir) -> (axum::Router, Arc<TursoClient>) {
         token_secret: TOKEN_SECRET.to_vec(),
         security_log_file: Some(log_path),
         license_enforced: false,
+        tls_mode: "public_ca".to_owned(),
         tls_pins: vec![],
         pin_signing_key_hex: None,
     };
@@ -513,4 +514,217 @@ async fn internal_license_check_dan_tanpa_secret() {
         .as_str()
         .is_some_and(|s| s.starts_with("S-")));
     assert!(now_epoch_secs() > 0);
+}
+
+#[tokio::test]
+async fn e2e_kosp2_pairing_status_lisensi_pull_dan_revoke() {
+    let dir = TempDir::new().unwrap();
+    let (app, turso) = setup_app(&dir).await;
+
+    // Seed lisensi teks dummy untuk memastikan pair/status menyertakannya setelah disetujui
+    turso
+        .query_one(
+            "INSERT INTO setting_gex_system (key, value) VALUES ('app_license', 'LIS1.dummy.sig') ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+            vec![],
+        )
+        .await
+        .expect("seed lisensi");
+
+    // 1. Web Admin memanggil /_internal/pair/generate
+    let (st_unauth, _) = post_json(
+        &app,
+        "/_internal/pair/generate",
+        json!({ "serverUrl": "https://sekolah.contoh.sch.id", "durasiMenit": 15 }),
+        &[],
+    )
+    .await;
+    assert_eq!(st_unauth, StatusCode::UNAUTHORIZED);
+
+    let pin_tls = format!("spki:{}", "a".repeat(64));
+    let (st_gen, body_gen) = post_json(
+        &app,
+        "/_internal/pair/generate",
+        json!({
+            "serverUrl": "https://sekolah.contoh.sch.id",
+            "dibuatOleh": "superadmin",
+            "durasiMenit": 15,
+            "tlsMode": "internal_ca",
+            "tlsPins": [pin_tls.clone()],
+        }),
+        &[("x-kos-internal-secret", INTERNAL_SECRET)],
+    )
+    .await;
+    assert_eq!(st_gen, StatusCode::OK);
+    let kode = body_gen["pairing"]["kodeTerenkripsi"].as_str().expect("kode");
+    let pin = body_gen["pairing"]["pin"].as_str().expect("pin");
+    assert!(kode.starts_with("KOSP2."));
+
+    // 2. Klien mendekripsi KOSP2. dan memastikan nol token database
+    let creds = sekolah_core::pairing::decrypt_kosp2_package(kode, pin).expect("decrypt kosp2");
+    assert_eq!(creds.server_url, "https://sekolah.contoh.sch.id");
+    assert_eq!(creds.tls_mode, "internal_ca");
+    assert_eq!(creds.tls_pins, vec![pin_tls]);
+
+    // 3. Redeem token sekali pakai
+    let (st_red, body_red) = post_json(
+        &app,
+        "/_sync/pair/redeem",
+        json!({
+            "enrollmentToken": creds.enrollment_token.as_str(),
+            "kodePerangkat": "D-KOSP2",
+            "nama": "Laptop Tata Usaha",
+            "platform": "windows",
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(st_red, StatusCode::OK);
+    assert_eq!(body_red["status"], "menunggu");
+    let device_secret = body_red["deviceSecret"].as_str().expect("secret").to_owned();
+
+    // Token tidak boleh dipakai ulang
+    let (st_reuse, _) = post_json(
+        &app,
+        "/_sync/pair/redeem",
+        json!({
+            "enrollmentToken": creds.enrollment_token.as_str(),
+            "kodePerangkat": "D-LAIN",
+            "nama": "Perangkat Asing",
+            "platform": "android",
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(st_reuse, StatusCode::UNAUTHORIZED);
+
+    // 4. Superadmin menyetujui perangkat -> pair/status mengembalikan disetujui + licenseText
+    seed_approved_device(&turso, "D-ADMIN", "sec-admin").await;
+    let (_, login_admin) = post_json(
+        &app,
+        "/_sync/auth/login",
+        json!({
+            "kodePerangkat": "D-ADMIN",
+            "deviceSecret": "sec-admin",
+            "username": "superadmin",
+            "password": "SangatRahasia!123",
+        }),
+        &[],
+    )
+    .await;
+    let admin_bearer = format!("Bearer {}", login_admin["accessToken"].as_str().unwrap());
+
+    let (st_app, _) = post_json(
+        &app,
+        "/_sync/cloud/devices/approve",
+        json!({ "kodePerangkat": "D-KOSP2" }),
+        &[("authorization", &admin_bearer), ("x-device-secret", "sec-admin")],
+    )
+    .await;
+    assert_eq!(st_app, StatusCode::OK);
+
+    let (st_stat, body_stat) = post_json(
+        &app,
+        "/_sync/pair/status",
+        json!({ "kodePerangkat": "D-KOSP2", "deviceSecret": device_secret }),
+        &[],
+    )
+    .await;
+    assert_eq!(st_stat, StatusCode::OK);
+    assert_eq!(body_stat["status"], "disetujui");
+    assert_eq!(body_stat["licenseText"], "LIS1.dummy.sig");
+
+    // 5. Login, pull, lalu cabut -> refresh langsung DEVICE_REVOKED
+    let (st_log, body_log) = post_json(
+        &app,
+        "/_sync/auth/login",
+        json!({
+            "kodePerangkat": "D-KOSP2",
+            "deviceSecret": device_secret,
+            "username": "superadmin",
+            "password": "SangatRahasia!123",
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(st_log, StatusCode::OK);
+    let dev_bearer = format!("Bearer {}", body_log["accessToken"].as_str().unwrap());
+    let dev_refresh = body_log["refreshToken"].as_str().unwrap().to_owned();
+
+    let (st_pull, body_pull) = post_json(
+        &app,
+        "/_sync/pull",
+        json!({ "lastRevision": 0, "tombstoneCursor": 0, "tableRevisions": {}, "appendCursors": {} }),
+        &[("authorization", &dev_bearer), ("x-device-secret", &device_secret)],
+    )
+    .await;
+    assert_eq!(st_pull, StatusCode::OK);
+    assert!(body_pull["serverTimeEpoch"].as_i64().unwrap_or(0) > 0);
+
+    // 5b. Dorong mutasi setting via /_sync/push dan verifikasi tersimpan di DB server
+    let valid_event_id = format!("evt-{}", "a".repeat(64));
+    let valid_client_id = format!("desktop-{}", "b".repeat(64));
+    let (st_push, body_push) = post_json(
+        &app,
+        "/_sync/push",
+        json!({
+            "events": [{
+                "eventId": valid_event_id,
+                "clientId": valid_client_id,
+                "domain": "setting",
+                "operation": "update",
+                "entityKey": "app_display_name",
+                "payload": { "key": "app_display_name", "value": "SMA Negeri Uji" }
+            }]
+        }),
+        &[("authorization", &dev_bearer), ("x-device-secret", &device_secret)],
+    )
+    .await;
+    assert_eq!(st_push, StatusCode::OK, "push gagal: {body_push}");
+    let saved_name = turso
+        .query_one(
+            "SELECT value FROM setting_gex_system WHERE key = 'app_display_name' LIMIT 1;",
+            vec![],
+        )
+        .await
+        .expect("query setting")
+        .to_objects()
+        .into_iter()
+        .next()
+        .and_then(|r| r.get("value").and_then(Value::as_str).map(str::to_owned));
+    assert_eq!(saved_name.as_deref(), Some("SMA Negeri Uji"));
+
+    // 5c. Verifikasi bundel rotasi pin TLS Ed25519 dari server
+    let signing_seed_hex = "07".repeat(32);
+    let new_pin = format!("spki:{}", "b".repeat(64));
+    let bundle = sekolah_sync_server::auth::sign_tls_pins_bundle(
+        &[new_pin.clone()],
+        Some(&signing_seed_hex),
+    )
+    .expect("sign pin bundle");
+    let verified = sekolah_core::tls_pinning::verify_signed_tls_pins_bundle(&bundle, None, 0)
+        .expect("verify signed pin bundle");
+    assert_eq!(verified.0, vec![new_pin]);
+
+    let (st_rev, _) = post_json(
+        &app,
+        "/_sync/cloud/devices/revoke",
+        json!({ "kodePerangkat": "D-KOSP2", "alasan": "Uji cabut E2E" }),
+        &[("authorization", &admin_bearer), ("x-device-secret", "sec-admin")],
+    )
+    .await;
+    assert_eq!(st_rev, StatusCode::OK);
+
+    let (st_ref, body_ref) = post_json(
+        &app,
+        "/_sync/auth/refresh",
+        json!({
+            "kodePerangkat": "D-KOSP2",
+            "deviceSecret": device_secret,
+            "refreshToken": dev_refresh,
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(st_ref, StatusCode::UNAUTHORIZED);
+    assert_eq!(body_ref["code"], "DEVICE_REVOKED");
 }

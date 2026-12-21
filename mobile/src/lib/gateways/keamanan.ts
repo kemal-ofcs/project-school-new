@@ -3,7 +3,10 @@
 import { requestWebApi } from "@/lib/client/api-client";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import { invokeDesktop } from "@/lib/runtime/desktop-commands";
-import type { KeamananPanelData } from "@/lib/validations/keamanan-canary";
+import type {
+  DeviceSecurityStatus,
+  KeamananPanelData,
+} from "@/lib/validations/keamanan-canary";
 
 export async function getKeamananPanelGateway(): Promise<KeamananPanelData> {
   if (isDesktopRuntime()) {
@@ -67,4 +70,35 @@ export async function deleteCanaryAccountGateway(
     { usernameNorm },
   );
   return res.panel;
+}
+
+export async function saveRootBlockPolicyGateway(
+  blokirRoot: boolean,
+): Promise<{ blokirRoot: boolean }> {
+  if (isDesktopRuntime()) {
+    return invokeDesktop<{ blokirRoot: boolean }>(
+      "desktop_save_root_block_policy",
+      { blokirRoot },
+    );
+  }
+  const res = await requestWebApi<{ blokirRoot: boolean }>(
+    "/api/settings/keamanan/root-policy",
+    "POST",
+    { blokirRoot },
+  );
+  return { blokirRoot: Boolean(res.blokirRoot) };
+}
+
+export async function getDeviceSecurityStatusGateway(): Promise<DeviceSecurityStatus> {
+  if (!isDesktopRuntime()) {
+    return {
+      tamperBlocked: false,
+      tamperReason: null,
+      rootDetected: false,
+      rootIndicators: [],
+    };
+  }
+  return invokeDesktop<DeviceSecurityStatus>(
+    "desktop_get_device_security_status",
+  );
 }

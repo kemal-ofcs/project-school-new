@@ -365,7 +365,7 @@ export function DevicePairingPanel({
                 type="password"
                 value={kodeTerenkripsi}
                 onChange={(event) => setKodeTerenkripsi(event.target.value)}
-                placeholder="Tempel kode koneksi KOSP1..."
+                placeholder="Tempel kode koneksi KOSP2... atau KOSP1..."
                 autoComplete="off"
                 className="bootstrap-form-input min-h-11 rounded-xl border border-white/15 bg-slate-950 px-3 font-mono text-xs text-white"
               />

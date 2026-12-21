@@ -133,6 +133,16 @@ pub(crate) fn require_any_permission(
             "Akses ditolak untuk tindakan ini.",
         ));
     }
+    if session.root_terdeteksi
+        && permissions
+            .iter()
+            .any(|key| super::anti_tamper::is_root_blocked_permission(key))
+    {
+        return Err(CommandError::new(
+            "ROOT_RESTRICTED",
+            "Perangkat terdeteksi root: modul sensitif (keuangan, payroll, dan administrasi) diblokir.",
+        ));
+    }
     license::enforce_any(state, &mut session.license, permissions)?;
     Ok(session.operator.clone())
 }
@@ -299,6 +309,77 @@ pub async fn desktop_get_bootstrap_status(
     state: State<'_, MobileState>,
 ) -> Result<turso::BootstrapStatus, CommandError> {
     akses_publik("layar provisioning Superadmin pertama");
+    if state.is_app_server_mode() {
+        let pending_local = perangkat::sedang_menunggu_persetujuan(&state);
+        if pending_local {
+            return match perangkat::cek_status_persetujuan(&state).await {
+                Ok(val) => match val.get("status").and_then(Value::as_str) {
+                    Some("disetujui") => Ok(turso::BootstrapStatus {
+                        configured: true,
+                        required: false,
+                        server_origin: String::new(),
+                        reachable: true,
+                        message: None,
+                        approval_status: Some("approved".into()),
+                    }),
+                    Some("ditolak") => Ok(turso::BootstrapStatus {
+                        configured: false,
+                        required: true,
+                        server_origin: String::new(),
+                        reachable: true,
+                        message: val.get("pesan").and_then(Value::as_str).map(str::to_owned),
+                        approval_status: Some("rejected".into()),
+                    }),
+                    Some("dicabut") => Ok(turso::BootstrapStatus {
+                        configured: false,
+                        required: true,
+                        server_origin: String::new(),
+                        reachable: true,
+                        message: val.get("pesan").and_then(Value::as_str).map(str::to_owned),
+                        approval_status: Some("revoked".into()),
+                    }),
+                    _ => Ok(turso::BootstrapStatus {
+                        configured: true,
+                        required: false,
+                        server_origin: String::new(),
+                        reachable: true,
+                        message: None,
+                        approval_status: Some("pending".into()),
+                    }),
+                },
+                Err(_) => Ok(turso::BootstrapStatus {
+                    configured: true,
+                    required: false,
+                    server_origin: String::new(),
+                    reachable: false,
+                    message: Some(
+                        "Server sekolah tidak dapat dihubungi. Periksa koneksi internet perangkat Anda."
+                            .into(),
+                    ),
+                    approval_status: Some("pending".into()),
+                }),
+            };
+        }
+        let reachable = match state.get_sync_client() {
+            Ok(client) => client.health().await.is_ok(),
+            Err(_) => false,
+        };
+        return Ok(turso::BootstrapStatus {
+            configured: true,
+            required: false,
+            server_origin: String::new(),
+            reachable,
+            message: if reachable {
+                None
+            } else {
+                Some(
+                    "Server sekolah tidak dapat dihubungi. Periksa koneksi internet perangkat Anda."
+                        .into(),
+                )
+            },
+            approval_status: Some("approved".into()),
+        });
+    }
     match state.get_turso_client() {
         Ok(client) => {
             let pending_local = perangkat::sedang_menunggu_persetujuan(&state);
@@ -657,20 +738,139 @@ pub async fn desktop_login(
     }
     ensure_login_not_locked(&state, &identifier)?;
     perangkat::tolak_jika_menunggu_persetujuan(&state)?;
+    super::anti_tamper::assert_runtime_integrity(&state).await?;
+    let root_terdeteksi = super::anti_tamper::is_device_rooted();
     // Lisensi diperiksa SEBELUM kredensial, satu kali untuk jalur online dan
     // offline sekaligus. Statusnya sudah terbuka lewat
     // `desktop_get_license_status`, jadi urutan ini tidak membocorkan apa pun.
     let license_grant = license::gate_login(&state).await?;
     let password = Zeroizing::new(password);
 
-    // Alasan kegagalan koneksi cloud, disimpan supaya pesan error terakhir bisa
-    // menyebut penyebab sebenarnya. Dulu alasan ini dibuang, sehingga perangkat
-    // yang kredensialnya menunjuk database Turso terhapus hanya melaporkan
-    // "wajib login online minimal satu kali" — pesan yang membuat pengguna
-    // mengira internetnya mati padahal internetnya aktif.
     let mut cloud_failure: Option<String> = None;
 
+    // 0. Mode 3-tier (`DatabaseProvider::AppServer`): login melalui `/_sync/auth/login`.
+    if state.is_app_server_mode() {
+        let sync_client = state.get_sync_client()?;
+        match sync_client
+            .auth_login(&identifier, &password, totp_code.as_deref(), root_terdeteksi)
+            .await
+        {
+            Ok(auth_res) => {
+                let operator = auth_res.operator;
+                let _ = state.update_app_server_tokens(
+                    Some(auth_res.access_token),
+                    Some(auth_res.refresh_token),
+                    None,
+                );
+                storage::clear_login_failures(&state.data_dir, &identifier)?;
+                let provisioned = secrets::provision(&state, operator.clone(), &password);
+                let (offline_ready, offline_valid_until, mut message): (
+                    bool,
+                    Option<i64>,
+                    String,
+                ) = match provisioned {
+                    Ok(credential) => (
+                        true,
+                        Some(credential.offline_valid_until),
+                        "Login online ke server sekolah berhasil. Akses offline perangkat diperbarui."
+                            .into(),
+                    ),
+                    Err(_) => (
+                        false,
+                        None,
+                        "Login online berhasil, tetapi penyimpanan offline belum dapat diperbarui."
+                            .into(),
+                    ),
+                };
+                *state.session.lock().map_err(|_| CommandError::internal())? =
+                    Some(MobileSession {
+                        operator: operator.clone(),
+                        mode: SessionMode::Online,
+                        license: license_grant,
+                        root_terdeteksi: root_terdeteksi || auth_res.root_terdeteksi,
+                    });
+                if operator
+                    .permissions
+                    .iter()
+                    .any(|permission| permission == "sync.view")
+                {
+                    match sync::synchronize(&state).await {
+                        Ok(_) => {
+                            message.push_str(" Data operasional lokal berhasil disinkronkan.");
+                        }
+                        Err(err)
+                            if matches!(
+                                err.code,
+                                "DEVICE_REVOKED" | "DEVICE_REJECTED" | "DEVICE_PENDING_APPROVAL"
+                            ) =>
+                        {
+                            return Err(err);
+                        }
+                        Err(err) => {
+                            eprintln!("[desktop_login] Sinkronisasi 3-tier gagal: {:?}", err);
+                        }
+                    }
+                }
+                if state.turso_config().is_none() {
+                    return Err(CommandError::new(
+                        "DEVICE_REVOKED",
+                        "Perangkat ini telah dicabut oleh Superadmin. Hubungi Superadmin untuk memulihkan akses.",
+                    ));
+                }
+                if let Ok(conn) = storage::database(&state.data_dir) {
+                    let allowed = super::sync::allowed_snapshot_tables_for_permissions(
+                        &operator.permissions,
+                        operator.is_superadmin,
+                    );
+                    let _ = super::sync::purge_disallowed_local_tables(&conn, &allowed);
+                }
+                clear_totp_failures(&identifier);
+                storage::audit(
+                    &state.data_dir,
+                    Some(operator.id),
+                    "login-online-app-server-success",
+                    None,
+                );
+                return Ok(MobileLoginResult {
+                    sukses: true,
+                    pesan: message,
+                    operator,
+                    mode: SessionMode::Online,
+                    offline_ready,
+                    offline_valid_until,
+                });
+            }
+            Err(err) if super::sync_client::is_network_error(&err) => {
+                storage::audit(
+                    &state.data_dir,
+                    None,
+                    "login-online-app-server-unavailable",
+                    Some(&err.code),
+                );
+                cloud_failure = Some(err.message);
+            }
+            Err(err) => {
+                if matches!(err.code, "DEVICE_REVOKED" | "DEVICE_REJECTED") {
+                    perangkat::lepaskan(&state);
+                } else if err.code == "LOGIN_REJECTED" {
+                    reject_login(&state, &identifier)?;
+                } else if err.code == "TOTP_INVALID" {
+                    record_totp_failure(&identifier);
+                    reject_login(&state, &identifier)?;
+                }
+                storage::audit(
+                    &state.data_dir,
+                    None,
+                    "login-online-app-server-rejected",
+                    Some(&err.code),
+                );
+                return Err(err);
+            }
+        }
+    }
+
     // 1. Coba login online via Turso jika Turso Client tersedia
+    if !state.is_app_server_mode() {
     if let Ok(turso) = state.get_turso_client() {
         // Mode Database Lokal tidak punya jaringan yang bisa gagal. Kegagalan di
         // sana berarti berkasnya bermasalah, dan menyamarkannya sebagai "cloud
@@ -781,6 +981,7 @@ pub async fn desktop_login(
                         operator: operator.clone(),
                         mode: SessionMode::Online,
                         license: license_grant,
+                        root_terdeteksi,
                     });
                 if let Ok(conn) = storage::database(&state.data_dir) {
                     let allowed = super::sync::allowed_snapshot_tables_for_permissions(
@@ -904,6 +1105,7 @@ pub async fn desktop_login(
             }
         }
     }
+    }
 
     // 2. Perangkat tanpa konfigurasi database tidak punya tempat untuk login.
     //    Jalur HTTP ke server aplikasi (`/api/auth/login`) sudah dipensiunkan:
@@ -980,6 +1182,7 @@ pub async fn desktop_login(
         operator: credential.operator.clone(),
         mode: SessionMode::Offline,
         license: license_grant,
+        root_terdeteksi,
     });
     if let Ok(conn) = storage::database(&state.data_dir) {
         let allowed = super::sync::allowed_snapshot_tables_for_permissions(
@@ -1002,6 +1205,14 @@ pub async fn desktop_login(
 #[tauri::command]
 pub async fn desktop_logout(state: State<'_, MobileState>) -> Result<(), CommandError> {
     akses_publik("logout tanpa sesi tetap sah dan tidak berbuat apa pun");
+    if state.is_app_server_mode() {
+        if let Ok(client) = state.get_sync_client() {
+            if client.has_access_token() {
+                let _ = client.auth_logout().await;
+            }
+        }
+        let _ = state.update_app_server_tokens(Some(String::new()), Some(String::new()), None);
+    }
     let previous = state
         .session
         .lock()
@@ -2499,6 +2710,14 @@ const CONNECTIVITY_FALLBACK_PROBES: [&str; 2] = [
 fn connectivity_probe_targets(config: Option<&turso::TursoConfig>) -> Vec<String> {
     match config {
         Some(cfg) if cfg.provider.is_local_file() => Vec::new(),
+        Some(cfg) if cfg.provider.is_app_server() => cfg
+            .normalized_url()
+            .ok()
+            .map(|mut url| {
+                url.set_path("/health");
+                vec![url.to_string()]
+            })
+            .unwrap_or_default(),
         Some(cfg) => cfg
             .normalized_url()
             .ok()
@@ -2512,6 +2731,12 @@ fn connectivity_probe_targets(config: Option<&turso::TursoConfig>) -> Vec<String
 }
 
 async fn probe_connectivity(state: &MobileState) -> bool {
+    if state.is_app_server_mode() {
+        return match state.get_sync_client() {
+            Ok(client) => client.health().await.is_ok(),
+            Err(_) => false,
+        };
+    }
     let config = state.turso_config();
     let targets = connectivity_probe_targets(config.as_ref());
     if targets.is_empty() {
@@ -3106,15 +3331,67 @@ pub async fn desktop_test_turso_connection(
         ));
     };
 
-    let client = match turso::TursoClient::from_config(&config, state.http.clone()) {
-        Ok(c) => c,
-        Err(e) => {
-            return Ok(turso::TursoConnectionStatus {
+    let client = if config.provider.is_app_server() {
+        let base_url = match config.normalized_url() {
+            Ok(u) => u,
+            Err(e) => {
+                return Ok(turso::TursoConnectionStatus {
+                    connected: false,
+                    url: config.database_url,
+                    latency_ms: None,
+                    error_message: Some(e.message),
+                });
+            }
+        };
+        let http = if base_url.scheme() == "https" {
+            match super::tls_pinning::build_pinned_http_client(&config.tls_mode, &config.tls_pins, 15)
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    return Ok(turso::TursoConnectionStatus {
+                        connected: false,
+                        url: config.database_url,
+                        latency_ms: None,
+                        error_message: Some(e.message),
+                    });
+                }
+            }
+        } else {
+            state.http.clone()
+        };
+        let sync_client = super::sync_client::SyncServerClient::new(
+            base_url.clone(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            http,
+        );
+        return match sync_client.health().await {
+            Ok(latency_ms) => Ok(turso::TursoConnectionStatus {
+                connected: true,
+                url: base_url.to_string(),
+                latency_ms: Some(latency_ms),
+                error_message: None,
+            }),
+            Err(e) => Ok(turso::TursoConnectionStatus {
                 connected: false,
-                url: config.database_url,
+                url: base_url.to_string(),
                 latency_ms: None,
                 error_message: Some(e.message),
-            });
+            }),
+        };
+    } else {
+        match turso::TursoClient::from_config(&config, state.http.clone()) {
+            Ok(c) => c,
+            Err(e) => {
+                return Ok(turso::TursoConnectionStatus {
+                    connected: false,
+                    url: config.database_url,
+                    latency_ms: None,
+                    error_message: Some(e.message),
+                });
+            }
         }
     };
 
@@ -3220,6 +3497,67 @@ pub async fn desktop_generate_device_pairing(
             "Mode Database Lokal tidak dapat dibagikan ke perangkat lain.",
         ));
     }
+    if config.provider.is_app_server() {
+        let password = Zeroizing::new(password);
+        let pwd_owned = password.to_string();
+        let val = super::sync_client::call_with_refresh(&state, |c| {
+            let pwd = pwd_owned.clone();
+            async move {
+                c.cloud_action(
+                    "pair/create-enrollment",
+                    json!({ "durasiMenit": durasi_menit, "password": pwd }),
+                )
+                .await
+            }
+        })
+        .await?;
+        let enrollment_token = val
+            .get("enrollmentToken")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                CommandError::new("SYNC_SERVER_ERROR", "Server tidak mengembalikan token pendaftaran.")
+            })?;
+        let exp = val
+            .get("expiresAt")
+            .and_then(Value::as_i64)
+            .unwrap_or_else(|| storage::now_epoch_seconds() + i64::from(durasi_menit) * 60);
+        let tls_mode = val
+            .get("tlsMode")
+            .and_then(Value::as_str)
+            .unwrap_or(if config.tls_mode.trim().is_empty() {
+                "public_ca"
+            } else {
+                &config.tls_mode
+            });
+        let tls_pins: Vec<String> = val
+            .get("tlsPins")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .filter(|v: &Vec<String>| !v.is_empty())
+            .unwrap_or_else(|| config.tls_pins.clone());
+        let pin = pairing::generate_pairing_pin();
+        let kode_terenkripsi = pairing::encrypt_kosp2_package(
+            &config.database_url,
+            enrollment_token,
+            tls_mode,
+            &tls_pins,
+            exp,
+            &pin,
+        )?;
+        storage::audit(&state.data_dir, Some(actor.id), "device-pairing-generated", None);
+        return Ok(pairing::GeneratedPairing {
+            kode_terenkripsi,
+            pin: pin.to_string(),
+            berlaku_sampai_epoch: exp,
+            berlaku_sampai_wib: pairing::format_wib_timestamp(exp),
+            durasi_menit,
+        });
+    }
     let password = Zeroizing::new(password);
     let rate_key = format!("self-auth:{}", actor.id);
     ensure_login_not_locked(&state, &rate_key)?;
@@ -3253,7 +3591,51 @@ pub async fn desktop_pair_device(
 ) -> Result<Value, CommandError> {
     akses_publik("pairing perangkat baru memakai kode koneksi terenkripsi");
     ensure_bootstrap_window_open(&state)?;
-    let payload = pairing::decrypt_pairing_package(&kode_terenkripsi, &pin)?;
+    let decoded = pairing::decrypt_any_pairing_package(&kode_terenkripsi, &pin)?;
+    if let pairing::DecodedPairing::AppServer(creds) = decoded {
+        let base_url =
+            turso::normalize_database_url(&creds.server_url, turso::DatabaseProvider::AppServer, false)?;
+        let http = if base_url.scheme() == "https" {
+            super::tls_pinning::build_pinned_http_client(&creds.tls_mode, &creds.tls_pins, 30)?
+        } else {
+            state.http.clone()
+        };
+        let kode_perangkat = license::current_device_code(&state)?;
+        let nama_perangkat = license::device_name().unwrap_or_default();
+        let redeemed = super::sync_client::SyncServerClient::pair_redeem(
+            &base_url,
+            &http,
+            &creds.enrollment_token,
+            &kode_perangkat,
+            &nama_perangkat,
+            std::env::consts::OS,
+        )
+        .await?;
+        let app_cfg = turso::TursoConfig::app_server(
+            base_url.to_string().trim_end_matches('/').to_owned(),
+            redeemed.device_secret,
+            creds.tls_mode,
+            creds.tls_pins,
+            base_url.scheme() == "http",
+        );
+        state.set_database_config(&app_cfg)?;
+        if redeemed.status == "disetujui" {
+            perangkat::tandai_menunggu_persetujuan(&state, false)?;
+            let _ = license::resolve(&state).await;
+        } else {
+            perangkat::tandai_menunggu_persetujuan(&state, true)?;
+        }
+        storage::audit(&state.data_dir, None, "device-paired-kosp2", Some(&redeemed.status));
+        return Ok(json!({
+            "status": redeemed.status,
+            "kodePerangkat": kode_perangkat,
+            "namaPerangkat": nama_perangkat,
+            "namaSekolah": redeemed.nama_sekolah,
+        }));
+    }
+    let pairing::DecodedPairing::LegacyDirect(payload) = decoded else {
+        unreachable!();
+    };
     let config = turso::TursoConfig::new(
         payload.database_url,
         payload.auth_token.to_string(),
@@ -7130,6 +7512,13 @@ pub async fn desktop_get_telegram_config(
     state: State<'_, MobileState>,
 ) -> Result<Value, CommandError> {
     require_telegram_admin(&state)?;
+    if state.is_app_server_mode() {
+        let val = super::sync_client::call_with_refresh(&state, |c| async move {
+            c.cloud_action("telegram/config-get", json!({})).await
+        })
+        .await?;
+        return Ok(val.get("data").cloned().unwrap_or(Value::Null));
+    }
     let turso = state.get_turso_client()?;
     super::telegram::get_config(&turso).await
 }
@@ -7141,6 +7530,15 @@ pub async fn desktop_save_telegram_config(
     draft: Value,
 ) -> Result<Value, CommandError> {
     require_telegram_admin(&state)?;
+    if state.is_app_server_mode() {
+        let draft_c = draft.clone();
+        let val = super::sync_client::call_with_refresh(&state, |c| {
+            let d = draft_c.clone();
+            async move { c.cloud_action("telegram/config-save", d).await }
+        })
+        .await?;
+        return Ok(val.get("data").cloned().unwrap_or(Value::Null));
+    }
     let turso = state.get_turso_client()?;
     super::telegram::save_config(&turso, &draft).await
 }
@@ -7174,6 +7572,13 @@ pub async fn desktop_drain_telegram(
     state: State<'_, MobileState>,
 ) -> Result<Value, CommandError> {
     require_session(&state)?;
+    if state.is_app_server_mode() {
+        let val = super::sync_client::call_with_refresh(&state, |c| async move {
+            c.cloud_action("telegram/drain", json!({})).await
+        })
+        .await?;
+        return Ok(val.get("data").cloned().unwrap_or(Value::Null));
+    }
     let client_id = super::sync::ensure_client_id(&state)?;
     let turso = state.get_turso_client()?;
     super::telegram::drain(&turso, &state.http, &client_id).await
@@ -7185,6 +7590,13 @@ pub async fn desktop_get_keamanan_panel(
     state: State<'_, MobileState>,
 ) -> Result<Value, CommandError> {
     require_superadmin_read_only_allowed(&state)?;
+    if state.is_app_server_mode() {
+        let val = super::sync_client::call_with_refresh(&state, |c| async move {
+            c.cloud_action("keamanan/panel", json!({})).await
+        })
+        .await?;
+        return Ok(val.get("data").cloned().unwrap_or(Value::Null));
+    }
     let turso = state.get_turso_client()?;
     super::keamanan_canary::get_panel(&turso).await
 }
@@ -7198,6 +7610,20 @@ pub async fn desktop_add_canary_account(
 ) -> Result<Value, CommandError> {
     let actor = require_permission(&state, "settings.manage")?;
     wajib_superadmin(&actor)?;
+    if state.is_app_server_mode() {
+        let u = username.clone();
+        let cat = catatan.clone();
+        let val = super::sync_client::call_with_refresh(&state, |c| {
+            let u2 = u.clone();
+            let c2 = cat.clone();
+            async move {
+                c.cloud_action("keamanan/canary-add", json!({ "username": u2, "catatan": c2 }))
+                    .await
+            }
+        })
+        .await?;
+        return Ok(val.get("data").cloned().unwrap_or(Value::Null));
+    }
     let turso = state.get_turso_client()?;
     super::keamanan_canary::add_canary(&turso, &username, &catatan, &actor.username).await
 }
@@ -7211,6 +7637,21 @@ pub async fn desktop_toggle_canary_account(
 ) -> Result<Value, CommandError> {
     let actor = require_permission(&state, "settings.manage")?;
     wajib_superadmin(&actor)?;
+    if state.is_app_server_mode() {
+        let u = username_norm.clone();
+        let val = super::sync_client::call_with_refresh(&state, |c| {
+            let u2 = u.clone();
+            async move {
+                c.cloud_action(
+                    "keamanan/canary-toggle",
+                    json!({ "usernameNorm": u2, "aktif": aktif }),
+                )
+                .await
+            }
+        })
+        .await?;
+        return Ok(val.get("data").cloned().unwrap_or(Value::Null));
+    }
     let turso = state.get_turso_client()?;
     super::keamanan_canary::toggle_canary(&turso, &username_norm, aktif).await
 }
@@ -7223,8 +7664,46 @@ pub async fn desktop_delete_canary_account(
 ) -> Result<Value, CommandError> {
     let actor = require_permission(&state, "settings.manage")?;
     wajib_superadmin(&actor)?;
+    if state.is_app_server_mode() {
+        let u = username_norm.clone();
+        let val = super::sync_client::call_with_refresh(&state, |c| {
+            let u2 = u.clone();
+            async move {
+                c.cloud_action("keamanan/canary-delete", json!({ "usernameNorm": u2 }))
+                    .await
+            }
+        })
+        .await?;
+        return Ok(val.get("data").cloned().unwrap_or(Value::Null));
+    }
     let turso = state.get_turso_client()?;
     super::keamanan_canary::delete_canary(&turso, &username_norm).await
+}
+
+/// Simpan kebijakan blokir total perangkat Android ter-root (`keamanan_blokir_root`). Superadmin.
+#[tauri::command]
+pub async fn desktop_save_root_block_policy(
+    state: State<'_, MobileState>,
+    blokir_root: bool,
+) -> Result<Value, CommandError> {
+    let actor = require_permission(&state, "settings.manage")?;
+    wajib_superadmin(&actor)?;
+    if state.is_app_server_mode() {
+        return super::sync_client::call_with_refresh(&state, |c| async move {
+            c.cloud_action("keamanan/root-policy-save", json!({ "blokirRoot": blokir_root }))
+                .await
+        })
+        .await;
+    }
+    let turso = state.get_turso_client()?;
+    super::keamanan_canary::save_root_block_policy(&turso, blokir_root).await
+}
+
+/// Periksa integritas aplikasi (anti-repackaging/Frida) dan indikator root perangkat.
+#[tauri::command]
+pub fn desktop_get_device_security_status() -> super::anti_tamper::DeviceSecurityStatus {
+    akses_publik("status integritas perangkat dibaca sebelum dan sesudah login untuk blokir tamper dan banner root");
+    super::anti_tamper::current_security_status()
 }
 
 /// Template teks pesan WhatsApp per jenis; string kosong berarti teks bawaan.

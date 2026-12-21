@@ -657,6 +657,14 @@ pub async fn pair_redeem(
     )
     .await;
 
+    let nama_sekolah: Option<String> = state
+        .turso
+        .query_one("SELECT nama_perusahaan FROM company_profile LIMIT 1;", vec![])
+        .await
+        .ok()
+        .and_then(|r| r.to_objects().into_iter().next())
+        .and_then(|row| opt_text_col(&row, "nama_perusahaan"));
+
     (
         StatusCode::OK,
         Json(json!({
@@ -664,6 +672,7 @@ pub async fn pair_redeem(
             "kodePerangkat": kode,
             "deviceSecret": device_secret,
             "status": "menunggu",
+            "namaSekolah": nama_sekolah,
         })),
     )
         .into_response()
@@ -685,6 +694,14 @@ pub async fn pair_status(
         Err(resp) => return resp,
     };
     let status = device_status_str(&row);
+    let (license_text, directive_text) = if status == "disetujui" {
+        match read_license_context(&state.turso, false).await {
+            Ok((lic, dir, _, _)) => (lic, dir),
+            Err(_) => (None, None),
+        }
+    } else {
+        (None, None)
+    };
     (
         StatusCode::OK,
         Json(json!({
@@ -692,6 +709,8 @@ pub async fn pair_status(
             "kodePerangkat": body.kode_perangkat.trim(),
             "status": status,
             "alasanCabut": opt_text_col(&row, "alasan_cabut"),
+            "licenseText": license_text,
+            "directiveText": directive_text,
         })),
     )
         .into_response()
@@ -1336,6 +1355,36 @@ pub async fn cloud_action(
             if let Err(r) = enforce_read_only(&ctx, &["settings.manage"]) {
                 return r;
             }
+            if let Some(pwd) = payload
+                .get("password")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                let hash_row = match state
+                    .turso
+                    .query_one(
+                        "SELECT password_hash FROM master_operator WHERE id = ? AND status_aktif = 1 LIMIT 1;",
+                        vec![json!(ctx.operator.id)],
+                    )
+                    .await
+                {
+                    Ok(r) => r.to_objects().into_iter().next(),
+                    Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.code, e.message),
+                };
+                let stored_hash = hash_row
+                    .as_ref()
+                    .map(|row| text_col(row, "password_hash"))
+                    .unwrap_or_default();
+                if stored_hash.is_empty()
+                    || !sekolah_core::turso::verify_password(pwd, &stored_hash)
+                {
+                    return json_error(
+                        StatusCode::UNAUTHORIZED,
+                        "LOGIN_REJECTED",
+                        "Password Superadmin tidak sesuai.",
+                    );
+                }
+            }
             let durasi = payload
                 .get("durasiMenit")
                 .and_then(Value::as_u64)
@@ -1369,6 +1418,8 @@ pub async fn cloud_action(
                     "enrollmentToken": enrollment_token,
                     "expiresAt": expires_at,
                     "durasiMenit": durasi,
+                    "tlsMode": state.config.tls_mode,
+                    "tlsPins": state.config.tls_pins,
                 })),
             )
                 .into_response()
@@ -1620,7 +1671,12 @@ pub async fn cloud_action(
             );
             (
                 StatusCode::OK,
-                Json(json!({ "ok": true, "evaluation": evaluation_to_ts_json(&eval) })),
+                Json(json!({
+                    "ok": true,
+                    "evaluation": evaluation_to_ts_json(&eval),
+                    "licenseText": text,
+                    "directiveText": directive_text,
+                })),
             )
                 .into_response()
         }
@@ -1770,6 +1826,106 @@ pub async fn internal_license_check(
                 "directiveText": directive_text,
                 "instanceCode": instance_code,
                 "today": today,
+            },
+        })),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InternalPairGenerateRequest {
+    pub server_url: String,
+    #[serde(default)]
+    pub dibuat_oleh: String,
+    pub durasi_menit: u32,
+    #[serde(default)]
+    pub tls_mode: Option<String>,
+    #[serde(default)]
+    pub tls_pins: Option<Vec<String>>,
+}
+
+pub async fn internal_pair_generate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<InternalPairGenerateRequest>,
+) -> Response {
+    let expected = state.config.internal_secret.trim();
+    if expected.is_empty() {
+        return json_error(
+            StatusCode::UNAUTHORIZED,
+            "INTERNAL_SECRET_NOT_CONFIGURED",
+            "KOS_SYNC_INTERNAL_SECRET belum dikonfigurasi.",
+        );
+    }
+    let provided = header_str(&headers, "x-kos-internal-secret").unwrap_or("");
+    if !ct_eq_str(provided, expected) {
+        return json_error(
+            StatusCode::UNAUTHORIZED,
+            "INTERNAL_AUTH_FAILED",
+            "Header internal tidak sah.",
+        );
+    }
+
+    let durasi_menit = match sekolah_core::pairing::validasi_durasi_menit(body.durasi_menit) {
+        Ok(d) => d,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, e.code, e.message),
+    };
+    let tls_mode = body
+        .tls_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&state.config.tls_mode);
+    let tls_pins = body
+        .tls_pins
+        .as_deref()
+        .unwrap_or(&state.config.tls_pins);
+
+    let enrollment_token = random_token_hex(32);
+    let token_hash = sha256_hex(&enrollment_token);
+    let now = now_epoch_secs();
+    let expires_at = now + i64::from(durasi_menit) * 60;
+    let dibuat_oleh = if body.dibuat_oleh.trim().is_empty() {
+        "web-admin"
+    } else {
+        body.dibuat_oleh.trim()
+    };
+
+    let pin = sekolah_core::pairing::generate_pairing_pin();
+    let kode_terenkripsi = match sekolah_core::pairing::encrypt_kosp2_package(
+        &body.server_url,
+        &enrollment_token,
+        tls_mode,
+        tls_pins,
+        expires_at,
+        &pin,
+    ) {
+        Ok(k) => k,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, e.code, e.message),
+    };
+
+    if let Err(e) = state
+        .turso
+        .query_one(
+            "INSERT INTO pairing_enrollment_token (token_hash, dibuat_oleh, expires_at) VALUES (?, ?, ?);",
+            vec![json!(token_hash), json!(dibuat_oleh), json!(expires_at)],
+        )
+        .await
+    {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.code, e.message);
+    }
+
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "pairing": {
+                "kodeTerenkripsi": kode_terenkripsi,
+                "pin": pin.as_str(),
+                "berlakuSampaiEpoch": expires_at,
+                "berlakuSampaiWib": sekolah_core::pairing::format_wib_timestamp(expires_at),
+                "durasiMenit": durasi_menit,
             },
         })),
     )

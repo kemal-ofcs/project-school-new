@@ -160,3 +160,29 @@ describe("mode Database Lokal", () => {
     expect(reviewDatabaseEndpoint("", "local_file").valid).toBe(false);
   });
 });
+
+describe("mode Server Aplikasi (3-tier)", () => {
+  test("menerima HTTPS publik tanpa token database dan menolak HTTP publik", () => {
+    const ok = reviewDatabaseEndpoint(
+      "https://sekolah.contoh.sch.id",
+      "server_aplikasi",
+    );
+    expect(ok.valid).toBe(true);
+    expect(ok.tokenRequired).toBe(false);
+
+    const httpPub = reviewDatabaseEndpoint(
+      "http://203.0.113.10:8090",
+      "server_aplikasi",
+    );
+    expect(httpPub.valid).toBe(false);
+    expect(httpPub.issue?.code).toBe("SCHEME");
+
+    const httpLan = reviewDatabaseEndpoint(
+      "http://127.0.0.1:8090",
+      "server_aplikasi",
+    );
+    expect(httpLan.valid).toBe(true);
+    expect(httpLan.tokenRequired).toBe(false);
+    expect(normalizeProvider("server_aplikasi")).toBe("server_aplikasi");
+  });
+});

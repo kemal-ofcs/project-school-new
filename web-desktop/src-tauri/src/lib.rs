@@ -16,6 +16,7 @@ fn sanitize_webview2_debug_args() {
 }
 
 pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     #[cfg(not(debug_assertions))]
     sanitize_webview2_debug_args();
     tauri::Builder::default()
@@ -505,6 +506,8 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             desktop::commands::desktop_add_canary_account,
             desktop::commands::desktop_toggle_canary_account,
             desktop::commands::desktop_delete_canary_account,
+            desktop::commands::desktop_save_root_block_policy,
+            desktop::commands::desktop_get_device_security_status,
             desktop::commands::desktop_list_counseling_cases,
             desktop::commands::desktop_get_counseling_case,
             desktop::commands::desktop_create_counseling_case,

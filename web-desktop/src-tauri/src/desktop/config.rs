@@ -62,6 +62,9 @@ fn parse_provider_setting(raw: Option<&str>) -> DatabaseProvider {
         Some("local_file") | Some("local-file") | Some("localFile") | Some("file") => {
             DatabaseProvider::LocalFile
         }
+        Some("server_aplikasi") | Some("app_server") | Some("appServer") | Some("app-server") => {
+            DatabaseProvider::AppServer
+        }
         _ => DatabaseProvider::Turso,
     }
 }
@@ -101,7 +104,18 @@ impl DesktopState {
             .map_err(|_| "Folder data lokal aplikasi tidak dapat dibuat.")?;
         storage::initialize(&data_dir)?;
 
+        let mut root_store = rustls::RootCertStore::empty();
+        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let tls_config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|_| "Versi protokol TLS tidak valid.")?
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+
         let http = Client::builder()
+            .use_preconfigured_tls(tls_config)
             .connect_timeout(std::time::Duration::from_secs(15))
             .timeout(std::time::Duration::from_secs(DESKTOP_HTTP_TIMEOUT_SECONDS))
             .user_agent("Manajemen-Sekolah-Desktop/0.1")
@@ -266,6 +280,73 @@ impl DesktopState {
             .clone()
     }
 
+    pub fn is_app_server_mode(&self) -> bool {
+        self.turso_config()
+            .is_some_and(|cfg| cfg.provider.is_app_server())
+    }
+
+    pub fn get_sync_client(&self) -> Result<super::sync_client::SyncServerClient, CommandError> {
+        let config = self.turso_config().ok_or_else(database_not_configured)?;
+        if !config.provider.is_app_server() {
+            return Err(CommandError::new(
+                "SYNC_SERVER_NOT_CONFIGURED",
+                "Perangkat ini belum terhubung ke Server Aplikasi (3-tier).",
+            ));
+        }
+        let base_url = config.normalized_url()?;
+        let kode = super::license::current_device_code(self)?;
+        let http = if base_url.scheme() == "https" {
+            super::tls_pinning::build_pinned_http_client(
+                &config.tls_mode,
+                &config.tls_pins,
+                DESKTOP_HTTP_TIMEOUT_SECONDS,
+            )?
+        } else {
+            self.http.clone()
+        };
+        Ok(super::sync_client::SyncServerClient::new(
+            base_url,
+            kode,
+            config.device_secret,
+            config.access_token,
+            config.refresh_token,
+            http,
+        ))
+    }
+
+    pub fn update_app_server_tokens(
+        &self,
+        access_token: Option<String>,
+        refresh_token: Option<String>,
+        rotated_pins: Option<(Vec<String>, String, i64)>,
+    ) -> Result<(), CommandError> {
+        let updated = {
+            let mut guard = self
+                .turso_config
+                .write()
+                .map_err(|_| CommandError::internal())?;
+            let Some(cfg) = guard.as_mut() else {
+                return Ok(());
+            };
+            if !cfg.provider.is_app_server() {
+                return Ok(());
+            }
+            if let Some(at) = access_token {
+                cfg.access_token = at;
+            }
+            if let Some(rt) = refresh_token {
+                cfg.refresh_token = rt;
+            }
+            if let Some((pins, pub_key, issued_at)) = rotated_pins {
+                cfg.tls_pins = pins;
+                cfg.pin_public_key = pub_key;
+                cfg.pin_issued_at = issued_at;
+            }
+            cfg.clone()
+        };
+        secrets::save_turso_config(self, &updated)
+    }
+
     /// Lokasi bawaan berkas hub untuk mode Database Lokal.
     ///
     /// Berdampingan dengan database perangkat, bukan menggantikannya:
@@ -315,12 +396,25 @@ impl DesktopState {
             requested.auth_token.trim().to_owned()
         };
 
-        let config = TursoConfig::new(
+        let mut config = TursoConfig::new(
             requested.database_url.trim().to_owned(),
-            resolved_token,
+            if requested.provider.is_app_server() {
+                String::new()
+            } else {
+                resolved_token
+            },
             requested.provider,
             requested.allow_insecure_transport,
         );
+        if requested.provider.is_app_server() {
+            config.device_secret = requested.device_secret.clone();
+            config.access_token = requested.access_token.clone();
+            config.refresh_token = requested.refresh_token.clone();
+            config.tls_mode = requested.tls_mode.clone();
+            config.tls_pins = requested.tls_pins.clone();
+            config.pin_public_key = requested.pin_public_key.clone();
+            config.pin_issued_at = requested.pin_issued_at;
+        }
 
         // Turso terkelola — dan server sendiri yang terekspos internet — wajib
         // punya token. Server libSQL di LAN boleh tanpa autentikasi sama sekali,
@@ -335,20 +429,19 @@ impl DesktopState {
         // Perbandingan wajib memakai URL ternormalisasi: `libsql://x` dan
         // `https://x` menunjuk database yang sama, dan menyimpan ulang URL yang
         // sama dalam ejaan berbeda tidak boleh dianggap pindah database.
-        // Mode lokal selalu menghasilkan origin sintetis yang sama, sehingga
-        // perbandingan URL tidak akan pernah melihat perpindahan berkas. Yang
-        // menentukan di sana adalah lokasi berkasnya — dan pindah berkas berarti
-        // pindah database, persis seperti pindah URL.
         let url_changed = if config.provider.is_local_file() {
             !previous.as_ref().is_some_and(|previous_config| {
                 previous_config.provider.is_local_file()
                     && previous_config.database_url.trim() == config.database_url.trim()
             })
         } else {
-            !previous
-                .as_ref()
-                .and_then(|config| config.normalized_url().ok())
-                .is_some_and(|previous_url| previous_url == normalized)
+            !previous.as_ref().is_some_and(|previous_config| {
+                previous_config.provider == config.provider
+                    && previous_config
+                        .normalized_url()
+                        .ok()
+                        .is_some_and(|previous_url| previous_url == normalized)
+            })
         };
 
         // Simpan ke vault terenkripsi
@@ -450,6 +543,10 @@ mod tests {
         assert_eq!(
             parse_provider_setting(Some("local")),
             DatabaseProvider::SelfHosted
+        );
+        assert_eq!(
+            parse_provider_setting(Some("server_aplikasi")),
+            DatabaseProvider::AppServer
         );
         assert_eq!(
             parse_provider_setting(Some("postgres")),

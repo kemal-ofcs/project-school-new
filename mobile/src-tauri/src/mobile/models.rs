@@ -76,6 +76,8 @@ pub struct MobileSession {
     pub mode: SessionMode,
     /// Hak lisensi yang berlaku untuk sesi ini (lihat `license.rs`).
     pub license: super::license::LicenseGrant,
+    /// Apakah perangkat terdeteksi root saat sesi dibuat (K-9).
+    pub root_terdeteksi: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]

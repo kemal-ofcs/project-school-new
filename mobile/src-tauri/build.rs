@@ -227,6 +227,8 @@ const MOBILE_COMMANDS: &[&str] = &[
     "desktop_add_canary_account",
     "desktop_toggle_canary_account",
     "desktop_delete_canary_account",
+    "desktop_save_root_block_policy",
+    "desktop_get_device_security_status",
     "desktop_get_turso_url",
     "desktop_get_database_config",
     "desktop_save_turso_config",

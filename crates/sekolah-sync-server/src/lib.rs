@@ -43,6 +43,10 @@ pub fn build_router(
             "/_internal/license/check",
             post(handlers::internal_license_check),
         )
+        .route(
+            "/_internal/pair/generate",
+            post(handlers::internal_pair_generate),
+        )
         .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
         .with_state(state)
 }

@@ -11,6 +11,7 @@ import {
 } from "react";
 import { BootstrapPanel } from "@/components/BootstrapPanel";
 import { DevicePairingPanel } from "@/components/DevicePairingPanel";
+import { DeviceSecurityNotice } from "@/components/DeviceSecurityNotice";
 import { LicenseActivationPanel } from "@/components/license/LicenseActivationPanel";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -416,6 +417,7 @@ export default function LoginPage() {
 
   return (
     <div className="login-shell min-h-dvh flex flex-col">
+      <DeviceSecurityNotice />
       {/* Hero selalu navy; `theme-invariant` menjaga isinya tetap palet gelap
           walau tema terang aktif. */}
       <header className="login-hero theme-invariant overflow-hidden px-6 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-16">

@@ -108,15 +108,18 @@ export async function buatKodeKoneksiPerangkat(
   password: string,
   durasiMenit: PairingDurationMinutes,
 ): Promise<KodeKoneksiPerangkat> {
-  if (!isDesktopRuntime()) {
-    throw new Error(
-      "Pembuatan kode koneksi hanya tersedia di aplikasi Desktop atau Mobile.",
+  if (isDesktopRuntime()) {
+    return invokeDesktop<KodeKoneksiPerangkat>(
+      "desktop_generate_device_pairing",
+      { password, durasiMenit },
     );
   }
-  return invokeDesktop<KodeKoneksiPerangkat>(
-    "desktop_generate_device_pairing",
+  const res = await requestWebApi<{ pairing: KodeKoneksiPerangkat }>(
+    "/api/settings/devices/pairing",
+    "POST",
     { password, durasiMenit },
   );
+  return res.pairing;
 }
 
 export async function hubungkanPerangkatDenganKode(

@@ -8,6 +8,7 @@ import {
   addCanaryAccountGateway,
   deleteCanaryAccountGateway,
   getKeamananPanelGateway,
+  saveRootBlockPolicyGateway,
   toggleCanaryAccountGateway,
 } from "@/lib/gateways/keamanan";
 import {
@@ -117,6 +118,21 @@ export function PengamananCanaryCard() {
       "Akun Canary tidak dapat dihapus.",
     );
 
+  const ubahBlokirRoot = (blokir: boolean) =>
+    void jalankan(
+      "root-policy",
+      async () => {
+        const res = await saveRootBlockPolicyGateway(blokir);
+        setPanel((prev) =>
+          prev ? { ...prev, blokirRoot: res.blokirRoot } : prev,
+        );
+        return res.blokirRoot
+          ? "Blokir total perangkat Android ter-root diaktifkan."
+          : "Kebijakan perangkat root dikembalikan ke mode hybrid.";
+      },
+      "Kebijakan perangkat root tidak dapat disimpan.",
+    );
+
   const jumlahAktif = panel?.canary.filter((c) => c.aktif).length ?? 0;
 
   return (
@@ -158,6 +174,33 @@ export function PengamananCanaryCard() {
           {feedback.text}
         </p>
       ) : null}
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-950/25 p-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-black text-amber-200">
+            Blokir total perangkat Android ter-root
+          </p>
+          <p className="mt-1 text-xs leading-5 text-slate-300">
+            Bawaan (nonaktif): perangkat ter-root tetap boleh menjalankan
+            operasional dasar seperti scanner, tetapi modul sensitif
+            (keuangan/payroll/admin) diblokir dan memicu peringatan Telegram.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={Boolean(panel?.blokirRoot)}
+          disabled={sibuk !== null || !panel}
+          onClick={() => ubahBlokirRoot(!panel?.blokirRoot)}
+          className={`min-h-10 shrink-0 rounded-xl border px-4 text-xs font-black transition disabled:opacity-50 ${
+            panel?.blokirRoot
+              ? "border-rose-400/50 bg-rose-500/20 text-rose-100"
+              : "border-white/15 bg-slate-900 text-slate-200"
+          }`}
+        >
+          {panel?.blokirRoot ? "Blokir Total Aktif" : "Mode Hybrid"}
+        </button>
+      </div>
 
       <form
         className="mt-5 grid gap-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"

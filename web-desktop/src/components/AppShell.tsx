@@ -9,6 +9,7 @@ import { AutoSyncRunner } from "./AutoSyncRunner";
 import { AutoTelegramRunner } from "./AutoTelegramRunner";
 import { AutoWaSenderRunner } from "./AutoWaSenderRunner";
 import { BelSekolahRunner } from "./BelSekolahRunner";
+import { DeviceSecurityNotice } from "./DeviceSecurityNotice";
 import { HeaderBar } from "./HeaderBar";
 import { KonfirmasiSimpan } from "./KonfirmasiSimpan";
 import { RadarNotificationRunner } from "./kalender/RadarNotificationRunner";
@@ -52,6 +53,7 @@ export function AppShell({
             `overflow-x-clip` mencegah bocor geser samping di HP tanpa memutus header sticky. */}
         <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
           <HeaderBar />
+          <DeviceSecurityNotice />
           <LicenseNotice />
           <main
             id="main-content"

@@ -14,6 +14,7 @@ import { AutoSyncRunner } from "./AutoSyncRunner";
 import { AutoTelegramRunner } from "./AutoTelegramRunner";
 import { AutoWaSenderRunner } from "./AutoWaSenderRunner";
 import { BelSekolahRunner } from "./BelSekolahRunner";
+import { DeviceSecurityNotice } from "./DeviceSecurityNotice";
 import { KonfirmasiSimpan } from "./KonfirmasiSimpan";
 import { RadarNotificationRunner } from "./kalender/RadarNotificationRunner";
 import { LicenseNotice } from "./license/LicenseNotice";
@@ -99,6 +100,7 @@ export function MobileAppShell({
       <KonfirmasiSimpan />
       <NolDepanAngka />
       <MobileHeader />
+      <DeviceSecurityNotice />
       <LicenseNotice />
       <PullToRefresh
         onRefresh={handleRefresh}

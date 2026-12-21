@@ -30,7 +30,11 @@ log = "0.4"
 tauri = { version = "2.12.5", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-stronghold = "2.3.1"
-reqwest = { version = "0.13.4", features = ["json", "gzip", "brotli", "deflate"] }
+# `rustls-no-provider` mencegah reqwest menarik `aws-lc-rs`/`aws-lc-sys` (CMake C)
+# dan menjaga verifikasi TLS memakai `ring` + `webpki-roots` (tolak User CA MITM).
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider", "gzip", "brotli", "deflate"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
 rusqlite = { version = "0.41.0", features = ["bundled"] }
 sha2 = "0.10.9"
 # TOTP memakai SHA-1 (RFC 6238). Bukan pilihan gaya: Google Authenticator
@@ -73,6 +77,8 @@ keyring = { version = "3.6", features = ["windows-native", "apple-native"] }
 # dibangun manual sudah cukup. Tidak ikut ke binary rilis.
 tokio = { version = "1", features = ["rt"] }
 tempfile = "3.23.0"
+# Unit test memanggil `reqwest::Client::new()` tanpa melewati `run_with_context()`.
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls"] }
 
 [profile.dev.package.scrypt]
 opt-level = 3

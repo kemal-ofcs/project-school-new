@@ -407,7 +407,31 @@ pub async fn get_panel(turso: &TursoClient) -> Result<Value, CommandError> {
             })
         })
         .collect();
-    Ok(json!({ "canary": canary, "logs": logs }))
+    let blokir_root = turso
+        .query_one(
+            "SELECT value FROM setting_gex_system WHERE key = 'keamanan_blokir_root' LIMIT 1;",
+            vec![],
+        )
+        .await
+        .ok()
+        .and_then(|r| r.to_objects().into_iter().next())
+        .map(|row| text_field(&row, "value"))
+        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
+    Ok(json!({ "canary": canary, "logs": logs, "blokirRoot": blokir_root }))
+}
+
+pub async fn save_root_block_policy(
+    turso: &TursoClient,
+    blokir_root: bool,
+) -> Result<Value, CommandError> {
+    turso.ensure_schema_current().await?;
+    turso
+        .query_one(
+            "INSERT INTO setting_gex_system (key, value) VALUES ('keamanan_blokir_root', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+            vec![json!(if blokir_root { "1" } else { "0" })],
+        )
+        .await?;
+    Ok(json!({ "ok": true, "blokirRoot": blokir_root }))
 }
 
 async fn count_active_canary(turso: &TursoClient) -> Result<i64, CommandError> {

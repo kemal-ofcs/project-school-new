@@ -1391,6 +1391,7 @@ mod tests {
             operator,
             mode: super::super::models::SessionMode::Offline,
             license: super::super::license::LicenseGrant::default(),
+            root_terdeteksi: false,
         });
     }
 

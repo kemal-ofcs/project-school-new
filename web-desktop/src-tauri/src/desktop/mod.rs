@@ -10,6 +10,8 @@ pub mod secrets;
 pub mod sql_backend;
 pub mod storage;
 pub mod sync;
+pub mod sync_client;
+pub mod tls_pinning;
 mod time_policy;
 pub mod turso;
 
@@ -17,6 +19,7 @@ pub mod academic;
 pub mod academic_transition;
 pub mod accounting;
 pub mod agenda_radar;
+pub mod anti_tamper;
 pub mod attendance_dashboard;
 pub mod executive_analytics;
 pub mod attendance_ledger;
