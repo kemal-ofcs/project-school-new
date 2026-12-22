@@ -56,7 +56,7 @@ export function MigrasiServerAmanBanner({
   const refreshOutbox = async () => {
     const res = await getPendingOutboxCount();
     setOutbox(res);
-    if (res.totalUnsynced === 0) {
+    if (res?.totalUnsynced === 0) {
       setNeedsOutboxOverride(false);
       setOutboxPhrase("");
     }

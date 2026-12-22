@@ -663,7 +663,7 @@ async function utama() {
     jadwal: "Belum diubah",
   };
 
-  // Langkah 1: Tulis .env
+  // Tulis .env
   try {
     if (existsSync(berkasEnv)) {
       const cap = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -707,7 +707,7 @@ async function utama() {
     });
   }
 
-  // Langkah 2: Windows Defender Firewall
+  // Windows Defender Firewall
   if (!isAdmin) {
     langkah.push({
       nama: "Mengatur Windows Defender Firewall",
@@ -751,7 +751,7 @@ async function utama() {
     }
   }
 
-  // Langkah 3: Matikan RDP
+  // Matikan RDP
   if (!isAdmin) {
     langkah.push({
       nama: "Mematikan Remote Desktop (RDP)",
@@ -793,7 +793,7 @@ async function utama() {
     }
   }
 
-  // Langkah 4: Jadwal auto-start & backup harian (Task Scheduler)
+  // Jadwal auto-start & backup harian (Task Scheduler)
   if (!isAdmin) {
     langkah.push({
       nama: "Menjadwalkan auto-start & backup harian (02.00)",

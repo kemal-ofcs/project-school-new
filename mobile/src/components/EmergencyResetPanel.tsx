@@ -152,7 +152,7 @@ export function EmergencyResetPanel({
           <button
             type="submit"
             disabled={submitting || !canForceOutbox}
-            className="min-h-12 rounded-2xl bg-rose-500 px-4 text-sm font-black text-white transition hover:bg-rose-400 disabled:opacity-50"
+            className="min-h-12 rounded-2xl bg-rose-500 px-4 text-sm font-black text-on-accent transition hover:bg-rose-400 disabled:opacity-50"
           >
             {submitting
               ? "Memverifikasi & mereset…"

@@ -33,7 +33,7 @@ Pilih jalur yang sesuai dengan sistem tempat Anda menjalankan server:
 ### Urutan untuk Windows + WSL 2 (Docker)
 1. Pastikan port database `8080` di `docker-compose.yml` tetap dikomentari/tertutup.
 2. Jalankan `docker compose --profile keamanan up -d` → buat Superadmin di `/setup` → kosongkan `KOS_SETUP_TOKEN=` → jalankan ulang `docker compose --profile keamanan up -d`.
-3. Lewati bagian `ufw`, `iptables`, dan `SSH` Linux — atur **Windows Defender Firewall** dan matikan **RDP** di Windows host (Bagian 1).
+3. Lewati bagian `ufw`, `iptables`, dan `SSH` Linux; atur **Windows Defender Firewall** dan matikan **RDP** di Windows host (Bagian 1).
 4. *(Opsional)* Pasang **Tailscale** di Windows.
 5. Aktifkan **BitLocker** di drive Windows dan jadwalkan backup `cadangkan.sh` (3-2-1).
 
@@ -163,7 +163,7 @@ Jalankan `crontab -e` di server Linux lalu tambahkan baris berikut agar backup b
 
 ---
 
-## 3. VPN Privat (Tailscale / WireGuard) — Windows & Linux
+## 3. VPN Privat (Tailscale / WireGuard) untuk Windows & Linux
 
 Untuk sekolah yang ingin akses dari luar jaringan sekolah tanpa membuka *port forwarding* di router/VPS:
 
@@ -181,7 +181,7 @@ Untuk sekolah yang ingin akses dari luar jaringan sekolah tanpa membuka *port fo
 ### 3.3 Koneksi Internet Memakai CGNAT (IndiHome / Biznet / ISP Rumahan)
 
 Banyak internet sekolah/rumahan memakai **CGNAT** (satu IP publik dipakai bersama banyak pelanggan). Dampaknya:
-- **Akses dari Wi-Fi / LAN sekolah tidak terpengaruh sama sekali** — tetap normal lewat `https://<IP-LAN>:<port>`.
+- **Akses dari Wi-Fi / LAN sekolah tidak terpengaruh sama sekali**, tetap normal lewat `https://<IP-LAN>:<port>`.
 - **Akses dari luar sekolah lewat *port forwarding* router TIDAK akan bekerja**, walaupun Firewall dan router sudah dibuka.
 
 **Cara cek manual:** jalankan `tracert -d -h 3 8.8.8.8` (Windows) atau `traceroute -n -m 3 8.8.8.8` (Linux). Bila baris hop ke-2/3 memakai IP `100.64.x.x–100.127.x.x`, `10.x.x.x`, `172.16.x.x–172.31.x.x`, atau `192.168.x.x`, koneksi berada di belakang CGNAT (`Siapkan.cmd` dan `siapkan-server.sh` juga memeriksanya otomatis).

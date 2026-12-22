@@ -25,7 +25,7 @@ export interface PasangServerKosp2FormProps {
 
 /**
  * Form 1-langkah untuk memasangkan atau memindahkan perangkat ke Server Aplikasi
- * 3-Tier (`KOSP2`) dari halaman Pengaturan Superadmin — berlaku baik saat
+ * 3-Tier (`KOSP2`) dari halaman Pengaturan Superadmin; berlaku baik saat
  * pindah dari Mode Database Lokal maupun pindah dari Server 3-Tier lama ke baru.
  */
 export function PasangServerKosp2Form({
@@ -73,7 +73,7 @@ export function PasangServerKosp2Form({
   const refreshOutbox = async () => {
     const res = await getPendingOutboxCount();
     setOutbox(res);
-    if (res.totalUnsynced === 0) {
+    if (res?.totalUnsynced === 0) {
       setNeedsOutboxOverride(false);
       setOutboxPhrase("");
     }

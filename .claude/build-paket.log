@@ -4,22 +4,21 @@ $ bun run build:web
 $ bun scripts/build-target.ts web
 ▲ Next.js 16.4.6 (Turbopack)
 - Environments: .env
-✓ Running next.config.ts took 190ms
+✓ Running next.config.ts took 632ms
 - Experiments (use with caution):
   ⨯ serverSourceMaps
   ⨯ turbopackSourceMaps
 
   Creating an optimized production build ...
-✓ Compiled successfully in 85s
+✓ Compiled successfully in 66s
   Running TypeScript ...
-✓ Finished filesystem cache database compaction in 10.5s
-  Finished TypeScript in 23.7s ...
+  Finished TypeScript in 29.2s ...
   Collecting page data using 3 workers ...
   Generating static pages using 3 workers (0/499) ...
   Generating static pages using 3 workers (124/499) 
   Generating static pages using 3 workers (249/499) 
   Generating static pages using 3 workers (374/499) 
-✓ Generating static pages using 3 workers (499/499) in 7.1s
+✓ Generating static pages using 3 workers (499/499) in 7.2s
   Finalizing page optimization ...
 
 Route (app)
@@ -529,21 +528,21 @@ Route (app)
 $ bun run build
 $ next build
 ▲ Next.js 16.4.6 (Turbopack)
-✓ Running next.config.ts took 148ms
+✓ Running next.config.ts took 255ms
 - Experiments (use with caution):
   ⨯ serverSourceMaps
   ⨯ turbopackSourceMaps
 
   Creating an optimized production build ...
-✓ Compiled successfully in 22.9s
+✓ Compiled successfully in 34.4s
   Running TypeScript ...
-  Finished TypeScript in 20.3s ...
+  Finished TypeScript in 36.5s ...
   Collecting page data using 3 workers ...
   Generating static pages using 3 workers (0/28) ...
   Generating static pages using 3 workers (7/28) 
   Generating static pages using 3 workers (14/28) 
   Generating static pages using 3 workers (21/28) 
-✓ Generating static pages using 3 workers (28/28) in 1014ms
+✓ Generating static pages using 3 workers (28/28) in 725ms
   Finalizing page optimization ...
 
 Route (app)
@@ -644,107 +643,107 @@ $ cargo build --manifest-path crates/sekolah-sync-server/Cargo.toml --profile re
    Compiling getrandom v0.2.17
    Compiling version_check v0.9.5
    Compiling typenum v1.20.1
-   Compiling generic-array v0.14.7
    Compiling windows-link v0.2.1
    Compiling rand_core v0.6.4
+   Compiling generic-array v0.14.7
    Compiling subtle v2.6.1
    Compiling shlex v2.0.1
    Compiling find-msvc-tools v0.1.18
    Compiling stable_deref_trait v1.2.1
    Compiling bytes v1.12.2
    Compiling syn v3.0.10
-   Compiling crypto-common v0.1.7
    Compiling cc v1.15.0
    Compiling pin-project-lite v0.2.19
    Compiling windows-sys v0.61.2
+   Compiling crypto-common v0.1.7
    Compiling itoa v1.0.19
    Compiling futures-core v0.3.34
-   Compiling smallvec v1.16.7
    Compiling windows-link v0.101.0
+   Compiling smallvec v1.16.7
    Compiling http v1.6.0
    Compiling ring v0.17.14
+   Compiling utf_types v1.0.0
+   Compiling litemap v0.8.3
+   Compiling zeroize v1.9.2
+   Compiling synstructure v0.14.0
    Compiling serde_core v1.0.230
    Compiling log v0.4.35
-   Compiling zeroize v1.9.2
    Compiling writeable v0.6.4
-   Compiling litemap v0.8.3
-   Compiling utf_types v1.0.0
-   Compiling synstructure v0.14.0
-   Compiling utf8_iter v1.1.0
    Compiling rustls-pki-types v1.16.0
+   Compiling utf8_iter v1.1.0
    Compiling http-body v1.1.0
-   Compiling tracing-core v0.1.37
-   Compiling mio v1.2.6
-   Compiling socket2 v0.6.7
-   Compiling icu_normalizer_data v2.4.0
    Compiling icu_properties_data v2.4.0
-   Compiling percent-encoding v2.3.2
+   Compiling tracing-core v0.1.37
+   Compiling socket2 v0.6.7
    Compiling zerofrom-derive v0.1.8
    Compiling yoke-derive v0.8.4
    Compiling zerovec-derive v0.11.7
    Compiling displaydoc v0.2.7
    Compiling tokio-macros v2.7.2
-   Compiling tracing v0.1.45
    Compiling zerofrom v0.1.8
+   Compiling mio v1.2.6
+   Compiling percent-encoding v2.3.2
    Compiling yoke v0.8.4
-   Compiling sync_wrapper v1.0.3
-   Compiling block-buffer v0.10.4
-   Compiling tokio v1.55.0
+   Compiling icu_normalizer_data v2.4.0
    Compiling zerovec v0.11.9
    Compiling zerotrie v0.2.5
-   Compiling cpufeatures v0.2.17
-   Compiling untrusted v0.9.0
-   Compiling crc32fast v1.5.6
+   Compiling tracing v0.1.45
+   Compiling tokio v1.55.0
    Compiling tinystr v0.8.5
-   Compiling potential_utf v0.1.6
    Compiling icu_locale_core v2.4.0
+   Compiling potential_utf v0.1.6
    Compiling icu_collections v2.4.0
-   Compiling alloc-no-stdlib v3.0.0
-   Compiling slab v0.4.12
+   Compiling sync_wrapper v1.0.3
    Compiling icu_provider v2.4.0
-   Compiling futures-task v0.3.34
-   Compiling tower-service v0.3.3
+   Compiling block-buffer v0.10.4
+   Compiling slab v0.4.12
+   Compiling alloc-no-stdlib v3.0.0
    Compiling httparse v1.10.1
+   Compiling untrusted v0.9.0
+   Compiling tower-service v0.3.3
+   Compiling futures-task v0.3.34
+   Compiling cpufeatures v0.2.17
+   Compiling crc32fast v1.5.6
    Compiling futures-util v0.3.34
    Compiling alloc-stdlib v0.3.0
    Compiling digest v0.10.7
-   Compiling simd-adler32 v0.3.10
-   Compiling libc v0.2.192
-   Compiling adler2 v2.0.1
-   Compiling try-lock v0.2.5
    Compiling serde v1.0.230
-   Compiling rustls v0.23.49
+   Compiling simd-adler32 v0.3.10
+   Compiling try-lock v0.2.5
+   Compiling adler2 v2.0.1
+   Compiling libc v0.2.192
    Compiling memchr v2.8.4
-   Compiling want v0.3.2
+   Compiling rustls v0.23.49
    Compiling rustls-webpki v0.103.17
    Compiling miniz_oxide v0.9.1
-   Compiling icu_properties v2.4.0
+   Compiling want v0.3.2
    Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
    Compiling brotli-decompressor v6.4.2
    Compiling form_urlencoded v1.2.3
    Compiling serde_derive v1.0.230
+   Compiling zmij v1.0.23
    Compiling httpdate v1.0.4
    Compiling tower-layer v0.3.3
-   Compiling zmij v1.0.23
    Compiling atomic-waker v1.1.2
    Compiling once_cell v1.21.4
    Compiling hyper v1.13.1
-   Compiling brotli v9.1.6
    Compiling idna_adapter v1.2.2
+   Compiling brotli v9.1.6
    Compiling flate2 v1.1.11
    Compiling http-body-util v0.1.5
    Compiling futures-channel v0.3.34
    Compiling inout v0.1.4
-   Compiling compression-core v0.4.34
-   Compiling vcpkg v0.2.15
-   Compiling ipnet v2.12.3
    Compiling autocfg v1.5.2
-   Compiling base64 v0.23.1
+   Compiling compression-core v0.4.34
+   Compiling ipnet v2.12.3
    Compiling serde_json v1.0.157
    Compiling pkg-config v0.3.34
-   Compiling compression-codecs v0.4.49
-   Compiling libsqlite3-sys v0.41.0
+   Compiling vcpkg v0.2.15
+   Compiling base64 v0.23.1
    Compiling hyper-util v0.1.22
+   Compiling libsqlite3-sys v0.41.0
+   Compiling compression-codecs v0.4.49
    Compiling num-traits v0.2.19
    Compiling cipher v0.4.4
    Compiling idna v1.1.0
@@ -752,19 +751,19 @@ $ cargo build --manifest-path crates/sekolah-sync-server/Cargo.toml --profile re
    Compiling universal-hash v0.5.1
    Compiling bitflags v2.13.2
    Compiling futures-sink v0.3.34
-   Compiling opaque-debug v0.3.1
    Compiling foldhash v0.2.0
+   Compiling opaque-debug v0.3.1
    Compiling polyval v0.6.2
-   Compiling tokio-util v0.7.20
    Compiling hashbrown v0.17.2
+   Compiling tokio-util v0.7.20
    Compiling url v2.5.9
    Compiling async-compression v0.4.54
    Compiling tokio-rustls v0.26.6
    Compiling rust_decimal v1.43.0
    Compiling base64ct v1.8.3
-   Compiling tower-http v0.6.11
    Compiling hyper-rustls v0.27.11
    Compiling password-hash v0.5.0
+   Compiling tower-http v0.6.11
    Compiling hashlink v0.12.3
    Compiling ghash v0.5.1
    Compiling ctr v0.9.2
@@ -776,27 +775,27 @@ $ cargo build --manifest-path crates/sekolah-sync-server/Cargo.toml --profile re
    Compiling aead v0.5.2
    Compiling windows-result v0.4.1
    Compiling windows-strings v0.5.1
-   Compiling arrayvec v0.7.9
-   Compiling fallible-streaming-iterator v0.1.9
-   Compiling mime v0.3.18
-   Compiling ryu v1.0.23
-   Compiling sekolah-core v1.0.0 (C:\dev\sekolah\crates\sekolah-core)
    Compiling fallible-iterator v0.3.0
-   Compiling serde_urlencoded v0.7.1
+   Compiling ryu v1.0.23
+   Compiling arrayvec v0.7.9
+   Compiling sekolah-core v1.0.0 (C:\dev\sekolah\crates\sekolah-core)
+   Compiling mime v0.3.18
+   Compiling fallible-streaming-iterator v0.1.9
    Compiling axum-core v0.5.6
+   Compiling serde_urlencoded v0.7.1
    Compiling windows-registry v0.6.1
    Compiling aes-gcm v0.10.3
    Compiling webpki-roots v0.26.11
    Compiling pbkdf2 v0.12.2
    Compiling argon2 v0.5.3
    Compiling reqwest v0.13.5
-   Compiling sha2 v0.10.9
    Compiling sha1 v0.10.7
+   Compiling sha2 v0.10.9
    Compiling serde_path_to_error v0.1.20
+   Compiling hex v0.4.3
+   Compiling matchit v0.8.4
    Compiling obfstr v0.4.6
    Compiling base64 v0.22.1
-   Compiling matchit v0.8.4
-   Compiling hex v0.4.3
    Compiling axum v0.8.9
    Compiling rusqlite v0.44.0
 warning: unused import: `sql_backend`
@@ -853,15 +852,15 @@ warning: use of deprecated function `rustls::crypto::ring::default_provider`: no
   = note: `#[warn(deprecated)]` on by default
 
 warning: `sekolah-sync-server` (bin "sekolah-sync-server") generated 1 warning
-    Finished `release-dist` profile [optimized] target(s) in 12m 41s
+    Finished `release-dist` profile [optimized] target(s) in 12m 20s
 
 $ C:\Windows\System32\tar.exe -xf C:\dev\sekolah\rilis\.cache\caddy-2.11.4.zip -C C:\dev\sekolah\rilis\manajemen-sekolah-1.0.0-windows\runtime caddy.exe LICENSE
 
 $ C:\Windows\System32\tar.exe -a -c -f C:\dev\sekolah\rilis\manajemen-sekolah-1.0.0-windows.zip -C C:\dev\sekolah\rilis manajemen-sekolah-1.0.0-windows
 
 Paket Windows 1.0.0 siap diserahkan:
-  C:\dev\sekolah\rilis\manajemen-sekolah-1.0.0-windows.zip (107 MB)
-  9280 berkas, Node v22.23.4, Caddy v2.11.4 (WAF bawaan)
+  C:\dev\sekolah\rilis\manajemen-sekolah-1.0.0-windows.zip (105 MB)
+  9277 berkas, Node v22.23.4, Caddy v2.11.4 (WAF bawaan)
   Disisir terhadap 5 nilai rahasia dari .env pengembang: bersih.
 
 Lisensi diterbitkan terpisah, setelah pembeli mengirim kode server dari halaman /setup.
