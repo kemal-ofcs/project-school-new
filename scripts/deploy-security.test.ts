@@ -2,6 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { susunLingkungan } from "../deploy/windows/mulai.mjs";
+import {
+  analisisJalurCgnat,
+  formatLaporan,
+  formatRencana,
+  perbaruiIsiEnv,
+  pilihPortKosong,
+} from "../deploy/windows/siapkan.mjs";
 import { imagePendukung, isiNamaImage } from "./build-images";
 
 const rootDir = path.resolve(import.meta.dir, "..");
@@ -90,6 +97,7 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     for (const rel of [
       "deploy/proxy/entrypoint.sh",
       "deploy/crowdsec/start.sh",
+      "deploy/siapkan-server.sh",
     ]) {
       const isi = read(rel);
       expect(isi.includes("\r")).toBe(false);
@@ -188,5 +196,109 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     expect(nonaktif.proxy.KOS_CADDY_SNIPPET_DIR).toBe(
       "C:/ManajemenSekolah/data/caddy-runtime",
     );
+  });
+
+  test("wizard siapkan.mjs memilih port kosong, memperbarui .env, dan menyusun rencana + laporan tanpa membocorkan token ke file", () => {
+    expect(existsSync(path.join(rootDir, "deploy/windows/Siapkan.cmd"))).toBe(
+      true,
+    );
+    expect(existsSync(path.join(rootDir, "deploy/siapkan-server.sh"))).toBe(
+      true,
+    );
+
+    const terpakai = new Set([443, 8090]);
+    expect(pilihPortKosong([443, 9443, 9445], terpakai)).toBe(9443);
+    expect(pilihPortKosong([8090, 8091, 8092], terpakai)).toBe(8091);
+    expect(terpakai.has(9443)).toBe(true);
+    expect(terpakai.has(8091)).toBe(true);
+
+    const contoh = read("deploy/windows/.env.example");
+    const diperbarui = perbaruiIsiEnv(contoh, {
+      KOS_SITE_ADDRESS: "192.168.100.7:9443",
+      KOS_PUBLIC_ADDRESS: "192.168.100.7:8443",
+      KOS_SETUP_TOKEN: "token-uji-rahasia-12345678901234567890",
+      KOS_PORT_SYNC: "8091",
+    });
+    expect(diperbarui).toContain("KOS_SITE_ADDRESS=192.168.100.7:9443");
+    expect(diperbarui).toContain("KOS_PORT_SYNC=8091");
+    expect(diperbarui).toContain("# Salin berkas ini menjadi");
+
+    const infoPerangkat = {
+      hostname: "SERVER-SEKOLAH",
+      osLabel: "Windows 11 Pro (10.0.22631)",
+      arch: "x64",
+      isAdmin: true,
+      cgnat: analisisJalurCgnat(
+        "  1     2 ms     1 ms     1 ms  192.168.100.1\r\n  2     9 ms     8 ms     8 ms  100.64.12.1\r\n  3    15 ms    14 ms    15 ms  36.86.63.1\r\n",
+      ),
+    };
+    expect(infoPerangkat.cgnat.status).toBe("cgnat");
+    expect(infoPerangkat.cgnat.ipHop2).toBe("100.64.12.1");
+    expect(
+      analisisJalurCgnat(
+        "  1     1 ms     1 ms     1 ms  192.168.1.1\n  2    10 ms     9 ms     9 ms  36.86.63.1\n",
+      ).status,
+    ).toBe("publik");
+    expect(
+      analisisJalurCgnat("  1     *        *        *     Request timed out.\n")
+        .status,
+    ).toBe("tidak_terdeteksi");
+    const rencana = formatRencana({
+      infoPerangkat,
+      alamatAdmin: "192.168.100.7:9443",
+      alamatSitus: "192.168.100.7:8443",
+      portAdminHttps: 9443,
+      portSitusHttps: 8443,
+      tls: "internal",
+      databaseUrl: "",
+      portAdmin: 3000,
+      portSitus: 3001,
+      portSync: 8091,
+      wafMode: "On",
+      pakaiTokenLama: false,
+      mauFirewall: true,
+      mauMatikanRdp: true,
+      mauPasangOtomatis: true,
+    });
+    expect(rencana).toContain("SERVER-SEKOLAH");
+    expect(rencana).toContain("BUKA inbound TCP 9443, 8443");
+    expect(rencana).toContain("MATIKAN (port 3389 ditutup)");
+
+    const dataLaporan = {
+      infoPerangkat,
+      berkasEnv: "C:\\ManajemenSekolah\\.env",
+      cadanganEnv: "",
+      konfig: {
+        alamatAdmin: "192.168.100.7:9443",
+        alamatSitus: "192.168.100.7:8443",
+        tls: "internal",
+        databaseUrl: "",
+        portAdmin: 3000,
+        portSitus: 3001,
+        portSync: 8091,
+        wafMode: "On",
+        setupToken: "token-uji-rahasia-12345678901234567890",
+      },
+      langkah: [
+        { nama: "Membuat .env", status: "berhasil", detail: "OK" },
+        { nama: "Firewall", status: "gagal", detail: "Akses ditolak" },
+      ],
+      statusSistem: {
+        firewall: "Gagal",
+        rdp: "Dimatikan",
+        jadwal: "Aktif",
+      },
+    };
+    const layar = formatLaporan(dataLaporan, { sertakanRahasia: true });
+    const berkas = formatLaporan(dataLaporan, { sertakanRahasia: false });
+    expect(layar).toContain("[BERHASIL] Membuat .env");
+    expect(layar).toContain("[GAGAL]    Firewall");
+    expect(layar).toContain("token-uji-rahasia-12345678901234567890");
+    expect(berkas).not.toContain("token-uji-rahasia-12345678901234567890");
+    expect(berkas).toContain("CARA & LOKASI UBAH MANUAL");
+    expect(berkas).toContain("wf.msc");
+    expect(berkas).toContain("TERDETEKSI CGNAT");
+    expect(berkas).toContain("Cloudflare Tunnel");
+    expect(berkas).toContain("http://127.0.0.1:8091");
   });
 });

@@ -232,6 +232,7 @@ function utama() {
     "KEAMANAN-SERVER.md",
     "buat-token-database.mjs",
     "cadangkan.sh",
+    "siapkan-server.sh",
   ]) {
     copyFileSync(path.join(deploy, berkas), path.join(folder, berkas));
   }
@@ -259,7 +260,7 @@ function utama() {
   console.log(`    ${PRODUCT}-${versi}.tar (${ukuranMb} MB)`);
   for (const image of [...tags, ...arsipImages]) console.log(`      ${image}`);
   console.log(
-    "    docker-compose.yml, Caddyfile, .env.example, README.md, KEAMANAN-SERVER.md, crowdsec/, buat-token-database.mjs, cadangkan.sh",
+    "    docker-compose.yml, Caddyfile, .env.example, README.md, KEAMANAN-SERVER.md, crowdsec/, buat-token-database.mjs, cadangkan.sh, siapkan-server.sh",
   );
   console.log(
     "\nLisensi diterbitkan terpisah, setelah pembeli mengirim kode server dari halaman /setup.",

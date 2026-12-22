@@ -703,3 +703,658 @@ Route (app)
 [1m[96m611[0m [1m[96m|[0m pub fn pilih_sesi_gabungan(baris: &[(String, String, String)]) -> Vec<String> {
     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^[0m
 
+[1m[93mwarning[0m: `manajemen_sekolah_mobile` (lib) generated 49 warnings
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 25m 48s
+        Info symlinking lib "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" in jniLibs dir "C:\\dev\\sekolah\\mobile\\src-tauri\\gen/android\\app/src/main/jniLibs/arm64-v8a"
+        Info "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "liblog.so"
+        Info "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "libandroid.so"
+        Info "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "libdl.so"
+        Info "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "libm.so"
+        Info "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "libc.so"
+        Info symlink at "C:\\dev\\sekolah\\mobile\\src-tauri\\gen/android\\app/src/main/jniLibs/arm64-v8a\\libmanajemen_sekolah_mobile_lib.so" points to "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so"
+        Info symlink at "C:\\dev\\sekolah\\mobile\\src-tauri\\gen/android\\app/src/main/jniLibs/armeabi-v7a\\libmanajemen_sekolah_mobile_lib.so" points to "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\armv7-linux-androideabi\\release\\libmanajemen_sekolah_mobile_lib.so"
+        Info symlink at "C:\\dev\\sekolah\\mobile\\src-tauri\\gen/android\\app/src/main/jniLibs/x86\\libmanajemen_sekolah_mobile_lib.so" points to "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\i686-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so"
+        Info symlink at "C:\\dev\\sekolah\\mobile\\src-tauri\\gen/android\\app/src/main/jniLibs/x86_64\\libmanajemen_sekolah_mobile_lib.so" points to "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\x86_64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so"
+$ tauri android android-studio-script --release --target "aarch64"
+        Info connection; remote_addr=127.0.0.1:63891 conn_id=0
+[1m[32m        Info[0m Using installed NDK: C:\Users\Arjunior\AppData\Local\Android\Sdk\ndk\30.0.15729638
+[1m[92m   Compiling[0m proc-macro2 v1.0.107
+[1m[92m   Compiling[0m quote v1.0.47
+[1m[92m   Compiling[0m unicode-ident v1.0.27
+[1m[92m   Compiling[0m libc v0.2.191
+[1m[92m   Compiling[0m serde_core v1.0.229
+[1m[92m   Compiling[0m siphasher v1.0.4
+[1m[92m   Compiling[0m phf_shared v0.13.1
+[1m[92m   Compiling[0m fastrand v2.5.0
+[1m[92m   Compiling[0m syn v3.0.9
+[1m[92m   Compiling[0m syn v2.0.119
+[1m[92m   Compiling[0m phf_generator v0.13.1
+[1m[92m   Compiling[0m icu_properties_data v2.4.0
+[1m[92m   Compiling[0m windows-link v0.2.1
+[1m[92m   Compiling[0m icu_normalizer_data v2.4.0
+[1m[92m   Compiling[0m version_check v0.9.5
+[1m[92m   Compiling[0m cfg-if v1.0.5
+[1m[92m   Compiling[0m phf_codegen v0.13.1
+[1m[92m   Compiling[0m parking_lot_core v0.9.12
+[1m[92m   Compiling[0m zmij v1.0.23
+[1m[92m   Compiling[0m stable_deref_trait v1.2.1
+[1m[92m   Compiling[0m serde v1.0.229
+[1m[92m   Compiling[0m generic-array v0.14.7
+[1m[92m   Compiling[0m smallvec v1.16.4
+[1m[92m   Compiling[0m thiserror v2.0.21
+[1m[92m   Compiling[0m windows-sys v0.61.2
+[1m[92m   Compiling[0m synstructure v0.14.0
+[1m[92m   Compiling[0m string_cache_codegen v0.6.1
+[1m[92m   Compiling[0m find-msvc-tools v0.1.15
+[1m[92m   Compiling[0m phf_macros v0.13.1
+[1m[92m   Compiling[0m shlex v2.0.1
+[1m[92m   Compiling[0m winnow v1.0.4
+[1m[92m   Compiling[0m serde_derive v1.0.229
+[1m[92m   Compiling[0m zerofrom-derive v0.1.8
+[1m[92m   Compiling[0m yoke-derive v0.8.4
+[1m[92m   Compiling[0m zerovec-derive v0.11.7
+[1m[92m   Compiling[0m displaydoc v0.2.7
+[1m[92m   Compiling[0m zerofrom v0.1.8
+[1m[92m   Compiling[0m toml_parser v1.1.5+spec-1.1.0
+[1m[92m   Compiling[0m yoke v0.8.4
+[1m[92m   Compiling[0m thiserror-impl v2.0.21
+[1m[92m   Compiling[0m zerovec v0.11.9
+[1m[92m   Compiling[0m cc v1.10.0
+[1m[92m   Compiling[0m web_atoms v0.2.6
+[1m[92m   Compiling[0m toml_datetime v1.1.2+spec-1.1.0
+[1m[92m   Compiling[0m semver v1.0.28
+[1m[92m   Compiling[0m getrandom v0.2.17
+[1m[92m   Compiling[0m typeid v1.0.3
+[1m[92m   Compiling[0m memchr v2.8.3
+[1m[92m   Compiling[0m num-conv v0.2.2
+[1m[92m   Compiling[0m time-core v0.1.9
+[1m[92m   Compiling[0m hashbrown v0.17.1
+[1m[92m   Compiling[0m equivalent v1.0.3
+[1m[92m   Compiling[0m tinystr v0.8.5
+[1m[92m   Compiling[0m strsim v0.11.1
+[1m[92m   Compiling[0m litemap v0.8.3
+[1m[92m   Compiling[0m itoa v1.0.18
+[1m[92m   Compiling[0m erased-serde v0.4.10
+[1m[92m   Compiling[0m writeable v0.6.4
+[1m[92m   Compiling[0m ident_case v1.0.1
+[1m[92m   Compiling[0m indexmap v2.14.2
+[1m[92m   Compiling[0m darling_core v0.24.1
+[1m[92m   Compiling[0m potential_utf v0.1.6
+[1m[92m   Compiling[0m icu_locale_core v2.4.0
+[1m[92m   Compiling[0m zerotrie v0.2.5
+[1m[92m   Compiling[0m cssparser-macros v0.7.1
+[1m[92m   Compiling[0m derive_more-impl v2.1.1
+[1m[92m   Compiling[0m selectors v0.38.0
+[1m[92m   Compiling[0m autocfg v1.5.1
+[1m[92m   Compiling[0m utf8_iter v1.0.4
+[1m[92m   Compiling[0m icu_collections v2.4.0
+[1m[92m   Compiling[0m icu_provider v2.4.0
+[1m[92m   Compiling[0m winapi-util v0.1.11
+[1m[92m   Compiling[0m new_debug_unreachable v1.0.6
+[1m[92m   Compiling[0m anyhow v1.0.104
+[1m[92m   Compiling[0m scopeguard v1.2.0
+[1m[92m   Compiling[0m lock_api v0.4.14
+[1m[92m   Compiling[0m same-file v1.0.6
+[1m[92m   Compiling[0m phf v0.13.1
+[1m[92m   Compiling[0m serde_json v1.0.154
+[1m[92m   Compiling[0m precomputed-hash v0.1.1
+[1m[92m   Compiling[0m getrandom v0.4.3
+[1m[92m   Compiling[0m parking_lot v0.12.5
+[1m[92m   Compiling[0m walkdir v2.5.0
+[1m[92m   Compiling[0m icu_normalizer v2.4.0
+[1m[92m   Compiling[0m icu_properties v2.4.0
+[1m[92m   Compiling[0m bytes v1.12.1
+[1m[92m   Compiling[0m string_cache v0.9.0
+[1m[92m   Compiling[0m darling_macro v0.24.1
+[1m[92m   Compiling[0m darling v0.24.1
+[1m[92m   Compiling[0m serde_with_macros v3.24.0
+[1m[92m   Compiling[0m idna_adapter v1.2.2
+[1m[92m   Compiling[0m serde_spanned v1.1.2
+[1m[92m   Compiling[0m toml_writer v1.1.3+spec-1.1.0
+[1m[92m   Compiling[0m bitflags v2.13.2
+[1m[92m   Compiling[0m log v0.4.34
+[1m[92m   Compiling[0m percent-encoding v2.3.2
+[1m[92m   Compiling[0m dtoa v1.0.11
+[1m[92m   Compiling[0m form_urlencoded v1.2.3
+[1m[92m   Compiling[0m dtoa-short v0.3.5
+[1m[92m   Compiling[0m toml v1.1.8+spec-1.1.0
+[1m[92m   Compiling[0m idna v1.1.0
+[1m[92m   Compiling[0m uuid v1.29.0
+[1m[92m   Compiling[0m tendril v0.5.1
+[1m[92m   Compiling[0m indexmap v1.9.3
+[1m[92m   Compiling[0m aho-corasick v1.1.5
+[1m[92m   Compiling[0m rand_core v0.6.4
+[1m[92m   Compiling[0m serde_derive_internals v0.29.1
+[1m[92m   Compiling[0m regex-syntax v0.8.11
+[1m[92m   Compiling[0m camino v1.2.6
+[1m[92m   Compiling[0m alloc-no-stdlib v3.0.0
+[1m[92m   Compiling[0m alloc-stdlib v0.3.0
+[1m[92m   Compiling[0m schemars_derive v0.8.22
+[1m[92m   Compiling[0m markup5ever v0.39.0
+[1m[92m   Compiling[0m url v2.5.9
+[1m[92m   Compiling[0m regex-automata v0.4.18
+[1m[92m   Compiling[0m cssparser v0.37.0
+[1m[92m   Compiling[0m derive_more v2.1.1
+[1m[92m   Compiling[0m servo_arc v0.4.3
+[1m[92m   Compiling[0m powerfmt v0.2.1
+[1m[92m   Compiling[0m web-time v1.1.0
+[1m[92m   Compiling[0m bit-vec v0.8.0
+[1m[92m   Compiling[0m fnv v1.0.7
+[1m[92m   Compiling[0m schemars v0.8.22
+[1m[92m   Compiling[0m deranged v0.5.9
+[1m[92m   Compiling[0m rustc-hash v2.1.3
+[1m[92m   Compiling[0m hashbrown v0.12.3
+[1m[92m   Compiling[0m regex v1.13.1
+[1m[92m   Compiling[0m time v0.3.55
+[1m[92m   Compiling[0m bit-set v0.8.0
+[1m[92m   Compiling[0m cfb v0.14.0
+[1m[92m   Compiling[0m html5ever v0.39.0
+[1m[92m   Compiling[0m brotli-decompressor v6.0.1
+[1m[92m   Compiling[0m crypto-common v0.1.7
+[1m[92m   Compiling[0m jsonptr v0.7.1
+[1m[92m   Compiling[0m cargo-platform v0.1.9
+[1m[92m   Compiling[0m quick-xml v0.42.0
+[1m[92m   Compiling[0m base64 v0.23.1
+[1m[92m   Compiling[0m dyn-clone v1.0.20
+[1m[92m   Compiling[0m tauri-utils v2.10.2
+[1m[92m   Compiling[0m dunce v1.0.5
+[1m[92m   Compiling[0m foldhash v0.2.0
+[1m[92m   Compiling[0m dom_query v0.28.0
+[1m[92m   Compiling[0m http v1.5.0
+[1m[92m   Compiling[0m plist v1.10.3
+[1m[92m   Compiling[0m brotli v9.0.0
+[1m[92m   Compiling[0m cargo_metadata v0.19.2
+[1m[92m   Compiling[0m json-patch v4.2.0
+[1m[92m   Compiling[0m serde-untagged v0.1.9
+[1m[92m   Compiling[0m infer v0.22.0
+[1m[92m   Compiling[0m urlpattern v0.6.0
+[1m[92m   Compiling[0m serde_with v3.24.0
+[1m[92m   Compiling[0m rustc_version v0.4.1
+[1m[92m   Compiling[0m ctor v1.0.13
+[1m[92m   Compiling[0m glob v0.3.4
+[1m[92m   Compiling[0m vswhom-sys v0.1.3
+[1m[92m   Compiling[0m jni-sys-macros v0.4.1
+[1m[92m   Compiling[0m vswhom v0.1.0
+[1m[92m   Compiling[0m winreg v0.56.0
+[1m[92m   Compiling[0m jni-sys v0.4.1
+[1m[92m   Compiling[0m option-ext v0.2.0
+[1m[92m   Compiling[0m embed-resource v3.0.12
+[1m[92m   Compiling[0m dirs-sys v0.5.0
+[1m[92m   Compiling[0m ring v0.17.14
+[1m[92m   Compiling[0m socket2 v0.6.5
+[1m[92m   Compiling[0m mio v1.2.4
+[1m[92m   Compiling[0m heck v0.5.0
+[1m[92m   Compiling[0m tokio v1.54.1
+[1m[92m   Compiling[0m tauri-winres v0.3.7
+[1m[92m   Compiling[0m dirs v7.0.0
+[1m[92m   Compiling[0m cargo_toml v1.0.1
+[1m[92m   Compiling[0m block-buffer v0.10.4
+[1m[92m   Compiling[0m static_vcruntime v3.0.0
+[1m[92m   Compiling[0m jni-sys v0.3.1
+[1m[92m   Compiling[0m tauri-build v2.7.4
+[1m[92m   Compiling[0m digest v0.10.7
+[1m[92m   Compiling[0m tauri-plugin v2.7.2
+[1m[92m   Compiling[0m combine v4.6.9
+[1m[92m   Compiling[0m cpufeatures v0.2.17
+[1m[92m   Compiling[0m simd-adler32 v0.3.10
+[1m[92m   Compiling[0m thiserror v1.0.69
+[1m[92m   Compiling[0m toml_edit v0.25.17+spec-1.1.0
+[1m[92m   Compiling[0m time-macros v0.2.32
+[1m[92m   Compiling[0m thiserror-impl v1.0.69
+[1m[92m   Compiling[0m crc32fast v1.5.3
+[1m[92m   Compiling[0m rustversion v1.0.23
+[1m[92m   Compiling[0m adler2 v2.0.1
+[1m[92m   Compiling[0m typenum v1.20.1
+[1m[92m   Compiling[0m tauri v2.12.5
+[1m[92m   Compiling[0m proc-macro-crate v3.5.0
+[1m[92m   Compiling[0m http-body v1.1.0
+[1m[92m   Compiling[0m crossbeam-utils v0.8.23
+[1m[92m   Compiling[0m httparse v1.10.1
+[1m[92m   Compiling[0m rustls v0.23.46
+[1m[92m   Compiling[0m rustls-webpki v0.103.16
+[1m[92m   Compiling[0m num_enum_derive v0.7.6
+[1m[92m   Compiling[0m miniz_oxide v0.9.1
+[1m[92m   Compiling[0m jni-macros v0.22.4
+[1m[92m   Compiling[0m cookie v0.18.3
+[1m[92m   Compiling[0m simdutf8 v0.1.5
+[1m[92m   Compiling[0m jni v0.21.1
+[1m[92m   Compiling[0m simd_cesu8 v1.2.0
+[1m[92m   Compiling[0m num_enum v0.7.6
+[1m[92m   Compiling[0m flate2 v1.1.10
+[1m[92m   Compiling[0m miniz_oxide v0.8.9
+[1m[92m   Compiling[0m ndk-sys v0.6.0+11769913
+[1m[92m   Compiling[0m fdeflate v0.3.7
+[1m[92m   Compiling[0m jni v0.22.4
+[1m[92m   Compiling[0m dpi v0.1.2
+[1m[92m   Compiling[0m hyper v1.12.0
+[1m[92m   Compiling[0m compression-codecs v0.4.46
+[1m[92m   Compiling[0m png v0.18.1
+[1m[92m   Compiling[0m ndk v0.9.0
+[1m[92m   Compiling[0m crossbeam-channel v0.5.17
+[1m[92m   Compiling[0m tao-macros v0.1.4
+[1m[92m   Compiling[0m byteorder v1.5.0
+[1m[92m   Compiling[0m wry v0.57.1
+[1m[92m   Compiling[0m tauri-runtime v2.12.2
+[1m[92m   Compiling[0m tower v0.5.3
+[1m[92m   Compiling[0m sha2 v0.10.9
+[1m[92m   Compiling[0m hyper-util v0.1.21
+[1m[92m   Compiling[0m tokio-util v0.7.20
+[1m[92m   Compiling[0m ico v0.6.0
+[1m[92m   Compiling[0m async-compression v0.4.51
+[1m[92m   Compiling[0m tokio-rustls v0.26.6
+[1m[92m   Compiling[0m http-body-util v0.1.5
+[1m[92m   Compiling[0m tauri-runtime-wry v2.12.3
+[1m[92m   Compiling[0m getrandom v0.3.4
+[1m[92m   Compiling[0m rustls-platform-verifier v0.7.1
+[1m[92m   Compiling[0m tao v0.37.2
+[1m[92m   Compiling[0m tower-http v0.6.11
+[1m[92m   Compiling[0m hyper-rustls v0.27.10
+[1m[92m   Compiling[0m tauri-codegen v2.7.4
+[1m[92m   Compiling[0m block-padding v0.3.3
+[1m[92m   Compiling[0m serialize-to-javascript-impl v0.1.2
+[1m[92m   Compiling[0m serialize-to-javascript v0.1.2
+[1m[92m   Compiling[0m inout v0.1.4
+[1m[92m   Compiling[0m reqwest v0.13.5
+[1m[92m   Compiling[0m tauri-macros v2.7.4
+[1m[92m   Compiling[0m tauri-plugin-fs v2.7.1
+[1m[92m   Compiling[0m serde_repr v0.1.21
+[1m[92m   Compiling[0m cipher v0.4.4
+[1m[92m   Compiling[0m vcpkg v0.2.15
+[1m[92m   Compiling[0m sqlcipher-src v421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2
+[1m[92m   Compiling[0m pkg-config v0.3.34
+[1m[92m   Compiling[0m libsqlite3-sys v0.41.0
+[1m[92m   Compiling[0m tauri-plugin-android-fs v29.0.0
+[1m[92m   Compiling[0m tauri-plugin-opener v2.7.2
+[1m[92m   Compiling[0m tauri-plugin-log v2.10.1
+[1m[92m   Compiling[0m universal-hash v0.5.1
+[1m[92m   Compiling[0m num-traits v0.2.19
+[1m[92m   Compiling[0m polyval v0.6.2
+[1m[92m   Compiling[0m dotenvy v0.15.7
+[1m[92m   Compiling[0m rust_decimal v1.43.0
+[1m[92m   Compiling[0m password-hash v0.5.0
+[1m[92m   Compiling[0m manajemen_sekolah_mobile v1.0.0 (C:\dev\sekolah\mobile\src-tauri)
+[1m[92m   Compiling[0m open v5.4.5
+[1m[92m   Compiling[0m ghash v0.5.1
+[1m[92m   Compiling[0m aes v0.8.4
+[1m[92m   Compiling[0m ctr v0.9.2
+[1m[92m   Compiling[0m hmac v0.12.1
+[1m[92m   Compiling[0m blake2 v0.10.6
+[1m[92m   Compiling[0m aead v0.5.2
+[1m[92m   Compiling[0m sync_async v0.1.0
+[1m[92m   Compiling[0m argon2 v0.5.3
+[1m[92m   Compiling[0m aes-gcm v0.10.3
+[1m[92m   Compiling[0m pbkdf2 v0.12.2
+[1m[92m   Compiling[0m cbc v0.1.2
+[1m[92m   Compiling[0m sha1 v0.10.7
+[1m[92m   Compiling[0m rusqlite v0.44.0
+[1m[93mwarning[0m[1m[97m: function `rows_as_json` is never used[0m
+   [1m[96m--> [0msrc\mobile\administration.rs:744:4
+    [1m[96m|[0m
+[1m[96m744[0m [1m[96m|[0m fn rows_as_json(connection: &rusqlite::Connection, sql: &str) -> Result<Value, CommandError> {
+    [1m[96m|[0m    [1m[93m^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: function `create_correction` is never used[0m
+   [1m[96m--> [0msrc\mobile\administration.rs:879:8
+    [1m[96m|[0m
+[1m[96m879[0m [1m[96m|[0m pub fn create_correction(
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `import_offline` is never used[0m
+    [1m[96m--> [0msrc\mobile\administration.rs:1971:8
+     [1m[96m|[0m
+[1m[96m1971[0m [1m[96m|[0m pub fn import_offline(
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `rekap_per_tanggal` is never used[0m
+    [1m[96m--> [0msrc\mobile\administration.rs:2778:4
+     [1m[96m|[0m
+[1m[96m2778[0m [1m[96m|[0m fn rekap_per_tanggal(
+     [1m[96m|[0m    [1m[93m^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `delete_correction` is never used[0m
+    [1m[96m--> [0msrc\mobile\administration.rs:3353:8
+     [1m[96m|[0m
+[1m[96m3353[0m [1m[96m|[0m pub fn delete_correction(
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `update_attendance` is never used[0m
+    [1m[96m--> [0msrc\mobile\administration.rs:3464:8
+     [1m[96m|[0m
+[1m[96m3464[0m [1m[96m|[0m pub fn update_attendance(
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `delete_attendance` is never used[0m
+    [1m[96m--> [0msrc\mobile\administration.rs:3763:8
+     [1m[96m|[0m
+[1m[96m3763[0m [1m[96m|[0m pub fn delete_attendance(
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `delete_log_scan` is never used[0m
+    [1m[96m--> [0msrc\mobile\administration.rs:3845:8
+     [1m[96m|[0m
+[1m[96m3845[0m [1m[96m|[0m pub fn delete_log_scan(
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `delete_import_offline` is never used[0m
+    [1m[96m--> [0msrc\mobile\administration.rs:4012:8
+     [1m[96m|[0m
+[1m[96m4012[0m [1m[96m|[0m pub fn delete_import_offline(
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: associated items `generate` and `as_bytes` are never used[0m
+   [1m[96m--> [0msrc\mobile\db_key.rs:432:12
+    [1m[96m|[0m
+[1m[96m427[0m [1m[96m|[0m impl DbKey {
+    [1m[96m|[0m [1m[96m----------[0m [1m[96massociated items in this implementation[0m
+[1m[96m...[0m
+[1m[96m432[0m [1m[96m|[0m     pub fn generate() -> Self {
+    [1m[96m|[0m            [1m[93m^^^^^^^^[0m
+[1m[96m...[0m
+[1m[96m438[0m [1m[96m|[0m     pub fn as_bytes(&self) -> &[u8; 32] {
+    [1m[96m|[0m            [1m[93m^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `execute_atomic` is never used[0m
+   [1m[96m--> [0msrc\mobile\sql_backend.rs:180:12
+    [1m[96m|[0m
+[1m[96m142[0m [1m[96m|[0m impl LocalTransport {
+    [1m[96m|[0m [1m[96m-------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m180[0m [1m[96m|[0m     pub fn execute_atomic(&self, statements: Vec<Statement>) -> Result<(), CommandError> {
+    [1m[96m|[0m            [1m[93m^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `is_excluded_from_pull_setting` is never used[0m
+    [1m[96m--> [0msrc\mobile\sync.rs:2618:8
+     [1m[96m|[0m
+[1m[96m2618[0m [1m[96m|[0m pub fn is_excluded_from_pull_setting(key: &str) -> bool {
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `payload_key` is never used[0m
+    [1m[96m--> [0msrc\mobile\sync.rs:2652:12
+     [1m[96m|[0m
+[1m[96m2642[0m [1m[96m|[0m impl SnapshotTable {
+     [1m[96m|[0m [1m[96m------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m2652[0m [1m[96m|[0m     pub fn payload_key(&self) -> &'static str {
+     [1m[96m|[0m            [1m[93m^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: field `kode_perangkat` is never read[0m
+  [1m[96m--> [0msrc\mobile\sync_client.rs:38:9
+   [1m[96m|[0m
+[1m[96m37[0m [1m[96m|[0m pub struct PairRedeemResult {
+   [1m[96m|[0m            [1m[96m----------------[0m [1m[96mfield in this struct[0m
+[1m[96m38[0m [1m[96m|[0m     pub kode_perangkat: String,
+   [1m[96m|[0m         [1m[93m^^^^^^^^^^^^^^[0m
+   [1m[96m|[0m
+   [1m[96m= [0m[1m[97mnote[0m: `PairRedeemResult` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: fields `kode_perangkat` and `alasan_cabut` are never read[0m
+  [1m[96m--> [0msrc\mobile\sync_client.rs:48:9
+   [1m[96m|[0m
+[1m[96m47[0m [1m[96m|[0m pub struct PairStatusResult {
+   [1m[96m|[0m            [1m[96m----------------[0m [1m[96mfields in this struct[0m
+[1m[96m48[0m [1m[96m|[0m     pub kode_perangkat: String,
+   [1m[96m|[0m         [1m[93m^^^^^^^^^^^^^^[0m
+[1m[96m...[0m
+[1m[96m51[0m [1m[96m|[0m     pub alasan_cabut: Option<String>,
+   [1m[96m|[0m         [1m[93m^^^^^^^^^^^^[0m
+   [1m[96m|[0m
+   [1m[96m= [0m[1m[97mnote[0m: `PairStatusResult` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: fields `expires_at`, `read_only`, and `read_only_reason` are never read[0m
+  [1m[96m--> [0msrc\mobile\sync_client.rs:63:9
+   [1m[96m|[0m
+[1m[96m60[0m [1m[96m|[0m pub struct AuthSessionResult {
+   [1m[96m|[0m            [1m[96m-----------------[0m [1m[96mfields in this struct[0m
+[1m[96m...[0m
+[1m[96m63[0m [1m[96m|[0m     pub expires_at: i64,
+   [1m[96m|[0m         [1m[93m^^^^^^^^^^[0m
+[1m[96m64[0m [1m[96m|[0m     #[serde(default)]
+[1m[96m65[0m [1m[96m|[0m     pub read_only: bool,
+   [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+[1m[96m66[0m [1m[96m|[0m     #[serde(default)]
+[1m[96m67[0m [1m[96m|[0m     pub read_only_reason: Option<String>,
+   [1m[96m|[0m         [1m[93m^^^^^^^^^^^^^^^^[0m
+   [1m[96m|[0m
+   [1m[96m= [0m[1m[97mnote[0m: `AuthSessionResult` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: method `base_url` is never used[0m
+   [1m[96m--> [0msrc\mobile\sync_client.rs:187:12
+    [1m[96m|[0m
+[1m[96m168[0m [1m[96m|[0m impl SyncServerClient {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m187[0m [1m[96m|[0m     pub fn base_url(&self) -> &Url {
+    [1m[96m|[0m            [1m[93m^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `TLS_MODE_PUBLIC_CA` is never used[0m
+  [1m[96m--> [0msrc\mobile\tls_pinning.rs:30:11
+   [1m[96m|[0m
+[1m[96m30[0m [1m[96m|[0m pub const TLS_MODE_PUBLIC_CA: &str = "public_ca";
+   [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `TLS_MODE_INTERNAL_CA` is never used[0m
+  [1m[96m--> [0msrc\mobile\tls_pinning.rs:31:11
+   [1m[96m|[0m
+[1m[96m31[0m [1m[96m|[0m pub const TLS_MODE_INTERNAL_CA: &str = "internal_ca";
+   [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `as_str` is never used[0m
+  [1m[96m--> [0msrc\mobile\tls_pinning.rs:40:12
+   [1m[96m|[0m
+[1m[96m39[0m [1m[96m|[0m impl TlsPinMode {
+   [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m40[0m [1m[96m|[0m     pub fn as_str(self) -> &'static str {
+   [1m[96m|[0m            [1m[93m^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `sha256_cert_hex` is never used[0m
+   [1m[96m--> [0msrc\mobile\tls_pinning.rs:173:8
+    [1m[96m|[0m
+[1m[96m173[0m [1m[96m|[0m pub fn sha256_cert_hex(cert_der: &[u8]) -> String {
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `sha256_spki_hex` is never used[0m
+   [1m[96m--> [0msrc\mobile\tls_pinning.rs:177:8
+    [1m[96m|[0m
+[1m[96m177[0m [1m[96m|[0m pub fn sha256_spki_hex(cert_der: &[u8]) -> Option<String> {
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `hitung_semester_id_dapodik` is never used[0m
+   [1m[96m--> [0msrc\mobile\academic.rs:620:8
+    [1m[96m|[0m
+[1m[96m620[0m [1m[96m|[0m pub fn hitung_semester_id_dapodik(nama_tahun: Option<&str>, semester: Option<&str>) -> Option<String> {
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: field `mode` is never read[0m
+   [1m[96m--> [0msrc\mobile\academic_transition.rs:159:9
+    [1m[96m|[0m
+[1m[96m156[0m [1m[96m|[0m pub struct CloneStructureInput {
+    [1m[96m|[0m            [1m[96m-------------------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m159[0m [1m[96m|[0m     pub mode: TransitionMode,
+    [1m[96m|[0m         [1m[93m^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `CloneStructureInput` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: function `integer` is never used[0m
+  [1m[96m--> [0msrc\mobile\attendance_ledger.rs:58:4
+   [1m[96m|[0m
+[1m[96m58[0m [1m[96m|[0m fn integer(value: &Value, key: &str, fallback: i64) -> i64 {
+   [1m[96m|[0m    [1m[93m^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `float` is never used[0m
+  [1m[96m--> [0msrc\mobile\attendance_ledger.rs:62:4
+   [1m[96m|[0m
+[1m[96m62[0m [1m[96m|[0m fn float(value: &Value, key: &str, fallback: f64) -> f64 {
+   [1m[96m|[0m    [1m[93m^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `PESAN_BUKAN_WALI_KELAS` is never used[0m
+   [1m[96m--> [0msrc\mobile\grades.rs:444:11
+    [1m[96m|[0m
+[1m[96m444[0m [1m[96m|[0m pub const PESAN_BUKAN_WALI_KELAS: &str = "Aksi ini hanya dapat dilakukan oleh wali kelas rombel tersebut atau pemegang izin semua g[1m[96m...[0m
+    [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wali_kelas_ditolak` is never used[0m
+   [1m[96m--> [0msrc\mobile\grades.rs:511:8
+    [1m[96m|[0m
+[1m[96m511[0m [1m[96m|[0m pub fn wali_kelas_ditolak(
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `cakupkan_wali_kelas` is never used[0m
+   [1m[96m--> [0msrc\mobile\grades.rs:530:8
+    [1m[96m|[0m
+[1m[96m530[0m [1m[96m|[0m pub fn cakupkan_wali_kelas(
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `AKUN_BEBAN_REIMBURSE` is never used[0m
+   [1m[96m--> [0msrc\mobile\hr_reimburse.rs:444:11
+    [1m[96m|[0m
+[1m[96m444[0m [1m[96m|[0m pub const AKUN_BEBAN_REIMBURSE: &str = "akun-beban-reimburse";
+    [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `JENIS_MASTER_HAPUS` is never used[0m
+   [1m[96m--> [0msrc\mobile\hris.rs:101:11
+    [1m[96m|[0m
+[1m[96m101[0m [1m[96m|[0m pub const JENIS_MASTER_HAPUS: [&str; 4] = ["bagian", "jabatan", "jenis_tugas", "jenis_pengajuan"];
+    [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `DIPAKAI_BAGIAN_CLOUD_SQL` is never used[0m
+   [1m[96m--> [0msrc\mobile\hris.rs:129:11
+    [1m[96m|[0m
+[1m[96m129[0m [1m[96m|[0m pub const DIPAKAI_BAGIAN_CLOUD_SQL: &str = "SELECT (SELECT COUNT(*) FROM master_data WHERE id_bagian = ?1) + (SELECT COUNT(*) FROM [1m[96m...[0m
+    [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `DIPAKAI_JABATAN_CLOUD_SQL` is never used[0m
+   [1m[96m--> [0msrc\mobile\hris.rs:131:11
+    [1m[96m|[0m
+[1m[96m131[0m [1m[96m|[0m pub const DIPAKAI_JABATAN_CLOUD_SQL: &str = "SELECT (SELECT COUNT(*) FROM master_data WHERE id_jabatan = ?1) + (SELECT COUNT(*) FRO[1m[96m...[0m
+    [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `KEJADIAN_KEAMANAN` is never used[0m
+  [1m[96m--> [0msrc\mobile\keamanan_canary.rs:23:11
+   [1m[96m|[0m
+[1m[96m23[0m [1m[96m|[0m pub const KEJADIAN_KEAMANAN: [&str; 6] = [
+   [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `evaluate` is never used[0m
+   [1m[96m--> [0msrc\mobile\license.rs:450:8
+    [1m[96m|[0m
+[1m[96m450[0m [1m[96m|[0m pub fn evaluate(
+    [1m[96m|[0m        [1m[93m^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `product_public_key_bytes` is never used[0m
+   [1m[96m--> [0msrc\mobile\license.rs:991:8
+    [1m[96m|[0m
+[1m[96m991[0m [1m[96m|[0m pub fn product_public_key_bytes() -> [u8; 32] {
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `build_date_str` is never used[0m
+    [1m[96m--> [0msrc\mobile\license.rs:1000:8
+     [1m[96m|[0m
+[1m[96m1000[0m [1m[96m|[0m pub fn build_date_str() -> &'static str {
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `instance_code_from_id` is never used[0m
+    [1m[96m--> [0msrc\mobile\license.rs:1004:8
+     [1m[96m|[0m
+[1m[96m1004[0m [1m[96m|[0m pub fn instance_code_from_id(raw_id: &str) -> String {
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `evaluate_web_with_directive` is never used[0m
+    [1m[96m--> [0msrc\mobile\license.rs:1010:8
+     [1m[96m|[0m
+[1m[96m1010[0m [1m[96m|[0m pub fn evaluate_web_with_directive(
+     [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `PAIRING_DEFAULT_DURATION_MINUTES` is never used[0m
+  [1m[96m--> [0msrc\mobile\pairing.rs:38:11
+   [1m[96m|[0m
+[1m[96m38[0m [1m[96m|[0m pub const PAIRING_DEFAULT_DURATION_MINUTES: u32 = 15;
+   [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: field `expires_at_epoch` is never read[0m
+  [1m[96m--> [0msrc\mobile\pairing.rs:61:9
+   [1m[96m|[0m
+[1m[96m56[0m [1m[96m|[0m pub struct AppServerPairingCredentials {
+   [1m[96m|[0m            [1m[96m---------------------------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m61[0m [1m[96m|[0m     pub expires_at_epoch: i64,
+   [1m[96m|[0m         [1m[93m^^^^^^^^^^^^^^^^[0m
+   [1m[96m|[0m
+   [1m[96m= [0m[1m[97mnote[0m: `AppServerPairingCredentials` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: function `tegakkan` is never used[0m
+   [1m[96m--> [0msrc\mobile\perangkat.rs:262:14
+    [1m[96m|[0m
+[1m[96m262[0m [1m[96m|[0m pub async fn tegakkan(state: &MobileState) {
+    [1m[96m|[0m              [1m[93m^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `BATAS_PERINGATAN_LUNAK_TP` is never used[0m
+  [1m[96m--> [0msrc\mobile\master_tp.rs:27:11
+   [1m[96m|[0m
+[1m[96m27[0m [1m[96m|[0m pub const BATAS_PERINGATAN_LUNAK_TP: usize = 100;
+   [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `BATAS_PERINGATAN_KERAS_TP` is never used[0m
+  [1m[96m--> [0msrc\mobile\master_tp.rs:28:11
+   [1m[96m|[0m
+[1m[96m28[0m [1m[96m|[0m pub const BATAS_PERINGATAN_KERAS_TP: usize = 150;
+   [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: constant `BATAS_DAFTAR_TP` is never used[0m
+  [1m[96m--> [0msrc\mobile\master_tp.rs:31:11
+   [1m[96m|[0m
+[1m[96m31[0m [1m[96m|[0m pub const BATAS_DAFTAR_TP: usize = 500;
+   [1m[96m|[0m           [1m[93m^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: struct `EvaluasiPanjangTp` is never constructed[0m
+  [1m[96m--> [0msrc\mobile\master_tp.rs:38:12
+   [1m[96m|[0m
+[1m[96m38[0m [1m[96m|[0m pub struct EvaluasiPanjangTp {
+   [1m[96m|[0m            [1m[93m^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `evaluasi_panjang_rumusan_tp` is never used[0m
+   [1m[96m--> [0msrc\mobile\master_tp.rs:178:8
+    [1m[96m|[0m
+[1m[96m178[0m [1m[96m|[0m pub fn evaluasi_panjang_rumusan_tp(rumusan: &str) -> EvaluasiPanjangTp {
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `pilih_profil_untuk_jenjang` is never used[0m
+   [1m[96m--> [0msrc\mobile\erapor_profile.rs:107:8
+    [1m[96m|[0m
+[1m[96m107[0m [1m[96m|[0m pub fn pilih_profil_untuk_jenjang<'a>(
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `pilih_sesi_gabungan` is never used[0m
+   [1m[96m--> [0msrc\mobile\teaching_journal.rs:611:8
+    [1m[96m|[0m
+[1m[96m611[0m [1m[96m|[0m pub fn pilih_sesi_gabungan(baris: &[(String, String, String)]) -> Vec<String> {
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m: `manajemen_sekolah_mobile` (lib) generated 49 warnings
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 12m 13s
+[1m[32m        Info[0m symlinking lib "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" in jniLibs dir "C:\\dev\\sekolah\\mobile\\src-tauri\\gen/android\\app/src/main/jniLibs/arm64-v8a"
+[1m[32m        Info[0m "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "liblog.so"
+[1m[32m        Info[0m "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "libandroid.so"
+[1m[32m        Info[0m "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "libdl.so"
+[1m[32m        Info[0m "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "libm.so"
+[1m[32m        Info[0m "C:\\dev\\sekolah\\mobile\\src-tauri\\target\\aarch64-linux-android\\release\\libmanajemen_sekolah_mobile_lib.so" requires shared lib "libc.so"
+Java compiler version 21 has deprecated support for compiling with source/target version 8.
+Try one of the following options:
+    1. [Recommended] Use Java toolchain with a lower language version
+    2. Set a higher source/target version
+    3. Use a lower version of the JDK running the build (if you're not using Java toolchain)
+For more details on how to configure these settings, see https://developer.android.com/build/jdks.
+To suppress this warning, set android.javaCompile.suppressSourceTargetDeprecationWarning=true in gradle.properties.
+
+[Incubating] Problems report is available at: file:///C:/dev/sekolah/mobile/src-tauri/gen/android/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+    Finished 1 APK at:
+        C:\dev\sekolah\mobile\src-tauri\gen/android\app/build/outputs/apk/universal/release/app-universal-release.apk
+
