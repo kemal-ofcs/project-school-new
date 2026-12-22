@@ -178,35 +178,67 @@ while [ "$DISETUJUI" -ne 1 ]; do
   esac
 
   MAU_UFW=0
+  MAU_WIN_FW=0
+  MAU_WIN_RDP=0
   MAU_CRON=0
   MAU_UP=0
-  if [ "$IS_ROOT" -eq 1 ]; then
-    if [ "$IS_WSL" -eq 1 ]; then
-      read -r -p "5. Atur Firewall ufw di WSL 2? (Disarankan 't', pakai Windows Firewall) [y/T]: " JAWAB_FW
-      case "${JAWAB_FW:-t}" in
-        [yY]*) MAU_UFW=1 ;;
-        *) MAU_UFW=0 ;;
+  if [ "$IS_WSL" -eq 1 ]; then
+    read -r -p "5. Atur Windows Firewall di host Windows (inbound hanya port Caddy, profil Private)? [Y/t]: " JAWAB_WFW
+    case "${JAWAB_WFW:-y}" in
+      [tTnN]*) MAU_WIN_FW=0 ;;
+      *) MAU_WIN_FW=1 ;;
+    esac
+
+    read -r -p "6. Matikan Remote Desktop (RDP) di host Windows? [Y/t]: " JAWAB_WRDP
+    case "${JAWAB_WRDP:-y}" in
+      [tTnN]*) MAU_WIN_RDP=0 ;;
+      *) MAU_WIN_RDP=1 ;;
+    esac
+
+    if [ "$IS_ROOT" -eq 1 ]; then
+      read -r -p "7. Pasang jadwal backup harian cadangkan.sh pukul 02.00 (cron)? [Y/t]: " JAWAB_CRON
+      case "${JAWAB_CRON:-y}" in
+        [tTnN]*) MAU_CRON=0 ;;
+        *) MAU_CRON=1 ;;
       esac
-    else
+    fi
+
+    read -r -p "8. Jalankan docker compose up -d sekarang? [Y/t]: " JAWAB_UP
+    case "${JAWAB_UP:-y}" in
+      [tTnN]*) MAU_UP=0 ;;
+      *) MAU_UP=1 ;;
+    esac
+  else
+    if [ "$IS_ROOT" -eq 1 ]; then
       read -r -p "5. Atur Firewall ufw + blokir port 8080/3000 di DOCKER-USER? [Y/t]: " JAWAB_FW
       case "${JAWAB_FW:-y}" in
         [tTnN]*) MAU_UFW=0 ;;
         *) MAU_UFW=1 ;;
       esac
+
+      read -r -p "6. Pasang jadwal backup harian cadangkan.sh pukul 02.00 (cron)? [Y/t]: " JAWAB_CRON
+      case "${JAWAB_CRON:-y}" in
+        [tTnN]*) MAU_CRON=0 ;;
+        *) MAU_CRON=1 ;;
+      esac
     fi
 
-    read -r -p "6. Pasang jadwal backup harian cadangkan.sh pukul 02.00 (cron)? [Y/t]: " JAWAB_CRON
-    case "${JAWAB_CRON:-y}" in
-      [tTnN]*) MAU_CRON=0 ;;
-      *) MAU_CRON=1 ;;
+    read -r -p "7. Jalankan docker compose up -d sekarang? [Y/t]: " JAWAB_UP
+    case "${JAWAB_UP:-y}" in
+      [tTnN]*) MAU_UP=0 ;;
+      *) MAU_UP=1 ;;
     esac
   fi
 
-  read -r -p "7. Jalankan docker compose up -d sekarang? [Y/t]: " JAWAB_UP
-  case "${JAWAB_UP:-y}" in
-    [tTnN]*) MAU_UP=0 ;;
-    *) MAU_UP=1 ;;
-  esac
+  PORT_ADMIN_CADDY="443"
+  PORT_PUBLIK_CADDY="443"
+  case "$KOS_SITE_ADDRESS" in *:*) PORT_ADMIN_CADDY="${KOS_SITE_ADDRESS##*:}" ;; esac
+  case "$KOS_PUBLIC_ADDRESS" in *:*) PORT_PUBLIK_CADDY="${KOS_PUBLIC_ADDRESS##*:}" ;; esac
+  if [ "$PORT_ADMIN_CADDY" = "$PORT_PUBLIK_CADDY" ]; then
+    PORT_CADDY_LIST="$PORT_ADMIN_CADDY"
+  else
+    PORT_CADDY_LIST="${PORT_ADMIN_CADDY},${PORT_PUBLIK_CADDY}"
+  fi
 
   echo ""
   echo "======================================================================"
@@ -221,9 +253,16 @@ while [ "$DISETUJUI" -ne 1 ]; do
   echo "   - Mode TLS       : ${KOS_TLS}"
   echo "   - Coraza WAF     : On"
   echo "   - CrowdSec       : $([ "$CROWDSEC_AKTIF" -eq 1 ] && echo 'AKTIF (--profile keamanan)' || echo 'NONAKTIF')"
-  echo "2. Firewall ufw + DOCKER-USER : $([ "$IS_ROOT" -ne 1 ] && echo 'DILEWATI (butuh sudo)' || ([ "$MAU_UFW" -eq 1 ] && echo 'AKTIFKAN (OpenSSH, 80, 443 + blokir 8080/3000)' || echo 'DILEWATI'))"
-  echo "3. Jadwal backup cron 02.00   : $([ "$IS_ROOT" -ne 1 ] && echo 'DILEWATI (butuh sudo)' || ([ "$MAU_CRON" -eq 1 ] && echo 'PASANG cadangkan.sh harian' || echo 'DILEWATI'))"
-  echo "4. Jalankan Docker Compose    : $([ "$MAU_UP" -eq 1 ] && echo 'YA' || echo 'TIDAK (manual nanti)')"
+  if [ "$IS_WSL" -eq 1 ]; then
+    echo "2. Windows Firewall (host)    : $([ "$MAU_WIN_FW" -eq 1 ] && echo "BUKA inbound TCP ${PORT_CADDY_LIST} (profil Private saja)" || echo 'DILEWATI (pilihan pengguna)')"
+    echo "3. Remote Desktop / RDP (host): $([ "$MAU_WIN_RDP" -eq 1 ] && echo 'MATIKAN (port 3389 ditutup)' || echo 'DILEWATI (pilihan pengguna)')"
+    echo "4. Jadwal backup cron 02.00   : $([ "$IS_ROOT" -ne 1 ] && echo 'DILEWATI (butuh sudo)' || ([ "$MAU_CRON" -eq 1 ] && echo 'PASANG cadangkan.sh harian' || echo 'DILEWATI'))"
+    echo "5. Jalankan Docker Compose    : $([ "$MAU_UP" -eq 1 ] && echo 'YA' || echo 'TIDAK (manual nanti)')"
+  else
+    echo "2. Firewall ufw + DOCKER-USER : $([ "$IS_ROOT" -ne 1 ] && echo 'DILEWATI (butuh sudo)' || ([ "$MAU_UFW" -eq 1 ] && echo 'AKTIFKAN (OpenSSH, 80, 443 + blokir 8080/3000)' || echo 'DILEWATI'))"
+    echo "3. Jadwal backup cron 02.00   : $([ "$IS_ROOT" -ne 1 ] && echo 'DILEWATI (butuh sudo)' || ([ "$MAU_CRON" -eq 1 ] && echo 'PASANG cadangkan.sh harian' || echo 'DILEWATI'))"
+    echo "4. Jalankan Docker Compose    : $([ "$MAU_UP" -eq 1 ] && echo 'YA' || echo 'TIDAK (manual nanti)')"
+  fi
   echo "======================================================================"
   echo ""
   echo "Apakah semua pengaturan di atas sudah ingin dijalankan?"
@@ -258,8 +297,12 @@ fi
 
 CADANGAN_ENV=""
 STATUS_FW="Belum diubah"
+STATUS_WIN_RDP="Belum diubah"
 STATUS_CRON="Belum diubah"
 STATUS_DOCKER="Belum dijalankan"
+WIN_FW_RULE="Manajemen Sekolah (Caddy HTTPS)"
+PS_CMD_FW="New-NetFirewallRule -DisplayName \"${WIN_FW_RULE}\" -Direction Inbound -Protocol TCP -LocalPort ${PORT_CADDY_LIST} -Action Allow -Profile Private"
+PS_CMD_RDP="Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 1"
 
 # 1. Buat / perbarui .env
 if [ -f "$ENV_FILE" ]; then
@@ -286,8 +329,61 @@ else
   catat_langkah "gagal" "Membuat & memperbarui berkas .env" "Gagal menulis ke $ENV_FILE."
 fi
 
-# 2. Firewall ufw + iptables DOCKER-USER
-if [ "$IS_ROOT" -ne 1 ]; then
+# 2. Firewall (WSL 2 -> Windows Firewall & RDP host; Linux Native -> ufw & DOCKER-USER)
+if [ "$IS_WSL" -eq 1 ]; then
+  WIN_PS=""
+  if command -v powershell.exe >/dev/null 2>&1; then
+    WIN_PS="$(command -v powershell.exe)"
+  elif [ -x "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe" ]; then
+    WIN_PS="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+  fi
+
+  WIN_ADMIN=0
+  if [ -n "$WIN_PS" ]; then
+    WIN_ADMIN_OUT="$("$WIN_PS" -NoProfile -Command '([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)' 2>/dev/null | tr -d '\r\n ')"
+    [ "$WIN_ADMIN_OUT" = "True" ] && WIN_ADMIN=1
+  fi
+
+  # 2a. Windows Firewall di host Windows
+  if [ "$MAU_WIN_FW" -ne 1 ]; then
+    catat_langkah "dilewati" "Mengatur Windows Firewall (host Windows)" "Dipilih untuk tidak diubah oleh pengguna."
+    STATUS_FW="Dilewati oleh pengguna"
+  elif [ -z "$WIN_PS" ]; then
+    catat_langkah "gagal" "Mengatur Windows Firewall (host Windows)" "powershell.exe tidak dapat diakses dari WSL 2. Jalankan perintah PowerShell di Bagian 3 laporan."
+    STATUS_FW="Gagal (jalankan perintah PowerShell di Bagian 3)"
+  elif [ "$WIN_ADMIN" -ne 1 ]; then
+    catat_langkah "dilewati" "Mengatur Windows Firewall (host Windows)" "Terminal WSL belum dijalankan sebagai Administrator Windows. Buka PowerShell (Run as administrator) lalu tempel perintah di Bagian 3."
+    STATUS_FW="Perlu PowerShell Admin (lihat Bagian 3)"
+  else
+    if "$WIN_PS" -NoProfile -ExecutionPolicy Bypass -Command "\$ErrorActionPreference='Stop'; \$n='${WIN_FW_RULE}'; if (Get-NetFirewallRule -DisplayName \$n -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -DisplayName \$n | Out-Null }; New-NetFirewallRule -DisplayName \$n -Direction Inbound -Protocol TCP -LocalPort ${PORT_CADDY_LIST} -Action Allow -Profile Private | Out-Null" >/dev/null 2>&1; then
+      catat_langkah "berhasil" "Mengatur Windows Firewall (host Windows)" "Aturan \"${WIN_FW_RULE}\" dibuka untuk TCP ${PORT_CADDY_LIST} (profil Private)."
+      STATUS_FW="Aktif di Windows host: \"${WIN_FW_RULE}\" (TCP ${PORT_CADDY_LIST}, Private)"
+    else
+      catat_langkah "gagal" "Mengatur Windows Firewall (host Windows)" "Gagal menerapkan aturan lewat powershell.exe. Jalankan perintah di Bagian 3 lewat PowerShell Admin."
+      STATUS_FW="Gagal (lihat perintah PowerShell di Bagian 3)"
+    fi
+  fi
+
+  # 2b. Matikan RDP di host Windows
+  if [ "$MAU_WIN_RDP" -ne 1 ]; then
+    catat_langkah "dilewati" "Mematikan Remote Desktop / RDP (host Windows)" "Dipilih untuk tidak diubah oleh pengguna."
+    STATUS_WIN_RDP="Dilewati oleh pengguna"
+  elif [ -z "$WIN_PS" ]; then
+    catat_langkah "gagal" "Mematikan Remote Desktop / RDP (host Windows)" "powershell.exe tidak dapat diakses dari WSL 2. Matikan manual di Settings -> System -> Remote Desktop."
+    STATUS_WIN_RDP="Gagal (matikan manual di Settings Windows)"
+  elif [ "$WIN_ADMIN" -ne 1 ]; then
+    catat_langkah "dilewati" "Mematikan Remote Desktop / RDP (host Windows)" "Terminal WSL belum dijalankan sebagai Administrator Windows. Matikan di Settings -> System -> Remote Desktop atau pakai perintah Bagian 3."
+    STATUS_WIN_RDP="Perlu PowerShell Admin / Settings Windows (lihat Bagian 3)"
+  else
+    if "$WIN_PS" -NoProfile -ExecutionPolicy Bypass -Command "\$ErrorActionPreference='Stop'; Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 1; Disable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue | Out-Null" >/dev/null 2>&1; then
+      catat_langkah "berhasil" "Mematikan Remote Desktop / RDP (host Windows)" "Koneksi Remote Desktop (port 3389) di host Windows dimatikan."
+      STATUS_WIN_RDP="Dimatikan di Windows host (fDenyTSConnections=1)"
+    else
+      catat_langkah "gagal" "Mematikan Remote Desktop / RDP (host Windows)" "Gagal mengubah status RDP. Matikan manual di Settings -> System -> Remote Desktop."
+      STATUS_WIN_RDP="Gagal (cek Settings -> Remote Desktop)"
+    fi
+  fi
+elif [ "$IS_ROOT" -ne 1 ]; then
   catat_langkah "dilewati" "Mengatur Firewall ufw & iptables DOCKER-USER" "Butuh root/sudo. Jalankan ulang: sudo bash siapkan-server.sh"
   STATUS_FW="Dilewati (bukan root)"
 elif [ "$MAU_UFW" -ne 1 ]; then
@@ -411,6 +507,7 @@ cetak_laporan() {
   echo "- CrowdSec auto-ban  : ${CROWDSEC_AKTIF}"
   echo "- KOS_SETUP_TOKEN    : ${token_tampil}"
   echo "- Firewall           : ${STATUS_FW}"
+  [ "$IS_WSL" -eq 1 ] && echo "- Status RDP (host)  : ${STATUS_WIN_RDP}"
   echo "- Jadwal backup cron : ${STATUS_CRON}"
   echo "- Status Docker      : ${STATUS_DOCKER}"
   echo ""
@@ -420,9 +517,19 @@ cetak_laporan() {
   echo "  Edit: $ENV_FILE lalu jalankan: docker compose --profile keamanan up -d"
   echo "- Tutup halaman /setup setelah akun Superadmin dibuat (WAJIB):"
   echo "  Kosongkan KOS_SETUP_TOKEN= di $ENV_FILE lalu jalankan ulang docker compose up -d."
-  echo "- Cek atau ubah Firewall:"
-  echo "  sudo ufw status numbered   (hapus aturan: sudo ufw delete <nomor>)"
-  echo "  sudo iptables -L DOCKER-USER -n --line-numbers"
+  if [ "$IS_WSL" -eq 1 ]; then
+    echo "- Atur atau hapus Windows Firewall di host Windows (PowerShell Run as administrator):"
+    echo "  Pasang : ${PS_CMD_FW}"
+    echo "  Hapus  : Remove-NetFirewallRule -DisplayName \"${WIN_FW_RULE}\""
+    echo "  Atau buka Win+R -> wf.msc -> Inbound Rules -> cari \"${WIN_FW_RULE}\"."
+    echo "- Matikan atau nyalakan Remote Desktop (RDP) di host Windows:"
+    echo "  Settings -> System -> Remote Desktop -> On/Off"
+    echo "  Atau via PowerShell Admin: ${PS_CMD_RDP}"
+  else
+    echo "- Cek atau ubah Firewall:"
+    echo "  sudo ufw status numbered   (hapus aturan: sudo ufw delete <nomor>)"
+    echo "  sudo iptables -L DOCKER-USER -n --line-numbers"
+  fi
   echo "- Cek atau ubah jadwal backup cron:"
   echo "  sudo crontab -e   (ubah atau hapus baris yang memuat cadangkan.sh)"
   echo ""
@@ -430,10 +537,16 @@ cetak_laporan() {
   echo "----------------------------------------------------------------------"
   echo "1. Buka https://${KOS_SITE_ADDRESS}/setup untuk membuat akun Superadmin,"
   echo "   lalu kosongkan KOS_SETUP_TOKEN= di .env dan restart container."
-  echo "2. Kerjakan SSH Hardening (kunci ed25519 + matikan login password) secara"
-  echo "   manual sesuai KEAMANAN-SERVER.md Bagian 2.2 agar tidak terkunci keluar."
-  echo "3. Pastikan enkripsi disk (LUKS/BitLocker), VPN privat (Tailscale/WireGuard),"
-  echo "   dan salinan backup luar server (strategi 3-2-1) di KEAMANAN-SERVER.md."
+  if [ "$IS_WSL" -eq 1 ]; then
+    echo "2. Aktifkan BitLocker di host Windows (simpan Recovery Key di tempat terpisah)."
+    echo "3. Pastikan VPN privat (Tailscale di Windows bila perlu akses dari luar)"
+    echo "   dan salinan backup luar server (strategi 3-2-1) di KEAMANAN-SERVER.md."
+  else
+    echo "2. Kerjakan SSH Hardening (kunci ed25519 + matikan login password) secara"
+    echo "   manual sesuai KEAMANAN-SERVER.md Bagian 2.2 agar tidak terkunci keluar."
+    echo "3. Pastikan enkripsi disk (LUKS), VPN privat (Tailscale/WireGuard),"
+    echo "   dan salinan backup luar server (strategi 3-2-1) di KEAMANAN-SERVER.md."
+  fi
   if [ "$CGNAT_STATUS" != "publik" ]; then
     echo "4. KONEKSI CGNAT / TANPA IP PUBLIK:"
     echo "   - Akses LAN lokal tetap normal. Untuk akses dari luar sekolah, port forwarding"

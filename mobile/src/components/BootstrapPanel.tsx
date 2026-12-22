@@ -300,14 +300,17 @@ export function BootstrapPanel({
     <main className="bootstrap-panel-root grid min-h-dvh place-items-center bg-slate-950 p-4 text-slate-100">
       <section className="bootstrap-panel-card max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-3xl border border-sky-400/20 bg-slate-900 p-6 shadow-2xl">
         <p className="bootstrap-panel-eyebrow text-xs font-black uppercase tracking-[0.18em] text-sky-300">
-          Provisioning satu kali
+          {legacyAllowed ? "Provisioning satu kali" : "Mode Database Lokal"}
         </p>
         <h1 className="bootstrap-panel-title mt-2 text-xl font-black text-white">
-          Cek database, lalu buat Superadmin
+          {legacyAllowed
+            ? "Cek database, lalu buat Superadmin"
+            : "Siapkan Database Lokal & Superadmin"}
         </h1>
         <p className="bootstrap-panel-desc mt-2 text-xs leading-5 text-slate-400">
-          Database diperiksa lebih dulu agar salah input URL tertahan, dan agar
-          terlihat apakah Superadmin sudah pernah dibuat di sana.
+          {legacyAllowed
+            ? "Database diperiksa lebih dulu agar salah input URL tertahan, dan agar terlihat apakah Superadmin sudah pernah dibuat di sana."
+            : "Khusus satu perangkat offline tanpa server. Untuk menghubungkan perangkat ke server sekolah atau Turso Cloud (3-tier), gunakan kode koneksi KOSP2 di layar Pairing."}
         </p>
         {status.configured && !status.reachable ? (
           <div className="bootstrap-alert-warning mt-4 rounded-xl border border-amber-400/30 bg-amber-950/40 p-3 text-xs leading-5 text-amber-100">
@@ -349,12 +352,21 @@ export function BootstrapPanel({
                   Jenis database
                 </legend>
                 {!legacyAllowed ? (
-                  <p className="rounded-xl border border-emerald-400/25 bg-emerald-950/25 p-3 text-[11px] leading-5 text-emerald-100">
-                    Pada build rilis, perangkat yang bergabung ke server sekolah
-                    memakai <strong>kode koneksi KOSP2</strong> (tombol{" "}
-                    <em>Kembali ke layar login</em> / pairing). Formulir ini
-                    khusus menyiapkan <strong>Mode Database Lokal</strong> untuk
-                    satu perangkat offline.
+                  <p className="bootstrap-info-box rounded-xl border border-emerald-400/25 bg-emerald-950/25 p-3 text-[11px] leading-5 text-emerald-100">
+                    Pada build rilis 3-tier, perangkat yang bergabung ke server
+                    sekolah atau Turso Cloud memakai{" "}
+                    <strong>kode koneksi KOSP2</strong> dari Web Admin server{" "}
+                    {!status.configured ? (
+                      <>
+                        (tombol <em>Kembali ke Pairing Perangkat (KOSP2)</em> di
+                        bawah)
+                      </>
+                    ) : (
+                      <>(lewat layar Pairing Perangkat)</>
+                    )}
+                    . Formulir ini khusus menyiapkan{" "}
+                    <strong>Mode Database Lokal</strong> untuk satu perangkat
+                    offline.
                   </p>
                 ) : null}
                 <div className="grid gap-2">
@@ -635,7 +647,9 @@ export function BootstrapPanel({
             onClick={onCancel}
             className="bootstrap-btn-cancel mt-4 min-h-11 w-full rounded-2xl border border-white/15 px-4 text-xs font-bold text-slate-300 hover:border-sky-400/40 hover:text-sky-200"
           >
-            Kembali ke layar login
+            {!status.configured
+              ? "Kembali ke Pairing Perangkat (KOSP2)"
+              : "Kembali ke layar login"}
           </button>
         ) : null}
       </section>

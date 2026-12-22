@@ -205,6 +205,12 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     expect(existsSync(path.join(rootDir, "deploy/siapkan-server.sh"))).toBe(
       true,
     );
+    const linuxWizard = read("deploy/siapkan-server.sh");
+    expect(linuxWizard).toContain("Windows + WSL 2 (Docker)");
+    expect(linuxWizard).toContain("powershell.exe");
+    expect(linuxWizard).toContain("New-NetFirewallRule");
+    expect(linuxWizard).toContain("fDenyTSConnections");
+    expect(linuxWizard).toContain("TERDETEKSI CGNAT");
 
     const terpakai = new Set([443, 8090]);
     expect(pilihPortKosong([443, 9443, 9445], terpakai)).toBe(9443);

@@ -193,6 +193,8 @@ export default function SettingsPage() {
   const [logoBusy, setLogoBusy] = useState(false);
   const [tursoUrl, setTursoUrl] = useState<string>("");
   const [tursoProvider, setTursoProvider] = useState<DatabaseProvider>("turso");
+  const [tursoSavedProvider, setTursoSavedProvider] =
+    useState<DatabaseProvider | null>(null);
   const [tursoAllowInsecure, setTursoAllowInsecure] = useState<boolean>(false);
   const [tursoTokenSaved, setTursoTokenSaved] = useState<boolean>(false);
   const [tursoTlsMode, setTursoTlsMode] = useState<string | null>(null);
@@ -330,6 +332,7 @@ export default function SettingsPage() {
         if (!config.configured) return;
         setTursoUrl(config.databaseUrl);
         setTursoProvider(config.provider);
+        setTursoSavedProvider(config.provider);
         setTursoAllowInsecure(config.allowInsecureTransport);
         setTursoTokenSaved(config.authTokenSaved);
         setTursoTlsMode(config.tlsMode ?? null);
@@ -743,6 +746,7 @@ export default function SettingsPage() {
           : tursoTokenSaved
         : false;
       setTursoTokenSaved(nextTokenSaved);
+      setTursoSavedProvider(tursoProvider);
       setTursoToken("");
       setShowTursoToken(false);
       setFeedback({
@@ -829,8 +833,11 @@ export default function SettingsPage() {
       setTursoUrl("");
       setTursoToken("");
       setTursoProvider("turso");
+      setTursoSavedProvider(null);
       setTursoAllowInsecure(false);
       setTursoTokenSaved(false);
+      setTursoTlsMode(null);
+      setTursoTlsPinCount(0);
       setTursoTestStatus(null);
       setFeedback({
         type: "success",
@@ -1461,6 +1468,7 @@ export default function SettingsPage() {
                 tursoUrl={tursoUrl}
                 setTursoUrl={setTursoUrl}
                 tursoProvider={tursoProvider}
+                savedProvider={tursoSavedProvider}
                 setTursoProvider={setTursoProvider}
                 tursoAllowInsecure={tursoAllowInsecure}
                 setTursoAllowInsecure={setTursoAllowInsecure}

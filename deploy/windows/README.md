@@ -292,12 +292,16 @@ Tanpa langkah ini, aplikasi hanya berjalan selama jendela `Mulai.cmd` terbuka.
 
 ## Database
 
-Bila `KOS_DATABASE_URL` di `.env` dikosongkan, data disimpan sebagai berkas di
-folder `data`. Cara ini paling sederhana, tetapi hanya untuk versi Web:
-aplikasi Desktop dan Mobile tidak bisa terhubung ke berkas itu.
+Bila `KOS_DATABASE_URL` di `.env` dikosongkan, data disimpan sebagai berkas
+SQLite di `data\sekolah.db`. Web Admin dan `sekolah-sync-server` membaca berkas
+yang sama, sehingga aplikasi Desktop dan Mobile tetap bisa terhubung ke server
+ini lewat kode koneksi **KOSP2** (arsitektur 3-tier, tanpa menyimpan token
+database di perangkat).
 
-Bila Desktop atau Mobile juga dipakai, isi `KOS_DATABASE_URL` dengan alamat
-server database (libSQL di komputer lain dalam jaringan, atau Turso).
+Bila ingin menyimpan data di server database terpisah (libSQL/`sqld` di komputer
+lain, atau **Turso Cloud**), isi `KOS_DATABASE_URL`, `KOS_DATABASE_AUTH_TOKEN`,
+dan `KOS_DATABASE_PROVIDER` (`turso` atau `self_hosted`) di `.env` server.
+Desktop dan Mobile tetap cukup memakai kode koneksi **KOSP2** dari Web Admin.
 
 ## Peringatan sertifikat
 

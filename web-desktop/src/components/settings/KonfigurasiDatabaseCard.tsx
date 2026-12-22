@@ -8,7 +8,7 @@ import type { TursoConnectionStatus } from "@/lib/gateways/turso-config";
 import {
   availableDatabaseProviders,
   type DatabaseProvider,
-  type describeProvider,
+  describeProvider,
   providerNeedsEndpoint,
   type reviewDatabaseEndpoint,
 } from "@/lib/validations/database-endpoint";
@@ -28,6 +28,7 @@ export interface KonfigurasiDatabaseCardProps {
   tursoUrl: string;
   setTursoUrl: Dispatch<SetStateAction<string>>;
   tursoProvider: DatabaseProvider;
+  savedProvider?: DatabaseProvider | null;
   setTursoProvider: Dispatch<SetStateAction<DatabaseProvider>>;
   tursoAllowInsecure: boolean;
   setTursoAllowInsecure: Dispatch<SetStateAction<boolean>>;
@@ -55,6 +56,7 @@ export function KonfigurasiDatabaseCard({
   tursoUrl,
   setTursoUrl,
   tursoProvider,
+  savedProvider = null,
   setTursoProvider,
   tursoAllowInsecure,
   setTursoAllowInsecure,
@@ -81,6 +83,9 @@ export function KonfigurasiDatabaseCard({
   const isLegacyActive =
     tursoProvider === "turso" || tursoProvider === "self_hosted";
   const isAppServerActive = tursoProvider === "server_aplikasi";
+  const isAppServerConfigured =
+    savedProvider === "server_aplikasi" && tursoUrl.trim().length > 0;
+  const appServerUrl = isAppServerConfigured ? tursoUrl.trim() : "";
   return (
     <section className="app-panel rounded-3xl p-5 sm:p-7">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -106,18 +111,19 @@ export function KonfigurasiDatabaseCard({
           </div>
         </div>
         <StatusBadge
+          className="shrink-0 whitespace-nowrap"
           tone={
             tursoTestStatus?.connected
               ? "success"
-              : tursoUrl
+              : savedProvider && savedProvider !== "local_file"
                 ? "info"
                 : "neutral"
           }
         >
           {tursoTestStatus?.connected
             ? `Terhubung (${tursoTestStatus.latency_ms ?? 0} ms)`
-            : tursoUrl
-              ? tursoProviderInfo.label
+            : savedProvider
+              ? describeProvider(savedProvider).label
               : "Database Lokal"}
         </StatusBadge>
       </div>
@@ -186,7 +192,7 @@ export function KonfigurasiDatabaseCard({
                   Alamat Server
                 </dt>
                 <dd className="truncate font-mono text-xs text-white">
-                  {tursoUrl || "Belum dipasangkan via KOSP2"}
+                  {appServerUrl || "Belum dipasangkan via KOSP2"}
                 </dd>
               </div>
               <div>
@@ -194,17 +200,19 @@ export function KonfigurasiDatabaseCard({
                   Mode TLS
                 </dt>
                 <dd className="font-mono text-xs text-white">
-                  {tlsMode ?? "public_ca"}
+                  {isAppServerConfigured ? (tlsMode ?? "public_ca") : "-"}
                 </dd>
               </div>
               <div>
                 <dt className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/70">
                   Pin TLS Aktif
                 </dt>
-                <dd className="font-mono text-xs text-white">{tlsPinCount}</dd>
+                <dd className="font-mono text-xs text-white">
+                  {isAppServerConfigured ? tlsPinCount : 0}
+                </dd>
               </div>
             </dl>
-            {!tursoUrl ? (
+            {!appServerUrl ? (
               <p className="text-[11px] leading-5 text-amber-200">
                 Untuk menghubungkan perangkat ini ke Server Sekolah, reset
                 konfigurasi lokal lalu masukkan kode koneksi{" "}

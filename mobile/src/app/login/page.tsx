@@ -259,6 +259,7 @@ export default function LoginPage() {
       <DevicePairingPanel
         mode="pair"
         initialMessage={pairingNotice}
+        legacyDirectDbAllowed={bootstrapStatus.legacyDirectDbAllowed}
         onPaired={() => {
           setPairingNotice(null);
           refreshBootstrapStatus();
@@ -365,6 +366,7 @@ export default function LoginPage() {
       <DevicePairingPanel
         mode="pair"
         initialMessage={pairingNotice}
+        legacyDirectDbAllowed={bootstrapStatus.legacyDirectDbAllowed}
         onPaired={() => {
           setShowPairingPanel(false);
           setPairingNotice(null);

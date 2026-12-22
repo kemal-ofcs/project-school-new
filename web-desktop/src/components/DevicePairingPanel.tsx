@@ -16,6 +16,7 @@ import {
 type DevicePairingPanelProps = {
   mode: "pair" | "pending";
   initialMessage?: string | null;
+  legacyDirectDbAllowed?: boolean;
   onPaired: (status: "menunggu" | "disetujui") => void;
   onApproved: () => void;
   onResetToPair: (message: string | null) => void;
@@ -24,7 +25,7 @@ type DevicePairingPanelProps = {
 };
 
 /**
- * Pemindai QR kamera untuk kode koneksi `KOSP1`.
+ * Pemindai QR kamera untuk kode koneksi `KOSP2` (dan `KOSP1` pada build dev).
  * Kamera dimatikan saat komponen dilepas (`useEffect` tanpa dependensi) agar
  * WebView Android tidak menahan sesi kamera.
  */
@@ -107,6 +108,7 @@ function QrPairingScanner({
 export function DevicePairingPanel({
   mode,
   initialMessage,
+  legacyDirectDbAllowed = false,
   onPaired,
   onApproved,
   onResetToPair,
@@ -365,7 +367,11 @@ export function DevicePairingPanel({
                 type="password"
                 value={kodeTerenkripsi}
                 onChange={(event) => setKodeTerenkripsi(event.target.value)}
-                placeholder="Tempel kode koneksi KOSP2... atau KOSP1..."
+                placeholder={
+                  legacyDirectDbAllowed
+                    ? "Tempel kode koneksi KOSP2... atau KOSP1..."
+                    : "Tempel kode koneksi KOSP2..."
+                }
                 autoComplete="off"
                 className="bootstrap-form-input min-h-11 rounded-xl border border-white/15 bg-slate-950 px-3 font-mono text-xs text-white"
               />
@@ -402,13 +408,23 @@ export function DevicePairingPanel({
 
         <div className="mt-5 flex flex-col gap-2 border-t border-white/10 pt-4 text-center">
           {onSwitchToManualSetup ? (
-            <button
-              type="button"
-              onClick={onSwitchToManualSetup}
-              className="text-xs font-semibold text-slate-400 underline underline-offset-2 hover:text-sky-200"
-            >
-              Setup awal sekolah baru (Admin pertama)
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onSwitchToManualSetup}
+                className="text-xs font-semibold text-slate-400 underline underline-offset-2 hover:text-sky-200"
+              >
+                {legacyDirectDbAllowed
+                  ? "Setup awal sekolah baru (Admin pertama)"
+                  : "Gunakan Mode Offline Mandiri (1 Perangkat Tanpa Server)"}
+              </button>
+              {!legacyDirectDbAllowed ? (
+                <p className="bootstrap-panel-desc text-[11px] leading-4 text-slate-400">
+                  Setup awal sekolah multi-perangkat (server sekolah / Turso)
+                  dilakukan di Web Admin server, lalu buat kode KOSP2 di sana.
+                </p>
+              ) : null}
+            </>
           ) : null}
           {onCancel ? (
             <button

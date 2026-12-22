@@ -1505,6 +1505,7 @@ html[data-theme="light"] .bg-rose-500\/10,
 html[data-theme="light"] .bg-rose-400\/25,
 html[data-theme="light"] .bg-rose-400\/20,
 html[data-theme="light"] .bg-rose-400\/10,
+html[data-theme="light"] .bg-rose-400\/5,
 html.light .bg-rose-950,
 html.light .bg-rose-950\/80,
 html.light .bg-rose-950\/60,
@@ -1519,7 +1520,8 @@ html.light .bg-rose-500\/15,
 html.light .bg-rose-500\/10,
 html.light .bg-rose-400\/25,
 html.light .bg-rose-400\/20,
-html.light .bg-rose-400\/10 {
+html.light .bg-rose-400\/10,
+html.light .bg-rose-400\/5 {
   background-color: #ffe4e6 !important;
   border-color: #fecdd3 !important;
   color: #be123c !important;
@@ -1551,6 +1553,7 @@ html[data-theme="light"] .bg-emerald-950\/60,
 html[data-theme="light"] .bg-emerald-950\/50,
 html[data-theme="light"] .bg-emerald-950\/40,
 html[data-theme="light"] .bg-emerald-950\/30,
+html[data-theme="light"] .bg-emerald-950\/25,
 html[data-theme="light"] .bg-emerald-950\/10,
 html[data-theme="light"] .bg-emerald-900,
 html[data-theme="light"] .bg-emerald-900\/60,
@@ -1559,6 +1562,8 @@ html[data-theme="light"] .bg-emerald-500\/20,
 html[data-theme="light"] .bg-emerald-500\/15,
 html[data-theme="light"] .bg-emerald-500\/10,
 html[data-theme="light"] .bg-emerald-400\/25,
+html[data-theme="light"] .bg-emerald-400\/20,
+html[data-theme="light"] .bg-emerald-400\/15,
 html[data-theme="light"] .bg-emerald-400\/10,
 html.light .bg-emerald-950,
 html.light .bg-emerald-950\/80,
@@ -1566,6 +1571,7 @@ html.light .bg-emerald-950\/60,
 html.light .bg-emerald-950\/50,
 html.light .bg-emerald-950\/40,
 html.light .bg-emerald-950\/30,
+html.light .bg-emerald-950\/25,
 html.light .bg-emerald-950\/10,
 html.light .bg-emerald-900,
 html.light .bg-emerald-900\/60,
@@ -1574,10 +1580,24 @@ html.light .bg-emerald-500\/20,
 html.light .bg-emerald-500\/15,
 html.light .bg-emerald-500\/10,
 html.light .bg-emerald-400\/25,
+html.light .bg-emerald-400\/20,
+html.light .bg-emerald-400\/15,
 html.light .bg-emerald-400\/10 {
   background-color: #dcfce7 !important;
   border-color: #86efac !important;
   color: #15803d !important;
+}
+html[data-theme="light"] .bg-emerald-950\/25,
+html.light .bg-emerald-950\/25 {
+  background-color: #ecfdf5 !important;
+  border-color: #86efac !important;
+  color: #065f46 !important;
+}
+html[data-theme="light"] .bg-emerald-950\/25 .bg-emerald-400\/20,
+html.light .bg-emerald-950\/25 .bg-emerald-400\/20 {
+  background-color: #bbf7d0 !important;
+  border-color: #86efac !important;
+  color: #166534 !important;
 }
 html[data-theme="light"] .bg-emerald-950:hover,
 html[data-theme="light"] .bg-emerald-950\/80:hover,
@@ -1662,7 +1682,9 @@ html[data-theme="light"] .bg-amber-950\/80,
 html[data-theme="light"] .bg-amber-950\/60,
 html[data-theme="light"] .bg-amber-950\/50,
 html[data-theme="light"] .bg-amber-950\/40,
+html[data-theme="light"] .bg-amber-950\/35,
 html[data-theme="light"] .bg-amber-950\/30,
+html[data-theme="light"] .bg-amber-950\/25,
 html[data-theme="light"] .bg-amber-900,
 html[data-theme="light"] .bg-amber-900\/60,
 html[data-theme="light"] .bg-amber-900\/40,
@@ -1672,6 +1694,7 @@ html[data-theme="light"] .bg-amber-500\/10,
 html[data-theme="light"] .bg-amber-400\/30,
 html[data-theme="light"] .bg-amber-400\/25,
 html[data-theme="light"] .bg-amber-400\/20,
+html[data-theme="light"] .bg-amber-400\/15,
 html[data-theme="light"] .bg-amber-400\/10,
 html[data-theme="light"] .bg-amber-300\/30,
 html[data-theme="light"] .bg-amber-300\/25,
@@ -1681,7 +1704,9 @@ html.light .bg-amber-950\/80,
 html.light .bg-amber-950\/60,
 html.light .bg-amber-950\/50,
 html.light .bg-amber-950\/40,
+html.light .bg-amber-950\/35,
 html.light .bg-amber-950\/30,
+html.light .bg-amber-950\/25,
 html.light .bg-amber-900,
 html.light .bg-amber-900\/60,
 html.light .bg-amber-900\/40,
@@ -1691,6 +1716,7 @@ html.light .bg-amber-500\/10,
 html.light .bg-amber-400\/30,
 html.light .bg-amber-400\/25,
 html.light .bg-amber-400\/20,
+html.light .bg-amber-400\/15,
 html.light .bg-amber-400\/10,
 html.light .bg-amber-300\/30,
 html.light .bg-amber-300\/25,
@@ -2242,10 +2268,12 @@ html.light .text-sky-400 {
 html[data-theme="light"] .text-emerald-300,
 html[data-theme="light"] .text-emerald-300\/80,
 html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-200\/70,
 html[data-theme="light"] .text-emerald-400,
 html.light .text-emerald-300,
 html.light .text-emerald-300\/80,
 html.light .text-emerald-200,
+html.light .text-emerald-200\/70,
 html.light .text-emerald-400 {
   color: #15803d !important;
 }
