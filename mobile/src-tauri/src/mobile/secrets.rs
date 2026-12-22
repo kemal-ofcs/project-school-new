@@ -277,6 +277,99 @@ pub fn load_offline(
     Ok(credential)
 }
 
+/// Verifikasi password Superadmin dari snapshot vault offline lokal khusus
+/// untuk reset koneksi darurat pra-login (ketika server lama mati permanen
+/// atau tidak terjangkau). Mengabaikan `offline_valid_until`, tetapi tetap
+/// menegakkan `is_superadmin`, kecocokan `server_origin`, dan ikatan `device_id`.
+pub fn verify_superadmin_offline_emergency(
+    state: &MobileState,
+    identifier: &str,
+    password: &str,
+) -> Result<OperatorUser, CommandError> {
+    let server_origin = state.server_origin();
+    let stored_identity_key =
+        storage::find_identity_key(&state.data_dir, &server_origin, identifier)?.ok_or_else(
+            || {
+                CommandError::new(
+                    "OFFLINE_NOT_PROVISIONED",
+                    "Perangkat ini belum menyimpan cache login Superadmin. Jika server lama tidak dapat dihubungi, bersihkan data aplikasi (Clear Data) di pengaturan Android untuk menghubungkan ulang.",
+                )
+            },
+        )?;
+    let (snapshot_path, salt_path) = credential_paths(state, &stored_identity_key)?;
+    if !snapshot_path.is_file() || !salt_path.is_file() {
+        return Err(CommandError::new(
+            "OFFLINE_NOT_PROVISIONED",
+            "Data verifikasi Superadmin lokal belum tersedia atau tidak lengkap.",
+        ));
+    }
+
+    let _guard = state
+        .vault_lock
+        .lock()
+        .map_err(|_| CommandError::internal())?;
+
+    let payload = fs::read(&snapshot_path).map_err(|_| CommandError::internal())?;
+    if payload.len() < 12 + 16 {
+        return Err(CommandError::new(
+            "OFFLINE_SNAPSHOT_INVALID",
+            "Snapshot keamanan offline rusak atau tidak lengkap.",
+        ));
+    }
+    let (nonce_bytes, ciphertext) = payload.split_at(12);
+    let nonce = Nonce::from_slice(nonce_bytes);
+
+    let mut key = derive_key(password, &salt_path).map_err(|_| {
+        CommandError::new(
+            "OFFLINE_CREDENTIAL_INVALID",
+            "Username/kode operator atau password Superadmin tidak sesuai.",
+        )
+    })?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| CommandError::internal())?;
+    key.zeroize();
+    let decrypted = Zeroizing::new(cipher.decrypt(nonce, ciphertext).map_err(|_| {
+        CommandError::new(
+            "OFFLINE_CREDENTIAL_INVALID",
+            "Username/kode operator atau password Superadmin tidak sesuai.",
+        )
+    })?);
+
+    let credential: OfflineCredential =
+        serde_json::from_slice(&decrypted).map_err(|_| CommandError::internal())?;
+    let normalized_identifier = storage::normalize_identifier(identifier);
+    let identifier_matches = [
+        storage::normalize_identifier(&credential.operator.username),
+        storage::normalize_identifier(&credential.operator.kode_operator),
+    ]
+    .contains(&normalized_identifier);
+    let current_device_id = device_id(state)?;
+    let expected_v2_identity =
+        identity_key(&server_origin, credential.operator.id, &current_device_id);
+    let legacy_identity = legacy_identity_key(&server_origin, credential.operator.id);
+    let valid_v1 = credential.version == 1
+        && credential.device_id.is_none()
+        && credential.identity_key == legacy_identity
+        && stored_identity_key == legacy_identity;
+    let valid_v2 = credential.version == 2
+        && credential.device_id.as_deref() == Some(current_device_id.as_str())
+        && credential.identity_key == expected_v2_identity
+        && stored_identity_key == expected_v2_identity;
+    if credential.server_origin != server_origin || !identifier_matches || (!valid_v1 && !valid_v2)
+    {
+        return Err(CommandError::new(
+            "OFFLINE_SNAPSHOT_INVALID",
+            "Snapshot keamanan offline tidak cocok dengan server deployment ini.",
+        ));
+    }
+    if !credential.operator.is_superadmin {
+        return Err(CommandError::new(
+            "DESKTOP_ACCESS_DENIED",
+            "Reset koneksi darurat hanya dapat dilakukan dengan akun Superadmin.",
+        ));
+    }
+    Ok(credential.operator)
+}
+
 /// `operator_id` milik snapshot login offline untuk `identifier` di perangkat
 /// ini, atau `None` bila perangkat belum pernah menyimpannya.
 pub fn offline_operator_id(state: &MobileState, identifier: &str) -> Option<i64> {

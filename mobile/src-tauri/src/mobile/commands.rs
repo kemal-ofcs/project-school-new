@@ -552,11 +552,11 @@ pub async fn desktop_bootstrap_superadmin(
     let device_code = license::current_device_code(&state)?;
 
     // Kredensial dari form SELALU menang atas kredensial yang sudah tersimpan.
-    // Dulu cabang "sudah terkonfigurasi" langsung memakai klien vault dan
-    // membuang `database_url`/`auth_token` yang baru saja diketik, sehingga
-    // pengguna yang mengarahkan aplikasi ke database Turso baru justru
-    // memprovisioning database lama — yang bahkan mungkin sudah dihapus.
-    // `resolve_bootstrap_turso_config` memakai vault hanya bila form dikosongkan.
+    // Namun jika perangkat SUDAH terkonfigurasi, tolak perubahan target dari
+    // layar pra-login agar penyerang fisik tidak dapat menimpa server/outbox
+    // tanpa otorisasi Superadmin (tetap izinkan bootstrap pada `local_file`
+    // kosong yang memang belum punya Superadmin).
+    ensure_prelogin_bootstrap_target_allowed(&state, provider, database_url.as_deref())?;
     let config = resolve_bootstrap_turso_config(
         &state,
         database_url,
@@ -566,6 +566,12 @@ pub async fn desktop_bootstrap_superadmin(
     )?;
     let client = turso::TursoClient::from_config(&config, state.http.clone())?;
     let status = client.bootstrap_status().await?;
+    if !status.required && state.turso_config().is_some() {
+        return Err(CommandError::new(
+            "DEVICE_ALREADY_CONFIGURED",
+            "Perangkat ini sudah terhubung ke database aktif. Gunakan menu Pengaturan Superadmin atau Reset Koneksi Darurat untuk mengganti database.",
+        ));
+    }
     // Kode pemulihan hanya bisa dibaca SEKALI — database memegang hash-nya saja.
     // Karena itu ia ikut dalam balasan ini, dan layar bootstrap wajib
     // menampilkannya sampai pengguna menyatakan sudah menyimpannya.
@@ -597,6 +603,61 @@ fn ensure_bootstrap_window_open(state: &MobileState) -> Result<(), CommandError>
             "TURSO_BOOTSTRAP_CLOSED",
             "Pemeriksaan database provisioning hanya tersedia sebelum sesi pengguna aktif.",
         ));
+    }
+    Ok(())
+}
+
+/// Tolak pairing ulang dari layar pra-login bila perangkat sudah terkonfigurasi
+/// aktif (bukan status menunggu persetujuan dan bukan recovery kunci).
+fn ensure_prelogin_pair_allowed(state: &MobileState) -> Result<(), CommandError> {
+    if state.turso_config().is_some()
+        && !perangkat::sedang_menunggu_persetujuan(state)
+        && !state.is_db_recovery_required()
+    {
+        return Err(CommandError::new(
+            "DEVICE_ALREADY_CONFIGURED",
+            "Perangkat ini sudah terhubung ke server/database sekolah. Gunakan menu Pengaturan Superadmin atau Reset Koneksi Darurat untuk mengganti server.",
+        ));
+    }
+    Ok(())
+}
+
+/// Tolak mengganti target provider/URL dari layar bootstrap pra-login bila
+/// perangkat sudah terkonfigurasi aktif. Tetap izinkan mengecek/memprovisioning
+/// database non-3-tier yang memang sudah tersimpan (mis. `local_file` kosong
+/// tepat setelah berpindah ke Mode Lokal).
+fn ensure_prelogin_bootstrap_target_allowed(
+    state: &MobileState,
+    requested_provider: Option<turso::DatabaseProvider>,
+    requested_url: Option<&str>,
+) -> Result<(), CommandError> {
+    let Some(stored) = state.turso_config() else {
+        return Ok(());
+    };
+    if state.is_db_recovery_required() {
+        return Ok(());
+    }
+    let denied = || {
+        CommandError::new(
+            "DEVICE_ALREADY_CONFIGURED",
+            "Perangkat ini sudah terhubung ke server/database sekolah. Gunakan menu Pengaturan Superadmin atau Reset Koneksi Darurat untuk mengganti database.",
+        )
+    };
+    if stored.provider.is_app_server() {
+        return Err(denied());
+    }
+    if requested_provider.is_some_and(|p| p != stored.provider) {
+        return Err(denied());
+    }
+    if let Some(raw_url) = requested_url.map(str::trim).filter(|u| !u.is_empty()) {
+        let same_target = if stored.provider.is_local_file() {
+            stored.database_url.trim() == raw_url
+        } else {
+            stored.matches_url(raw_url)
+        };
+        if !same_target {
+            return Err(denied());
+        }
     }
     Ok(())
 }
@@ -703,6 +764,7 @@ pub async fn desktop_check_bootstrap_database(
 ) -> Result<turso::DatabaseCheckResult, CommandError> {
     akses_publik("provisioning, dijaga ensure_bootstrap_window_open");
     ensure_bootstrap_window_open(&state)?;
+    ensure_prelogin_bootstrap_target_allowed(&state, provider, database_url.as_deref())?;
     let config = resolve_bootstrap_turso_config(
         &state,
         database_url,
@@ -735,6 +797,12 @@ pub async fn desktop_link_bootstrap_database(
 ) -> Result<turso::DatabaseCheckResult, CommandError> {
     akses_publik("provisioning, dijaga ensure_bootstrap_window_open");
     ensure_bootstrap_window_open(&state)?;
+    if state.turso_config().is_some() && !state.is_db_recovery_required() {
+        return Err(CommandError::new(
+            "DEVICE_ALREADY_CONFIGURED",
+            "Perangkat ini sudah terhubung ke server/database sekolah. Gunakan menu Pengaturan Superadmin atau Reset Koneksi Darurat untuk mengganti database.",
+        ));
+    }
     let config = resolve_bootstrap_turso_config(
         &state,
         database_url,
@@ -3312,6 +3380,38 @@ pub fn desktop_get_database_config(
         .unwrap_or_else(turso::DatabaseConfigView::empty))
 }
 
+async fn best_effort_logout_app_server(state: &MobileState) {
+    if state.is_app_server_mode() {
+        if let Ok(client) = state.get_sync_client() {
+            if client.has_access_token() {
+                let _ = client.auth_logout().await;
+            }
+        }
+        let _ = state.update_app_server_tokens(Some(String::new()), Some(String::new()), None);
+    }
+}
+
+async fn enforce_outbox_before_switch(
+    state: &MobileState,
+    flush_outbox_dulu: bool,
+    abaikan_outbox: bool,
+) -> Result<(), CommandError> {
+    if flush_outbox_dulu && state.turso_config().is_some() {
+        let _ = sync::push_outbox(state).await;
+    }
+    let (pending, failed, conflict) = sync::count_unsynced_outbox(state)?;
+    let total_unsynced = pending + failed + conflict;
+    if total_unsynced > 0 && !abaikan_outbox {
+        return Err(CommandError::new(
+            "MIGRATION_OUTBOX_PENDING",
+            format!(
+                "Masih ada {total_unsynced} antrean sinkronisasi offline yang belum terkirim. Sinkronkan lebih dulu, atau ketik HAPUS ANTREAN untuk memaksa lanjut (antrean tersebut akan dibuang)."
+            ),
+        ));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn desktop_save_turso_config(
     state: State<'_, MobileState>,
@@ -3319,7 +3419,9 @@ pub async fn desktop_save_turso_config(
     auth_token: String,
     provider: Option<turso::DatabaseProvider>,
     allow_insecure_transport: Option<bool>,
-) -> Result<String, CommandError> {
+    flush_outbox_dulu: Option<bool>,
+    abaikan_outbox: Option<bool>,
+) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "settings.manage")?;
     if !operator.is_superadmin {
         return Err(CommandError::new(
@@ -3348,15 +3450,42 @@ pub async fn desktop_save_turso_config(
                 .map(|config| config.allow_insecure_transport)
         })
         .unwrap_or(false);
-    let origin = state.set_database_config(&turso::TursoConfig::new(
+    let next_config = turso::TursoConfig::new(
         database_url,
         auth_token,
         provider,
         allow_insecure_transport,
-    ))?;
+    );
+    let will_change = state.will_change_database_config(&next_config)?;
+    let mut archived_hub: Option<String> = None;
+    if will_change {
+        enforce_outbox_before_switch(
+            &state,
+            flush_outbox_dulu.unwrap_or(true),
+            abaikan_outbox.unwrap_or(false),
+        )
+        .await?;
+        best_effort_logout_app_server(&state).await;
+        if stored.as_ref().is_some_and(|cfg| cfg.provider.is_local_file()) {
+            archived_hub = state.archive_local_hub_if_present();
+        }
+    }
+    let origin = state.set_database_config(&next_config)?;
     scanner::reset_jam_acuan();
-    let _ = sync::pull_snapshot(&state).await;
-    Ok(origin)
+    if !will_change {
+        let _ = sync::pull_snapshot(&state).await;
+    }
+    storage::audit(
+        &state.data_dir,
+        Some(operator.id),
+        "database-config-saved",
+        Some(provider.as_str()),
+    );
+    Ok(json!({
+        "origin": origin,
+        "sessionCleared": will_change,
+        "archivedHub": archived_hub,
+    }))
 }
 
 #[tauri::command]
@@ -3376,7 +3505,29 @@ pub async fn desktop_test_turso_connection(
     }
 
     let stored = state.turso_config();
-    let config = if provider == Some(turso::DatabaseProvider::LocalFile) {
+    let requested_app_server = provider == Some(turso::DatabaseProvider::AppServer)
+        || (provider.is_none()
+            && stored
+                .as_ref()
+                .is_some_and(|cfg| cfg.provider.is_app_server()));
+    let config = if requested_app_server {
+        // Selalu pakai konfigurasi vault tersimpan untuk Server Aplikasi agar
+        // `tls_mode` (`internal_ca`/`public_ca`) dan `tls_pins` tidak pernah hilang.
+        match stored.filter(|cfg| cfg.provider.is_app_server()) {
+            Some(cfg) => cfg,
+            None => {
+                return Ok(turso::TursoConnectionStatus {
+                    connected: false,
+                    url: String::new(),
+                    latency_ms: None,
+                    error_message: Some(
+                        "Perangkat belum dipasangkan ke Server Aplikasi (3-Tier) melalui kode koneksi KOSP2."
+                            .into(),
+                    ),
+                });
+            }
+        }
+    } else if provider == Some(turso::DatabaseProvider::LocalFile) {
         // Mode Database Lokal tidak memakai URL jaringan (temuan A2-38):
         // abaikan URL lama yang mungkin masih tertinggal di input formulir.
         turso::TursoConfig::new(
@@ -3420,9 +3571,13 @@ pub async fn desktop_test_turso_connection(
     } else {
         return Err(CommandError::new(
             "TURSO_NOT_CONFIGURED",
-            "Database Cloud Turso belum dikonfigurasi.",
+            "Database belum dikonfigurasi.",
         ));
     };
+
+    if !config.provider.is_app_server() {
+        turso::ensure_provider_allowed_for_save(config.provider)?;
+    }
 
     let client = if config.provider.is_app_server() {
         let base_url = match config.normalized_url() {
@@ -3504,16 +3659,49 @@ pub async fn desktop_test_turso_connection(
     }
 }
 
+/// Reset konfigurasi database secara penuh (cabut sesi server, arsipkan hub lokal,
+/// bersihkan cache SQLite & snapshot login offline, lalu kosongkan sesi aktif).
 #[tauri::command]
-pub fn desktop_clear_turso_config(state: State<'_, MobileState>) -> Result<(), CommandError> {
+pub async fn desktop_clear_turso_config(
+    state: State<'_, MobileState>,
+    flush_outbox_dulu: Option<bool>,
+    abaikan_outbox: Option<bool>,
+) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "settings.manage")?;
     if !operator.is_superadmin {
         return Err(CommandError::new(
             "DESKTOP_ACCESS_DENIED",
-            "Hanya Superadmin yang berhak mereset konfigurasi database cloud.",
+            "Hanya Superadmin yang berhak mereset konfigurasi database.",
         ));
     }
-    perangkat::lupakan_database(&state)
+    enforce_outbox_before_switch(
+        &state,
+        flush_outbox_dulu.unwrap_or(true),
+        abaikan_outbox.unwrap_or(false),
+    )
+    .await?;
+    best_effort_logout_app_server(&state).await;
+    let archived_hub = if state
+        .turso_config()
+        .is_some_and(|cfg| cfg.provider.is_local_file())
+    {
+        state.archive_local_hub_if_present()
+    } else {
+        None
+    };
+    perangkat::lupakan_database(&state)?;
+    storage::reset_cloud_linked_data(&state.data_dir, sync::DEVICE_LOCAL_SETTING_KEYS)?;
+    if let Ok(mut guard) = state.session.lock() {
+        *guard = None;
+    }
+    turso::lupakan_skema_terverifikasi();
+    perangkat::reset_jeda();
+    scanner::reset_jam_acuan();
+    storage::audit(&state.data_dir, Some(operator.id), "database-config-reset", None);
+    Ok(json!({
+        "sukses": true,
+        "archivedHub": archived_hub,
+    }))
 }
 
 /// Daftar perangkat yang pernah memakai database ini (temuan T-18). Superadmin,
@@ -3722,6 +3910,7 @@ pub async fn desktop_pair_device(
 ) -> Result<Value, CommandError> {
     akses_publik("pairing perangkat baru memakai kode koneksi terenkripsi");
     ensure_bootstrap_window_open(&state)?;
+    ensure_prelogin_pair_allowed(&state)?;
     let decoded = pairing::decrypt_any_pairing_package(&kode_terenkripsi, &pin)?;
     if let pairing::DecodedPairing::AppServer(creds) = decoded {
         let (app_cfg, status, kode_perangkat, nama_perangkat, nama_sekolah) =
@@ -3802,42 +3991,39 @@ pub async fn desktop_pair_device(
     }))
 }
 
-/// Migrasikan perangkat 2-tier lama (`turso`/`self_hosted`) ke Server Aplikasi 3-Tier (`KOSP2`),
-/// mendorong outbox tertunda lebih dulu lalu menghapus permanen token database lama dari vault.
+/// Pasangkan atau pindahkan perangkat ke Server Aplikasi 3-Tier (`KOSP2`)
+/// langsung dari Pengaturan Superadmin (mendukung migrasi dari 2-tier lama,
+/// pindah dari Mode Lokal, maupun pindah dari Server 3-Tier lama ke server baru).
 #[tauri::command]
 pub async fn desktop_migrate_to_app_server(
     state: State<'_, MobileState>,
     kode_terenkripsi: String,
     pin: String,
     flush_outbox_dulu: Option<bool>,
+    abaikan_outbox: Option<bool>,
 ) -> Result<Value, CommandError> {
     let operator = require_permission(&state, "settings.manage")?;
     tolak_bukan_superadmin(&operator)?;
-    if state.is_app_server_mode() {
-        return Err(CommandError::new(
-            "ALREADY_APP_SERVER",
-            "Perangkat ini sudah terhubung ke Server Aplikasi (3-Tier).",
-        ));
-    }
-    let is_remote_legacy = state
-        .turso_config()
-        .is_some_and(|cfg| !cfg.provider.is_local_file());
-    if is_remote_legacy && flush_outbox_dulu.unwrap_or(true) {
-        let _ = sync::push_outbox(&state).await;
-    }
-    let (pending, failed, conflict) = sync::count_unsynced_outbox(&state)?;
-    let total_unsynced = pending + failed + conflict;
-    if total_unsynced > 0 {
-        return Err(CommandError::new(
-            "MIGRATION_OUTBOX_PENDING",
-            format!(
-                "Masih ada {total_unsynced} antrean sinkronisasi offline yang belum terkirim ke server lama. Pastikan koneksi internet aktif lalu selesaikan sinkronisasi sebelum migrasi."
-            ),
-        ));
-    }
+    enforce_outbox_before_switch(
+        &state,
+        flush_outbox_dulu.unwrap_or(true),
+        abaikan_outbox.unwrap_or(false),
+    )
+    .await?;
+    // Verifikasi dan tukar kode `KOSP2` baru SEBELUM melepas server/hub lama,
+    // sehingga PIN salah atau server tujuan belum siap tidak merusak koneksi aktif.
     let creds = pairing::decrypt_kosp2_package(&kode_terenkripsi, &pin)?;
     let (app_cfg, status, kode_perangkat, nama_perangkat, nama_sekolah) =
         redeem_kosp2_credentials(&state, creds).await?;
+    let was_local = state
+        .turso_config()
+        .is_some_and(|cfg| cfg.provider.is_local_file());
+    best_effort_logout_app_server(&state).await;
+    let archived_hub = if was_local {
+        state.archive_local_hub_if_present()
+    } else {
+        None
+    };
     state.set_database_config(&app_cfg)?;
     perangkat::tandai_menunggu_persetujuan(&state, status != "disetujui")?;
     scanner::reset_jam_acuan();
@@ -3856,6 +4042,146 @@ pub async fn desktop_migrate_to_app_server(
         "namaPerangkat": nama_perangkat,
         "namaSekolah": nama_sekolah,
         "tokenLamaDihapus": true,
+        "archivedHub": archived_hub,
+    }))
+}
+
+async fn verify_superadmin_for_emergency_reset(
+    state: &MobileState,
+    identifier: &str,
+    password: &str,
+) -> Result<i64, CommandError> {
+    match secrets::verify_superadmin_offline_emergency(state, identifier, password) {
+        Ok(op) => Ok(op.id),
+        Err(err)
+            if err.code == "OFFLINE_NOT_PROVISIONED"
+                && state
+                    .turso_config()
+                    .is_some_and(|cfg| cfg.provider.is_local_file()) =>
+        {
+            let client = state.get_turso_client()?;
+            let id_norm = storage::normalize_identifier(identifier);
+            let row = client
+                .query_one(
+                    r#"SELECT m.id, m.password_hash, r.is_superadmin
+                       FROM master_operator m
+                       JOIN app_role r ON r.id = m.role_id
+                       WHERE m.status = 'Aktif'
+                         AND (LOWER(TRIM(m.username)) = ? OR LOWER(TRIM(m.kode_operator)) = ?)
+                       LIMIT 1;"#,
+                    vec![json!(id_norm), json!(id_norm)],
+                )
+                .await?
+                .to_objects()
+                .into_iter()
+                .next();
+            let Some(row) = row else {
+                return Err(CommandError::new(
+                    "OFFLINE_CREDENTIAL_INVALID",
+                    "Username/kode operator atau password Superadmin tidak sesuai.",
+                ));
+            };
+            let hash = row
+                .get("password_hash")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if hash.is_empty() || !turso::verify_password(password, hash) {
+                return Err(CommandError::new(
+                    "OFFLINE_CREDENTIAL_INVALID",
+                    "Username/kode operator atau password Superadmin tidak sesuai.",
+                ));
+            }
+            let is_super = row
+                .get("is_superadmin")
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(0)
+                == 1;
+            if !is_super {
+                return Err(CommandError::new(
+                    "DESKTOP_ACCESS_DENIED",
+                    "Reset koneksi darurat hanya dapat dilakukan dengan akun Superadmin.",
+                ));
+            }
+            Ok(row.get("id").and_then(Value::as_i64).unwrap_or(0))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// Reset koneksi darurat dari layar pra-login ketika server lama tidak dapat
+/// dihubungi secara permanen. Memverifikasi password Superadmin lokal (termasuk
+/// jika masa login offline sudah kedaluwarsa), menjaga rate limit, memeriksa
+/// antrean outbox, lalu membersihkan seluruh vault & cache agar bisa pairing ulang.
+#[tauri::command]
+pub async fn desktop_emergency_reset_database(
+    state: State<'_, MobileState>,
+    identifier: String,
+    password: String,
+    abaikan_outbox: Option<bool>,
+) -> Result<Value, CommandError> {
+    akses_publik("reset koneksi darurat pra-login dengan verifikasi password Superadmin lokal");
+    ensure_bootstrap_window_open(&state)?;
+    if state.turso_config().is_none() {
+        return Err(CommandError::new(
+            "TURSO_NOT_CONFIGURED",
+            "Perangkat belum terhubung ke database mana pun.",
+        ));
+    }
+    let id_clean = identifier.trim().to_owned();
+    let password = Zeroizing::new(password);
+    if id_clean.is_empty() || password.is_empty() {
+        return Err(CommandError::new(
+            "VALIDATION_ERROR",
+            "Username/kode operator dan password Superadmin wajib diisi.",
+        ));
+    }
+    let rate_key = format!("emergency-reset:{}", storage::normalize_identifier(&id_clean));
+    ensure_login_not_locked(&state, &rate_key)?;
+    let superadmin_id = match verify_superadmin_for_emergency_reset(&state, &id_clean, &password).await
+    {
+        Ok(id) => {
+            storage::clear_login_failures(&state.data_dir, &rate_key)?;
+            id
+        }
+        Err(err) => {
+            if matches!(
+                err.code,
+                "OFFLINE_CREDENTIAL_INVALID" | "DESKTOP_ACCESS_DENIED"
+            ) {
+                let _ = reject_login(&state, &rate_key);
+            }
+            return Err(err);
+        }
+    };
+    enforce_outbox_before_switch(&state, false, abaikan_outbox.unwrap_or(false)).await?;
+    let archived_hub = if state
+        .turso_config()
+        .is_some_and(|cfg| cfg.provider.is_local_file())
+    {
+        state.archive_local_hub_if_present()
+    } else {
+        None
+    };
+    perangkat::lupakan_database(&state)?;
+    storage::reset_cloud_linked_data(&state.data_dir, sync::DEVICE_LOCAL_SETTING_KEYS)?;
+    if let Ok(mut guard) = state.session.lock() {
+        *guard = None;
+    }
+    turso::lupakan_skema_terverifikasi();
+    perangkat::reset_jeda();
+    scanner::reset_jam_acuan();
+    storage::audit(
+        &state.data_dir,
+        Some(superadmin_id),
+        "emergency-database-reset",
+        None,
+    );
+    Ok(json!({
+        "sukses": true,
+        "archivedHub": archived_hub,
     }))
 }
 
@@ -4090,6 +4416,88 @@ mod pemulihan_superadmin_tests {
         assert!(badan_tpl.contains("require_any_permission"));
         assert!(badan_tpl.contains("\"employees.view\""));
         assert!(badan_tpl.contains("\"employees.manage\""));
+    }
+
+    #[test]
+    fn guard_ganti_database_dan_reset_darurat() {
+        use std::sync::{Mutex, RwLock};
+        use tempfile::TempDir;
+
+        let dir = TempDir::new().expect("temp dir");
+        super::storage::initialize(dir.path()).expect("init storage");
+        let state = super::MobileState {
+            server_origin: RwLock::new("https://sekolah.example".into()),
+            offline_max_age_hours: 24,
+            data_dir: dir.path().to_owned(),
+            http: reqwest::Client::new(),
+            turso_config: RwLock::new(Some(super::turso::TursoConfig::app_server(
+                "https://sekolah.example".into(),
+                "dev-secret".into(),
+                "internal_ca".into(),
+                vec![format!("spki:{}", "a".repeat(64))],
+                false,
+            ))),
+            session: Mutex::new(None),
+            vault_lock: Mutex::new(()),
+        };
+
+        // Perangkat 3-tier aktif menolak pairing ulang dan ganti target bootstrap pra-login
+        assert_eq!(
+            super::ensure_prelogin_pair_allowed(&state)
+                .expect_err("reject configured pair")
+                .code,
+            "DEVICE_ALREADY_CONFIGURED"
+        );
+        assert_eq!(
+            super::ensure_prelogin_bootstrap_target_allowed(
+                &state,
+                Some(super::turso::DatabaseProvider::LocalFile),
+                None,
+            )
+            .expect_err("reject app_server bootstrap")
+            .code,
+            "DEVICE_ALREADY_CONFIGURED"
+        );
+
+        // Perangkat local_file kosong masih boleh cek/bootstrap dirinya sendiri,
+        // tetapi menolak diganti ke provider/URL lain dari pra-login
+        let hub_path = state.local_hub_path();
+        std::fs::write(&hub_path, b"dummy").expect("write dummy hub");
+        *state.turso_config.write().expect("lock") = Some(super::turso::TursoConfig::new(
+            hub_path.to_string_lossy().into_owned(),
+            String::new(),
+            super::turso::DatabaseProvider::LocalFile,
+            false,
+        ));
+        assert!(super::ensure_prelogin_bootstrap_target_allowed(
+            &state,
+            Some(super::turso::DatabaseProvider::LocalFile),
+            None,
+        )
+        .is_ok());
+        assert_eq!(
+            super::ensure_prelogin_bootstrap_target_allowed(
+                &state,
+                Some(super::turso::DatabaseProvider::Turso),
+                Some("libsql://evil.turso.io"),
+            )
+            .expect_err("reject cross-provider")
+            .code,
+            "DEVICE_ALREADY_CONFIGURED"
+        );
+
+        // Arsipkan sppg-hub.db memindahkan berkas ke sppg-hub.reset-*.db
+        let archived = state
+            .archive_local_hub_if_present()
+            .expect("archived path");
+        assert!(!hub_path.exists());
+        assert!(std::path::Path::new(&archived).is_file());
+        assert!(archived.contains("reset-"));
+
+        // lupakan_database mengosongkan config & mereset server_origin ke UNCONFIGURED_ORIGIN
+        super::perangkat::lupakan_database(&state).expect("lupakan");
+        assert!(state.turso_config().is_none());
+        assert_eq!(state.server_origin(), super::super::config::UNCONFIGURED_ORIGIN);
     }
 }
 

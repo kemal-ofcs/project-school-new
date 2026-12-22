@@ -6,7 +6,9 @@ Panduan ini melengkapi perlindungan aplikasi (WAF bawaan Caddy pada paket Window
 
 ## Ringkasan & Urutan Langkah Setelah Mengisi `.env`
 
-> **Cara cepat (Wizard Otomatis):** Anda bisa menjalankan **`Siapkan.cmd`** (klik kanan → *Run as administrator* di Windows) atau **`sudo bash siapkan-server.sh`** (di Linux / WSL 2). Wizard akan mendeteksi perangkat/OS/port kosong, menampilkan pratinjau rencana perubahan untuk dikonfirmasi sebelum dijalankan, lalu mencetak laporan hasil (`BERHASIL`/`GAGAL`/`DILEWATI`) + cara ubah manual dan menyimpannya ke `HASIL-SIAPKAN.txt`.
+> **Cara cepat (Wizard Otomatis):**
+> - **Pasang prasyarat Windows (WSL 2, Docker, Cloudflared, Tailscale):** klik kanan **`Pasang-Prasyarat-Windows.cmd`** → *Run as administrator* (otomatis menyesuaikan paket Windows Standalone maupun paket Docker, dengan pratinjau + konfirmasi `[1/2/3]` dan laporan ke `HASIL-PRASYARAT.txt`).
+> - **Konfigurasi server & hardening:** jalankan **`Siapkan.cmd`** (klik kanan → *Run as administrator* di Windows) atau **`sudo bash siapkan-server.sh`** (di Linux / WSL 2). Wizard akan mendeteksi perangkat/OS/CGNAT/port kosong, menampilkan pratinjau rencana perubahan untuk dikonfirmasi sebelum dijalankan, lalu mencetak laporan hasil (`BERHASIL`/`GAGAL`/`DILEWATI`) + cara ubah manual dan menyimpannya ke `HASIL-SIAPKAN.txt`.
 
 Pilih jalur yang sesuai dengan sistem tempat Anda menjalankan server:
 

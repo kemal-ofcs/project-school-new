@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-emergency-reset-database"
+description = "Enables the desktop_emergency_reset_database command without any pre-configured scope."
+commands.allow = ["desktop_emergency_reset_database"]
+
+[[permission]]
+identifier = "deny-desktop-emergency-reset-database"
+description = "Denies the desktop_emergency_reset_database command without any pre-configured scope."
+commands.deny = ["desktop_emergency_reset_database"]

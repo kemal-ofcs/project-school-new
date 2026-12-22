@@ -13,6 +13,7 @@ import {
 import { DbKeyRecoveryPanel } from "@/components/DbKeyRecoveryPanel";
 import { DevicePairingPanel } from "@/components/DevicePairingPanel";
 import { DeviceSecurityNotice } from "@/components/DeviceSecurityNotice";
+import { EmergencyResetPanel } from "@/components/EmergencyResetPanel";
 import { LicenseActivationPanel } from "@/components/license/LicenseActivationPanel";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Icon } from "@/components/ui/Icon";
@@ -113,6 +114,7 @@ export default function LoginPage() {
   // memasukkan URL database baru.
   const [showDatabaseSetup, setShowDatabaseSetup] = useState(false);
   const [showPairingPanel, setShowPairingPanel] = useState(false);
+  const [showEmergencyReset, setShowEmergencyReset] = useState(false);
   const [manualBootstrapMode, setManualBootstrapMode] = useState(false);
   const [pairingNotice, setPairingNotice] = useState<string | null>(null);
   const [bootstrapChecked, setBootstrapChecked] = useState(
@@ -391,6 +393,23 @@ export default function LoginPage() {
       />
     );
   }
+  if (bootstrapStatus?.configured && showEmergencyReset) {
+    return (
+      <EmergencyResetPanel
+        onResetCompleted={() => {
+          setShowEmergencyReset(false);
+          setShowPairingPanel(false);
+          setManualBootstrapMode(false);
+          setPairingNotice(
+            "Koneksi perangkat telah direset. Pasangkan ulang memakai kode KOSP2 dari Superadmin.",
+          );
+          refreshBootstrapStatus();
+          void refreshLicense();
+        }}
+        onCancel={() => setShowEmergencyReset(false)}
+      />
+    );
+  }
   if (bootstrapStatus && showPairingPanel) {
     return (
       <DevicePairingPanel
@@ -447,10 +466,16 @@ export default function LoginPage() {
           {bootstrapStatus ? (
             <button
               type="button"
-              onClick={() => setShowPairingPanel(true)}
+              onClick={() =>
+                bootstrapStatus.configured
+                  ? setShowEmergencyReset(true)
+                  : setShowPairingPanel(true)
+              }
               className="mt-3 w-full min-h-10 rounded-xl border border-slate-700 bg-slate-800/80 px-3 text-xs font-bold text-slate-300 transition hover:bg-slate-700"
             >
-              Hubungkan Ulang Perangkat
+              {bootstrapStatus.configured
+                ? "Reset Koneksi Darurat (Superadmin)"
+                : "Hubungkan Ulang Perangkat"}
             </button>
           ) : null}
         </div>
@@ -502,16 +527,16 @@ export default function LoginPage() {
                 "Periksa koneksi internet perangkat Anda."}
             </p>
             <p className="text-amber-200/70">
-              Kalau jaringan aktif dan server sekolah sudah diperbarui, minta
-              kode koneksi baru kepada Superadmin. Login offline tetap bisa
-              dipakai bila perangkat ini pernah login online sebelumnya.
+              Login offline tetap bisa dipakai bila perangkat ini pernah login
+              online sebelumnya. Jika server sekolah lama mati permanen atau
+              pindah alamat, Superadmin dapat mereset koneksi dari sini.
             </p>
             <button
               type="button"
-              onClick={() => setShowPairingPanel(true)}
+              onClick={() => setShowEmergencyReset(true)}
               className="mt-1 w-full min-h-10 rounded-xl border border-amber-600/50 bg-amber-500/10 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/20 transition"
             >
-              Hubungkan Ulang Perangkat
+              Reset Koneksi Darurat (Superadmin)
             </button>
           </div>
         ) : null}
@@ -692,15 +717,6 @@ export default function LoginPage() {
             )}
           </button>
         </form>
-        {bootstrapStatus ? (
-          <button
-            type="button"
-            onClick={() => setShowPairingPanel(true)}
-            className="login-link inline-flex min-h-10 w-full items-center justify-center rounded text-xs font-semibold"
-          >
-            Hubungkan Ulang Perangkat
-          </button>
-        ) : null}
       </div>
 
       <footer className="login-muted mt-8 text-center text-xs space-y-1">

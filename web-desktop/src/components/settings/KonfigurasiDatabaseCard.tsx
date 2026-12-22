@@ -2,9 +2,13 @@
 
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { MigrasiServerAmanBanner } from "@/components/settings/MigrasiServerAmanBanner";
+import { PasangServerKosp2Form } from "@/components/settings/PasangServerKosp2Form";
 import { Icon } from "@/components/ui/Icon";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import type { TursoConnectionStatus } from "@/lib/gateways/turso-config";
+import {
+  OUTBOX_OVERRIDE_PHRASE,
+  type TursoConnectionStatus,
+} from "@/lib/gateways/turso-config";
 import {
   availableDatabaseProviders,
   type DatabaseProvider,
@@ -46,6 +50,9 @@ export interface KonfigurasiDatabaseCardProps {
   legacyDirectDbAllowed?: boolean;
   tlsMode?: string | null;
   tlsPinCount?: number;
+  outboxOverrideAction?: "save" | "clear" | null;
+  outboxOverridePhrase?: string;
+  setOutboxOverridePhrase?: Dispatch<SetStateAction<string>>;
   onMigratedToAppServer?: (pesan: string) => void;
   handleTursoSave: (e: FormEvent) => Promise<void>;
   handleTursoTest: () => Promise<void>;
@@ -74,6 +81,9 @@ export function KonfigurasiDatabaseCard({
   legacyDirectDbAllowed = true,
   tlsMode = null,
   tlsPinCount = 0,
+  outboxOverrideAction = null,
+  outboxOverridePhrase = "",
+  setOutboxOverridePhrase,
   onMigratedToAppServer,
   handleTursoSave,
   handleTursoTest,
@@ -103,9 +113,8 @@ export function KonfigurasiDatabaseCard({
               </span>
             </div>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-400">
-              Aplikasi Desktop dan Mobile terhubung langsung ke database LibSQL
-              lewat HTTP Pipeline — baik Turso Cloud maupun server libSQL milik
-              Anda sendiri di kantor, rumah, atau VPS. Kredensial disimpan aman
+              Atur koneksi perangkat ke Server Aplikasi Sekolah (3-Tier via
+              KOSP2) atau Mode Database Lokal offline. Kredensial disimpan aman
               di dalam Vault terenkripsi AES-256-GCM pada perangkat ini.
             </p>
           </div>
@@ -214,10 +223,9 @@ export function KonfigurasiDatabaseCard({
             </dl>
             {!appServerUrl ? (
               <p className="text-[11px] leading-5 text-amber-200">
-                Untuk menghubungkan perangkat ini ke Server Sekolah, reset
-                konfigurasi lokal lalu masukkan kode koneksi{" "}
-                <code className="font-mono font-bold">KOSP2</code> dari
-                Superadmin pada layar awal.
+                Pasangkan perangkat ini ke Server Sekolah langsung lewat kode
+                koneksi <code className="font-mono font-bold">KOSP2</code> dan
+                PIN dari Web Admin di bawah ini.
               </p>
             ) : null}
           </div>
@@ -370,6 +378,40 @@ export function KonfigurasiDatabaseCard({
           </div>
         ) : null}
 
+        {outboxOverrideAction && setOutboxOverridePhrase ? (
+          <div className="space-y-2 rounded-2xl border border-rose-500/30 bg-rose-950/40 p-4 text-xs text-rose-100">
+            <p className="font-black text-rose-200">
+              Masih ada antrean sinkronisasi offline belum terkirim
+            </p>
+            <p className="text-[11px] leading-5 opacity-90">
+              Sinkronkan data di kartu Sinkronisasi dulu agar tidak hilang. Jika
+              server lama sudah mati permanen dan Anda ingin membuang antrean
+              tersebut, ketik{" "}
+              <code className="font-mono font-bold">
+                {OUTBOX_OVERRIDE_PHRASE}
+              </code>{" "}
+              lalu tekan ulang tombol{" "}
+              <strong>
+                {outboxOverrideAction === "clear"
+                  ? "Reset Konfigurasi"
+                  : "Simpan Konfigurasi Database"}
+              </strong>
+              .
+            </p>
+            <input
+              type="text"
+              aria-label="Konfirmasi pembuangan antrean sinkronisasi offline"
+              value={outboxOverridePhrase}
+              onChange={(e) =>
+                setOutboxOverridePhrase(e.target.value.toUpperCase())
+              }
+              placeholder={OUTBOX_OVERRIDE_PHRASE}
+              autoComplete="off"
+              className="min-h-10 w-full rounded-xl border border-rose-400/30 bg-slate-950 px-3 font-mono text-xs text-white outline-none focus:border-rose-400"
+            />
+          </div>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-3 pt-2">
           {!isAppServerActive ? (
             <button
@@ -386,22 +428,24 @@ export function KonfigurasiDatabaseCard({
             </button>
           ) : null}
 
-          <button
-            type="button"
-            onClick={handleTursoTest}
-            disabled={tursoBusy || tursoTesting}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-4 text-xs font-bold text-cyan-200 hover:bg-cyan-400/20 disabled:opacity-50"
-          >
-            <Icon
-              name={tursoTesting ? "clock" : "sync"}
-              className={`size-4 ${tursoTesting ? "animate-spin" : ""}`}
-            />
-            <span>
-              {tursoTesting ? "Menguji Koneksi..." : "Uji Koneksi Database"}
-            </span>
-          </button>
+          {!isAppServerActive || isAppServerConfigured ? (
+            <button
+              type="button"
+              onClick={handleTursoTest}
+              disabled={tursoBusy || tursoTesting}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-4 text-xs font-bold text-cyan-200 hover:bg-cyan-400/20 disabled:opacity-50"
+            >
+              <Icon
+                name={tursoTesting ? "clock" : "sync"}
+                className={`size-4 ${tursoTesting ? "animate-spin" : ""}`}
+              />
+              <span>
+                {tursoTesting ? "Menguji Koneksi..." : "Uji Koneksi Database"}
+              </span>
+            </button>
+          ) : null}
 
-          {tursoUrl ? (
+          {savedProvider !== null || tursoUrl ? (
             <button
               type="button"
               onClick={handleTursoClear}
@@ -414,6 +458,17 @@ export function KonfigurasiDatabaseCard({
           ) : null}
         </div>
       </form>
+
+      {isAppServerActive ? (
+        <div className="mt-5 rounded-2xl border border-emerald-400/25 bg-emerald-950/20 p-4">
+          <PasangServerKosp2Form
+            savedProvider={savedProvider}
+            onSwitched={(pesan) => {
+              onMigratedToAppServer?.(pesan);
+            }}
+          />
+        </div>
+      ) : null}
     </section>
   );
 }

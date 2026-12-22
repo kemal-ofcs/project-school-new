@@ -512,6 +512,17 @@ fn import_payload(
     // Hub baru belum diverifikasi: tanpa ini cache proses menganggapnya
     // mutakhir dan trigger/view yang baru dibuang tidak dipasang ulang.
     super::turso::lupakan_skema_terverifikasi();
+    // Bersihkan cermin operasional, outbox, cursor tabel, dan snapshot login
+    // offline milik database sebelum pemulihan agar antrean lama tidak terdorong
+    // menimpa hasil restore dan pull berikutnya membaca penuh isi hub baru.
+    super::storage::reset_cloud_linked_data(
+        &state.data_dir,
+        super::sync::DEVICE_LOCAL_SETTING_KEYS,
+    )?;
+    if let Ok(mut guard) = state.session.lock() {
+        *guard = None;
+    }
+    super::scanner::reset_jam_acuan();
 
     Ok(ImportReport {
         schema_version,

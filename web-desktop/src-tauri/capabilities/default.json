@@ -487,6 +487,7 @@
     "allow-desktop-migrate-to-app-server",
     "allow-desktop-recover-reset-for-repairing",
     "allow-desktop-recover-restore-local-backup",
+    "allow-desktop-emergency-reset-database",
     "allow-desktop-list-counseling-cases",
     "allow-desktop-get-counseling-case",
     "allow-desktop-create-counseling-case",

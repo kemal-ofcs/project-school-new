@@ -94,11 +94,10 @@ export function BootstrapPanel({
   const [checking, setChecking] = useState(false);
   const [linking, setLinking] = useState(false);
   const [check, setCheck] = useState<DatabaseCheckResult | null>(null);
-  const [editingDatabase, setEditingDatabase] = useState(false);
   const [forceProceed, setForceProceed] = useState(false);
   const isSubmittingRef = useRef(false);
 
-  const needsCredentials = !status.configured || editingDatabase;
+  const needsCredentials = !status.configured;
   const summary = check ? summarizeDatabaseCheck(check) : null;
   const provisioningUnlocked = Boolean(
     summary?.canCreateSuperadmin &&
@@ -165,10 +164,10 @@ export function BootstrapPanel({
 
   // Kredensial sudah tersimpan di vault: periksa otomatis tanpa input ulang.
   useEffect(() => {
-    if (status.configured && !editingDatabase) {
+    if (status.configured) {
       void runCheck({});
     }
-  }, [status.configured, editingDatabase, runCheck]);
+  }, [status.configured, runCheck]);
 
   const handleCheck = () => {
     void runCheck(credentials());
@@ -327,18 +326,8 @@ export function BootstrapPanel({
         {status.configured ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <p className="bootstrap-server-origin min-w-0 flex-1 truncate rounded-xl border border-white/10 bg-slate-950/70 px-3 py-2 font-mono text-xs text-sky-200">
-              Server sekolah sudah terkonfigurasi
+              Konfigurasi database perangkat sudah tersimpan
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingDatabase((value) => !value);
-                resetCheck();
-              }}
-              className="bootstrap-btn-toggle min-h-9 rounded-xl border border-white/15 px-3 text-xs font-bold text-slate-300 hover:border-sky-400/40 hover:text-sky-200"
-            >
-              {editingDatabase ? "Batal ganti" : "Ganti database"}
-            </button>
           </div>
         ) : null}
         {feedback ? (

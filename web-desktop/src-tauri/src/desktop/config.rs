@@ -26,7 +26,7 @@ const DESKTOP_HTTP_TIMEOUT_SECONDS: u64 = 60;
 /// tidak pernah dihubungi: TLD `.invalid` dicadangkan RFC 2606 dan tidak bisa
 /// di-resolve. Dulu nilainya URL server web Vercel, sisa jalur server aplikasi
 /// yang sudah dipensiunkan.
-const UNCONFIGURED_ORIGIN: &str = "http://database-belum-diatur.invalid";
+pub(crate) const UNCONFIGURED_ORIGIN: &str = "http://database-belum-diatur.invalid";
 
 /// Galat tunggal untuk perangkat yang belum terhubung ke database mana pun.
 /// Kodenya tetap `TURSO_NOT_CONFIGURED` karena frontend dan `bootstrap_status`
@@ -402,6 +402,61 @@ impl DesktopState {
     /// `turso.rs` — justru kelas drift yang ingin dihindari mode lokal.
     pub fn local_hub_path(&self) -> PathBuf {
         self.data_dir.join("sppg-hub.db")
+    }
+
+    /// Arsipkan berkas `sppg-hub.db` lama menjadi `sppg-hub.reset-<ts>.db` saat
+    /// keluar/reset dari Mode Database Lokal agar data tidak hilang permanen,
+    /// namun tidak otomatis dimuat ulang ketika membuat database lokal baru.
+    pub fn archive_local_hub_if_present(&self) -> Option<String> {
+        let hub = self.local_hub_path();
+        if !hub.is_file() {
+            return None;
+        }
+        db_key::invalidate_verified_path(&hub);
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut sidecar = hub.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            let _ = std::fs::remove_file(PathBuf::from(sidecar));
+        }
+        let stamp = storage::now_epoch_seconds();
+        let archived = hub.with_extension(format!("reset-{stamp}.db"));
+        match std::fs::rename(&hub, &archived) {
+            Ok(()) => Some(archived.to_string_lossy().into_owned()),
+            Err(_) => None,
+        }
+    }
+
+    /// Periksa apakah menyimpan `requested` akan memindahkan perangkat ke
+    /// database/provider berbeda (yang mengosongkan cache lokal & sesi).
+    pub fn will_change_database_config(&self, requested: &TursoConfig) -> Result<bool, CommandError> {
+        let effective =
+            if requested.provider.is_local_file() && requested.database_url.trim().is_empty() {
+                TursoConfig::new(
+                    self.local_hub_path().to_string_lossy().into_owned(),
+                    String::new(),
+                    requested.provider,
+                    false,
+                )
+            } else {
+                requested.clone()
+            };
+        let normalized = effective.normalized_url()?;
+        let previous = self.turso_config();
+        let url_changed = if effective.provider.is_local_file() {
+            !previous.as_ref().is_some_and(|previous_config| {
+                previous_config.provider.is_local_file()
+                    && previous_config.database_url.trim() == effective.database_url.trim()
+            })
+        } else {
+            !previous.as_ref().is_some_and(|previous_config| {
+                previous_config.provider == effective.provider
+                    && previous_config
+                        .normalized_url()
+                        .ok()
+                        .is_some_and(|previous_url| previous_url == normalized)
+            })
+        };
+        Ok(url_changed)
     }
 
     /// Simpan konfigurasi database aktif — provider, URL, dan token — sekaligus.

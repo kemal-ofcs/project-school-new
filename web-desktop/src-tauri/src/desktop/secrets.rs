@@ -311,6 +311,99 @@ pub fn load_offline(
     Ok(credential)
 }
 
+/// Verifikasi password Superadmin dari snapshot vault offline lokal khusus
+/// untuk reset koneksi darurat pra-login (ketika server lama mati permanen
+/// atau tidak terjangkau). Mengabaikan `offline_valid_until` agar Superadmin
+/// tidak terkunci permanen, namun tetap menegakkan `is_superadmin`, kecocokan
+/// `server_origin`, dan ikatan `device_id`. Tidak pernah membuka sesi login.
+pub fn verify_superadmin_offline_emergency(
+    state: &DesktopState,
+    identifier: &str,
+    password: &str,
+) -> Result<OperatorUser, CommandError> {
+    let server_origin = state.server_origin();
+    let stored_identity_key =
+        storage::find_identity_key(&state.data_dir, &server_origin, identifier)?.ok_or_else(
+            || {
+                CommandError::new(
+                    "OFFLINE_NOT_PROVISIONED",
+                    "Perangkat ini belum menyimpan cache login Superadmin. Jika server lama tidak dapat dihubungi, hapus folder data aplikasi di perangkat ini untuk menghubungkan ulang.",
+                )
+            },
+        )?;
+    let (snapshot_path, salt_path) = credential_paths(state, &stored_identity_key)?;
+    if !snapshot_path.is_file() || !salt_path.is_file() {
+        return Err(CommandError::new(
+            "OFFLINE_NOT_PROVISIONED",
+            "Data verifikasi Superadmin lokal belum tersedia atau tidak lengkap.",
+        ));
+    }
+
+    let _guard = state
+        .vault_lock
+        .lock()
+        .map_err(|_| CommandError::internal())?;
+    let key = derive_key(password, &salt_path).map_err(|_| {
+        CommandError::new(
+            "OFFLINE_CREDENTIAL_INVALID",
+            "Username/kode operator atau password Superadmin tidak sesuai.",
+        )
+    })?;
+    let stronghold = Stronghold::new(&snapshot_path, key).map_err(|_| {
+        CommandError::new(
+            "OFFLINE_CREDENTIAL_INVALID",
+            "Username/kode operator atau password Superadmin tidak sesuai.",
+        )
+    })?;
+    let client = stronghold
+        .load_client(obfstr::obfbytes!(b"sppg-desktop-auth-v1"))
+        .map_err(|_| CommandError::internal())?;
+    let serialized = Zeroizing::new(
+        client
+            .store()
+            .get(obfstr::obfbytes!(b"offline-credential"))
+            .map_err(|_| CommandError::internal())?
+            .ok_or_else(CommandError::internal)?,
+    );
+    let credential: OfflineCredential =
+        serde_json::from_slice(&serialized).map_err(|_| CommandError::internal())?;
+    drop(client);
+    drop(stronghold);
+
+    let normalized_identifier = storage::normalize_identifier(identifier);
+    let identifier_matches = [
+        storage::normalize_identifier(&credential.operator.username),
+        storage::normalize_identifier(&credential.operator.kode_operator),
+    ]
+    .contains(&normalized_identifier);
+    let current_device_id = device_id(state)?;
+    let expected_v2_identity =
+        identity_key(&server_origin, credential.operator.id, &current_device_id);
+    let legacy_identity = legacy_identity_key(&server_origin, credential.operator.id);
+    let valid_v1 = credential.version == 1
+        && credential.device_id.is_none()
+        && credential.identity_key == legacy_identity
+        && stored_identity_key == legacy_identity;
+    let valid_v2 = credential.version == 2
+        && credential.device_id.as_deref() == Some(current_device_id.as_str())
+        && credential.identity_key == expected_v2_identity
+        && stored_identity_key == expected_v2_identity;
+    if credential.server_origin != server_origin || !identifier_matches || (!valid_v1 && !valid_v2)
+    {
+        return Err(CommandError::new(
+            "OFFLINE_SNAPSHOT_INVALID",
+            "Snapshot keamanan offline tidak cocok dengan pemasangan perangkat ini.",
+        ));
+    }
+    if !credential.operator.is_superadmin {
+        return Err(CommandError::new(
+            "DESKTOP_ACCESS_DENIED",
+            "Reset koneksi darurat hanya dapat dilakukan dengan akun Superadmin.",
+        ));
+    }
+    Ok(credential.operator)
+}
+
 /// `operator_id` milik snapshot login offline untuk `identifier` di perangkat
 /// ini, atau `None` bila perangkat belum pernah menyimpannya.
 pub fn offline_operator_id(state: &DesktopState, identifier: &str) -> Option<i64> {
@@ -837,14 +930,95 @@ mod tests {
         );
         assert!(!snapshot_path.exists());
     }
+
+    #[test]
+    fn emergency_superadmin_verify_accepts_expired_superadmin_and_rejects_non_superadmin() {
+        let directory = TempDir::new().expect("temporary directory");
+        let state = test_state(&directory, "https://sekolah.example", 24);
+
+        let mut superadmin = test_operator();
+        superadmin.id = 1;
+        superadmin.kode_operator = "SPD001".into();
+        superadmin.username = "superadmin".into();
+        superadmin.is_superadmin = true;
+        provision(&state, superadmin.clone(), "SandiSuper#123").expect("provision superadmin");
+
+        // Paksa snapshot kedaluwarsa (1 jam di masa lalu): login offline biasa harus menolak,
+        // tetapi verifikasi reset darurat Superadmin tetap harus menerima.
+        let key = identity_key(
+            &state.server_origin(),
+            superadmin.id,
+            &device_id(&state).expect("device id"),
+        );
+        let expired = OfflineCredential {
+            version: 2,
+            identity_key: key.clone(),
+            server_origin: state.server_origin(),
+            device_id: Some(device_id(&state).expect("device id")),
+            operator: superadmin,
+            provisioned_at: storage::now_epoch_seconds() - 7200,
+            offline_valid_until: storage::now_epoch_seconds() - 3600,
+        };
+        let (snap, salt) = credential_paths(&state, &key).expect("paths");
+        write_snapshot(&snap, &salt, "SandiSuper#123", &expired).expect("write expired");
+        storage::save_credential_index(&state.data_dir, &expired).expect("save index");
+
+        assert_eq!(
+            load_offline(&state, "superadmin", "SandiSuper#123")
+                .expect_err("expired login must fail")
+                .code,
+            "OFFLINE_SNAPSHOT_EXPIRED"
+        );
+        let verified = super::verify_superadmin_offline_emergency(
+            &state,
+            "superadmin",
+            "SandiSuper#123",
+        )
+        .expect("emergency verify accepts expired superadmin");
+        assert!(verified.is_superadmin);
+
+        // Password salah ditolak
+        assert_eq!(
+            super::verify_superadmin_offline_emergency(&state, "superadmin", "SandiSalah#999")
+                .expect_err("wrong password")
+                .code,
+            "OFFLINE_CREDENTIAL_INVALID"
+        );
+
+        // Operator non-Superadmin ditolak meski password benar
+        let scanner = test_operator();
+        provision(&state, scanner, "SandiScanner#123").expect("provision scanner");
+        assert_eq!(
+            super::verify_superadmin_offline_emergency(
+                &state,
+                "operator.test",
+                "SandiScanner#123",
+            )
+            .expect_err("non-superadmin rejected")
+            .code,
+            "DESKTOP_ACCESS_DENIED"
+        );
+    }
 }
 }
 
 #[cfg(feature = "tauri-runtime")]
 pub use impl_tauri::{
     clear_turso_config, load_offline, load_turso_config, lupakan_offline_operator,
-    offline_operator_id, provision, save_turso_config,
+    offline_operator_id, provision, save_turso_config, verify_superadmin_offline_emergency,
 };
+
+#[cfg(not(feature = "tauri-runtime"))]
+pub fn verify_superadmin_offline_emergency(
+    _state: &super::config::DesktopState,
+    _identifier: &str,
+    _password: &str,
+) -> Result<super::models::OperatorUser, super::models::CommandError> {
+    Err(super::models::CommandError::new(
+        "OFFLINE_NOT_PROVISIONED",
+        "Verifikasi offline tidak tersedia di luar runtime Tauri.",
+    ))
+}
 
 #[cfg(not(feature = "tauri-runtime"))]
 pub fn lupakan_offline_operator(

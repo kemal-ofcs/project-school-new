@@ -84,6 +84,8 @@ import {
 import {
   clearTursoConfig,
   getDatabaseConfig,
+  isOutboxPendingError,
+  OUTBOX_OVERRIDE_PHRASE,
   saveTursoConfig,
   type TursoConnectionStatus,
   testTursoConnection,
@@ -207,6 +209,10 @@ export default function SettingsPage() {
     useState<TursoConnectionStatus | null>(null);
   const [tursoBusy, setTursoBusy] = useState<boolean>(false);
   const [tursoTesting, setTursoTesting] = useState<boolean>(false);
+  const [tursoOutboxAction, setTursoOutboxAction] = useState<
+    "save" | "clear" | null
+  >(null);
+  const [tursoOutboxPhrase, setTursoOutboxPhrase] = useState<string>("");
   const [geofence, setGeofence] = useState<GeofenceSettings>({
     enabled: false,
     latitude: 0,
@@ -729,17 +735,31 @@ export default function SettingsPage() {
       });
       return;
     }
+    const abaikanOutbox =
+      tursoOutboxAction === "save" &&
+      tursoOutboxPhrase.trim().toUpperCase() === OUTBOX_OVERRIDE_PHRASE;
     setTursoBusy(true);
     isSubmittingRef.current = true;
     try {
-      await saveTursoConfig(
+      const result = await saveTursoConfig(
         needsEndpoint ? tursoUrl.trim() : "",
         needsEndpoint ? tursoToken.trim() : "",
         {
           provider: tursoProvider,
           allowInsecureTransport: tursoAllowInsecure,
         },
+        { flushOutboxDulu: true, abaikanOutbox },
       );
+      setTursoOutboxAction(null);
+      setTursoOutboxPhrase("");
+      if (result.sessionCleared) {
+        setFeedback({
+          type: "success",
+          message: `Konfigurasi ${describeProvider(tursoProvider).label} tersimpan. Mengalihkan ke layar masuk…`,
+        });
+        logout();
+        return;
+      }
       const nextTokenSaved = needsEndpoint
         ? tursoToken.trim().length > 0
           ? true
@@ -763,12 +783,15 @@ export default function SettingsPage() {
       );
       setTursoTestStatus(status);
     } catch (error) {
+      if (isOutboxPendingError(error)) {
+        setTursoOutboxAction("save");
+      }
       setFeedback({
         type: "error",
         message:
           error instanceof Error
             ? error.message
-            : "Gagal menyimpan konfigurasi database cloud Turso.",
+            : "Gagal menyimpan konfigurasi database.",
       });
     } finally {
       isSubmittingRef.current = false;
@@ -814,14 +837,23 @@ export default function SettingsPage() {
   };
 
   const handleTursoClear = async () => {
+    const isLocalSaved = tursoSavedProvider === "local_file";
+    const abaikanOutbox =
+      tursoOutboxAction === "clear" &&
+      tursoOutboxPhrase.trim().toUpperCase() === OUTBOX_OVERRIDE_PHRASE;
     if (
+      !abaikanOutbox &&
       !(await konfirmasi({
-        title: "Hapus konfigurasi database cloud?",
-        description:
-          "Perangkat ini berhenti tersambung ke database sekolah sampai dikonfigurasi ulang.",
-        preserved:
-          "Data di cloud tidak terhapus; perangkat lain tetap tersambung seperti biasa.",
-        confirmLabel: "Ya, hapus konfigurasi",
+        title: isLocalSaved
+          ? "Reset konfigurasi Mode Database Lokal?"
+          : "Reset konfigurasi server & keluar ke layar Pairing?",
+        description: isLocalSaved
+          ? "Perangkat ini akan keluar ke layar Pairing KOSP2 dan membersihkan sesi serta cache lokal."
+          : "Sesi perangkat dicabut, cache lokal dibersihkan, dan aplikasi akan keluar ke layar Pairing KOSP2.",
+        preserved: isLocalSaved
+          ? "Berkas sppg-hub.db lama akan diarsipkan otomatis (sppg-hub.reset-*.db) di folder data aplikasi."
+          : "Data di server sekolah tidak terhapus; perangkat lain tetap tersambung seperti biasa.",
+        confirmLabel: "Ya, reset & keluar",
         tone: "danger",
       }))
     ) {
@@ -829,27 +861,25 @@ export default function SettingsPage() {
     }
     setTursoBusy(true);
     try {
-      await clearTursoConfig();
-      setTursoUrl("");
-      setTursoToken("");
-      setTursoProvider("turso");
-      setTursoSavedProvider(null);
-      setTursoAllowInsecure(false);
-      setTursoTokenSaved(false);
-      setTursoTlsMode(null);
-      setTursoTlsPinCount(0);
-      setTursoTestStatus(null);
+      await clearTursoConfig({ flushOutboxDulu: true, abaikanOutbox });
+      setTursoOutboxAction(null);
+      setTursoOutboxPhrase("");
       setFeedback({
         type: "success",
-        message: "Konfigurasi database cloud Turso berhasil direset.",
+        message:
+          "Konfigurasi database berhasil direset. Mengalihkan ke layar Pairing…",
       });
+      logout();
     } catch (error) {
+      if (isOutboxPendingError(error)) {
+        setTursoOutboxAction("clear");
+      }
       setFeedback({
         type: "error",
         message:
           error instanceof Error
             ? error.message
-            : "Gagal mereset konfigurasi database cloud.",
+            : "Gagal mereset konfigurasi database.",
       });
     } finally {
       setTursoBusy(false);
@@ -1463,7 +1493,7 @@ export default function SettingsPage() {
           ) : null}
 
           <div hidden={activeTab !== "data"} className="flex flex-col gap-7">
-            {isSuperadmin ? (
+            {isHydrated && isSuperadmin && isDesktopRuntime() ? (
               <KonfigurasiDatabaseCard
                 tursoUrl={tursoUrl}
                 setTursoUrl={setTursoUrl}
@@ -1486,6 +1516,9 @@ export default function SettingsPage() {
                 legacyDirectDbAllowed={legacyDirectDbAllowed}
                 tlsMode={tursoTlsMode}
                 tlsPinCount={tursoTlsPinCount}
+                outboxOverrideAction={tursoOutboxAction}
+                outboxOverridePhrase={tursoOutboxPhrase}
+                setOutboxOverridePhrase={setTursoOutboxPhrase}
                 onMigratedToAppServer={(pesan) => {
                   setFeedback({ type: "success", message: pesan });
                   logout();
@@ -1494,6 +1527,33 @@ export default function SettingsPage() {
                 handleTursoTest={handleTursoTest}
                 handleTursoClear={handleTursoClear}
               />
+            ) : isHydrated && isSuperadmin ? (
+              <section className="app-panel rounded-3xl p-5 sm:p-7">
+                <div className="flex items-start gap-4">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-cyan-400/20 bg-cyan-400/10 text-cyan-200">
+                    <Icon name="database" className="size-5" />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-black text-white">
+                      Konfigurasi Database Server Web
+                    </h2>
+                    <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-400">
+                      Pada versi Web, koneksi database diatur melalui berkas{" "}
+                      <code className="font-mono text-slate-200">.env</code> di
+                      komputer atau kontainer server (
+                      <code className="font-mono text-slate-200">
+                        KOS_DATABASE_URL
+                      </code>
+                      ,{" "}
+                      <code className="font-mono text-slate-200">
+                        KOS_DATABASE_PROVIDER
+                      </code>
+                      ). Untuk mengganti database server, ubah berkas tersebut
+                      lalu muat ulang layanan server.
+                    </p>
+                  </div>
+                </div>
+              </section>
             ) : null}
 
             {/* Cadangan berkas hanya ada artinya bila databasenya memang berada di
@@ -1503,7 +1563,9 @@ export default function SettingsPage() {
           gagal. isHydrated menjaga agar render server dan render pertama di
           peramban tetap sama. */}
             {isHydrated && isSuperadmin && isDesktopRuntime() ? (
-              <DatabaseBackupCard provider={tursoProvider} />
+              <DatabaseBackupCard
+                provider={tursoSavedProvider ?? tursoProvider}
+              />
             ) : null}
 
             {/* Mode Database Lokal tidak punya database bersama yang perlu

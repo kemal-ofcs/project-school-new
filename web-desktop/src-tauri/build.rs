@@ -481,6 +481,7 @@ const DESKTOP_COMMANDS: &[&str] = &[
     "desktop_migrate_to_app_server",
     "desktop_recover_reset_for_repairing",
     "desktop_recover_restore_local_backup",
+    "desktop_emergency_reset_database",
     "desktop_list_counseling_cases",
     "desktop_get_counseling_case",
     "desktop_create_counseling_case",

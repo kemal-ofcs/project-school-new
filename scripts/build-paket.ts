@@ -359,6 +359,14 @@ async function utama() {
     path.join(deploy, "KEAMANAN-SERVER.md"),
     path.join(folder, "KEAMANAN-SERVER.md"),
   );
+  copyFileSync(
+    path.join(deploy, "Pasang-Prasyarat-Windows.cmd"),
+    path.join(folder, "Pasang-Prasyarat-Windows.cmd"),
+  );
+  copyFileSync(
+    path.join(deploy, "pasang-prasyarat-windows.ps1"),
+    path.join(folder, "pasang-prasyarat-windows.ps1"),
+  );
   cpSync(
     path.join(deploy, "windows", "snippets"),
     path.join(folder, "snippets"),

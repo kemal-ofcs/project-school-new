@@ -212,6 +212,18 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     expect(linuxWizard).toContain("fDenyTSConnections");
     expect(linuxWizard).toContain("TERDETEKSI CGNAT");
 
+    expect(
+      existsSync(path.join(rootDir, "deploy/Pasang-Prasyarat-Windows.cmd")),
+    ).toBe(true);
+    const prasyaratPs1 = read("deploy/pasang-prasyarat-windows.ps1");
+    expect(prasyaratPs1).toContain("docker-compose.yml");
+    expect(prasyaratPs1).toContain("wsl.exe --install -d Ubuntu");
+    expect(prasyaratPs1).toContain("Docker.DockerDesktop");
+    expect(prasyaratPs1).toContain("Cloudflare.cloudflared");
+    expect(prasyaratPs1).toContain("Tailscale.tailscale");
+    expect(prasyaratPs1).toContain("HASIL-PRASYARAT.txt");
+    expect(prasyaratPs1).toContain("[PERLU RESTART]");
+
     const terpakai = new Set([443, 8090]);
     expect(pilihPortKosong([443, 9443, 9445], terpakai)).toBe(9443);
     expect(pilihPortKosong([8090, 8091, 8092], terpakai)).toBe(8091);

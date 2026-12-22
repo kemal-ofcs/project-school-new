@@ -42,12 +42,16 @@ const filesToCopy = [
   "components/PerangkatTerdaftarCard.tsx",
   // Pairing perangkat baru terenkripsi (`KOSP2`/`KOSP1`) + layar menunggu persetujuan.
   "components/DevicePairingPanel.tsx",
+  // Reset koneksi darurat pra-login khusus Superadmin (saat server lama mati permanen).
+  "components/EmergencyResetPanel.tsx",
   // Layar pemulihan saat kunci OS Keychain/Android Keystore hilang/korup (Fase 4).
   "components/DbKeyRecoveryPanel.tsx",
   // Penjaga integritas perangkat (anti-repackaging/Frida) & banner root (K-9).
   "components/DeviceSecurityNotice.tsx",
   // Banner migrasi 1-klik dari 2-tier lama ke Server Aplikasi 3-Tier (KOSP2).
   "components/settings/MigrasiServerAmanBanner.tsx",
+  // Form 1-langkah pasang/ganti Server Aplikasi 3-Tier (KOSP2) dari Pengaturan Superadmin.
+  "components/settings/PasangServerKosp2Form.tsx",
   // Bel sekolah per perangkat (v60): runner di shell dan panel pengaturannya.
   "components/BelSekolahRunner.tsx",
   "components/BelPerangkatPanel.tsx",

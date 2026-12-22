@@ -7,7 +7,11 @@ import {
   type PendingOutboxSummary,
   syncNow,
 } from "@/lib/gateways/sync-status";
-import { migrateLegacyToAppServer } from "@/lib/gateways/turso-config";
+import {
+  isOutboxPendingError,
+  migrateLegacyToAppServer,
+  OUTBOX_OVERRIDE_PHRASE,
+} from "@/lib/gateways/turso-config";
 import { isDesktopRuntime } from "@/lib/runtime/app-runtime";
 import {
   formatPinPairing,
@@ -30,6 +34,8 @@ export function MigrasiServerAmanBanner({
   const [showForm, setShowForm] = useState(false);
   const [kode, setKode] = useState("");
   const [pin, setPin] = useState("");
+  const [needsOutboxOverride, setNeedsOutboxOverride] = useState(false);
+  const [outboxPhrase, setOutboxPhrase] = useState("");
   const [migrating, setMigrating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -48,7 +54,12 @@ export function MigrasiServerAmanBanner({
   if (!isDesktopRuntime()) return null;
 
   const refreshOutbox = async () => {
-    setOutbox(await getPendingOutboxCount());
+    const res = await getPendingOutboxCount();
+    setOutbox(res);
+    if (res.totalUnsynced === 0) {
+      setNeedsOutboxOverride(false);
+      setOutboxPhrase("");
+    }
   };
 
   const handleSync = async () => {
@@ -88,15 +99,28 @@ export function MigrasiServerAmanBanner({
       );
       return;
     }
+    const pendingNow = outbox?.totalUnsynced ?? 0;
+    const forceDrop = needsOutboxOverride || pendingNow > 0;
+    if (
+      forceDrop &&
+      outboxPhrase.trim().toUpperCase() !== OUTBOX_OVERRIDE_PHRASE
+    ) {
+      setError(
+        `Sinkronkan antrean dulu atau ketik ${OUTBOX_OVERRIDE_PHRASE} untuk memaksa migrasi.`,
+      );
+      return;
+    }
     setMigrating(true);
     try {
       const res = await migrateLegacyToAppServer(
         kodeBersih,
         formatPinPairing(pinNorm),
         true,
+        forceDrop,
       );
       setKode("");
       setPin("");
+      setOutboxPhrase("");
       onMigrated(
         res.status === "disetujui"
           ? "Migrasi selesai. Token database lama telah dihapus permanen dari perangkat ini. Silakan login kembali."
@@ -104,6 +128,9 @@ export function MigrasiServerAmanBanner({
       );
     } catch (err) {
       await refreshOutbox();
+      if (isOutboxPendingError(err)) {
+        setNeedsOutboxOverride(true);
+      }
       setError(
         err instanceof Error
           ? err.message
@@ -115,6 +142,10 @@ export function MigrasiServerAmanBanner({
   };
 
   const pendingCount = outbox?.totalUnsynced ?? 0;
+  const requireOverride = needsOutboxOverride || pendingCount > 0;
+  const canForceOutbox =
+    !requireOverride ||
+    outboxPhrase.trim().toUpperCase() === OUTBOX_OVERRIDE_PHRASE;
 
   return (
     <div className="rounded-2xl border border-amber-400/35 bg-amber-950/35 p-4 text-xs text-amber-100">
@@ -148,20 +179,38 @@ export function MigrasiServerAmanBanner({
         </button>
       </div>
 
-      {pendingCount > 0 ? (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/30 bg-rose-950/40 p-3 text-rose-100">
-          <span>
-            Masih ada <strong>{pendingCount}</strong> antrean offline belum
-            terkirim ke server lama.
-          </span>
-          <button
-            type="button"
-            disabled={syncing}
-            onClick={() => void handleSync()}
-            className="min-h-8 rounded-lg bg-rose-400 px-3 text-[11px] font-black text-slate-950 disabled:opacity-50"
-          >
-            {syncing ? "Menyinkronkan..." : "Sinkronkan Antrean Sekarang"}
-          </button>
+      {pendingCount > 0 || needsOutboxOverride ? (
+        <div className="mt-3 space-y-2 rounded-xl border border-rose-400/30 bg-rose-950/40 p-3 text-rose-100">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Masih ada <strong>{pendingCount}</strong> antrean offline belum
+              terkirim ke server lama.
+            </span>
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => void handleSync()}
+              className="min-h-8 rounded-lg bg-rose-400 px-3 text-[11px] font-black text-slate-950 disabled:opacity-50"
+            >
+              {syncing ? "Menyinkronkan..." : "Sinkronkan Antrean Sekarang"}
+            </button>
+          </div>
+          <p className="text-[11px] leading-4 opacity-90">
+            Jika server lama sudah mati permanen, ketik{" "}
+            <code className="font-mono font-bold">
+              {OUTBOX_OVERRIDE_PHRASE}
+            </code>{" "}
+            untuk membuang antrean dan tetap migrasi:
+          </p>
+          <input
+            type="text"
+            aria-label="Konfirmasi pembuangan antrean sinkronisasi offline"
+            value={outboxPhrase}
+            onChange={(e) => setOutboxPhrase(e.target.value.toUpperCase())}
+            placeholder={OUTBOX_OVERRIDE_PHRASE}
+            autoComplete="off"
+            className="min-h-9 w-full rounded-lg border border-rose-400/30 bg-slate-950 px-3 font-mono text-xs text-white outline-none focus:border-rose-400"
+          />
         </div>
       ) : null}
 
@@ -207,7 +256,7 @@ export function MigrasiServerAmanBanner({
           </label>
           <button
             type="submit"
-            disabled={migrating || pendingCount > 0}
+            disabled={migrating || !canForceOutbox}
             className="min-h-10 rounded-xl bg-cyan-400 px-4 text-xs font-black text-slate-950 transition hover:bg-cyan-300 disabled:opacity-50"
           >
             {migrating

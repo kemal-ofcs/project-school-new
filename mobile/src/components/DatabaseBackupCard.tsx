@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "@/lib/context/AuthContext";
 import {
   type DataFolderInfo,
   type DeviceExportReport,
@@ -40,6 +41,7 @@ export function DatabaseBackupCard({
 }: {
   provider: DatabaseProvider;
 }) {
+  const { logout } = useAuth();
   const [passphrase, setPassphrase] = useState("");
   const [restorePassphrase, setRestorePassphrase] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -154,7 +156,11 @@ export function DatabaseBackupCard({
         <button
           type="button"
           onClick={handleExport}
-          disabled={busy !== null || passphrase.trim().length < MIN_FRASA}
+          disabled={
+            busy !== null ||
+            restored !== null ||
+            passphrase.trim().length < MIN_FRASA
+          }
           className="inline-flex min-h-11 items-center rounded-xl bg-cyan-400 px-5 text-xs font-black text-slate-950 transition hover:bg-cyan-300 disabled:opacity-50"
         >
           {busy === "export" ? "Menyiapkan..." : "Buat & simpan cadangan"}
@@ -229,7 +235,9 @@ export function DatabaseBackupCard({
           type="button"
           onClick={handleRestore}
           disabled={
-            busy !== null || confirmation.trim() !== RESTORE_CONFIRMATION
+            busy !== null ||
+            restored !== null ||
+            confirmation.trim() !== RESTORE_CONFIRMATION
           }
           className="inline-flex min-h-11 items-center rounded-xl bg-rose-500 px-5 text-xs font-black text-on-accent transition hover:bg-rose-400 disabled:opacity-40"
         >
@@ -237,20 +245,28 @@ export function DatabaseBackupCard({
         </button>
 
         {restored ? (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-[11px] leading-5 text-emerald-200">
+          <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-[11px] leading-5 text-emerald-200">
             <p className="font-black">
-              Dipulihkan dari {restored.restoredFrom} · skema v
-              {restored.schemaVersion} · {restored.tableCount} tabel
+              Database berhasil dipulihkan dari {restored.restoredFrom} · skema
+              v{restored.schemaVersion} · {restored.tableCount} tabel
             </p>
-            <p className="mt-1">
-              Tutup dan buka kembali aplikasi agar seluruh layar membaca data
-              yang baru.
+            <p>
+              Cache lokal, antrean lama, dan sesi saat ini sudah dibersihkan
+              otomatis agar tidak menimpa hasil pemulihan. Silakan login kembali
+              memakai akun dari database yang dipulihkan.
             </p>
             {restored.previousBackup ? (
-              <p className="mt-1 break-all font-mono opacity-80">
-                Database lama: {restored.previousBackup}
+              <p className="break-all font-mono opacity-80">
+                Arsip database lama: {restored.previousBackup}
               </p>
             ) : null}
+            <button
+              type="button"
+              onClick={logout}
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-400 px-4 text-xs font-black text-slate-950 active:scale-95 transition"
+            >
+              Lanjutkan ke Layar Login
+            </button>
           </div>
         ) : null}
       </div>

@@ -9,6 +9,7 @@ import { MobileAppShell } from "@/components/MobileAppShell";
 import { PerangkatTerdaftarCard } from "@/components/PerangkatTerdaftarCard";
 import { CompanyProfileCard } from "@/components/settings/CompanyProfileCard";
 import { MigrasiServerAmanBanner } from "@/components/settings/MigrasiServerAmanBanner";
+import { PasangServerKosp2Form } from "@/components/settings/PasangServerKosp2Form";
 import { BackHeader } from "@/components/ui/HubRow";
 import { Icon } from "@/components/ui/Icon";
 import { Sakelar } from "@/components/ui/Sakelar";
@@ -25,6 +26,8 @@ import { subscribeSyncCompleted } from "@/lib/gateways/sync-status";
 import {
   clearTursoConfig,
   getDatabaseConfig,
+  isOutboxPendingError,
+  OUTBOX_OVERRIDE_PHRASE,
   saveTursoConfig,
   type TursoConnectionStatus,
   testTursoConnection,
@@ -59,6 +62,8 @@ export default function SistemInfrastrukturPage() {
 
   const [tursoUrl, setTursoUrl] = useState("");
   const [tursoProvider, setTursoProvider] = useState<DatabaseProvider>("turso");
+  const [tursoSavedProvider, setTursoSavedProvider] =
+    useState<DatabaseProvider | null>(null);
   const [tursoAllowInsecure, setTursoAllowInsecure] = useState(false);
   const [tursoTokenSaved, setTursoTokenSaved] = useState(false);
   const [tursoTlsMode, setTursoTlsMode] = useState<string | null>(null);
@@ -68,6 +73,10 @@ export default function SistemInfrastrukturPage() {
   const [showTursoToken, setShowTursoToken] = useState(false);
   const [tursoBusy, setTursoBusy] = useState(false);
   const [tursoTesting, setTursoTesting] = useState(false);
+  const [tursoOutboxAction, setTursoOutboxAction] = useState<
+    "save" | "clear" | null
+  >(null);
+  const [tursoOutboxPhrase, setTursoOutboxPhrase] = useState("");
   const [tursoTestStatus, setTursoTestStatus] =
     useState<TursoConnectionStatus | null>(null);
 
@@ -119,6 +128,7 @@ export default function SistemInfrastrukturPage() {
           if (!config.configured) return;
           setTursoUrl(config.databaseUrl);
           setTursoProvider(config.provider);
+          setTursoSavedProvider(config.provider);
           setTursoAllowInsecure(config.allowInsecureTransport);
           setTursoTokenSaved(config.authTokenSaved);
           setTursoTlsMode(config.tlsMode ?? null);
@@ -204,6 +214,9 @@ export default function SistemInfrastrukturPage() {
   const isLegacyActive =
     tursoProvider === "turso" || tursoProvider === "self_hosted";
   const isAppServerActive = tursoProvider === "server_aplikasi";
+  const isAppServerConfigured =
+    tursoSavedProvider === "server_aplikasi" && tursoUrl.trim().length > 0;
+  const appServerUrl = isAppServerConfigured ? tursoUrl.trim() : "";
 
   const handleTursoSave = async () => {
     if (isSubmittingRef.current) return;
@@ -225,24 +238,39 @@ export default function SistemInfrastrukturPage() {
       setTimeout(() => setSaveMessage(""), 4000);
       return;
     }
+    const abaikanOutbox =
+      tursoOutboxAction === "save" &&
+      tursoOutboxPhrase.trim().toUpperCase() === OUTBOX_OVERRIDE_PHRASE;
     setTursoBusy(true);
     triggerHaptic("light");
     isSubmittingRef.current = true;
     try {
-      await saveTursoConfig(
+      const result = await saveTursoConfig(
         needsEndpoint ? tursoUrl.trim() : "",
         needsEndpoint ? tursoToken.trim() : "",
         {
           provider: tursoProvider,
           allowInsecureTransport: tursoAllowInsecure,
         },
+        { flushOutboxDulu: true, abaikanOutbox },
       );
+      setTursoOutboxAction(null);
+      setTursoOutboxPhrase("");
+      if (result.sessionCleared) {
+        triggerHaptic("success");
+        setSaveMessage(
+          `Konfigurasi ${describeProvider(tursoProvider).label} tersimpan. Mengalihkan ke layar masuk…`,
+        );
+        logout();
+        return;
+      }
       const nextTokenSaved = needsEndpoint
         ? tursoToken.trim().length > 0
           ? true
           : tursoTokenSaved
         : false;
       setTursoTokenSaved(nextTokenSaved);
+      setTursoSavedProvider(tursoProvider);
       setTursoToken("");
       setShowTursoToken(false);
       triggerHaptic("success");
@@ -261,12 +289,15 @@ export default function SistemInfrastrukturPage() {
       setTimeout(() => setSaveMessage(""), 4000);
     } catch (error) {
       triggerHaptic("error");
+      if (isOutboxPendingError(error)) {
+        setTursoOutboxAction("save");
+      }
       setSaveMessage(
         error instanceof Error
           ? error.message
-          : "Gagal menyimpan konfigurasi Turso.",
+          : "Gagal menyimpan konfigurasi database.",
       );
-      setTimeout(() => setSaveMessage(""), 4000);
+      setTimeout(() => setSaveMessage(""), 5000);
     } finally {
       isSubmittingRef.current = false;
       setTursoBusy(false);
@@ -309,14 +340,23 @@ export default function SistemInfrastrukturPage() {
   };
 
   const handleTursoClear = async () => {
+    const isLocalSaved = tursoSavedProvider === "local_file";
+    const abaikanOutbox =
+      tursoOutboxAction === "clear" &&
+      tursoOutboxPhrase.trim().toUpperCase() === OUTBOX_OVERRIDE_PHRASE;
     if (
+      !abaikanOutbox &&
       !(await konfirmasi({
-        title: "Hapus konfigurasi database cloud?",
-        description:
-          "Perangkat ini berhenti tersambung ke database sekolah sampai dikonfigurasi ulang.",
-        preserved:
-          "Data di cloud tidak terhapus; perangkat lain tetap tersambung seperti biasa.",
-        confirmLabel: "Ya, hapus konfigurasi",
+        title: isLocalSaved
+          ? "Reset konfigurasi Mode Database Lokal?"
+          : "Reset konfigurasi server & keluar ke layar Pairing?",
+        description: isLocalSaved
+          ? "Perangkat ini akan keluar ke layar Pairing KOSP2 dan membersihkan sesi serta cache lokal."
+          : "Sesi perangkat dicabut, cache lokal dibersihkan, dan aplikasi akan keluar ke layar Pairing KOSP2.",
+        preserved: isLocalSaved
+          ? "Berkas sppg-hub.db lama akan diarsipkan otomatis (sppg-hub.reset-*.db) di folder data aplikasi."
+          : "Data di server sekolah tidak terhapus; perangkat lain tetap tersambung seperti biasa.",
+        confirmLabel: "Ya, reset & keluar",
         tone: "danger",
       }))
     ) {
@@ -325,17 +365,24 @@ export default function SistemInfrastrukturPage() {
     setTursoBusy(true);
     triggerHaptic("warning");
     try {
-      await clearTursoConfig();
-      setTursoUrl("");
-      setTursoToken("");
-      setTursoProvider("turso");
-      setTursoAllowInsecure(false);
-      setTursoTokenSaved(false);
-      setTursoTestStatus(null);
-      setSaveMessage("Konfigurasi database cloud Turso berhasil direset.");
-      setTimeout(() => setSaveMessage(""), 3000);
-    } catch (_error) {
-      setSaveMessage("Gagal mereset konfigurasi.");
+      await clearTursoConfig({ flushOutboxDulu: true, abaikanOutbox });
+      setTursoOutboxAction(null);
+      setTursoOutboxPhrase("");
+      setSaveMessage(
+        "Konfigurasi database berhasil direset. Mengalihkan ke layar Pairing…",
+      );
+      logout();
+    } catch (error) {
+      triggerHaptic("error");
+      if (isOutboxPendingError(error)) {
+        setTursoOutboxAction("clear");
+      }
+      setSaveMessage(
+        error instanceof Error
+          ? error.message
+          : "Gagal mereset konfigurasi database.",
+      );
+      setTimeout(() => setSaveMessage(""), 5000);
     } finally {
       setTursoBusy(false);
     }
@@ -568,7 +615,7 @@ export default function SistemInfrastrukturPage() {
               </fieldset>
 
               {isAppServerActive ? (
-                <div className="space-y-2 rounded-xl border border-emerald-400/25 bg-emerald-950/25 p-3 text-[11px] text-emerald-100">
+                <div className="space-y-2.5 rounded-xl border border-emerald-400/25 bg-emerald-950/25 p-3 text-[11px] text-emerald-100">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-black text-emerald-200">
                       Server Aplikasi (3-Tier Aman)
@@ -578,16 +625,27 @@ export default function SistemInfrastrukturPage() {
                     </span>
                   </div>
                   <p className="truncate font-mono text-white">
-                    {tursoUrl || "Belum dipasangkan via KOSP2"}
+                    {appServerUrl || "Belum dipasangkan via KOSP2"}
                   </p>
                   <p className="text-emerald-200/80">
                     TLS:{" "}
                     <strong className="font-mono">
-                      {tursoTlsMode ?? "public_ca"}
+                      {isAppServerConfigured
+                        ? (tursoTlsMode ?? "public_ca")
+                        : "-"}
                     </strong>{" "}
                     · Pin aktif:{" "}
-                    <strong className="font-mono">{tursoTlsPinCount}</strong>
+                    <strong className="font-mono">
+                      {isAppServerConfigured ? tursoTlsPinCount : 0}
+                    </strong>
                   </p>
+                  <PasangServerKosp2Form
+                    savedProvider={tursoSavedProvider}
+                    onSwitched={(pesan) => {
+                      setSaveMessage(pesan);
+                      logout();
+                    }}
+                  />
                 </div>
               ) : providerNeedsEndpoint(tursoProvider) ? (
                 <div>
@@ -694,6 +752,38 @@ export default function SistemInfrastrukturPage() {
                 </div>
               ) : null}
 
+              {tursoOutboxAction ? (
+                <div className="space-y-2 rounded-xl border border-rose-500/30 bg-rose-950/40 p-3 text-[11px] text-rose-100">
+                  <p className="font-black text-rose-200">
+                    Masih ada antrean offline belum tersinkron
+                  </p>
+                  <p className="leading-4 opacity-90">
+                    Sinkronkan di Pusat Sinkronisasi lebih dulu, atau ketik{" "}
+                    <code className="font-mono font-bold">
+                      {OUTBOX_OVERRIDE_PHRASE}
+                    </code>{" "}
+                    lalu tekan ulang tombol{" "}
+                    <strong>
+                      {tursoOutboxAction === "clear"
+                        ? "Reset"
+                        : "Simpan ke Vault"}
+                    </strong>{" "}
+                    jika server lama sudah mati permanen.
+                  </p>
+                  <input
+                    type="text"
+                    aria-label="Konfirmasi pembuangan antrean sinkronisasi offline"
+                    value={tursoOutboxPhrase}
+                    onChange={(e) =>
+                      setTursoOutboxPhrase(e.target.value.toUpperCase())
+                    }
+                    placeholder={OUTBOX_OVERRIDE_PHRASE}
+                    autoComplete="off"
+                    className="w-full rounded-xl border border-rose-400/30 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-rose-400"
+                  />
+                </div>
+              ) : null}
+
               <div className="flex flex-wrap gap-2 pt-1">
                 {!isAppServerActive ? (
                   <button
@@ -705,15 +795,17 @@ export default function SistemInfrastrukturPage() {
                     {tursoBusy ? "Menyimpan..." : "Simpan ke Vault"}
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={handleTursoTest}
-                  disabled={tursoBusy || tursoTesting}
-                  className="min-h-10 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-3 text-xs font-bold text-cyan-200 active:scale-95 transition disabled:opacity-50"
-                >
-                  {tursoTesting ? "Menguji..." : "Uji Koneksi"}
-                </button>
-                {tursoUrl ? (
+                {!isAppServerActive || isAppServerConfigured ? (
+                  <button
+                    type="button"
+                    onClick={handleTursoTest}
+                    disabled={tursoBusy || tursoTesting}
+                    className="min-h-10 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-3 text-xs font-bold text-cyan-200 active:scale-95 transition disabled:opacity-50"
+                  >
+                    {tursoTesting ? "Menguji..." : "Uji Koneksi"}
+                  </button>
+                ) : null}
+                {tursoSavedProvider !== null || tursoUrl ? (
                   <button
                     type="button"
                     onClick={handleTursoClear}
@@ -729,7 +821,7 @@ export default function SistemInfrastrukturPage() {
         ) : null}
 
         {user?.isSuperadmin ? (
-          <DatabaseBackupCard provider={tursoProvider} />
+          <DatabaseBackupCard provider={tursoSavedProvider ?? tursoProvider} />
         ) : null}
 
         {user?.isSuperadmin && tursoProvider !== "local_file" ? (

@@ -13,6 +13,7 @@ import { BootstrapPanel } from "@/components/BootstrapPanel";
 import { DbKeyRecoveryPanel } from "@/components/DbKeyRecoveryPanel";
 import { DevicePairingPanel } from "@/components/DevicePairingPanel";
 import { DeviceSecurityNotice } from "@/components/DeviceSecurityNotice";
+import { EmergencyResetPanel } from "@/components/EmergencyResetPanel";
 import { LicenseActivationPanel } from "@/components/license/LicenseActivationPanel";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -80,6 +81,7 @@ export default function LoginPage() {
   // dan tidak ada tempat untuk memasukkan URL database baru.
   const [showDatabaseSetup, setShowDatabaseSetup] = useState(false);
   const [showPairingPanel, setShowPairingPanel] = useState(false);
+  const [showEmergencyReset, setShowEmergencyReset] = useState(false);
   const [manualBootstrapMode, setManualBootstrapMode] = useState(false);
   const [pairingNotice, setPairingNotice] = useState<string | null>(null);
   // Status provisioning belum diketahui pada render pertama. Tanpa penanda ini
@@ -361,6 +363,24 @@ export default function LoginPage() {
     );
   }
 
+  if (!isAuthenticated && bootstrapStatus?.configured && showEmergencyReset) {
+    return (
+      <EmergencyResetPanel
+        onResetCompleted={() => {
+          setShowEmergencyReset(false);
+          setShowPairingPanel(false);
+          setManualBootstrapMode(false);
+          setPairingNotice(
+            "Koneksi perangkat telah direset. Pasangkan ulang memakai kode KOSP2 dari Superadmin.",
+          );
+          refreshBootstrapStatus();
+          void refreshLicense();
+        }}
+        onCancel={() => setShowEmergencyReset(false)}
+      />
+    );
+  }
+
   if (!isAuthenticated && bootstrapStatus && showPairingPanel) {
     return (
       <DevicePairingPanel
@@ -415,10 +435,16 @@ export default function LoginPage() {
           {bootstrapStatus ? (
             <button
               type="button"
-              onClick={() => setShowPairingPanel(true)}
+              onClick={() =>
+                bootstrapStatus.configured
+                  ? setShowEmergencyReset(true)
+                  : setShowPairingPanel(true)
+              }
               className="mt-3 min-h-10 w-full rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-300 active:scale-[0.98] transition"
             >
-              Hubungkan Ulang Perangkat
+              {bootstrapStatus.configured
+                ? "Reset Koneksi Darurat (Superadmin)"
+                : "Hubungkan Ulang Perangkat"}
             </button>
           ) : (
             <button
@@ -496,16 +522,16 @@ export default function LoginPage() {
                   "Periksa koneksi internet perangkat Anda."}
               </p>
               <p className="mt-1 text-[11px] text-amber-200/70">
-                Kalau internet aktif dan server sekolah sudah diperbarui, minta
-                kode koneksi baru kepada Superadmin. Login offline tetap bisa
-                dipakai bila perangkat ini pernah login online sebelumnya.
+                Login offline tetap bisa dipakai bila perangkat ini pernah login
+                online sebelumnya. Jika server sekolah lama mati permanen atau
+                pindah alamat, Superadmin dapat mereset koneksi dari sini.
               </p>
               <button
                 type="button"
-                onClick={() => setShowPairingPanel(true)}
+                onClick={() => setShowEmergencyReset(true)}
                 className="mt-3 min-h-10 w-full rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 text-xs font-bold text-amber-200 active:scale-[0.98] transition"
               >
-                Hubungkan Ulang Perangkat
+                Reset Koneksi Darurat (Superadmin)
               </button>
             </div>
           ) : null}
@@ -670,18 +696,6 @@ export default function LoginPage() {
               )}
             </button>
           </form>
-
-          {/* Perangkat login langsung ke database (Turso, server sendiri,
-              atau lokal). Jalur "URL Server Origin" ke server web sudah
-              dipensiunkan: dispatcher sinkronisasinya tidak mengenal data
-              akademik, sehingga antrean perangkat macet permanen. */}
-          <button
-            type="button"
-            onClick={() => setShowPairingPanel(true)}
-            className="login-link mt-4 inline-flex min-h-11 w-full items-center justify-center rounded text-xs font-semibold"
-          >
-            Hubungkan Ulang Perangkat
-          </button>
         </div>
 
         <footer className="login-muted mt-auto pt-6 text-center text-xs space-y-1">

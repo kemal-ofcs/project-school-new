@@ -49,6 +49,34 @@ export interface MigrasiServerAmanResult {
   namaPerangkat: string;
   namaSekolah: string;
   tokenLamaDihapus: boolean;
+  archivedHub?: string | null;
+}
+
+export interface SaveDatabaseConfigResult {
+  origin: string;
+  sessionCleared: boolean;
+  archivedHub?: string | null;
+}
+
+export interface ClearDatabaseConfigResult {
+  sukses: boolean;
+  archivedHub?: string | null;
+}
+
+export interface DatabaseSwitchOptions {
+  flushOutboxDulu?: boolean;
+  abaikanOutbox?: boolean;
+}
+
+/** Frasa wajib diketik bila Superadmin memaksa membuang antrean offline tertunda. */
+export const OUTBOX_OVERRIDE_PHRASE = "HAPUS ANTREAN";
+
+export function isOutboxPendingError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.message.includes("antrean sinkronisasi offline") ||
+      error.message.includes(OUTBOX_OVERRIDE_PHRASE))
+  );
 }
 
 const EMPTY_DATABASE_CONFIG: DatabaseConfigView = {
@@ -60,7 +88,7 @@ const EMPTY_DATABASE_CONFIG: DatabaseConfigView = {
   authTokenSaved: false,
   tlsMode: null,
   tlsPinCount: 0,
-  legacyDirectDbAllowed: true,
+  legacyDirectDbAllowed: false,
   isLegacyDirectDb: false,
 };
 
@@ -111,17 +139,27 @@ export async function saveTursoConfig(
   databaseUrl: string,
   authToken: string,
   choice: DatabaseProviderChoice = {},
-): Promise<string> {
+  options: DatabaseSwitchOptions = {},
+): Promise<SaveDatabaseConfigResult> {
   if (!isDesktopRuntime()) {
     throw new Error(
       "Penyimpanan konfigurasi database hanya didukung pada aplikasi desktop/mobile.",
     );
   }
-  return invokeDesktop<string>("desktop_save_turso_config", {
-    databaseUrl,
-    authToken,
-    ...providerArgs(choice),
-  });
+  const raw = await invokeDesktop<SaveDatabaseConfigResult | string>(
+    "desktop_save_turso_config",
+    {
+      databaseUrl,
+      authToken,
+      ...providerArgs(choice),
+      flushOutboxDulu: options.flushOutboxDulu ?? true,
+      abaikanOutbox: options.abaikanOutbox ?? false,
+    },
+  );
+  if (typeof raw === "string") {
+    return { origin: raw, sessionCleared: false };
+  }
+  return raw;
 }
 
 export async function testTursoConnection(
@@ -144,15 +182,26 @@ export async function testTursoConnection(
   });
 }
 
-export async function clearTursoConfig(): Promise<void> {
-  if (!isDesktopRuntime()) return;
-  await invokeDesktop<void>("desktop_clear_turso_config");
+export async function clearTursoConfig(
+  options: DatabaseSwitchOptions = {},
+): Promise<ClearDatabaseConfigResult> {
+  if (!isDesktopRuntime()) {
+    return { sukses: false };
+  }
+  return invokeDesktop<ClearDatabaseConfigResult>(
+    "desktop_clear_turso_config",
+    {
+      flushOutboxDulu: options.flushOutboxDulu ?? true,
+      abaikanOutbox: options.abaikanOutbox ?? false,
+    },
+  );
 }
 
 export async function migrateLegacyToAppServer(
   kodeTerenkripsi: string,
   pin: string,
   flushOutboxDulu = true,
+  abaikanOutbox = false,
 ): Promise<MigrasiServerAmanResult> {
   if (!isDesktopRuntime()) {
     throw new Error(
@@ -165,6 +214,27 @@ export async function migrateLegacyToAppServer(
       kodeTerenkripsi,
       pin,
       flushOutboxDulu,
+      abaikanOutbox,
+    },
+  );
+}
+
+export async function emergencyResetDatabase(
+  identifier: string,
+  password: string,
+  abaikanOutbox = false,
+): Promise<ClearDatabaseConfigResult> {
+  if (!isDesktopRuntime()) {
+    throw new Error(
+      "Reset koneksi darurat hanya didukung pada aplikasi desktop/mobile.",
+    );
+  }
+  return invokeDesktop<ClearDatabaseConfigResult>(
+    "desktop_emergency_reset_database",
+    {
+      identifier: identifier.trim(),
+      password,
+      abaikanOutbox,
     },
   );
 }
