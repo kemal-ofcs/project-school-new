@@ -186,7 +186,7 @@ services:
   # Aktifkan hanya bila sekolah ingin menjalankan GOWA di server ini:
   #   docker compose --profile wa up -d
   gowa:
-    image: ${KOS_GOWA_IMAGE:-ghcr.io/aldinokemal/go-whatsapp-web-multidevice:v6.4.0}
+    image: ${KOS_GOWA_IMAGE:-ghcr.io/aldinokemal/go-whatsapp-web-multidevice:v10.8.0}
     container_name: sekolah-gowa
     profiles: ["wa"]
     restart: unless-stopped

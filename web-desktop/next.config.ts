@@ -88,6 +88,7 @@ const nextConfig: NextConfig = {
   ...(isDesktopBuild
     ? { output: "export" as const }
     : {
+        serverExternalPackages: ["undici"],
         ...(isStandaloneBuild ? { output: "standalone" as const } : {}),
         async headers() {
           return [{ source: "/:path*", headers: SECURITY_HEADERS }];

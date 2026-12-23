@@ -56,29 +56,29 @@ const APLIKASI = [
  * DAN checksum-nya; checksum diambil dari halaman rilis resminya
  * (`SHASUMS256.txt` milik Node, `checksums.txt` milik Caddy).
  */
-const NODE_VERSI = "22.23.4";
-const CADDY_VERSI = "2.11.4";
+const NODE_VERSI = "26.15.1";
+const CADDY_VERSI = "2.11.9";
 const UNDUHAN = {
   node: {
     berkas: `node-${NODE_VERSI}.exe`,
     url: `https://nodejs.org/dist/v${NODE_VERSI}/win-x64/node.exe`,
     algoritme: "sha256",
     checksum:
-      "dccc52de28d8df2ee22d2062424f8c563070d95d8ad70c54c4bf01d590dec14f",
+      "b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e",
   },
   lisensiNode: {
     berkas: `LICENSE-node-${NODE_VERSI}.txt`,
     url: `https://raw.githubusercontent.com/nodejs/node/v${NODE_VERSI}/LICENSE`,
     algoritme: "sha256",
     checksum:
-      "c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4",
+      "1566d3e45ef9276ddbf693d9eb7e4fa60d25261c13f9feebb800158294d88cc8",
   },
   caddy: {
     berkas: `caddy-${CADDY_VERSI}.zip`,
     url: `https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSI}/caddy_${CADDY_VERSI}_windows_amd64.zip`,
     algoritme: "sha512",
     checksum:
-      "cd5ccfd86a4b40732cf715890d0dca5bf3f63adefec5a7914de85adf240c60ce7e5d2791631b88ef9758e46b23bb1730e020b9c5d696889740b284ffd4788e35",
+      "98753d5d42650383d00619ac70917a217141f9e92314185bf6c1b8b439cfcfdf8393da0ebb4675c8cb3b23d29a19aabe99dc5aca64fa1bfc3a1ba22509b06871",
   },
 } as const;
 

@@ -34,7 +34,7 @@ Cocok kalau Web Admin Anda sudah di-deploy di **Vercel** + **Turso Cloud** dan i
        -e APP_BASIC_AUTH=admin:SandiUji123 `
        -e APP_OS=Chrome `
        -e WHATSAPP_ACCOUNT_VALIDATION=false `
-       ghcr.io/aldinokemal/go-whatsapp-web-multidevice:v6.4.0
+       ghcr.io/aldinokemal/go-whatsapp-web-multidevice:v10.8.0
      ```
 2. Buka `http://127.0.0.1:3000` di browser laptop.
 3. Login memakai username `admin` dan password `SandiUji123`.
@@ -78,7 +78,7 @@ Disarankan untuk pemakaian produksi agar WhatsApp aktif 24 jam penuh.
 
 1. Masuk ke folder `deploy/` di server, buka berkas `.env` (salin dari `.env.example` bila belum ada), lalu isi tiga baris berikut:
    ```env
-   KOS_GOWA_IMAGE=ghcr.io/aldinokemal/go-whatsapp-web-multidevice:v6.4.0
+   KOS_GOWA_IMAGE=ghcr.io/aldinokemal/go-whatsapp-web-multidevice:v10.8.0
    KOS_GOWA_BASIC_AUTH=admin:GantiDenganSandiKuat123
    # Isi IP LAN/VPS server agar bisa diakses Web, Desktop, & Mobile
    KOS_GOWA_BIND_ADDRESS=192.168.1.10

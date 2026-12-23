@@ -15,7 +15,7 @@
 # ==============================================================================
 
 # Tahap 1: dependensi
-FROM oven/bun:1.3-alpine AS deps
+FROM oven/bun:1.5-alpine AS deps
 WORKDIR /app
 
 COPY package.json bun.lock ./
@@ -26,7 +26,7 @@ COPY patches ./patches
 RUN bun install --frozen-lockfile --ignore-scripts
 
 # Tahap 2: build
-FROM oven/bun:1.3-alpine AS builder
+FROM oven/bun:1.5-alpine AS builder
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
@@ -55,7 +55,7 @@ RUN rm -f .next/standalone/.env* \
   && if [ -n "$bocor" ]; then echo "Berkas yang tidak boleh ikut image:"; echo "$bocor"; exit 1; fi
 
 # Tahap 3: runner
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

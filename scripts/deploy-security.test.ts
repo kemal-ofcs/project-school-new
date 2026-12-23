@@ -44,8 +44,8 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     const dockerfile = read("deploy/proxy/Dockerfile");
     expect(dockerfile).not.toContain(":latest");
     expect(dockerfile).toContain("coraza-caddy/v2@v2.7.1");
-    expect(dockerfile).toContain("caddy-crowdsec-bouncer/crowdsec@v0.15.1");
-    expect(dockerfile).toContain("caddy-crowdsec-bouncer/http@v0.15.1");
+    expect(dockerfile).toContain("caddy-crowdsec-bouncer/crowdsec@v0.15.2");
+    expect(dockerfile).toContain("caddy-crowdsec-bouncer/http@v0.15.2");
   });
 
   test("Caddyfile menjaga seluruh invarian dan memasang URL umpan", () => {
@@ -88,7 +88,7 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     expect(compose).toContain("KOS_SYNC_INTERNAL_URL=http://sync:8090");
     const syncDockerfile = read("deploy/sync/Dockerfile");
     expect(syncDockerfile).not.toContain(":latest");
-    expect(syncDockerfile).toContain("rust:1.86-bookworm");
+    expect(syncDockerfile).toContain("rust:1-bookworm");
     expect(syncDockerfile).toContain("debian:bookworm-slim");
     expect(syncDockerfile).toContain("--profile release-dist");
   });

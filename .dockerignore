@@ -1,0 +1,12 @@
+# Konteks build Docker dari root repo hanya dipakai `deploy/sync/Dockerfile`.
+# Mengecualikan seluruh direktori lain mencegah Docker memindai puluhan GB
+# `node_modules/`, `target/`, `.git/`, dan `rilis/` lewat `/mnt/c` di WSL.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!crates/**
+!web-desktop/src-tauri/src/desktop/
+!web-desktop/src-tauri/src/desktop/**
+!web-desktop/src/lib/validations/
+!web-desktop/src/lib/validations/**

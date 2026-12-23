@@ -10,6 +10,7 @@ import {
 interface ServerDatabaseState {
   client: Client | null;
   initialization: Promise<void> | null;
+  dispatcherSetup?: Promise<void> | null;
 }
 
 const globalDatabase = globalThis as typeof globalThis & {
@@ -17,29 +18,45 @@ const globalDatabase = globalThis as typeof globalThis & {
 };
 
 if (!globalDatabase.__sppgServerDatabase) {
-  globalDatabase.__sppgServerDatabase = { client: null, initialization: null };
+  globalDatabase.__sppgServerDatabase = {
+    client: null,
+    initialization: null,
+    dispatcherSetup: null,
+  };
 }
 const state = globalDatabase.__sppgServerDatabase;
 
-import { Agent, setGlobalDispatcher } from "undici";
-
-// Atur timeout koneksi TCP/TLS menjadi 35 detik (default undici adalah 10 detik yang sering timeout ke AWS us-east-1)
-try {
-  setGlobalDispatcher(
-    new Agent({
-      connect: {
-        timeout: 35_000,
-      },
-    }),
-  );
-} catch {
-  // Abaikan jika sudah terpasang atau di environment non-Node
+// Atur timeout koneksi TCP/TLS menjadi 35 detik pada runtime Node.js
+// (default undici adalah 10 detik yang sering timeout ke AWS us-east-1).
+// Dimuat secara lazy agar build Next.js di runtime Bun (Docker builder)
+// tidak mengevaluasi modul undici yang membutuhkan node:worker_threads.markAsUncloneable.
+function ensureNodeFetchTimeout(): Promise<void> {
+  if ("bun" in process.versions) {
+    return Promise.resolve();
+  }
+  if (!state.dispatcherSetup) {
+    state.dispatcherSetup = import("undici")
+      .then(({ Agent, setGlobalDispatcher }) => {
+        setGlobalDispatcher(
+          new Agent({
+            connect: {
+              timeout: 35_000,
+            },
+          }),
+        );
+      })
+      .catch(() => {
+        // Abaikan jika sudah terpasang atau di environment non-Node
+      });
+  }
+  return state.dispatcherSetup;
 }
 
 const resilientFetch = async (
   input: Parameters<typeof fetch>[0],
   init?: Parameters<typeof fetch>[1],
 ): Promise<Response> => {
+  await ensureNodeFetchTimeout();
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -61,6 +78,7 @@ const resilientFetch = async (
 
 export function getServerDatabase() {
   if (!state.client) {
+    void ensureNodeFetchTimeout();
     const config = resolveServerDatabaseConfig(process.env);
     state.client = createClient({
       url: config.url,

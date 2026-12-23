@@ -2,7 +2,7 @@
 name = "sekolah-core"
 version = "1.0.0"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.89.0"
 
 [features]
 tauri-runtime = []
