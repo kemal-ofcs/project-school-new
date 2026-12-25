@@ -2,7 +2,7 @@
 type: leaky
 name: kos/decoy-path
 description: "Deteksi pemindai otomatis pada URL umpan (/.env, /phpmyadmin, /backup.sql, dll.)"
-filter: "evt.Meta.log_type == 'kos_caddy_access' && evt.Meta.http_status == '404' && evt.Meta.source_ip != '' && Lower(evt.Meta.http_path) matches '^/(\\.env|\\.git|phpmyadmin|pma|wp-login\\.php|wp-admin|xmlrpc\\.php|backup\\.sql|dump\\.sql|database\\.sql|actuator|vendor/phpunit|cgi-bin)(/|\\?|$)'"
+filter: "evt.Meta.log_type == 'kos_caddy_access' && evt.Meta.http_status == '404' && evt.Meta.source_ip != '' && Lower(evt.Meta.http_path) matches `^/(\\.env|\\.git|phpmyadmin|pma|wp-login\\.php|wp-admin|xmlrpc\\.php|backup\\.sql|dump\\.sql|database\\.sql|actuator|vendor/phpunit|cgi-bin)(/|\\?|$)`"
 groupby: "evt.Meta.source_ip"
 capacity: 1
 leakspeed: "5m"

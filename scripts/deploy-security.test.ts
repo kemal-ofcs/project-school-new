@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { susunLingkungan } from "../deploy/windows/mulai.mjs";
+import { parseEnvAman, susunLingkungan } from "../deploy/windows/mulai.mjs";
 import {
   analisisJalurCgnat,
   formatLaporan,
@@ -40,6 +40,21 @@ describe("konfigurasi hardening deploy Fase 2", () => {
       "KOS_SECURITY_LOG_FILE=/var/log/kos/security.jsonl",
     );
     expect(compose).toContain("KOS_WAF_MODE=$" + "{KOS_WAF_MODE:-On}");
+    expect(compose).not.toContain("KOS_GOWA_BASIC_AUTH:?");
+    expect(compose).toContain("KOS_GOWA_BASIC_AUTH:-");
+    expect(compose).not.toContain("wget -qO- http://127.0.0.1:8080/health");
+    expect(compose).toContain("/dev/tcp/127.0.0.1/8080");
+    expect(compose).toContain("database.internal");
+    expect(compose).not.toContain("KOS_DATABASE_URL=http://database:8080");
+    expect(compose).toContain('profiles: ["libsql"]');
+    expect(compose).toContain("file:/var/lib/kos/db/sekolah.db");
+    expect(compose).toContain('user: "1000:1000"');
+    const corazaConf = read("deploy/proxy/coraza/coraza.conf");
+    expect(corazaConf).not.toContain("(?!");
+    expect(corazaConf).not.toMatch(/^\s*SecDefaultAction\b/m);
+    expect(corazaConf).toContain(
+      "tx.allowed_methods=|GET| |HEAD| |POST| |PUT| |PATCH| |DELETE| |OPTIONS|",
+    );
 
     const dockerfile = read("deploy/proxy/Dockerfile");
     expect(dockerfile).not.toContain(":latest");
@@ -98,6 +113,7 @@ describe("konfigurasi hardening deploy Fase 2", () => {
       "deploy/proxy/entrypoint.sh",
       "deploy/crowdsec/start.sh",
       "deploy/siapkan-server.sh",
+      "deploy/cadangkan.sh",
     ]) {
       const isi = read(rel);
       expect(isi.includes("\r")).toBe(false);
@@ -133,6 +149,7 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     const decoy = read("deploy/crowdsec/scenarios/kos-decoy-path.yaml");
     expect(decoy).toContain("type: leaky");
     expect(decoy).toContain("capacity: 1");
+    expect(decoy).toContain("matches `^/");
     expect(decoy).toContain('leakspeed: "5m"');
 
     const brute = read("deploy/crowdsec/scenarios/kos-login-bruteforce.yaml");
@@ -196,6 +213,18 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     expect(nonaktif.proxy.KOS_CADDY_SNIPPET_DIR).toBe(
       "C:/ManajemenSekolah/data/caddy-runtime",
     );
+
+    const denganBom = parseEnvAman(
+      "\uFEFFKOS_SITE_ADDRESS=192.168.1.10\r\nKOS_PUBLIC_ADDRESS=192.168.1.10:8443\r\n",
+    );
+    expect(denganBom.KOS_SITE_ADDRESS).toBe("192.168.1.10");
+    expect(denganBom.KOS_PUBLIC_ADDRESS).toBe("192.168.1.10:8443");
+    const envBersih = perbaruiIsiEnv(
+      "\uFEFFKOS_SITE_ADDRESS=lama\r\nKOS_TLS=internal\r\n",
+      { KOS_SITE_ADDRESS: "baru" },
+    );
+    expect(envBersih.startsWith("\uFEFF")).toBe(false);
+    expect(envBersih).toContain("KOS_SITE_ADDRESS=baru");
   });
 
   test("wizard siapkan.mjs memilih port kosong, memperbarui .env, dan menyusun rencana + laporan tanpa membocorkan token ke file", () => {
@@ -211,6 +240,17 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     expect(linuxWizard).toContain("New-NetFirewallRule");
     expect(linuxWizard).toContain("fDenyTSConnections");
     expect(linuxWizard).toContain("TERDETEKSI CGNAT");
+    expect(linuxWizard).toContain("tailscale.com/install.sh");
+    expect(linuxWizard).toContain("cloudflared service install");
+    expect(linuxWizard).toContain('DEF_ADMIN="$' + '{LAMA_ADMIN:-localhost}"');
+    expect(linuxWizard).toContain("PERINGATAN PERFORMA WSL 2");
+    expect(linuxWizard).toContain("tunggu_kunci_apt");
+    expect(linuxWizard).toContain("docker load -i");
+
+    const dockerReadme = read("deploy/README.md");
+    expect(dockerReadme).toContain("Bila ada yang tidak jalan");
+    expect(dockerReadme).toContain("DPkg::Lock::Timeout=300");
+    expect(dockerReadme).toContain("/opt/manajemen-sekolah");
 
     expect(
       existsSync(path.join(rootDir, "deploy/Pasang-Prasyarat-Windows.cmd")),
@@ -223,6 +263,8 @@ describe("konfigurasi hardening deploy Fase 2", () => {
     expect(prasyaratPs1).toContain("Tailscale.tailscale");
     expect(prasyaratPs1).toContain("HASIL-PRASYARAT.txt");
     expect(prasyaratPs1).toContain("[PERLU RESTART]");
+    expect(prasyaratPs1).toContain("DPkg::Lock::Timeout=180");
+    expect(prasyaratPs1).toContain("Get-Service -Name 'Cloudflared'");
 
     const terpakai = new Set([443, 8090]);
     expect(pilihPortKosong([443, 9443, 9445], terpakai)).toBe(9443);

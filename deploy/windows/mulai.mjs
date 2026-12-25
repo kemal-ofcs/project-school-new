@@ -40,6 +40,15 @@ function portDari(alamat) {
 }
 
 /**
+ * Baca isi berkas `.env` dengan menghapus UTF-8 BOM (`\uFEFF`) bila ada
+ * (Notepad / PowerShell sering menulis BOM sehingga kunci baris pertama tidak
+ * terbaca oleh `parseEnv`).
+ */
+export function parseEnvAman(isi) {
+  return parseEnv(String(isi ?? "").replace(/^\uFEFF/, ""));
+}
+
+/**
  * Susun lingkungan ketiga proses dari isi `.env`. Mengembalikan daftar masalah
  * bila ada isian wajib yang kosong; pemanggil yang memutuskan berhenti.
  */
@@ -230,7 +239,7 @@ async function utama() {
     process.exit(1);
   }
   const susunan = susunLingkungan(
-    parseEnv(readFileSync(berkasEnv, "utf8")),
+    parseEnvAman(readFileSync(berkasEnv, "utf8")),
     root,
   );
   if (susunan.masalah.length > 0) {
@@ -243,7 +252,7 @@ async function utama() {
   console.log(`  Aplikasi admin : https://${susunan.alamatAdmin}`);
   console.log(`  Situs publik   : https://${susunan.alamatSitus}`);
   console.log(
-    `  Database       : ${susunan.memakaiBerkas ? "berkas di folder data (Web saja)" : "server database dari .env"}`,
+    `  Database       : ${susunan.memakaiBerkas ? "berkas di folder data (SQLite WAL - Web + Sync 3-tier KOSP2)" : "server database dari .env"}`,
   );
 
   // Diperiksa lebih dulu: bila aplikasi ini sendiri sedang berjalan, port-nya

@@ -251,6 +251,10 @@ function Format-LaporanPrasyarat {
     $out.Add('- Cek atau copot Tailscale:')
     $out.Add('  Login / kelola     : klik ikon Tailscale di pojok kanan bawah -> Log in')
     $out.Add('  Copot aplikasi     : winget uninstall Tailscale.tailscale (atau lewat Settings -> Apps)')
+    $out.Add('- Bila ada error saat pemasangan:')
+    $out.Add('  WSL gagal install  : pastikan virtualisasi BIOS (Intel VT-x / AMD-V) aktif, lalu jalankan: wsl --update')
+    $out.Add('  Cloudflared bentrok: bila service lama sudah ada, jalankan: cloudflared.exe service uninstall lalu install ulang')
+    $out.Add('  Docker WSL terkunci: bila muncul error dpkg lock (unattended-upgrade), tunggu 2-3 menit lalu ulangi wizard')
     $out.Add('')
 
     $out.Add('4. LANGKAH BERIKUTNYA')
@@ -265,8 +269,8 @@ function Format-LaporanPrasyarat {
     }
     if ($ModePaketDocker) {
         $out.Add("$no. Buka terminal Ubuntu WSL 2 (Run as administrator bila ingin Windows Firewall & RDP ikut diatur),")
-        $out.Add('   masuk ke folder paket Docker ini, muat image (`docker load -i manajemen-sekolah-*.tar`),')
-        $out.Add('   lalu jalankan: sudo bash siapkan-server.sh')
+        $out.Add('   salin folder paket Docker ke disk Linux native (/opt/manajemen-sekolah) agar performa DB cepat,')
+        $out.Add('   muat image (`docker load -i manajemen-sekolah-*.tar`), lalu jalankan: sudo bash siapkan-server.sh')
         $no++
     } else {
         $out.Add("$no. Untuk paket Windows Standalone di folder ini, lanjutkan dengan klik kanan Siapkan.cmd -> Run as administrator.")
@@ -489,8 +493,19 @@ if ($pilihanDocker -eq '3') {
         $skripDockerWsl = @'
 set -e
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq ca-certificates curl
+# Tunggu kunci dpkg bebas bila Ubuntu baru saja menjalankan unattended-upgrade
+t=0
+while [ "$t" -lt 180 ]; do
+  if command -v fuser >/dev/null 2>&1 && (fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || fuser /var/lib/dpkg/lock >/dev/null 2>&1); then
+    [ "$t" -eq 0 ] && echo "  Menunggu update otomatis Ubuntu (unattended-upgrade) selesai..."
+    sleep 5
+    t=$((t+5))
+  else
+    break
+  fi
+done
+apt-get -o DPkg::Lock::Timeout=180 update -qq
+apt-get -o DPkg::Lock::Timeout=180 install -y -qq ca-certificates curl
 curl -fsSL https://get.docker.com | sh
 systemctl enable --now docker 2>/dev/null || service docker start || true
 DEF_USER=$(awk -F: '$3>=1000 && $3<60000 {print $1; exit}' /etc/passwd)
@@ -503,7 +518,7 @@ DEF_USER=$(awk -F: '$3>=1000 && $3<60000 {print $1; exit}' /etc/passwd)
             Add-HasilLangkah -Daftar $langkah -Status 'berhasil' -Nama 'Memasang Docker Engine di Ubuntu WSL 2' -Detail 'Docker Engine + Docker Compose plugin terpasang di Ubuntu WSL 2.'
             $perubahan['docker'] = 'Terpasang: Docker Engine di Ubuntu WSL 2'
         } else {
-            Add-HasilLangkah -Daftar $langkah -Status 'gagal' -Nama 'Memasang Docker Engine di Ubuntu WSL 2' -Detail "Gagal memasang di Ubuntu (kode $LASTEXITCODE). Pastikan Ubuntu sudah selesai setup akun awal dan PC terhubung internet."
+            Add-HasilLangkah -Daftar $langkah -Status 'gagal' -Nama 'Memasang Docker Engine di Ubuntu WSL 2' -Detail "Gagal memasang di Ubuntu (kode $LASTEXITCODE). Pastikan Ubuntu sudah selesai setup akun awal, PC terhubung internet, dan bila ada update Ubuntu berjalan tunggu 2-3 menit lalu ulangi wizard."
             $perubahan['docker'] = 'Gagal dipasang di Ubuntu WSL 2'
         }
     }
@@ -567,13 +582,19 @@ if ([string]::IsNullOrWhiteSpace($tokenCloudflare)) {
     Write-Host ''
     Write-Host '[4/5] Mendaftarkan Windows Service cloudflared dengan token Anda...'
     $cfBin = if ($cloudflaredExe) { $cloudflaredExe } else { 'cloudflared.exe' }
-    & $cfBin service install $tokenCloudflare
-    if ($LASTEXITCODE -eq 0) {
-        Add-HasilLangkah -Daftar $langkah -Status 'berhasil' -Nama 'Memasang Windows Service Cloudflare Tunnel' -Detail 'Service cloudflared aktif dan otomatis menyala tiap Windows hidup (token tidak disimpan ke HASIL-PRASYARAT.txt).'
-        $perubahan['cloudflared_service'] = 'Aktif sebagai Windows Service (token dirahasiakan)'
+    $svcCfLama = Get-Service -Name 'Cloudflared' -ErrorAction SilentlyContinue
+    if ($svcCfLama) {
+        Add-HasilLangkah -Daftar $langkah -Status 'dilewati' -Nama 'Memasang Windows Service Cloudflare Tunnel' -Detail 'Service Windows "Cloudflared" sudah terdaftar sebelumnya. Untuk mengganti token, buka CMD Admin lalu jalankan: cloudflared.exe service uninstall diikuti cloudflared.exe service install <TOKEN>.'
+        $perubahan['cloudflared_service'] = 'Sudah ada service lama (uninstall dulu bila ingin ganti token)'
     } else {
-        Add-HasilLangkah -Daftar $langkah -Status 'gagal' -Nama 'Memasang Windows Service Cloudflare Tunnel' -Detail "cloudflared service install gagal (kode $LASTEXITCODE). Periksa keabsahan token atau jalankan ulang manual sesuai Bagian 3."
-        $perubahan['cloudflared_service'] = 'Gagal didaftarkan'
+        & $cfBin service install $tokenCloudflare
+        if ($LASTEXITCODE -eq 0) {
+            Add-HasilLangkah -Daftar $langkah -Status 'berhasil' -Nama 'Memasang Windows Service Cloudflare Tunnel' -Detail 'Service cloudflared aktif dan otomatis menyala tiap Windows hidup (token tidak disimpan ke HASIL-PRASYARAT.txt).'
+            $perubahan['cloudflared_service'] = 'Aktif sebagai Windows Service (token dirahasiakan)'
+        } else {
+            Add-HasilLangkah -Daftar $langkah -Status 'gagal' -Nama 'Memasang Windows Service Cloudflare Tunnel' -Detail "cloudflared service install gagal (kode $LASTEXITCODE). Periksa keabsahan token atau jalankan manual sesuai Bagian 3."
+            $perubahan['cloudflared_service'] = 'Gagal didaftarkan'
+        }
     }
 }
 

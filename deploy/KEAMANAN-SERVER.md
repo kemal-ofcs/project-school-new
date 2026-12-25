@@ -170,6 +170,7 @@ Untuk sekolah yang ingin akses dari luar jaringan sekolah tanpa membuka *port fo
 1. **Tailscale (paling cepat untuk teknisi sekolah):**
    - **Di Windows:** unduh dan pasang dari `https://tailscale.com/download/windows`, lalu klik ikon Tailscale di *system tray* (pojok kanan bawah) → **Log in** memakai akun admin sekolah.
    - **Di Linux:** jalankan `curl -fsSL https://tailscale.com/install.sh | sh`, lalu `sudo tailscale up`.
+   - **Di Windows + WSL 2 (Docker):** pada Windows 10 (mode jaringan NAT), disarankan memasang Tailscale **di dalam Ubuntu WSL 2** (`curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`) agar IP tetap `100.x.y.z` langsung menjangkau kontainer Docker port `443`/`8443` tanpa perlu `netsh interface portproxy`.
    - Catat alamat IP tetap Tailscale server (`100.x.y.z`).
    - Pasang Tailscale di HP/laptop staf resmi dan login ke jaringan Tailscale yang sama (atau bagikan perangkat lewat dashboard `https://login.tailscale.com/admin`).
    - Akses aplikasi admin lewat alamat Tailscale (`https://100.x.y.z:<port>`) alih-alih membuka port publik di router/VPS.
@@ -190,10 +191,11 @@ Banyak internet sekolah/rumahan memakai **CGNAT** (satu IP publik dipakai bersam
 1. **Akses internal staf/guru saja (gratis, tanpa beli domain) → Tailscale:**
    - Tailscale menembus CGNAT otomatis tanpa setting router. Pasang Tailscale di PC server dan perangkat staf (lihat Bagian 3 di atas), lalu akses lewat `https://<IP-Tailscale>:<port>`.
 2. **Akses publik pakai domain sekolah (gratis, tanpa IP publik) → Cloudflare Tunnel (`cloudflared`):**
-   - Pasang `cloudflared` di PC server yang sama lalu arahkan *Public Hostname* Cloudflare ke port internal lokal:
-     - Subdomain admin (mis. `admin.sekolah.sch.id`) → `http://127.0.0.1:<KOS_PORT_ADMIN>` (bawaan `3000`)
-     - Path `/_sync/*` pada subdomain admin (bila memakai Desktop/Mobile 3-tier) → `http://127.0.0.1:<KOS_PORT_SYNC>` (bawaan `8090` / hasil wizard)
+   - **Paket Windows Standalone:** arahkan *Public Hostname* Cloudflare ke port internal lokal:
+     - Subdomain admin (mis. `admin.sekolah.sch.id`), path `_sync/*` → `http://127.0.0.1:<KOS_PORT_SYNC>` (bawaan `8090` / hasil wizard)
+     - Subdomain admin (mis. `admin.sekolah.sch.id`), path kosong → `http://127.0.0.1:<KOS_PORT_ADMIN>` (bawaan `3000`)
      - Subdomain situs publik (mis. `www.sekolah.sch.id`) → `http://127.0.0.1:<KOS_PORT_SITUS>` (bawaan `3001`)
+   - **Paket Docker (Linux & Windows + WSL 2):** karena port `3000`/`3001`/`8090` tertutup di balik Caddy, arahkan kedua subdomain (`admin` dan `www`) ke `https://127.0.0.1:443`, aktifkan **No TLS Verify**, dan isi **Origin Server Name** sesuai masing-masing hostname (rute `admin` otomatis mencakup `/_sync/*` sekaligus tetap dilindungi Coraza WAF + CrowdSec).
    - Panduan lengkap langkah demi langkah ada di `README.md`, bagian **"Dibuka dari internet tanpa IP publik (Cloudflare Tunnel)"**.
 3. **Beli paket IP Publik Statis dari ISP** (opsi berbayar bila ingin *port forwarding* langsung ke router).
 
@@ -202,7 +204,7 @@ Banyak internet sekolah/rumahan memakai **CGNAT** (satu IP publik dipakai bersam
 ## 4. Enkripsi Disk & Strategi Backup 3-2-1 (Anti-Ransomware)
 
 - **Enkripsi Disk Penuh:**
-  - **Linux:** aktifkan **LUKS** saat instalasi OS (atau pada partisi tempat `./data/database` disimpan) agar pencurian fisik disk tidak membuka database sekolah.
+  - **Linux:** aktifkan **LUKS** saat instalasi OS (atau pada partisi tempat `./data/db` atau `./data/database` disimpan) agar pencurian fisik disk tidak membuka database sekolah.
   - **Windows:** aktifkan **BitLocker** (lihat Bagian 1.3) agar file `data\sekolah.db` tidak bisa dibaca bila harddisk atau PC dicuri.
 - **Arti Strategi Backup 3-2-1:**
   - **3 salinan data:** (1) data aktif di folder `data/`, (2) backup lokal hasil `cadangkan.sh` atau `Cadangkan.cmd`, dan (3) salinan luar server.

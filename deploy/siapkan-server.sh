@@ -77,6 +77,37 @@ buat_acak_hex() {
   fi
 }
 
+# Tunggu dengan aman bila Ubuntu sedang menjalankan unattended-upgrade / apt
+# agar pemasangan Tailscale/Cloudflared tidak gagal "Could not get lock".
+# Jangan pernah menghapus berkas lock secara paksa.
+tunggu_kunci_apt() {
+  local maks="${1:-180}"
+  local tunggu=0
+  while [ "$tunggu" -lt "$maks" ]; do
+    local sibuk=0
+    if command -v fuser >/dev/null 2>&1; then
+      if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 \
+        || fuser /var/lib/dpkg/lock >/dev/null 2>&1 \
+        || fuser /var/lib/apt/lists/lock >/dev/null 2>&1; then
+        sibuk=1
+      fi
+    elif pgrep -f 'unattended-upgrade|apt-get|dpkg' >/dev/null 2>&1; then
+      sibuk=1
+    fi
+    if [ "$sibuk" -eq 0 ]; then
+      return 0
+    fi
+    if [ "$tunggu" -eq 0 ]; then
+      echo "  [INFO] Ubuntu sedang menjalankan update otomatis (unattended-upgrade/apt)."
+      echo "         Menunggu kunci dpkg bebas dengan aman (maks ${maks} detik)..."
+    fi
+    sleep 5
+    tunggu=$((tunggu + 5))
+  done
+  echo "  [PERINGATAN] Kunci dpkg masih dipakai setelah ${maks} detik; tetap mencoba lanjut."
+  return 1
+}
+
 perbarui_env_kunci() {
   local berkas="$1"
   local kunci="$2"
@@ -135,20 +166,62 @@ fi
 echo "  - IP LAN        : $IP_LAN"
 echo "  - Antarmuka     : ${IFACE_PUBLIK:-tidak terdeteksi}"
 echo "  - Cek CGNAT     : $CGNAT_RINGKASAN"
+
+ADA_TAILSCALE=0
+TAILSCALE_IP=""
+if command -v tailscale >/dev/null 2>&1; then
+  ADA_TAILSCALE=1
+  TAILSCALE_IP="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
+fi
+ADA_CLOUDFLARED=0
+if command -v cloudflared >/dev/null 2>&1; then
+  ADA_CLOUDFLARED=1
+fi
+if [ "$ADA_TAILSCALE" -eq 1 ]; then
+  echo "  - Tailscale     : [TERPASANG]${TAILSCALE_IP:+ (IP: $TAILSCALE_IP)}"
+else
+  echo "  - Tailscale     : [BELUM]"
+fi
+if [ "$ADA_CLOUDFLARED" -eq 1 ]; then
+  echo "  - Cloudflared   : [TERPASANG]"
+else
+  echo "  - Cloudflared   : [BELUM]"
+fi
+
 if [ "$CGNAT_STATUS" = "cgnat" ]; then
   echo "    [INFO] LAN lokal tetap normal. Untuk akses dari luar sekolah, port forwarding"
   echo "           tidak bekerja -> pakai Tailscale atau Cloudflare Tunnel (lihat laporan akhir)."
 fi
 if [ "$IS_WSL" -eq 1 ]; then
   echo "  - Catatan WSL 2 : Firewall utama ada di Windows Defender Firewall, bukan ufw di WSL 2."
+  echo "                    IP virtual WSL ($IP_LAN) bisa berubah setelah restart; bawaan memakai localhost."
+  case "$ROOT_DIR" in
+    /mnt/*)
+      echo ""
+      echo "  [PERINGATAN PERFORMA WSL 2]"
+      echo "  Folder ini berada di $ROOT_DIR (filesystem 9p Windows)."
+      echo "  Menjalankan database/Docker langsung di /mnt/... membuat query sangat lambat"
+      echo "  (bisa puluhan kali lipat lebih lambat). Salin folder paket ke disk Linux native"
+      echo "  (ext4) terlebih dahulu sebelum menyalakan server:"
+      echo "    sudo mkdir -p /opt/manajemen-sekolah"
+      echo "    sudo cp -r \"$ROOT_DIR/.\" /opt/manajemen-sekolah/"
+      echo "    cd /opt/manajemen-sekolah && sudo bash siapkan-server.sh"
+      echo ""
+      ;;
+  esac
 fi
 
 LAMA_ADMIN="$(ambil_env_lama KOS_SITE_ADDRESS)"
 LAMA_PUBLIK="$(ambil_env_lama KOS_PUBLIC_ADDRESS)"
 LAMA_TLS="$(ambil_env_lama KOS_TLS)"
 
-DEF_ADMIN="${LAMA_ADMIN:-$IP_LAN}"
-DEF_PUBLIK="${LAMA_PUBLIK:-${IP_LAN}:8443}"
+if [ "$IS_WSL" -eq 1 ]; then
+  DEF_ADMIN="${LAMA_ADMIN:-localhost}"
+  DEF_PUBLIK="${LAMA_PUBLIK:-localhost:8443}"
+else
+  DEF_ADMIN="${LAMA_ADMIN:-$IP_LAN}"
+  DEF_PUBLIK="${LAMA_PUBLIK:-${IP_LAN}:8443}"
+fi
 DEF_TLS="${LAMA_TLS:-internal}"
 
 DISETUJUI=0
@@ -182,6 +255,26 @@ while [ "$DISETUJUI" -ne 1 ]; do
   MAU_WIN_RDP=0
   MAU_CRON=0
   MAU_UP=0
+  MAU_TAILSCALE=0
+  MAU_CLOUDFLARED=0
+  TOKEN_CLOUDFLARE=""
+  if [ "$IS_ROOT" -eq 1 ]; then
+    if [ "$ADA_TAILSCALE" -ne 1 ]; then
+      read -r -p "   (Opsional) Pasang Tailscale (VPN privat staf tanpa domain / tembus CGNAT)? [y/T]: " JAWAB_TS
+      case "${JAWAB_TS:-t}" in
+        [yY]*) MAU_TAILSCALE=1 ;;
+      esac
+    fi
+    if [ "$ADA_CLOUDFLARED" -ne 1 ]; then
+      read -r -p "   (Opsional) Pasang Cloudflare Tunnel (cloudflared) untuk tembus CGNAT pakai domain? [y/T]: " JAWAB_CF
+      case "${JAWAB_CF:-t}" in
+        [yY]*) MAU_CLOUDFLARED=1 ;;
+      esac
+    fi
+    if [ "$MAU_CLOUDFLARED" -eq 1 ] || [ "$ADA_CLOUDFLARED" -eq 1 ]; then
+      read -r -p "   (Opsional) Tempel token Cloudflare Tunnel dari dash.cloudflare.com (Enter untuk lewati): " TOKEN_CLOUDFLARE
+    fi
+  fi
   if [ "$IS_WSL" -eq 1 ]; then
     read -r -p "5. Atur Windows Firewall di host Windows (inbound hanya port Caddy, profil Private)? [Y/t]: " JAWAB_WFW
     case "${JAWAB_WFW:-y}" in
@@ -253,6 +346,11 @@ while [ "$DISETUJUI" -ne 1 ]; do
   echo "   - Mode TLS       : ${KOS_TLS}"
   echo "   - Coraza WAF     : On"
   echo "   - CrowdSec       : $([ "$CROWDSEC_AKTIF" -eq 1 ] && echo 'AKTIF (--profile keamanan)' || echo 'NONAKTIF')"
+  if [ "$IS_ROOT" -eq 1 ]; then
+    echo "   - Tailscale VPN  : $([ "$ADA_TAILSCALE" -eq 1 ] && echo 'SUDAH TERPASANG' || ([ "$MAU_TAILSCALE" -eq 1 ] && echo 'PASANG (tailscale.com/install.sh)' || echo 'DILEWATI'))"
+    echo "   - Cloudflared    : $([ "$ADA_CLOUDFLARED" -eq 1 ] && echo 'SUDAH TERPASANG' || ([ "$MAU_CLOUDFLARED" -eq 1 ] && echo 'PASANG (paket resmi Cloudflare)' || echo 'DILEWATI'))"
+    echo "   - Tunnel Token   : $([ -n "$TOKEN_CLOUDFLARE" ] && echo 'Diisi -> pasang service (dirahasiakan dari log)' || echo 'Tidak diisi (pasang nanti manual)')"
+  fi
   if [ "$IS_WSL" -eq 1 ]; then
     echo "2. Windows Firewall (host)    : $([ "$MAU_WIN_FW" -eq 1 ] && echo "BUKA inbound TCP ${PORT_CADDY_LIST} (profil Private saja)" || echo 'DILEWATI (pilihan pengguna)')"
     echo "3. Remote Desktop / RDP (host): $([ "$MAU_WIN_RDP" -eq 1 ] && echo 'MATIKAN (port 3389 ditutup)' || echo 'DILEWATI (pilihan pengguna)')"
@@ -300,6 +398,9 @@ STATUS_FW="Belum diubah"
 STATUS_WIN_RDP="Belum diubah"
 STATUS_CRON="Belum diubah"
 STATUS_DOCKER="Belum dijalankan"
+STATUS_TAILSCALE="$(if [ "$ADA_TAILSCALE" -eq 1 ]; then echo "Sudah terpasang${TAILSCALE_IP:+ (IP: $TAILSCALE_IP)}"; else echo "Belum terpasang"; fi)"
+STATUS_CLOUDFLARED="$(if [ "$ADA_CLOUDFLARED" -eq 1 ]; then echo "Sudah terpasang"; else echo "Belum terpasang"; fi)"
+STATUS_CF_SERVICE="Tidak dipasang"
 WIN_FW_RULE="Manajemen Sekolah (Caddy HTTPS)"
 PS_CMD_FW="New-NetFirewallRule -DisplayName \"${WIN_FW_RULE}\" -Direction Inbound -Protocol TCP -LocalPort ${PORT_CADDY_LIST} -Action Allow -Profile Private"
 PS_CMD_RDP="Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 1"
@@ -327,6 +428,104 @@ if perbarui_env_kunci "$ENV_FILE" "KOS_SITE_ADDRESS" "$KOS_SITE_ADDRESS" \
   catat_langkah "berhasil" "Membuat & memperbarui berkas .env" "Izin berkas diset 600; KOS_WAF_MODE=On, CrowdSec=$CROWDSEC_AKTIF."
 else
   catat_langkah "gagal" "Membuat & memperbarui berkas .env" "Gagal menulis ke $ENV_FILE."
+fi
+
+# 1b. Siapkan folder database SQLite WAL & log keamanan (UID 1000:1000 seragam
+# untuk container web, public, dan sync)
+mkdir -p "$ROOT_DIR/data/db" "$ROOT_DIR/data/logs" 2>/dev/null || true
+if [ "$IS_ROOT" -eq 1 ]; then
+  chown -R 1000:1000 "$ROOT_DIR/data/db" "$ROOT_DIR/data/logs" 2>/dev/null || true
+fi
+
+# 1c. Pasang Tailscale (opsional)
+if [ "$IS_ROOT" -ne 1 ]; then
+  if [ "$MAU_TAILSCALE" -eq 1 ]; then
+    catat_langkah "dilewati" "Memasang Tailscale VPN" "Butuh root/sudo."
+  fi
+elif [ "$ADA_TAILSCALE" -eq 1 ]; then
+  catat_langkah "berhasil" "Memasang Tailscale VPN" "Sudah terpasang sebelumnya${TAILSCALE_IP:+ (IP: $TAILSCALE_IP)}."
+elif [ "$MAU_TAILSCALE" -eq 1 ]; then
+  tunggu_kunci_apt 180 || true
+  if ! command -v curl >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    apt-get -o DPkg::Lock::Timeout=180 update -qq >/dev/null 2>&1 && apt-get -o DPkg::Lock::Timeout=180 install -y -qq ca-certificates curl >/dev/null 2>&1 || true
+  fi
+  if curl -fsSL https://tailscale.com/install.sh | sh; then
+    systemctl enable --now tailscaled 2>/dev/null || service tailscaled start 2>/dev/null || true
+    ADA_TAILSCALE=1
+    STATUS_TAILSCALE="Terpasang (jalankan: sudo tailscale up && tailscale ip -4)"
+    catat_langkah "berhasil" "Memasang Tailscale VPN" "Terpasang. Lanjutkan login dengan: sudo tailscale up && tailscale ip -4"
+  else
+    STATUS_TAILSCALE="Gagal dipasang"
+    catat_langkah "gagal" "Memasang Tailscale VPN" "Gagal memasang (sering karena unattended-upgrade sedang berjalan atau jaringan putus). Tunggu 1-2 menit lalu jalankan: sudo apt-get -o DPkg::Lock::Timeout=300 install -y tailscale tailscale-archive-keyring && sudo systemctl enable --now tailscaled && sudo tailscale up"
+  fi
+else
+  catat_langkah "dilewati" "Memasang Tailscale VPN" "Dipilih untuk dilewati."
+fi
+
+# 1d. Pasang Cloudflare Tunnel / cloudflared (opsional)
+if [ "$IS_ROOT" -ne 1 ]; then
+  if [ "$MAU_CLOUDFLARED" -eq 1 ]; then
+    catat_langkah "dilewati" "Memasang Cloudflare Tunnel (cloudflared)" "Butuh root/sudo."
+  fi
+elif [ "$ADA_CLOUDFLARED" -eq 1 ]; then
+  catat_langkah "berhasil" "Memasang Cloudflare Tunnel (cloudflared)" "Sudah terpasang sebelumnya."
+elif [ "$MAU_CLOUDFLARED" -eq 1 ]; then
+  CF_ARCH="amd64"
+  case "$ARCH_LABEL" in
+    aarch64|arm64) CF_ARCH="arm64" ;;
+  esac
+  if ! command -v curl >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    tunggu_kunci_apt 180 || true
+    apt-get -o DPkg::Lock::Timeout=180 update -qq >/dev/null 2>&1 && apt-get -o DPkg::Lock::Timeout=180 install -y -qq ca-certificates curl >/dev/null 2>&1 || true
+  fi
+  CF_OK=0
+  if command -v dpkg >/dev/null 2>&1; then
+    tunggu_kunci_apt 60 || true
+    CF_DEB="/tmp/kos-cloudflared.deb"
+    if curl -fsSL -o "$CF_DEB" "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${CF_ARCH}.deb"; then
+      if dpkg -i "$CF_DEB" >/dev/null 2>&1; then
+        CF_OK=1
+      fi
+    fi
+    rm -f "$CF_DEB"
+  fi
+  if [ "$CF_OK" -ne 1 ]; then
+    CF_BIN_TMP="/tmp/kos-cloudflared-bin"
+    if curl -fsSL -o "$CF_BIN_TMP" "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${CF_ARCH}"; then
+      install -m 755 "$CF_BIN_TMP" /usr/local/bin/cloudflared && CF_OK=1
+    fi
+    rm -f "$CF_BIN_TMP"
+  fi
+  if [ "$CF_OK" -eq 1 ] && command -v cloudflared >/dev/null 2>&1; then
+    ADA_CLOUDFLARED=1
+    STATUS_CLOUDFLARED="Terpasang"
+    catat_langkah "berhasil" "Memasang Cloudflare Tunnel (cloudflared)" "cloudflared berhasil dipasang."
+  else
+    STATUS_CLOUDFLARED="Gagal dipasang"
+    catat_langkah "gagal" "Memasang Cloudflare Tunnel (cloudflared)" "Gagal mengunduh/memasang cloudflared. Pastikan koneksi internet tersedia atau lihat README.md bagian Cloudflare Tunnel."
+  fi
+else
+  catat_langkah "dilewati" "Memasang Cloudflare Tunnel (cloudflared)" "Dipilih untuk dilewati."
+fi
+
+# 1e. Daftarkan service Cloudflare Tunnel bila token diisi (token tidak pernah dicetak/disimpan)
+if [ -n "$TOKEN_CLOUDFLARE" ]; then
+  if [ "$IS_ROOT" -ne 1 ]; then
+    STATUS_CF_SERVICE="Dilewati (butuh sudo)"
+    catat_langkah "dilewati" "Memasang service Cloudflare Tunnel" "Butuh root/sudo."
+  elif ! command -v cloudflared >/dev/null 2>&1; then
+    STATUS_CF_SERVICE="Gagal (cloudflared belum terpasang)"
+    catat_langkah "gagal" "Memasang service Cloudflare Tunnel" "cloudflared belum terpasang sehingga service tidak bisa didaftarkan."
+  elif [ -f /etc/systemd/system/cloudflared.service ] || systemctl is-active --quiet cloudflared 2>/dev/null; then
+    STATUS_CF_SERVICE="Sudah ada service lama (perlu uninstall dulu untuk ganti token)"
+    catat_langkah "dilewati" "Memasang service Cloudflare Tunnel" "Service cloudflared sudah terdaftar sebelumnya. Untuk mengganti token jalankan: sudo cloudflared service uninstall && sudo cloudflared service install <TOKEN>"
+  elif cloudflared service install "$TOKEN_CLOUDFLARE"; then
+    STATUS_CF_SERVICE="Aktif (token dirahasiakan)"
+    catat_langkah "berhasil" "Memasang service Cloudflare Tunnel" "Service cloudflared aktif (token tidak disimpan ke HASIL-SIAPKAN.txt)."
+  else
+    STATUS_CF_SERVICE="Gagal didaftarkan"
+    catat_langkah "gagal" "Memasang service Cloudflare Tunnel" "cloudflared service install gagal. Periksa keabsahan token atau jalankan manual: sudo cloudflared service uninstall && sudo cloudflared service install <TOKEN>"
+  fi
 fi
 
 # 2. Firewall (WSL 2 -> Windows Firewall & RDP host; Linux Native -> ufw & DOCKER-USER)
@@ -463,20 +662,51 @@ if [ "$MAU_UP" -ne 1 ]; then
   catat_langkah "dilewati" "Menjalankan layanan Docker Compose" "Dipilih untuk dijalankan manual nanti."
   STATUS_DOCKER="Dilewati oleh pengguna"
 elif ! command -v docker >/dev/null 2>&1; then
-  catat_langkah "gagal" "Menjalankan layanan Docker Compose" "Docker belum terpasang di server ini."
+  catat_langkah "gagal" "Menjalankan layanan Docker Compose" "Docker belum terpasang di server ini. Pasang Docker terlebih dulu (di Windows: jalankan Pasang-Prasyarat-Windows.cmd)."
   STATUS_DOCKER="Gagal (docker tidak ditemukan)"
 else
-  if [ "$CROWDSEC_AKTIF" -eq 1 ]; then
-    COMPOSE_CMD="docker compose --profile keamanan up -d"
-  else
-    COMPOSE_CMD="docker compose up -d"
+  # Pastikan daemon Docker aktif sebelum memuat image atau menjalankan compose.
+  if ! docker info >/dev/null 2>&1; then
+    systemctl start docker 2>/dev/null || service docker start 2>/dev/null || true
+    sleep 2
   fi
-  if (cd "$ROOT_DIR" && $COMPOSE_CMD); then
-    catat_langkah "berhasil" "Menjalankan layanan Docker Compose" "Dijalankan dengan: $COMPOSE_CMD"
-    STATUS_DOCKER="Berjalan ($COMPOSE_CMD)"
+  if ! docker info >/dev/null 2>&1; then
+    catat_langkah "gagal" "Menjalankan layanan Docker Compose" "Layanan Docker belum menyala. Jalankan: sudo systemctl start docker (atau sudo service docker start), lalu ulangi."
+    STATUS_DOCKER="Gagal (daemon Docker mati)"
   else
-    catat_langkah "gagal" "Menjalankan layanan Docker Compose" "Perintah '$COMPOSE_CMD' gagal. Pastikan image sudah dimuat (docker load) dan cek log: docker compose logs"
-    STATUS_DOCKER="Gagal dijalankan"
+    # Bila ada image yang belum dimuat dan berkas .tar tersedia di folder ini,
+    # muat otomatis agar teknisi tidak gagal karena lupa `docker load`.
+    IMAGE_KURANG=0
+    for IMG_KEY in KOS_WEB_IMAGE KOS_PUBLIC_IMAGE KOS_PROXY_IMAGE KOS_SYNC_IMAGE; do
+      IMG_VAL="$(ambil_env_lama "$IMG_KEY")"
+      if [ -n "$IMG_VAL" ] && ! docker image inspect "$IMG_VAL" >/dev/null 2>&1; then
+        IMAGE_KURANG=1
+      fi
+    done
+    if [ "$IMAGE_KURANG" -eq 1 ]; then
+      TAR_ARSIP="$(ls -1 "$ROOT_DIR"/manajemen-sekolah-*.tar 2>/dev/null | head -n 1 || true)"
+      if [ -n "$TAR_ARSIP" ] && [ -f "$TAR_ARSIP" ]; then
+        echo "  [INFO] Memuat image Docker otomatis dari $(basename "$TAR_ARSIP")..."
+        if docker load -i "$TAR_ARSIP"; then
+          catat_langkah "berhasil" "Memuat image Docker dari berkas .tar" "Dimuat otomatis dari $(basename "$TAR_ARSIP")."
+        else
+          catat_langkah "gagal" "Memuat image Docker dari berkas .tar" "Gagal menjalankan docker load -i $(basename "$TAR_ARSIP"). Cek ruang disk (df -h)."
+        fi
+      fi
+    fi
+
+    if [ "$CROWDSEC_AKTIF" -eq 1 ]; then
+      COMPOSE_CMD="docker compose --profile keamanan up -d"
+    else
+      COMPOSE_CMD="docker compose up -d"
+    fi
+    if (cd "$ROOT_DIR" && $COMPOSE_CMD); then
+      catat_langkah "berhasil" "Menjalankan layanan Docker Compose" "Dijalankan dengan: $COMPOSE_CMD"
+      STATUS_DOCKER="Berjalan ($COMPOSE_CMD)"
+    else
+      catat_langkah "gagal" "Menjalankan layanan Docker Compose" "Perintah '$COMPOSE_CMD' gagal. Periksa status & log: docker compose ps -a && docker compose logs --tail=30 (atau lihat README.md bagian Bila ada yang tidak jalan)."
+      STATUS_DOCKER="Gagal dijalankan"
+    fi
   fi
 fi
 
@@ -509,6 +739,9 @@ cetak_laporan() {
   echo "- Firewall           : ${STATUS_FW}"
   [ "$IS_WSL" -eq 1 ] && echo "- Status RDP (host)  : ${STATUS_WIN_RDP}"
   echo "- Jadwal backup cron : ${STATUS_CRON}"
+  echo "- Tailscale VPN      : ${STATUS_TAILSCALE}"
+  echo "- Cloudflared        : ${STATUS_CLOUDFLARED}"
+  echo "- Service Tunnel     : ${STATUS_CF_SERVICE}"
   echo "- Status Docker      : ${STATUS_DOCKER}"
   echo ""
   echo "3. CARA & LOKASI UBAH MANUAL (BILA DIPERLUKAN NANTI)"
@@ -532,6 +765,12 @@ cetak_laporan() {
   fi
   echo "- Cek atau ubah jadwal backup cron:"
   echo "  sudo crontab -e   (ubah atau hapus baris yang memuat cadangkan.sh)"
+  echo "- Login, cek IP, atau copot Tailscale:"
+  echo "  Login & IP : sudo tailscale up && tailscale ip -4"
+  echo "  Copot      : sudo apt purge -y tailscale"
+  echo "- Pasang token nanti atau copot Cloudflare Tunnel (cloudflared):"
+  echo "  Pasang     : sudo cloudflared service install <TOKEN_DARI_DASH_CLOUDFLARE>"
+  echo "  Copot      : sudo cloudflared service uninstall && sudo apt purge -y cloudflared"
   echo ""
   echo "4. LANGKAH MANUAL YANG MASIH PERLU ANDA KERJAKAN"
   echo "----------------------------------------------------------------------"
@@ -539,8 +778,15 @@ cetak_laporan() {
   echo "   lalu kosongkan KOS_SETUP_TOKEN= di .env dan restart container."
   if [ "$IS_WSL" -eq 1 ]; then
     echo "2. Aktifkan BitLocker di host Windows (simpan Recovery Key di tempat terpisah)."
-    echo "3. Pastikan VPN privat (Tailscale di Windows bila perlu akses dari luar)"
-    echo "   dan salinan backup luar server (strategi 3-2-1) di KEAMANAN-SERVER.md."
+    echo "3. Untuk akses VPN privat dari luar sekolah (Windows 10 NAT), jalankan Tailscale"
+    echo "   di dalam Ubuntu WSL 2 (sudo tailscale up && tailscale ip -4) dan siapkan"
+    echo "   salinan backup luar server (strategi 3-2-1) sesuai KEAMANAN-SERVER.md."
+    case "$ROOT_DIR" in
+      /mnt/*)
+        echo "   [PERINGATAN PERFORMA] Anda menjalankan paket dari $ROOT_DIR (filesystem 9p)."
+        echo "   Pindahkan ke /opt/manajemen-sekolah (ext4 native WSL 2) agar aplikasi tidak lambat."
+        ;;
+    esac
   else
     echo "2. Kerjakan SSH Hardening (kunci ed25519 + matikan login password) secara"
     echo "   manual sesuai KEAMANAN-SERVER.md Bagian 2.2 agar tidak terkunci keluar."

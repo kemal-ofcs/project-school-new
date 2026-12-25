@@ -17,8 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { parseEnv } from "node:util";
-import { susunLingkungan } from "./mulai.mjs";
+import { parseEnvAman, susunLingkungan } from "./mulai.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const NAMA_ATURAN_FIREWALL = "Manajemen Sekolah (Caddy HTTPS)";
@@ -124,9 +123,10 @@ export function pilihPortKosong(kandidat, terpakai) {
  * yang sudah ada. Kunci yang belum ada ditambahkan di bagian bawah.
  */
 export function perbaruiIsiEnv(isiAsal, nilaiBaru) {
-  const akhiran = isiAsal.includes("\r\n") ? "\r\n" : "\n";
+  const bersih = String(isiAsal ?? "").replace(/^\uFEFF/, "");
+  const akhiran = bersih.includes("\r\n") ? "\r\n" : "\n";
   const sisa = new Map(Object.entries(nilaiBaru));
-  const barisHasil = isiAsal.split(/\r?\n/).map((baris) => {
+  const barisHasil = bersih.split(/\r?\n/).map((baris) => {
     const cocok = baris.match(/^\s*([A-Z0-9_]+)\s*=/);
     if (!cocok) return baris;
     const kunci = cocok[1];
@@ -286,10 +286,10 @@ export function formatLaporan(data, { sertakanRahasia = false } = {}) {
   out.push("4. LANGKAH BERIKUTNYA & YANG PERLU DIKERJAKAN MANUAL");
   out.push(sub);
   out.push(
-    `1. Jalankan Mulai.cmd (bila belum menyala), lalu buka:\n   https://${data.konfig.alamatAdmin}/setup`,
+    `1. Jalankan Mulai.cmd (bila belum menyala), tunggu ~10 detik pada start pertama,\n   lalu buka: https://${data.konfig.alamatAdmin}/setup`,
   );
   out.push(
-    "2. Setelah Superadmin dibuat, kosongkan KOS_SETUP_TOKEN= di .env lalu restart.",
+    "2. Setelah Superadmin dibuat, kosongkan KOS_SETUP_TOKEN= di .env lalu restart (Hentikan.cmd -> Mulai.cmd).",
   );
   out.push(
     "3. Aktifkan BitLocker secara manual agar Recovery Key bisa Anda simpan di tempat terpisah.",
@@ -306,13 +306,15 @@ export function formatLaporan(data, { sertakanRahasia = false } = {}) {
         "     a) Akses internal staf (tanpa domain): pasang Tailscale di server & perangkat\n" +
         `        staf, lalu akses lewat https://<ip-tailscale>:${pisahHostPort(data.konfig.alamatAdmin, 443).port} (lihat KEAMANAN-SERVER.md Bag. 3).\n` +
         "     b) Akses publik pakai domain sekolah: pasang Cloudflare Tunnel (cloudflared)\n" +
-        `        di server ini, arahkan subdomain admin ke http://127.0.0.1:${data.konfig.portAdmin},\n` +
-        `        situs publik ke http://127.0.0.1:${data.konfig.portSitus}, dan path /_sync/* ke http://127.0.0.1:${data.konfig.portSync}\n` +
+        `        di server ini, arahkan subdomain admin (path _sync/* di atas) ke http://127.0.0.1:${data.konfig.portSync},\n` +
+        `        subdomain admin (path kosong) ke http://127.0.0.1:${data.konfig.portAdmin},\n` +
+        `        dan situs publik ke http://127.0.0.1:${data.konfig.portSitus}\n` +
         '        (langkah lengkap ada di README.md bagian "Cloudflare Tunnel").',
     );
   }
   out.push(
-    "   Panduan lengkap ada di berkas KEAMANAN-SERVER.md di folder yang sama.",
+    "   Bila ada kendala: jalankan runtime\\node.exe mulai.mjs --periksa, cek folder log\\,\n" +
+      "   dan lihat README.md bagian 'Bila ada yang tidak jalan' serta KEAMANAN-SERVER.md.",
   );
   out.push(garis);
 
@@ -484,7 +486,7 @@ async function utama() {
   );
 
   const isiLama = existsSync(berkasEnv)
-    ? parseEnv(readFileSync(berkasEnv, "utf8"))
+    ? parseEnvAman(readFileSync(berkasEnv, "utf8"))
     : {};
   const templateDasar = existsSync(berkasEnv)
     ? readFileSync(berkasEnv, "utf8")
@@ -559,13 +561,19 @@ async function utama() {
 
         const pisahInput = pisahHostPort(hostAdmin, portAdminHttpsDefault);
         hostAdmin = pisahInput.host;
-        portAdminHttps = Number(
+        const portMasukan = Number(
           await tanya(
             rl,
             "2. Port HTTPS aplikasi admin (443 sering dipakai Dapodik)",
             pisahInput.port,
           ),
         );
+        portAdminHttps =
+          Number.isInteger(portMasukan) &&
+          portMasukan >= 1 &&
+          portMasukan <= 65535
+            ? portMasukan
+            : pisahInput.port;
 
         const saranSitus = adalahIpv4(hostAdmin)
           ? gabungHostPort(hostAdmin, portSitusHttpsDefault)
@@ -685,7 +693,7 @@ async function utama() {
     });
     writeFileSync(berkasEnv, isiEnvBaru, "utf8");
 
-    const cek = susunLingkungan(parseEnv(isiEnvBaru), root);
+    const cek = susunLingkungan(parseEnvAman(isiEnvBaru), root);
     if (cek.masalah.length > 0) {
       langkah.push({
         nama: "Membuat & memeriksa berkas .env",

@@ -230,6 +230,7 @@ function utama() {
     "Caddyfile",
     "README.md",
     "KEAMANAN-SERVER.md",
+    "PANDUAN-GOWA.md",
     "buat-token-database.mjs",
     "cadangkan.sh",
     "siapkan-server.sh",
@@ -262,7 +263,7 @@ function utama() {
   console.log(`    ${PRODUCT}-${versi}.tar (${ukuranMb} MB)`);
   for (const image of [...tags, ...arsipImages]) console.log(`      ${image}`);
   console.log(
-    "    docker-compose.yml, Caddyfile, .env.example, README.md, KEAMANAN-SERVER.md, crowdsec/, buat-token-database.mjs, cadangkan.sh, siapkan-server.sh, Pasang-Prasyarat-Windows.cmd",
+    "    docker-compose.yml, Caddyfile, .env.example, README.md, KEAMANAN-SERVER.md, PANDUAN-GOWA.md, crowdsec/, buat-token-database.mjs, cadangkan.sh, siapkan-server.sh, Pasang-Prasyarat-Windows.cmd",
   );
   console.log(
     "\nLisensi diterbitkan terpisah, setelah pembeli mengirim kode server dari halaman /setup.",

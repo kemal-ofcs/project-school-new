@@ -1,27 +1,42 @@
 # ==============================================================================
 # Manajemen Sekolah, pemasangan di server sendiri.
 #
-# Empat layanan bawaan: database (libSQL), aplikasi admin, situs publik sekolah,
-# dan proxy HTTPS (Caddy + Coraza WAF OWASP CRS, 100% offline).
+# Empat layanan bawaan: aplikasi admin, situs publik sekolah, sync server 3-tier
+# (Rust), dan proxy HTTPS (Caddy + Coraza WAF OWASP CRS, 100% offline).
+# Penyimpanan bawaan memakai SQLite WAL bersama (`./data/db/sekolah.db`) yang
+# jauh lebih cepat daripada server HTTP terpisah.
 # Profile opsional:
 #   - `keamanan` : CrowdSec + bouncer Caddy untuk auto-ban IP penyerang.
 #   - `wa`       : gateway WhatsApp GOWA mandiri.
+#   - `libsql`   : server libSQL (`sqld`) legacy bila masih dibutuhkan klien lama.
 # Isi berkas `.env` di folder ini lebih dulu (salin dari `.env.example`),
 # lalu jalankan:  docker compose up -d
 # ==============================================================================
 
 services:
-  # Database. Datanya tersimpan di ./data/database, dan folder itulah yang
-  # perlu dicadangkan.
+  # Database libSQL (`sqld`) opsional untuk jalur legacy (`--profile libsql`).
+  # Secara bawaan aplikasi memakai SQLite WAL langsung di `./data/db/sekolah.db`
+  # yang jauh lebih ringan dan cepat.
   database:
     # Versi dikunci: `latest` bisa berganti isi di setiap pull tanpa diuji.
     image: ghcr.io/tursodatabase/libsql-server:v0.24.33
     container_name: sekolah-database
+    profiles: ["libsql"]
     restart: unless-stopped
     volumes:
       - ./data/database:/var/lib/sqld
+    networks:
+      default:
+        aliases:
+          - database.internal
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ \"$$line\" == *'200'* ]]",
+        ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -49,16 +64,14 @@ services:
     container_name: sekolah-web
     restart: unless-stopped
     depends_on:
-      database:
+      sync:
         condition: service_healthy
     environment:
-      - KOS_DATABASE_PROVIDER=self_hosted
-      - KOS_DATABASE_URL=http://database:8080
+      - KOS_DATABASE_PROVIDER=${KOS_DATABASE_PROVIDER:-self_hosted}
+      - KOS_DATABASE_URL=${KOS_DATABASE_URL:-file:/var/lib/kos/db/sekolah.db}
       - KOS_DATABASE_AUTH_TOKEN=${KOS_DATABASE_AUTH_TOKEN:-}
-      # Aplikasi menolak HTTP polos ke alamat yang bukan jaringan privat, dan
-      # nama layanan Docker tidak ia kenali sebagai privat. Izin ini aman di
-      # sini karena lalu lintasnya tidak pernah keluar dari jaringan internal
-      # Docker di mesin yang sama.
+      # Izin memakai HTTP polos bila pengguna memilih override `--profile libsql`
+      # di jaringan internal Docker pada mesin yang sama.
       - KOS_ALLOW_INSECURE_DATABASE=1
       # Satu proxy (Caddy) di depan aplikasi.
       - KOS_TRUSTED_PROXY_HOPS=1
@@ -70,33 +83,36 @@ services:
       - KOS_SYNC_INTERNAL_URL=http://sync:8090
       - KOS_SYNC_INTERNAL_SECRET=${KOS_SYNC_INTERNAL_SECRET:-}
     volumes:
+      - ./data/db:/var/lib/kos/db
       - ./data/logs:/var/log/kos
 
   # Rust Sync & Core Server (axum). Port 8090 internal saja — diakses Caddy
   # melalui /_sync/* pada KOS_SITE_ADDRESS dan internal /_internal/* dari web.
+  # Memakai UID/GID 1000:1000 sama dengan `web` & `public` agar kepemilikan
+  # berkas SQLite WAL (`sekolah.db*`) dan `security.jsonl` seragam.
   sync:
     image: ${KOS_SYNC_IMAGE:?Isi KOS_SYNC_IMAGE di berkas .env}
     container_name: sekolah-sync
+    user: "1000:1000"
     restart: unless-stopped
-    depends_on:
-      database:
-        condition: service_healthy
     environment:
       - KOS_SYNC_BIND_ADDR=0.0.0.0:8090
-      - KOS_DATABASE_PROVIDER=self_hosted
-      - KOS_DATABASE_URL=http://database:8080
+      - KOS_DATABASE_PROVIDER=${KOS_SYNC_DATABASE_PROVIDER:-local_file}
+      - KOS_DATABASE_URL=${KOS_DATABASE_URL:-file:/var/lib/kos/db/sekolah.db}
       - KOS_DATABASE_AUTH_TOKEN=${KOS_DATABASE_AUTH_TOKEN:-}
       - KOS_ALLOW_INSECURE_DATABASE=1
       - KOS_SYNC_INTERNAL_SECRET=${KOS_SYNC_INTERNAL_SECRET:-}
       - KOS_SECURITY_LOG_FILE=/var/log/kos/security.jsonl
       - KOS_LICENSE_ENFORCED=1
     volumes:
+      - ./data/db:/var/lib/kos/db
       - ./data/logs:/var/log/kos
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8090/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 2s
 
   # Situs publik sekolah: halaman profil, berita, pendaftaran, dan portal wali.
   # Membaca database yang sama dengan aplikasi admin dan tidak pernah membuat
@@ -106,11 +122,11 @@ services:
     container_name: sekolah-situs
     restart: unless-stopped
     depends_on:
-      database:
+      sync:
         condition: service_healthy
     environment:
-      - KOS_DATABASE_PROVIDER=self_hosted
-      - KOS_DATABASE_URL=http://database:8080
+      - KOS_DATABASE_PROVIDER=${KOS_DATABASE_PROVIDER:-self_hosted}
+      - KOS_DATABASE_URL=${KOS_DATABASE_URL:-file:/var/lib/kos/db/sekolah.db}
       - KOS_DATABASE_AUTH_TOKEN=${KOS_DATABASE_AUTH_TOKEN:-}
       - KOS_ALLOW_INSECURE_DATABASE=1
       - KOS_TRUSTED_PROXY_HOPS=1
@@ -118,6 +134,8 @@ services:
       - KOS_SITE_URL=https://${KOS_PUBLIC_ADDRESS:?Isi KOS_PUBLIC_ADDRESS di berkas .env}
       - KOS_SYNC_INTERNAL_URL=http://sync:8090
       - KOS_SYNC_INTERNAL_SECRET=${KOS_SYNC_INTERNAL_SECRET:-}
+    volumes:
+      - ./data/db:/var/lib/kos/db
 
   # Proxy HTTPS (Caddy custom + Coraza WAF OWASP CRS + bouncer CrowdSec opsional).
   # Browser hanya mengizinkan kamera (pemindai QR, foto bukti) dan cookie login
@@ -193,7 +211,8 @@ services:
     ports:
       - "${KOS_GOWA_BIND_ADDRESS:-127.0.0.1}:3000:3000"
     environment:
-      - APP_BASIC_AUTH=${KOS_GOWA_BASIC_AUTH:?Isi KOS_GOWA_BASIC_AUTH (username:password) di berkas .env}
+      # Wajib isi KOS_GOWA_BASIC_AUTH (username:password) di .env sebelum menjalankan `--profile wa`.
+      - APP_BASIC_AUTH=${KOS_GOWA_BASIC_AUTH:-}
       - APP_PORT=3000
       - APP_OS=Chrome
       - WHATSAPP_ACCOUNT_VALIDATION=false

@@ -9,6 +9,26 @@ yang sama dengan server.
 
 ## Langkah pemasangan
 
+### Cara cepat (Wizard Otomatis — disarankan)
+
+1. Ekstrak folder ini ke lokasi tetap, misalnya `C:\ManajemenSekolah`. Jangan
+   menjalankannya dari dalam berkas zip.
+2. *(Opsional, bila butuh Cloudflare Tunnel atau Tailscale)* Klik kanan
+   **`Pasang-Prasyarat-Windows.cmd`** → **Run as administrator**.
+3. Klik kanan **`Siapkan.cmd`** → **Run as administrator**. Wizard akan
+   mendeteksi perangkat, IP LAN, CGNAT, dan port kosong (menghindari bentrok
+   dengan Aplikasi Dapodik), mengisi `.env`, mengatur Windows Firewall, RDP,
+   dan opsi menyala otomatis, lalu menyimpan laporan ke `HASIL-SIAPKAN.txt`.
+4. Buka `https://<KOS_SITE_ADDRESS>/setup` di browser, kirim kode server
+   `S-...` untuk mendapatkan lisensi, isi token setup (`KOS_SETUP_TOKEN`), akun
+   Superadmin, dan teks lisensinya.
+5. Cetak atau salin **delapan kode pemulihan** yang tampil (hanya tampil
+   sekali).
+6. Kosongkan `KOS_SETUP_TOKEN=` di `.env`, jalankan `Hentikan.cmd`, lalu
+   `Mulai.cmd` lagi.
+
+### Cara manual (alternatif)
+
 1. Ekstrak folder ini ke lokasi tetap, misalnya `C:\ManajemenSekolah`. Jangan
    menjalankannya dari dalam berkas zip.
 2. Salin `.env.example` menjadi `.env`, lalu isi `KOS_SITE_ADDRESS`,
@@ -38,6 +58,15 @@ yang sama dengan server.
    terlupa.
 7. Kosongkan `KOS_SETUP_TOKEN` di `.env`, jalankan `Hentikan.cmd`, lalu
    `Mulai.cmd` lagi.
+
+## Menyalakan dan mematikan server
+
+- **Menyalakan:** klik dua kali `Mulai.cmd`.
+- **Mematikan sementara (data di folder `data` tetap aman):** klik dua kali
+  `Hentikan.cmd`.
+- **Menyala otomatis saat Windows hidup + backup harian 02.00:** klik kanan
+  `Pasang-otomatis.cmd` → **Run as administrator** (`Copot-otomatis.cmd` untuk
+  membatalkannya).
 
 ## Mengisi .env
 
@@ -191,16 +220,18 @@ Setelah terpasang, cloudflared menyala sendiri setiap kali Windows dinyalakan.
 ### 4. Arahkan alamat ke aplikasi
 
 Di halaman tunnel, buka tab **Routes** → **Add route** → **Published
-application**. Buat dua route:
+application**. Buat tiga route (letakkan route `_sync/*` **sebelum** route
+`admin` tanpa path agar Desktop/Mobile 3-tier `KOSP2` ikut tersambung):
 
 | Subdomain | Domain | Path | Service URL |
 |---|---|---|---|
+| `admin` | domain Anda | `_sync/*` | `http://127.0.0.1:8090` |
 | `admin` | domain Anda | kosong | `http://127.0.0.1:3000` |
 | `www` | domain Anda | kosong | `http://127.0.0.1:3001` |
 
 Bagian **Additional application settings** dibiarkan bawaan. Bila
-`KOS_PORT_ADMIN` atau `KOS_PORT_SITUS` di `.env` diubah, sesuaikan angka port
-di atas.
+`KOS_PORT_ADMIN`, `KOS_PORT_SITUS`, atau `KOS_PORT_SYNC` di `.env` diubah,
+sesuaikan angka port di atas.
 
 Tiga hal di tabel itu sengaja, jangan diubah:
 
@@ -281,6 +312,29 @@ Matikan WiFi di HP, lalu buka dengan data seluler:
   selesai di server walau layarnya gagal. Periksa hasilnya sebelum mengulang.
 - **Status tunnel Down/Inactive**: layanan cloudflared berhenti. Buka
   `services.msc`, cari **Cloudflared agent**, lalu klik **Start**.
+
+## Akses privat staf tanpa domain (Tailscale)
+
+Bila sekolah hanya butuh akses internal guru/staf (termasuk Desktop/Mobile
+3-tier `KOSP2`) dari luar jaringan sekolah tanpa membeli domain, gunakan
+**Tailscale** (gratis untuk tim kecil, menembus CGNAT otomatis).
+
+1. Pasang Tailscale lewat **`Pasang-Prasyarat-Windows.cmd`** (*Run as
+   administrator*), atau unduh installer resminya dari
+   `https://tailscale.com/download/windows`.
+2. Klik ikon Tailscale di pojok kanan bawah (*system tray*) → **Log in**
+   dengan akun admin sekolah, lalu catat alamat IP tetapnya (`100.x.y.z`).
+3. Perbarui `.env` (pakai port `:9443` bila port `443` sudah dipakai Dapodik):
+
+   ```
+   KOS_SITE_ADDRESS=100.x.y.z
+   KOS_PUBLIC_ADDRESS=100.x.y.z:8443
+   KOS_TLS=internal
+   ```
+
+4. Jalankan `Hentikan.cmd`, lalu `Mulai.cmd`.
+5. Pasang Tailscale di laptop/HP staf resmi dan login ke jaringan yang sama.
+   Panduan ACL & keamanan tambahan: `KEAMANAN-SERVER.md` Bagian 3.
 
 ## Menyala otomatis
 
@@ -367,20 +421,44 @@ ransomware. Karena itu:
 
 ## Bila ada yang tidak jalan
 
-- `Mulai.cmd` langsung menutup: buka Command Prompt di folder ini, lalu jalankan
-  `runtime\node.exe mulai.mjs --periksa`. Perintah itu menyebut isian `.env`
-  yang kurang.
-- Halaman tidak terbuka: lihat berkas di folder `log`. `proxy.log` untuk
-  HTTPS, `admin.log` untuk aplikasi admin, `situs.log` untuk situs publik.
-- `Mulai.cmd` melapor "Port 443 sudah dipakai program lain": di komputer
-  operator sekolah, port itu sering sudah dipakai Aplikasi Dapodik. Beri
+- **`Mulai.cmd` langsung menutup:** buka Command Prompt di folder ini, lalu
+  jalankan `runtime\node.exe mulai.mjs --periksa`. Perintah itu menyebut isian
+  `.env` yang kurang atau port yang bentrok. *(Catatan: berkas `.env` yang
+  disimpan dari Notepad dengan UTF-8 BOM sudah ditangani otomatis.)*
+- **Kunjungan pertama terasa lama atau gagal tepat setelah klik `Mulai.cmd`:**
+  tunggu sekitar **10 detik** pada start pertama hingga `sekolah-sync-server.exe`
+  selesai menyiapkan skema awal `data\sekolah.db` dan `caddy.exe` selesai
+  menerbitkan sertifikat HTTPS lokal, lalu refresh browser.
+- **Halaman tidak terbuka:** lihat berkas di folder `log`: `proxy.log` untuk
+  HTTPS/Caddy, `admin.log` untuk aplikasi admin, `situs.log` untuk situs
+  publik, dan `sync.log` untuk layanan sinkronisasi 3-tier.
+- **`Mulai.cmd` melapor "Port 443 sudah dipakai program lain":** di komputer
+  operator sekolah, port itu sering sudah dipakai Aplikasi Dapodik atau Apache.
+  Jalankan ulang `Siapkan.cmd` (*Run as administrator*) atau beri
   `KOS_SITE_ADDRESS` port sendiri, misalnya `192.168.1.10:9443`, lalu buka
   aplikasi di `https://192.168.1.10:9443`.
-- Alamat admin menampilkan halaman program lain (misalnya "Forbidden" dari
-  Apache): penyebabnya sama, port 443 dipakai program itu. Jalan keluarnya
-  sama dengan butir di atas.
-- `Mulai.cmd` melapor port 80 sudah dipakai: aplikasi tetap menyala, tetapi
-  alamat yang tidak memakai port harus diketik lengkap dengan `https://`.
-- Terbuka di server tetapi tidak di komputer atau HP lain: pastikan perangkat
-  itu di jaringan yang sama, lalu izinkan `runtime\caddy.exe` di Windows
-  Firewall untuk jaringan privat.
+- **Alamat admin menampilkan halaman program lain (misalnya "Forbidden" dari
+  Apache):** penyebabnya sama, port `443` dipakai program itu. Beri port
+  sendiri seperti butir di atas.
+- **`Mulai.cmd` melapor port 80 sudah dipakai:** aplikasi tetap menyala normal,
+  tetapi alamat tanpa port wajib diketik lengkap dengan `https://`.
+- **Terbuka di komputer server tetapi tidak di komputer atau HP lain:**
+  1. Pastikan perangkat berada di Wi-Fi/LAN yang sama (atau Tailscale sama).
+  2. Ubah profil jaringan Windows menjadi **Private network** (*Settings →
+     Network & internet → Wi-Fi/Ethernet*).
+  3. Izinkan port Caddy (`443`/`9443` dan `8443`) serta `runtime\caddy.exe` di
+     Windows Defender Firewall untuk jaringan *Private* (atau jalankan ulang
+     `Siapkan.cmd` sebagai Administrator).
+- **Desktop / Mobile 3-tier (`KOSP2`) gagal tersambung:**
+  - Periksa `log\sync.log` untuk memastikan `sekolah-sync-server.exe` menyala
+    (bila diblokir SmartScreen/antivirus, izinkan `runtime\sekolah-sync-server.exe`).
+  - Bila memakai **Cloudflare Tunnel**, pastikan route path `_sync/*` →
+    `http://127.0.0.1:8090` (sesuai `KOS_PORT_SYNC`) sudah dibuat **di atas**
+    route `admin` tanpa path.
+- **`cloudflared.exe service install` gagal ("service already exists"):**
+  buka Command Prompt (**Run as administrator**), copot service lama terlebih
+  dahulu dengan `cloudflared.exe service uninstall`, lalu jalankan ulang
+  `cloudflared.exe service install <TOKEN>`.
+- **Situs publik menampilkan "Situs ini sedang tidak tersedia" (`HTTP 503`):**
+  kondisi ini **normal** sebelum akun Superadmin dibuat dan lisensi aktif
+  dipasang melalui halaman `/setup`.
